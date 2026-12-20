@@ -1,0 +1,1773 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:pdf/pdf.dart';
+import 'package:pdf/widgets.dart' as pw;
+import 'package:printing/printing.dart';
+
+import '../../core/models/models.dart';
+import '../../core/theme/plategrid_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/widgets/widgets.dart';
+
+/// Offline PDF generator & thermal/A4 print service for PlateGrid Local.
+///
+/// Uses built-in PDF Helvetica & Courier fonts (zero network fetches) and
+/// formats currency with `Rs. ` so no missing `₹` tofu glyphs can ever print.
+abstract final class BillPrinterService {
+  /// Formats a numeric amount safely for built-in PDF Type 1 fonts.
+  static String pdfMoney(double amount) =>
+      PgFormatters.inr(amount, symbol: 'Rs. ');
+
+  /// Replaces or strips glyphs absent from built-in PDF Type 1 ASCII/WinAnsi
+  /// fonts (such as `₹`, smart quotes, emojis, or non-Latin scripts) so offline
+  /// thermal & A4 PDFs never fail or emit missing-glyph boxes.
+  static String sanitizePdfText(String input) {
+    final mapped = input
+        .replaceAll('₹', 'Rs. ')
+        .replaceAll('•', '-')
+        .replaceAll('—', '-')
+        .replaceAll('–', '-')
+        .replaceAll('’', "'")
+        .replaceAll('‘', "'")
+        .replaceAll('“', '"')
+        .replaceAll('”', '"')
+        .replaceAll('…', '...')
+        .replaceAll('×', 'x')
+        .replaceAll('™', 'TM')
+        .replaceAll('©', '(c)')
+        .replaceAll('®', '(R)')
+        .replaceAll('\r', '')
+        .replaceAll('\t', ' ');
+
+    final buffer = StringBuffer();
+    for (final rune in mapped.runes) {
+      if (rune == 0x0A || (rune >= 0x20 && rune <= 0x7E)) {
+        buffer.writeCharCode(rune);
+      }
+    }
+    return buffer.toString();
+  }
+
+  /// Sanitizes a bill number into a safe filename token (no path separators).
+  static String sanitizePdfFilename(String raw) {
+    final cleaned = raw
+        .trim()
+        .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
+        .replaceAll(RegExp(r'^[\._-]+'), '');
+    return cleaned.isEmpty ? 'plategrid_bill' : cleaned;
+  }
+
+  /// Generates offline PDF bytes for `58mm`, `80mm`, or `A4` invoices.
+  static Future<Uint8List> buildReceiptPdf(
+    BillModel bill,
+    RestaurantConfig config, {
+    PrinterPaperSize? paperSize,
+    bool isInterim = false,
+  }) async {
+    final size = paperSize ?? config.printerPaperSize;
+    final safeBillNo = sanitizePdfText(bill.billNumber);
+    final doc = pw.Document(
+      title: isInterim ? 'Interim Bill $safeBillNo' : 'Bill $safeBillNo',
+      author: sanitizePdfText(config.name),
+      creator: 'PlateGrid Local',
+    );
+
+    final baseTheme = pw.ThemeData.withFont(
+      base: pw.Font.helvetica(),
+      bold: pw.Font.helveticaBold(),
+      italic: pw.Font.helveticaOblique(),
+      boldItalic: pw.Font.helveticaBoldOblique(),
+    );
+
+    switch (size) {
+      case PrinterPaperSize.mm58:
+        doc.addPage(
+          pw.Page(
+            theme: baseTheme,
+            pageFormat: PdfPageFormat(
+              58 * PdfPageFormat.mm,
+              _estimateThermalHeight(
+                bill,
+                config,
+                is58mm: true,
+                isInterim: isInterim,
+              ),
+              marginAll: 3 * PdfPageFormat.mm,
+            ),
+            build: (_) => _buildThermalReceipt(
+              bill,
+              config,
+              is58mm: true,
+              isInterim: isInterim,
+            ),
+          ),
+        );
+      case PrinterPaperSize.mm80:
+        doc.addPage(
+          pw.Page(
+            theme: baseTheme,
+            pageFormat: PdfPageFormat(
+              80 * PdfPageFormat.mm,
+              _estimateThermalHeight(
+                bill,
+                config,
+                is58mm: false,
+                isInterim: isInterim,
+              ),
+              marginAll: 4 * PdfPageFormat.mm,
+            ),
+            build: (_) => _buildThermalReceipt(
+              bill,
+              config,
+              is58mm: false,
+              isInterim: isInterim,
+            ),
+          ),
+        );
+      case PrinterPaperSize.a4:
+        doc.addPage(
+          pw.MultiPage(
+            theme: baseTheme,
+            pageFormat: PdfPageFormat.a4,
+            margin: const pw.EdgeInsets.all(14 * PdfPageFormat.mm),
+            build: (_) => _buildA4Invoice(bill, config, isInterim: isInterim),
+          ),
+        );
+    }
+
+    return doc.save();
+  }
+
+  /// Sends the formatted invoice PDF directly to the OS print dialog.
+  static Future<bool> printBill(
+    BillModel bill,
+    RestaurantConfig config, {
+    PrinterPaperSize? paperSize,
+    bool isInterim = false,
+  }) {
+    final effectiveSize = paperSize ?? config.printerPaperSize;
+    final safeName = sanitizePdfFilename(bill.billNumber);
+    return Printing.layoutPdf(
+      name: '${safeName}_${effectiveSize.wireValue}.pdf',
+      onLayout: (_) => buildReceiptPdf(
+        bill,
+        config,
+        paperSize: effectiveSize,
+        isInterim: isInterim,
+      ),
+    );
+  }
+
+  /// Shares or saves the generated invoice PDF through the platform sheet.
+  static Future<bool> shareBillPdf(
+    BillModel bill,
+    RestaurantConfig config, {
+    PrinterPaperSize? paperSize,
+    bool isInterim = false,
+  }) async {
+    final effectiveSize = paperSize ?? config.printerPaperSize;
+    final safeName = sanitizePdfFilename(bill.billNumber);
+    final bytes = await buildReceiptPdf(
+      bill,
+      config,
+      paperSize: effectiveSize,
+      isInterim: isInterim,
+    );
+    return Printing.sharePdf(
+      bytes: bytes,
+      filename: '${safeName}_${effectiveSize.wireValue}.pdf',
+    );
+  }
+
+  static int _wrappedLineCount(String text, int charsPerLine) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return 0;
+    var lines = 0;
+    for (final part in trimmed.split('\n')) {
+      lines += (part.length / charsPerLine).ceil().clamp(1, 20);
+    }
+    return lines;
+  }
+
+  static double _estimateThermalHeight(
+    BillModel bill,
+    RestaurantConfig config, {
+    required bool is58mm,
+    required bool isInterim,
+  }) {
+    final lineHeight = is58mm ? 4.4 : 4.2;
+    final charsPerLine = is58mm ? 24 : 34;
+    var estimatedMm = 104.0;
+    estimatedMm += _wrappedLineCount(config.name, is58mm ? 16 : 22) * 5.0;
+    estimatedMm += _wrappedLineCount(config.address, charsPerLine) * lineHeight;
+    estimatedMm +=
+        _wrappedLineCount(config.billFooterNote, charsPerLine) * lineHeight;
+    if (isInterim) estimatedMm += 12.0;
+    if (bill.isVoided) {
+      estimatedMm += 18.0 +
+          _wrappedLineCount(bill.voidReason, charsPerLine) * lineHeight;
+    }
+    if (bill.customerName.trim().isNotEmpty) estimatedMm += 6.0;
+    if (bill.customerPhone.trim().isNotEmpty) estimatedMm += 6.0;
+    if (bill.notes.trim().isNotEmpty) {
+      estimatedMm +=
+          6.0 + _wrappedLineCount(bill.notes, charsPerLine) * lineHeight;
+    }
+    if (bill.discountAmount > 0) estimatedMm += 8.0;
+    if (bill.gstEnabled) {
+      estimatedMm += 18.0;
+      if (bill.discountAmount > 0) estimatedMm += 6.0;
+    }
+    if (bill.paymentMode == PaymentMode.split) estimatedMm += 18.0;
+    if (bill.paymentMode == PaymentMode.cash) estimatedMm += 12.0;
+
+    for (final item in bill.items) {
+      if (item.isVoided) continue;
+      // Item name + always-rendered `@ unitPrice (GST %)` sub-line + spacing.
+      estimatedMm += (is58mm ? 11.5 : 9.5) +
+          (_wrappedLineCount(item.name, is58mm ? 15 : 23) - 1) * lineHeight;
+      if (item.variantName != null && item.variantName!.isNotEmpty) {
+        estimatedMm +=
+            _wrappedLineCount(item.variantName!, charsPerLine) * lineHeight;
+      }
+      if (item.addOns.isNotEmpty) {
+        estimatedMm += item.addOns.length * (lineHeight * 1.15);
+      }
+      if (item.notes.trim().isNotEmpty) {
+        estimatedMm +=
+            _wrappedLineCount(item.notes, charsPerLine) * lineHeight;
+      }
+    }
+
+    return (estimatedMm < 120 ? 120 : estimatedMm) * PdfPageFormat.mm;
+  }
+
+  static pw.Widget _buildThermalReceipt(
+    BillModel bill,
+    RestaurantConfig config, {
+    required bool is58mm,
+    required bool isInterim,
+  }) {
+    final mono = pw.Font.courier();
+    final monoBold = pw.Font.courierBold();
+    final bodySize = is58mm ? 6.6 : 7.8;
+    final smallSize = is58mm ? 5.8 : 6.8;
+    final titleSize = is58mm ? 9.5 : 11.5;
+
+    final bodyStyle = pw.TextStyle(font: mono, fontSize: bodySize);
+    final boldStyle = pw.TextStyle(font: monoBold, fontSize: bodySize);
+    final smallStyle = pw.TextStyle(font: mono, fontSize: smallSize);
+
+    final activeItems = bill.items.where((i) => !i.isVoided).toList();
+    final docTitle = isInterim
+        ? 'INTERIM BILL (UNSETTLED)'
+        : (bill.gstEnabled ? 'TAX INVOICE' : 'BILL OF SUPPLY');
+
+    return pw.Stack(
+      children: [
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          mainAxisSize: pw.MainAxisSize.min,
+          children: [
+            pw.Text(
+              sanitizePdfText(config.name.toUpperCase()),
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: monoBold, fontSize: titleSize),
+            ),
+            if (config.address.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 1.5),
+              pw.Text(
+                sanitizePdfText(config.address),
+                textAlign: pw.TextAlign.center,
+                style: smallStyle,
+              ),
+            ],
+            if (config.phone.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 1),
+              pw.Text(
+                'Ph: ${sanitizePdfText(config.phone)}',
+                textAlign: pw.TextAlign.center,
+                style: smallStyle,
+              ),
+            ],
+            if (bill.gstEnabled && config.gstin.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 1),
+              pw.Text(
+                'GSTIN: ${sanitizePdfText(config.gstin.toUpperCase())}',
+                textAlign: pw.TextAlign.center,
+                style: pw.TextStyle(font: monoBold, fontSize: smallSize),
+              ),
+            ],
+            pw.SizedBox(height: 3),
+            _dashedRule(),
+            pw.SizedBox(height: 2.5),
+            pw.Text(
+              docTitle,
+              textAlign: pw.TextAlign.center,
+              style: boldStyle,
+            ),
+            if (bill.isVoided) ...[
+              pw.SizedBox(height: 3),
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(
+                  vertical: 2,
+                  horizontal: 4,
+                ),
+                decoration: pw.BoxDecoration(
+                  border: pw.Border.all(color: PdfColors.black, width: 1),
+                ),
+                child: pw.Column(
+                  children: [
+                    pw.Text(
+                      '*** VOIDED BILL ***',
+                      textAlign: pw.TextAlign.center,
+                      style: boldStyle,
+                    ),
+                    if (bill.voidReason.trim().isNotEmpty)
+                      pw.Text(
+                        'Reason: ${sanitizePdfText(bill.voidReason)}',
+                        textAlign: pw.TextAlign.center,
+                        style: smallStyle,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+            pw.SizedBox(height: 2.5),
+            _metaRow(
+              'Bill #',
+              sanitizePdfText(bill.billNumber),
+              smallStyle,
+              boldStyle,
+            ),
+            _metaRow(
+              'Date',
+              sanitizePdfText(PgFormatters.dateTime(bill.createdAt)),
+              smallStyle,
+              smallStyle,
+            ),
+            _metaRow(
+              'Type',
+              sanitizePdfText(
+                bill.tableCode != null && bill.tableCode!.isNotEmpty
+                    ? '${bill.orderType.label} (${bill.tableCode})'
+                    : bill.orderType.label,
+              ),
+              smallStyle,
+              smallStyle,
+            ),
+            _metaRow(
+              'Cashier',
+              sanitizePdfText(bill.createdByName),
+              smallStyle,
+              smallStyle,
+            ),
+            if (bill.customerName.trim().isNotEmpty)
+              _metaRow(
+                'Customer',
+                sanitizePdfText(bill.customerName),
+                smallStyle,
+                smallStyle,
+              ),
+            if (bill.customerPhone.trim().isNotEmpty)
+              _metaRow(
+                'Phone',
+                sanitizePdfText(bill.customerPhone),
+                smallStyle,
+                smallStyle,
+              ),
+            pw.SizedBox(height: 3),
+            _dashedRule(),
+            pw.SizedBox(height: 2),
+            pw.Row(
+              children: [
+                pw.Expanded(
+                  flex: is58mm ? 5 : 6,
+                  child: pw.Text('ITEM', style: boldStyle),
+                ),
+                pw.SizedBox(
+                  width: is58mm ? 16 : 20,
+                  child: pw.Text(
+                    'QTY',
+                    textAlign: pw.TextAlign.right,
+                    style: boldStyle,
+                  ),
+                ),
+                pw.SizedBox(
+                  width: is58mm ? 36 : 44,
+                  child: pw.Text(
+                    'AMT',
+                    textAlign: pw.TextAlign.right,
+                    style: boldStyle,
+                  ),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 2),
+            _dashedRule(),
+            pw.SizedBox(height: 2),
+            for (final item in activeItems) ...[
+              pw.Row(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Expanded(
+                    flex: is58mm ? 5 : 6,
+                    child: pw.Text(
+                      sanitizePdfText(item.name),
+                      style: bodyStyle,
+                    ),
+                  ),
+                  pw.SizedBox(
+                    width: is58mm ? 16 : 20,
+                    child: pw.Text(
+                      '${item.qty}',
+                      textAlign: pw.TextAlign.right,
+                      style: bodyStyle,
+                    ),
+                  ),
+                  pw.SizedBox(
+                    width: is58mm ? 36 : 44,
+                    child: pw.Text(
+                      PgFormatters.inr(item.lineSubtotal, symbol: ''),
+                      textAlign: pw.TextAlign.right,
+                      style: bodyStyle,
+                    ),
+                  ),
+                ],
+              ),
+              if (item.variantName != null && item.variantName!.isNotEmpty)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(left: 4),
+                  child: pw.Text(
+                    'Variant: ${sanitizePdfText(item.variantName!)}',
+                    style: smallStyle,
+                  ),
+                ),
+              for (final addOn in item.addOns)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(left: 4),
+                  child: pw.Text(
+                    '+ ${sanitizePdfText(addOn.name)} (${pdfMoney(addOn.price)})',
+                    style: smallStyle,
+                  ),
+                ),
+              pw.Padding(
+                padding: const pw.EdgeInsets.only(left: 4),
+                child: pw.Text(
+                  '@ ${pdfMoney(item.effectiveUnitPrice)}'
+                  '${bill.gstEnabled ? ' (GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%)' : ''}',
+                  style: smallStyle,
+                ),
+              ),
+              if (item.notes.trim().isNotEmpty)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(left: 4),
+                  child: pw.Text(
+                    'Note: ${sanitizePdfText(item.notes)}',
+                    style: smallStyle,
+                  ),
+                ),
+              pw.SizedBox(height: 2.5),
+            ],
+            _dashedRule(),
+            pw.SizedBox(height: 2),
+            _amountRow('Subtotal', pdfMoney(bill.subtotal), bodyStyle),
+            if (bill.discountAmount > 0) ...[
+              _amountRow(
+                bill.discountType == DiscountType.percent
+                    ? 'Discount (${bill.discountValue.toStringAsFixed(bill.discountValue % 1 == 0 ? 0 : 1)}%)'
+                    : 'Discount',
+                '-${pdfMoney(bill.discountAmount)}',
+                bodyStyle,
+              ),
+            ],
+            if (bill.gstEnabled) ...[
+              if (bill.discountAmount > 0)
+                _amountRow(
+                  'Taxable Value',
+                  pdfMoney(PgFormatters.roundMoney(bill.subtotal - bill.discountAmount)),
+                  smallStyle,
+                ),
+              _amountRow('CGST', pdfMoney(bill.cgstAmount), bodyStyle),
+              _amountRow('SGST', pdfMoney(bill.sgstAmount), bodyStyle),
+            ] else
+              pw.Text(
+                'Tax-Exempt / Non-GST Bill',
+                style: smallStyle,
+              ),
+            pw.SizedBox(height: 2),
+            _solidRule(),
+            pw.SizedBox(height: 2.5),
+            pw.Row(
+              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+              children: [
+                pw.Text(
+                  'GRAND TOTAL',
+                  style: pw.TextStyle(font: monoBold, fontSize: bodySize + 1.2),
+                ),
+                pw.Text(
+                  pdfMoney(bill.grandTotal),
+                  style: pw.TextStyle(font: monoBold, fontSize: bodySize + 1.2),
+                ),
+              ],
+            ),
+            pw.SizedBox(height: 2.5),
+            _solidRule(),
+            pw.SizedBox(height: 2.5),
+            if (!isInterim) ...[
+              _metaRow(
+                'Payment',
+                sanitizePdfText(bill.paymentMode.label.toUpperCase()),
+                smallStyle,
+                boldStyle,
+              ),
+              if (bill.paymentMode == PaymentMode.cash) ...[
+                _amountRow('Cash Tendered', pdfMoney(bill.cashReceived), smallStyle),
+                _amountRow('Change Due', pdfMoney(bill.changeDue), boldStyle),
+              ] else if (bill.paymentMode == PaymentMode.split) ...[
+                for (final entry in bill.paymentBreakdown.entries)
+                  if (entry.value > 0)
+                    _amountRow(
+                      sanitizePdfText(entry.key.toUpperCase()),
+                      pdfMoney(entry.value),
+                      smallStyle,
+                    ),
+              ],
+            ] else
+              pw.Text(
+                'Interim check - payment pending.',
+                textAlign: pw.TextAlign.center,
+                style: smallStyle,
+              ),
+            if (bill.notes.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 3),
+              pw.Text(
+                'Notes: ${sanitizePdfText(bill.notes)}',
+                style: smallStyle,
+              ),
+            ],
+            pw.SizedBox(height: 5),
+            _dashedRule(),
+            pw.SizedBox(height: 3),
+            if (config.billFooterNote.trim().isNotEmpty)
+              pw.Text(
+                sanitizePdfText(config.billFooterNote),
+                textAlign: pw.TextAlign.center,
+                style: bodyStyle,
+              ),
+            pw.SizedBox(height: 2),
+            pw.Text(
+              'Powered by PlateGrid Local',
+              textAlign: pw.TextAlign.center,
+              style: smallStyle,
+            ),
+          ],
+        ),
+        if (bill.isVoided)
+          pw.Positioned.fill(
+            child: pw.Center(
+              child: pw.Transform.rotate(
+                angle: -0.5,
+                child: pw.Text(
+                  'VOIDED',
+                  style: pw.TextStyle(
+                    font: monoBold,
+                    fontSize: is58mm ? 22 : 30,
+                    color: PdfColor.fromInt(0x40DC2626),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  static List<pw.Widget> _buildA4Invoice(
+    BillModel bill,
+    RestaurantConfig config, {
+    required bool isInterim,
+  }) {
+    final activeItems = bill.items.where((i) => !i.isVoided).toList();
+    final mono = pw.Font.courier();
+    final monoBold = pw.Font.courierBold();
+    final bold = pw.Font.helveticaBold();
+
+    final accent = PdfColor.fromInt(0xFFC2511E);
+    final slate = PdfColor.fromInt(0xFF14171F);
+    final muted = PdfColor.fromInt(0xFF64748B);
+    final border = PdfColor.fromInt(0xFFE5E7EB);
+    final softBg = PdfColor.fromInt(0xFFF7F5F0);
+
+    final docHeading = isInterim
+        ? 'INTERIM BILL'
+        : (bill.gstEnabled ? 'TAX INVOICE' : 'BILL OF SUPPLY');
+
+    return [
+      if (bill.isVoided)
+        pw.Container(
+          width: double.infinity,
+          margin: const pw.EdgeInsets.only(bottom: 12),
+          padding: const pw.EdgeInsets.all(10),
+          decoration: pw.BoxDecoration(
+            color: PdfColor.fromInt(0xFFFEE2E2),
+            border: pw.Border.all(color: PdfColor.fromInt(0xFFDC2626), width: 1.5),
+            borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+          ),
+          child: pw.Text(
+            'VOIDED INVOICE${bill.voidReason.trim().isNotEmpty ? ' - ${sanitizePdfText(bill.voidReason)}' : ''}',
+            textAlign: pw.TextAlign.center,
+            style: pw.TextStyle(
+              font: bold,
+              fontSize: 12,
+              color: PdfColor.fromInt(0xFFDC2626),
+            ),
+          ),
+        ),
+      pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  sanitizePdfText(config.name),
+                  style: pw.TextStyle(font: bold, fontSize: 20, color: slate),
+                ),
+                if (config.address.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 3),
+                  pw.Text(
+                    sanitizePdfText(config.address),
+                    style: pw.TextStyle(fontSize: 10, color: muted),
+                  ),
+                ],
+                if (config.phone.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    'Phone: ${sanitizePdfText(config.phone)}',
+                    style: pw.TextStyle(fontSize: 10, color: muted),
+                  ),
+                ],
+                if (bill.gstEnabled && config.gstin.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    'GSTIN: ${sanitizePdfText(config.gstin.toUpperCase())}',
+                    style: pw.TextStyle(font: monoBold, fontSize: 10, color: slate),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          pw.Container(
+            padding: const pw.EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: pw.BoxDecoration(
+              color: slate,
+              borderRadius: const pw.BorderRadius.all(pw.Radius.circular(8)),
+            ),
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text(
+                  docHeading,
+                  style: pw.TextStyle(font: bold, fontSize: 12, color: PdfColors.white),
+                ),
+                pw.SizedBox(height: 4),
+                pw.Text(
+                  sanitizePdfText(bill.billNumber),
+                  style: pw.TextStyle(font: monoBold, fontSize: 11, color: accent),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      pw.SizedBox(height: 16),
+      pw.Container(
+        padding: const pw.EdgeInsets.all(12),
+        decoration: pw.BoxDecoration(
+          color: softBg,
+          borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+          border: pw.Border.all(color: border),
+        ),
+        child: pw.Row(
+          crossAxisAlignment: pw.CrossAxisAlignment.start,
+          children: [
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'BILL DETAILS',
+                    style: pw.TextStyle(font: bold, fontSize: 8.5, color: muted),
+                  ),
+                  pw.SizedBox(height: 4),
+                  pw.Text(
+                    'Date: ${sanitizePdfText(PgFormatters.dateTime(bill.createdAt))}',
+                    style: const pw.TextStyle(fontSize: 9.5),
+                  ),
+                  pw.Text(
+                    sanitizePdfText(
+                      'Order Type: ${bill.orderType.label}'
+                      '${bill.tableCode != null && bill.tableCode!.isNotEmpty ? ' (Table ${bill.tableCode})' : ''}',
+                    ),
+                    style: const pw.TextStyle(fontSize: 9.5),
+                  ),
+                  pw.Text(
+                    'Cashier: ${sanitizePdfText(bill.createdByName)}',
+                    style: const pw.TextStyle(fontSize: 9.5),
+                  ),
+                ],
+              ),
+            ),
+            pw.Expanded(
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    'CUSTOMER',
+                    style: pw.TextStyle(font: bold, fontSize: 8.5, color: muted),
+                  ),
+                  pw.SizedBox(height: 4),
+                  pw.Text(
+                    bill.customerName.trim().isNotEmpty
+                        ? sanitizePdfText(bill.customerName)
+                        : 'Walk-in Guest',
+                    style: pw.TextStyle(font: bold, fontSize: 10),
+                  ),
+                  if (bill.customerPhone.trim().isNotEmpty)
+                    pw.Text(
+                      'Phone: ${sanitizePdfText(bill.customerPhone)}',
+                      style: const pw.TextStyle(fontSize: 9.5),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      pw.SizedBox(height: 16),
+      pw.Table(
+        border: pw.TableBorder(
+          horizontalInside: pw.BorderSide(color: border, width: 0.7),
+          bottom: pw.BorderSide(color: slate, width: 1),
+          top: pw.BorderSide(color: slate, width: 1),
+        ),
+        columnWidths: {
+          0: const pw.FixedColumnWidth(24),
+          1: const pw.FlexColumnWidth(4),
+          2: const pw.FixedColumnWidth(40),
+          3: const pw.FixedColumnWidth(72),
+          if (bill.gstEnabled) 4: const pw.FixedColumnWidth(48),
+          bill.gstEnabled ? 5 : 4: const pw.FixedColumnWidth(82),
+        },
+        children: [
+          pw.TableRow(
+            decoration: pw.BoxDecoration(color: softBg),
+            children: [
+              _th('#', align: pw.TextAlign.left),
+              _th('Item Description', align: pw.TextAlign.left),
+              _th('Qty', align: pw.TextAlign.right),
+              _th('Rate', align: pw.TextAlign.right),
+              if (bill.gstEnabled) _th('GST', align: pw.TextAlign.right),
+              _th('Amount', align: pw.TextAlign.right),
+            ],
+          ),
+          for (var i = 0; i < activeItems.length; i++)
+            pw.TableRow(
+              children: [
+                _td('${i + 1}', font: mono),
+                pw.Padding(
+                  padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        sanitizePdfText(activeItems[i].name),
+                        style: pw.TextStyle(font: bold, fontSize: 9.5, color: slate),
+                      ),
+                      if (activeItems[i].variantName != null &&
+                          activeItems[i].variantName!.isNotEmpty)
+                        pw.Text(
+                          'Variant: ${sanitizePdfText(activeItems[i].variantName!)}',
+                          style: pw.TextStyle(fontSize: 8.2, color: muted),
+                        ),
+                      if (activeItems[i].addOns.isNotEmpty)
+                        pw.Text(
+                          'Add-ons: ${activeItems[i].addOns.map((a) => '${sanitizePdfText(a.name)} (+${pdfMoney(a.price)})').join(', ')}',
+                          style: pw.TextStyle(fontSize: 8.2, color: muted),
+                        ),
+                      if (activeItems[i].notes.trim().isNotEmpty)
+                        pw.Text(
+                          'Note: ${sanitizePdfText(activeItems[i].notes)}',
+                          style: pw.TextStyle(fontSize: 8.2, color: muted),
+                        ),
+                    ],
+                  ),
+                ),
+                _td('${activeItems[i].qty}', align: pw.TextAlign.right, font: mono),
+                _td(
+                  pdfMoney(activeItems[i].effectiveUnitPrice),
+                  align: pw.TextAlign.right,
+                  font: mono,
+                ),
+                if (bill.gstEnabled)
+                  _td(
+                    '${activeItems[i].gstPercent.toStringAsFixed(activeItems[i].gstPercent % 1 == 0 ? 0 : 1)}%',
+                    align: pw.TextAlign.right,
+                    font: mono,
+                  ),
+                _td(
+                  pdfMoney(activeItems[i].lineSubtotal),
+                  align: pw.TextAlign.right,
+                  font: monoBold,
+                ),
+              ],
+            ),
+        ],
+      ),
+      pw.SizedBox(height: 16),
+      pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Expanded(
+            flex: 5,
+            child: pw.Container(
+              padding: const pw.EdgeInsets.all(10),
+              decoration: pw.BoxDecoration(
+                border: pw.Border.all(color: border),
+                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+              ),
+              child: pw.Column(
+                crossAxisAlignment: pw.CrossAxisAlignment.start,
+                children: [
+                  pw.Text(
+                    isInterim ? 'SETTLEMENT STATUS' : 'PAYMENT SUMMARY',
+                    style: pw.TextStyle(font: bold, fontSize: 8.5, color: muted),
+                  ),
+                  pw.SizedBox(height: 5),
+                  if (isInterim)
+                    pw.Text(
+                      'Interim bill issued for guest review. Session remains open.',
+                      style: const pw.TextStyle(fontSize: 9),
+                    )
+                  else ...[
+                    pw.Text(
+                      'Mode: ${sanitizePdfText(bill.paymentMode.label.toUpperCase())}',
+                      style: pw.TextStyle(font: bold, fontSize: 10),
+                    ),
+                    pw.SizedBox(height: 3),
+                    if (bill.paymentMode == PaymentMode.cash) ...[
+                      pw.Text(
+                        'Cash Tendered: ${pdfMoney(bill.cashReceived)}',
+                        style: pw.TextStyle(font: mono, fontSize: 9),
+                      ),
+                      pw.Text(
+                        'Change Due: ${pdfMoney(bill.changeDue)}',
+                        style: pw.TextStyle(font: monoBold, fontSize: 9),
+                      ),
+                    ] else if (bill.paymentMode == PaymentMode.split) ...[
+                      for (final entry in bill.paymentBreakdown.entries)
+                        if (entry.value > 0)
+                          pw.Text(
+                            '${sanitizePdfText(entry.key.toUpperCase())}: ${pdfMoney(entry.value)}',
+                            style: pw.TextStyle(font: mono, fontSize: 9),
+                          ),
+                    ] else
+                      pw.Text(
+                        'Paid: ${pdfMoney(bill.grandTotal)}',
+                        style: pw.TextStyle(font: mono, fontSize: 9),
+                      ),
+                  ],
+                  if (bill.notes.trim().isNotEmpty) ...[
+                    pw.SizedBox(height: 6),
+                    pw.Text(
+                      'Notes: ${sanitizePdfText(bill.notes)}',
+                      style: pw.TextStyle(fontSize: 8.5, color: muted),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          pw.SizedBox(width: 24),
+          pw.Expanded(
+            flex: 4,
+            child: pw.Column(
+              children: [
+                _a4SummaryRow('Subtotal', pdfMoney(bill.subtotal), mono),
+                if (bill.discountAmount > 0)
+                  _a4SummaryRow(
+                    bill.discountType == DiscountType.percent
+                        ? 'Discount (${bill.discountValue.toStringAsFixed(bill.discountValue % 1 == 0 ? 0 : 1)}%)'
+                        : 'Discount',
+                    '-${pdfMoney(bill.discountAmount)}',
+                    mono,
+                  ),
+                if (bill.gstEnabled) ...[
+                  if (bill.discountAmount > 0)
+                    _a4SummaryRow(
+                      'Taxable Amount',
+                      pdfMoney(
+                        PgFormatters.roundMoney(
+                          bill.subtotal - bill.discountAmount,
+                        ),
+                      ),
+                      mono,
+                    ),
+                  _a4SummaryRow('CGST', pdfMoney(bill.cgstAmount), mono),
+                  _a4SummaryRow('SGST', pdfMoney(bill.sgstAmount), mono),
+                ] else
+                  pw.Padding(
+                    padding: const pw.EdgeInsets.symmetric(vertical: 3),
+                    child: pw.Align(
+                      alignment: pw.Alignment.centerRight,
+                      child: pw.Text(
+                        'Non-GST / Tax-Exempt Invoice',
+                        style: pw.TextStyle(fontSize: 8.5, color: muted),
+                      ),
+                    ),
+                  ),
+                pw.SizedBox(height: 6),
+                pw.Container(
+                  padding: const pw.EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: pw.BoxDecoration(
+                    color: slate,
+                    borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
+                  ),
+                  child: pw.Row(
+                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                    children: [
+                      pw.Text(
+                        'GRAND TOTAL',
+                        style: pw.TextStyle(
+                          font: bold,
+                          fontSize: 10.5,
+                          color: PdfColors.white,
+                        ),
+                      ),
+                      pw.Text(
+                        pdfMoney(bill.grandTotal),
+                        style: pw.TextStyle(
+                          font: monoBold,
+                          fontSize: 12,
+                          color: PdfColors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+      pw.SizedBox(height: 28),
+      pw.Divider(color: border),
+      pw.SizedBox(height: 6),
+      pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(
+            sanitizePdfText(
+              config.billFooterNote.trim().isNotEmpty
+                  ? config.billFooterNote
+                  : 'Thank you for dining with us!',
+            ),
+            style: pw.TextStyle(font: bold, fontSize: 9.5, color: slate),
+          ),
+          pw.Text(
+            'Generated locally by PlateGrid Local',
+            style: pw.TextStyle(fontSize: 8.5, color: muted),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  static pw.Widget _th(String label, {pw.TextAlign align = pw.TextAlign.left}) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+      child: pw.Text(
+        label,
+        textAlign: align,
+        style: pw.TextStyle(font: pw.Font.helveticaBold(), fontSize: 9),
+      ),
+    );
+  }
+
+  static pw.Widget _td(
+    String label, {
+    pw.TextAlign align = pw.TextAlign.left,
+    pw.Font? font,
+  }) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+      child: pw.Text(
+        label,
+        textAlign: align,
+        style: pw.TextStyle(font: font, fontSize: 9),
+      ),
+    );
+  }
+
+  static pw.Widget _a4SummaryRow(String label, String value, pw.Font mono) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 3),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Text(label, style: const pw.TextStyle(fontSize: 9.5)),
+          pw.Text(value, style: pw.TextStyle(font: mono, fontSize: 9.5)),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _metaRow(
+    String label,
+    String value,
+    pw.TextStyle labelStyle,
+    pw.TextStyle valueStyle,
+  ) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 0.6),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: pw.CrossAxisAlignment.start,
+        children: [
+          pw.Text('$label:', style: labelStyle),
+          pw.SizedBox(width: 4),
+          pw.Expanded(
+            child: pw.Text(
+              value,
+              textAlign: pw.TextAlign.right,
+              style: valueStyle,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _amountRow(
+    String label,
+    String value,
+    pw.TextStyle style,
+  ) {
+    return pw.Padding(
+      padding: const pw.EdgeInsets.symmetric(vertical: 0.8),
+      child: pw.Row(
+        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+        children: [
+          pw.Expanded(child: pw.Text(label, style: style)),
+          pw.Text(value, style: style),
+        ],
+      ),
+    );
+  }
+
+  static pw.Widget _dashedRule() {
+    return pw.Container(
+      decoration: const pw.BoxDecoration(
+        border: pw.Border(
+          bottom: pw.BorderSide(
+            style: pw.BorderStyle.dashed,
+            width: 0.7,
+            color: PdfColors.black,
+          ),
+        ),
+      ),
+    );
+  }
+
+  static pw.Widget _solidRule() {
+    return pw.Container(
+      decoration: const pw.BoxDecoration(
+        border: pw.Border(
+          bottom: pw.BorderSide(width: 0.9, color: PdfColors.black),
+        ),
+      ),
+    );
+  }
+}
+
+/// Opens a crisp offline Receipt Preview & Print modal with 58mm / 80mm / A4 selector.
+Future<void> showReceiptPreviewDialog(
+  BuildContext context, {
+  required BillModel bill,
+  required RestaurantConfig config,
+  bool isInterim = false,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => ReceiptPreviewDialog(
+      bill: bill,
+      config: config,
+      isInterim: isInterim,
+    ),
+  );
+}
+
+/// In-app receipt preview dialog with thermal/A4 paper toggle, Print & Share actions.
+class ReceiptPreviewDialog extends StatefulWidget {
+  const ReceiptPreviewDialog({
+    super.key,
+    required this.bill,
+    required this.config,
+    this.isInterim = false,
+  });
+
+  final BillModel bill;
+  final RestaurantConfig config;
+  final bool isInterim;
+
+  @override
+  State<ReceiptPreviewDialog> createState() => _ReceiptPreviewDialogState();
+}
+
+class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
+  late PrinterPaperSize _paperSize;
+  bool _isBusy = false;
+  String? _statusMessage;
+  bool _statusIsError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _paperSize = widget.config.printerPaperSize;
+  }
+
+  Future<void> _handlePrint() async {
+    setState(() {
+      _isBusy = true;
+      _statusMessage = null;
+    });
+    try {
+      await BillPrinterService.printBill(
+        widget.bill,
+        widget.config,
+        paperSize: _paperSize,
+        isInterim: widget.isInterim,
+      );
+      if (mounted) {
+        setState(() {
+          _statusMessage = 'Sent ${widget.bill.billNumber} (${_paperSize.label}) to printer.';
+          _statusIsError = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _statusMessage =
+              'Printing is unavailable on this device. Try Share PDF instead.';
+          _statusIsError = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _handleShare() async {
+    setState(() {
+      _isBusy = true;
+      _statusMessage = null;
+    });
+    try {
+      await BillPrinterService.shareBillPdf(
+        widget.bill,
+        widget.config,
+        paperSize: _paperSize,
+        isInterim: widget.isInterim,
+      );
+      if (mounted) {
+        setState(() {
+          _statusMessage = 'Generated ${_paperSize.label} PDF for sharing.';
+          _statusIsError = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _statusMessage = 'Unable to export PDF on this device.';
+          _statusIsError = true;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screenWidth = MediaQuery.sizeOf(context).width;
+    final isWide = screenWidth >= 640;
+
+    return Dialog(
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: isWide ? AppSpacing.xl : AppSpacing.sm,
+        vertical: AppSpacing.lg,
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 820),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.burntSaffronSoft,
+                      borderRadius: AppRadius.controlBorder,
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      LucideIcons.printer,
+                      size: 18,
+                      color: AppColors.burntSaffron,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.isInterim
+                              ? 'Interim Bill Preview'
+                              : 'Receipt Preview',
+                          style: AppTextStyles.h2.copyWith(
+                            color: AppColors.textLightPrimary,
+                          ),
+                        ),
+                        Text(
+                          widget.bill.billNumber,
+                          style: AppTextStyles.monoSmall.copyWith(
+                            color: AppColors.textLightSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    constraints: const BoxConstraints(
+                      minWidth: AppSpacing.minTouchTarget,
+                      minHeight: AppSpacing.minTouchTarget,
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(LucideIcons.x, size: 20),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  for (final size in PrinterPaperSize.values)
+                    InkWell(
+                      borderRadius: AppRadius.pillBorder,
+                      onTap: () => setState(() => _paperSize = size),
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minHeight: AppSpacing.minTouchTarget,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.md + 2,
+                          vertical: AppSpacing.sm,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _paperSize == size
+                              ? AppColors.burntSaffronSoft
+                              : AppColors.pureSurface,
+                          borderRadius: AppRadius.pillBorder,
+                          border: Border.all(
+                            color: _paperSize == size
+                                ? AppColors.burntSaffron
+                                : AppColors.borderLight,
+                            width: _paperSize == size ? 1.5 : 1,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              size == PrinterPaperSize.mm58
+                                  ? '58mm Roll'
+                                  : size == PrinterPaperSize.mm80
+                                  ? '80mm Roll'
+                                  : 'A4 Tax Invoice',
+                              style: AppTextStyles.caption.copyWith(
+                                color: _paperSize == size
+                                    ? AppColors.burntSaffronPressed
+                                    : AppColors.textLightSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            if (_statusMessage != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.lg,
+                  0,
+                  AppSpacing.lg,
+                  AppSpacing.sm,
+                ),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _statusIsError
+                        ? AppColors.crimsonSoft
+                        : AppColors.deepTealSoft,
+                    borderRadius: AppRadius.controlBorder,
+                  ),
+                  child: Text(
+                    _statusMessage!,
+                    style: AppTextStyles.caption.copyWith(
+                      color: _statusIsError
+                          ? AppColors.crimson
+                          : AppColors.deepTeal,
+                    ),
+                  ),
+                ),
+              ),
+            Flexible(
+              child: Container(
+                width: double.infinity,
+                color: AppColors.warmIvory,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  child: Center(
+                    child: _ReceiptPaperPreview(
+                      bill: widget.bill,
+                      config: widget.config,
+                      paperSize: _paperSize,
+                      isInterim: widget.isInterim,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.end,
+                children: [
+                  PgButton(
+                    label: 'Close',
+                    variant: PgButtonVariant.outline,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  PgButton(
+                    label: 'Share PDF',
+                    icon: LucideIcons.share2,
+                    variant: PgButtonVariant.secondary,
+                    isLoading: _isBusy,
+                    onPressed: _handleShare,
+                  ),
+                  PgButton(
+                    label: 'Print ${_paperSize.wireValue.toUpperCase()}',
+                    icon: LucideIcons.printer,
+                    isLoading: _isBusy,
+                    onPressed: _handlePrint,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReceiptPaperPreview extends StatelessWidget {
+  const _ReceiptPaperPreview({
+    required this.bill,
+    required this.config,
+    required this.paperSize,
+    required this.isInterim,
+  });
+
+  final BillModel bill;
+  final RestaurantConfig config;
+  final PrinterPaperSize paperSize;
+  final bool isInterim;
+
+  @override
+  Widget build(BuildContext context) {
+    final maxWidth = switch (paperSize) {
+      PrinterPaperSize.mm58 => 260.0,
+      PrinterPaperSize.mm80 => 340.0,
+      PrinterPaperSize.a4 => 560.0,
+    };
+
+    final activeItems = bill.items.where((i) => !i.isVoided).toList();
+    final docTitle = isInterim
+        ? 'INTERIM BILL (UNSETTLED)'
+        : (bill.gstEnabled ? 'TAX INVOICE' : 'BILL OF SUPPLY');
+
+    return Container(
+      width: double.infinity,
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      padding: EdgeInsets.all(
+        paperSize == PrinterPaperSize.a4 ? AppSpacing.xl : AppSpacing.lg,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.pureSurface,
+        borderRadius: AppRadius.cardBorder,
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (bill.isVoided) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.xs + 2,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.crimsonSoft,
+                borderRadius: AppRadius.controlBorder,
+                border: Border.all(color: AppColors.crimson),
+              ),
+              child: Text(
+                'VOIDED BILL${bill.voidReason.isNotEmpty ? ' • ${bill.voidReason}' : ''}',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.label.copyWith(color: AppColors.crimson),
+              ),
+            ),
+          ],
+          Text(
+            config.name.toUpperCase(),
+            textAlign: paperSize == PrinterPaperSize.a4
+                ? TextAlign.left
+                : TextAlign.center,
+            style: (paperSize == PrinterPaperSize.a4
+                    ? AppTextStyles.h2
+                    : AppTextStyles.h3)
+                .copyWith(color: AppColors.textLightPrimary),
+          ),
+          if (config.address.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              config.address,
+              textAlign: paperSize == PrinterPaperSize.a4
+                  ? TextAlign.left
+                  : TextAlign.center,
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textLightSecondary,
+              ),
+            ),
+          ],
+          if (config.phone.trim().isNotEmpty)
+            Text(
+              'Ph: ${config.phone}',
+              textAlign: paperSize == PrinterPaperSize.a4
+                  ? TextAlign.left
+                  : TextAlign.center,
+              style: AppTextStyles.monoSmall.copyWith(
+                color: AppColors.textLightMuted,
+              ),
+            ),
+          if (bill.gstEnabled && config.gstin.trim().isNotEmpty)
+            Text(
+              'GSTIN: ${config.gstin.toUpperCase()}',
+              textAlign: paperSize == PrinterPaperSize.a4
+                  ? TextAlign.left
+                  : TextAlign.center,
+              style: AppTextStyles.monoSmall.copyWith(
+                color: AppColors.textLightPrimary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          const SizedBox(height: AppSpacing.md),
+          const Divider(),
+          const SizedBox(height: AppSpacing.sm),
+          Center(
+            child: PgBadge(
+              label: docTitle,
+              tone: isInterim
+                  ? PgBadgeTone.warning
+                  : (bill.gstEnabled ? PgBadgeTone.brand : PgBadgeTone.neutral),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          _previewMeta('Bill #', bill.billNumber, mono: true),
+          _previewMeta('Date', PgFormatters.dateTime(bill.createdAt), mono: true),
+          _previewMeta(
+            'Type',
+            bill.tableCode != null && bill.tableCode!.isNotEmpty
+                ? '${bill.orderType.label} (${bill.tableCode})'
+                : bill.orderType.label,
+          ),
+          _previewMeta('Cashier', bill.createdByName),
+          if (bill.customerName.trim().isNotEmpty)
+            _previewMeta('Customer', bill.customerName),
+          if (bill.customerPhone.trim().isNotEmpty)
+            _previewMeta('Phone', bill.customerPhone, mono: true),
+          const SizedBox(height: AppSpacing.sm),
+          const Divider(),
+          const SizedBox(height: AppSpacing.sm),
+          for (final item in activeItems) ...[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${item.qty}× ${item.name}',
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: AppColors.textLightPrimary,
+                        ),
+                      ),
+                      if (item.variantName != null &&
+                          item.variantName!.isNotEmpty)
+                        Text(
+                          item.variantName!,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textLightMuted,
+                          ),
+                        ),
+                      if (item.addOns.isNotEmpty)
+                        Text(
+                          item.addOns
+                              .map((a) => '+${a.name} (${PgFormatters.inr(a.price, trimZeroDecimals: true)})')
+                              .join(', '),
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textLightMuted,
+                          ),
+                        ),
+                      if (bill.gstEnabled)
+                        Text(
+                          '@ ${PgFormatters.inr(item.effectiveUnitPrice)} • GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%',
+                          style: AppTextStyles.monoSmall.copyWith(
+                            color: AppColors.textLightMuted,
+                            fontSize: 11,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  PgFormatters.inr(item.lineSubtotal),
+                  style: AppTextStyles.mono.copyWith(
+                    color: AppColors.textLightPrimary,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+          ],
+          const Divider(),
+          const SizedBox(height: AppSpacing.sm),
+          _previewMoneyRow('Subtotal', bill.subtotal),
+          if (bill.discountAmount > 0)
+            _previewMoneyRow(
+              bill.discountType == DiscountType.percent
+                  ? 'Discount (${bill.discountValue.toStringAsFixed(bill.discountValue % 1 == 0 ? 0 : 1)}%)'
+                  : 'Discount',
+              -bill.discountAmount,
+              color: AppColors.deepTeal,
+            ),
+          if (bill.gstEnabled) ...[
+            _previewMoneyRow('CGST', bill.cgstAmount),
+            _previewMoneyRow('SGST', bill.sgstAmount),
+          ] else
+            Align(
+              alignment: Alignment.centerRight,
+              child: Text(
+                'Without GST (Tax-Exempt)',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.textLightMuted,
+                ),
+              ),
+            ),
+          const SizedBox(height: AppSpacing.sm),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm + 2,
+            ),
+            decoration: BoxDecoration(
+              color: AppColors.obsidianSlate,
+              borderRadius: AppRadius.controlBorder,
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(
+                    'GRAND TOTAL',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textDarkSecondary,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    PgFormatters.inr(bill.grandTotal),
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.monoMedium.copyWith(
+                      color: AppColors.textDarkPrimary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (!isInterim) ...[
+            _previewMeta('Payment', bill.paymentMode.label),
+            if (bill.paymentMode == PaymentMode.cash) ...[
+              _previewMoneyRow('Cash Tendered', bill.cashReceived),
+              _previewMoneyRow(
+                'Change Due',
+                bill.changeDue,
+                color: AppColors.deepTeal,
+              ),
+            ] else if (bill.paymentMode == PaymentMode.split) ...[
+              for (final entry in bill.paymentBreakdown.entries)
+                if (entry.value > 0)
+                  _previewMoneyRow(entry.key.toUpperCase(), entry.value),
+            ],
+          ],
+          if (bill.notes.trim().isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              'Notes: ${bill.notes.trim()}',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textLightSecondary,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          const Divider(),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            config.billFooterNote.trim().isNotEmpty
+                ? config.billFooterNote
+                : 'Thank you for dining with us!',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.textLightSecondary,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Powered by PlateGrid Local',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.monoSmall.copyWith(
+              color: AppColors.textLightMuted,
+              fontSize: 10,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewMeta(String label, String value, {bool mono = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            label,
+            style: AppTextStyles.caption.copyWith(
+              color: AppColors.textLightMuted,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: (mono ? AppTextStyles.monoSmall : AppTextStyles.caption)
+                  .copyWith(color: AppColors.textLightPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _previewMoneyRow(String label, double amount, {Color? color}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                color: color ?? AppColors.textLightSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Text(
+            PgFormatters.inr(amount),
+            style: AppTextStyles.monoSmall.copyWith(
+              color: color ?? AppColors.textLightPrimary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

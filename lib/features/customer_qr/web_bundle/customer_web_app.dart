@@ -1,0 +1,1929 @@
+import 'dart:convert';
+
+import '../../../core/models/models.dart';
+import '../../../core/providers/app_providers.dart';
+import 'pure_js_qr.dart';
+
+/// Zero-internet, mobile-first Customer QR Ordering Web App bundle.
+///
+/// Registers `GET /order/<tableId>` and `GET /order/assets/qr.js` onto
+/// [CustomerWebAppRegistry] so [LanHostServer] serves the full customer ordering
+/// journey directly over local Wi-Fi with zero CDN dependencies.
+abstract final class CustomerWebAppBundle {
+  static const String qrAssetPath = 'qr.js';
+
+  /// One-line registration hook invoked during app startup (Phase 4).
+  static void register(CustomerWebAppRegistry registry) {
+    registry.registerOrderPageBuilder(
+      ({
+        required TableModel table,
+        required RestaurantConfig config,
+        required List<MenuCategory> categories,
+        required List<MenuItem> items,
+        TableSession? activeSession,
+        String? wsUrl,
+      }) {
+        return buildHtmlPage(
+          table.id,
+          config: config,
+          table: table,
+          categories: categories,
+          items: items,
+          activeSession: activeSession,
+          wsUrl: wsUrl,
+        );
+      },
+    );
+    registry.registerAssetHandler(
+      (String subPath, Uri requestUri) => handleAsset(subPath, requestUri),
+    );
+  }
+
+  /// Serves bundled offline static assets under `/order/assets/<assetPath>`.
+  static CustomerWebResponse? handleAsset(
+    String assetPath, [
+    Uri? requestUri,
+  ]) {
+    final normalized = assetPath.trim().replaceFirst(RegExp(r'^/+'), '');
+    if (normalized == qrAssetPath) {
+      return const CustomerWebResponse(
+        body: pureJsQrScript,
+        contentType: 'application/javascript; charset=utf-8',
+        headers: {'Cache-Control': 'public, max-age=3600'},
+      );
+    }
+    return null;
+  }
+
+  /// Renders the complete offline HTML/CSS/JS Customer QR Ordering Web App.
+  ///
+  /// When [inlineQrScript] is `false` (default), loads the pure-JS QR engine
+  /// from same-origin `/order/assets/qr.js`. Set `inlineQrScript: true` when
+  /// rendering standalone HTML without an asset handler.
+  static String buildHtmlPage(
+    String tableId, {
+    required RestaurantConfig config,
+    TableModel? table,
+    List<MenuCategory> categories = const [],
+    List<MenuItem> items = const [],
+    TableSession? activeSession,
+    String? wsUrl,
+    String? tableSig,
+    bool inlineQrScript = false,
+  }) {
+    final resolvedTable = table ??
+        TableModel(
+          id: tableId,
+          code: tableId.toUpperCase(),
+          name: 'Table ${tableId.toUpperCase()}',
+          zone: 'Main Hall',
+          updatedAt: DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+        );
+
+    final bootstrap = <String, dynamic>{
+      'restaurant': {
+        'name': config.name,
+        'address': config.address,
+        'phone': config.phone,
+        'gstin': config.gstin,
+        'currencySymbol': config.currencySymbol,
+        'gstEnabledByDefault': config.gstEnabledByDefault,
+        'defaultGstPercent': config.defaultGstPercent,
+        'enableCustomerSelfOrder': config.enableCustomerSelfOrder,
+        'wifiSsid': config.wifiSsid,
+        'billFooterNote': config.billFooterNote,
+      },
+      'table': {
+        'id': resolvedTable.id,
+        'code': resolvedTable.code,
+        'name': resolvedTable.name,
+        'zone': resolvedTable.zone,
+        'capacity': resolvedTable.capacity,
+        'status': resolvedTable.status.wireValue,
+        'qrHeadline': resolvedTable.qrHeadline,
+        'qrWifiNote': resolvedTable.qrWifiNote,
+      },
+      'categories': categories.map((c) => c.toJson()).toList(),
+      'items': items.map((i) => i.toJson()).toList(),
+      'activeSession': activeSession == null
+          ? null
+          : {
+              'sessionId': activeSession.sessionId,
+              'status': activeSession.status.wireValue,
+              'kotCount': activeSession.kotIds.length,
+              'createdAt': activeSession.createdAt.toIso8601String(),
+            },
+      'wsPath': '/ws',
+      if (tableSig != null && tableSig.trim().isNotEmpty)
+        'tableSig': tableSig.trim(),
+    };
+
+    final safeBootstrapJson = _escapeJsonForScript(bootstrap);
+    final safeTitle = _escapeHtml('${config.name} · Table ${resolvedTable.code}');
+    final safeCafeName = _escapeHtml(config.name);
+    final safeTableCode = _escapeHtml(resolvedTable.code);
+    final safeZone = _escapeHtml(resolvedTable.zone);
+    final qrScriptTag = inlineQrScript
+        ? '<script>${pureJsQrScript.replaceAll('</script', r'<\/script')}</script>'
+        : '<script src="/order/assets/$qrAssetPath"></script>';
+
+    return '''<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#14171F">
+<title>$safeTitle — PlateGrid Local</title>
+<style>
+  :root {
+    --obsidian: #14171F;
+    --obsidian-elev: #1C202B;
+    --obsidian-border: #2A3040;
+    --ivory: #F7F5F0;
+    --surface: #FFFFFF;
+    --subtle: #F1EFE9;
+    --border: #E5E7EB;
+    --saffron: #C2511E;
+    --saffron-press: #9F3F14;
+    --saffron-soft: #FCEEE7;
+    --teal: #0F766E;
+    --teal-soft: #E6F4F1;
+    --amber: #D97706;
+    --amber-soft: #FEF3C7;
+    --crimson: #DC2626;
+    --crimson-soft: #FEE2E2;
+    --text: #14171F;
+    --text-2: #475569;
+    --muted: #64748B;
+    --dark-text: #F8FAFC;
+    --dark-text-2: #94A3B8;
+    --r-card: 14px;
+    --r-ctrl: 10px;
+    --r-pill: 999px;
+    --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: var(--ivory); color: var(--text); font-family: var(--font-ui); font-size: 14px; line-height: 1.45; }
+  body { min-height: 100dvh; padding-bottom: 104px; }
+  button, input, textarea { font-family: inherit; }
+  button { cursor: pointer; }
+  .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+  .hidden { display: none !important; }
+
+  .shell { max-width: 780px; margin: 0 auto; min-height: 100dvh; display: flex; flex-direction: column; }
+
+  /* Header */
+  .topbar {
+    position: sticky; top: 0; z-index: 30;
+    background: var(--obsidian); color: var(--dark-text);
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--obsidian-border);
+  }
+  .topbar-inner { max-width: 780px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-mark {
+    width: 36px; height: 36px; border-radius: var(--r-ctrl);
+    background: var(--saffron); color: var(--surface);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .cafe-title { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.2px; }
+  .cafe-sub { margin: 1px 0 0; font-size: 12px; color: var(--dark-text-2); display: flex; align-items: center; gap: 6px; }
+  .table-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--obsidian-elev); border: 1px solid var(--obsidian-border);
+    color: var(--dark-text); border-radius: var(--r-pill);
+    padding: 6px 12px; font-size: 12px; font-weight: 700; flex-shrink: 0;
+  }
+  .status-dot { width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--teal); display: inline-block; }
+  .status-dot.amber { background: var(--amber); animation: pulse 1.6s infinite; }
+  .status-dot.crimson { background: var(--crimson); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  /* Offline / Error Banner */
+  .net-banner {
+    background: var(--crimson-soft); border-bottom: 1px solid var(--crimson);
+    color: var(--crimson); padding: 10px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600;
+  }
+  .net-banner .left { display: flex; align-items: center; gap: 8px; }
+  .net-retry {
+    min-height: 48px; min-width: 48px; padding: 10px 14px; border-radius: var(--r-ctrl);
+    background: var(--crimson); color: var(--surface); border: none; font-size: 13px; font-weight: 600;
+  }
+
+  /* Mode Strip (for verified add-on browse) */
+  .mode-strip {
+    background: var(--teal-soft); border-bottom: 1px solid var(--teal);
+    color: var(--teal); padding: 10px 16px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; font-weight: 600;
+  }
+  .mode-strip button {
+    min-height: 48px; padding: 10px 14px; border-radius: var(--r-pill);
+    border: 1px solid var(--teal); background: var(--surface); color: var(--teal); font-size: 12.5px; font-weight: 700;
+  }
+
+  /* Content */
+  .page { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-card); padding: 16px;
+  }
+  .card-dark {
+    background: var(--obsidian); border: 1px solid var(--obsidian-border);
+    color: var(--dark-text); border-radius: var(--r-card); padding: 18px;
+  }
+
+  /* Search & Filter Toolbar */
+  .search-wrap { position: relative; }
+  .search-wrap svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+  .search-input {
+    width: 100%; min-height: 48px; padding: 12px 48px 12px 42px;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-ctrl); font-size: 14px; color: var(--text); outline: none;
+  }
+  .search-input:focus { border-color: var(--saffron); box-shadow: 0 0 0 3px var(--saffron-soft); }
+  .search-clear {
+    position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+    width: 48px; height: 48px; border: none; background: transparent; color: var(--muted);
+    display: flex; align-items: center; justify-content: center; border-radius: var(--r-pill);
+  }
+
+  .chip-row { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .chip-row::-webkit-scrollbar { display: none; }
+  .pill {
+    min-height: 48px; padding: 10px 16px; border-radius: var(--r-pill);
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+    font-size: 13px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+    flex-shrink: 0; transition: background .15s, color .15s, border-color .15s;
+  }
+  .pill.active { background: var(--obsidian); color: var(--dark-text); border-color: var(--obsidian); }
+  .pill.cat.active { background: var(--saffron); color: var(--surface); border-color: var(--saffron); }
+  .pill.veg.active { background: var(--teal); color: var(--surface); border-color: var(--teal); }
+  .pill.nonveg.active { background: var(--crimson); color: var(--surface); border-color: var(--crimson); }
+  .pill.egg.active { background: var(--amber); color: var(--surface); border-color: var(--amber); }
+
+  /* FSSAI Dietary Mark */
+  .diet {
+    width: 15px; height: 15px; border-radius: 3px; border: 1.5px solid var(--teal);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .diet::after { content: ''; width: 7px; height: 7px; border-radius: 999px; background: var(--teal); }
+  .diet.nonVeg { border-color: var(--crimson); }
+  .diet.nonVeg::after { background: var(--crimson); }
+  .diet.egg { border-color: var(--amber); }
+  .diet.egg::after { background: var(--amber); }
+
+  /* Menu Grid */
+  .menu-section-title { margin: 8px 2px 4px; font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
+  .menu-grid { display: grid; grid-template-columns: 1fr; gap: 12px; }
+  @media (min-width: 640px) {
+    .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .dish-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-card); padding: 14px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+  }
+  .dish-card.soldout { opacity: 0.62; background: var(--subtle); }
+  .dish-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .dish-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px;
+    padding: 3px 9px; border-radius: var(--r-pill);
+    font-size: 11px; font-weight: 700; letter-spacing: 0.2px;
+    background: var(--subtle); color: var(--text-2); border: 1px solid var(--border);
+  }
+  .badge.brand { background: var(--saffron-soft); color: var(--saffron); border-color: var(--saffron-soft); }
+  .badge.teal { background: var(--teal-soft); color: var(--teal); border-color: var(--teal-soft); }
+  .badge.amber { background: var(--amber-soft); color: var(--saffron-press); border-color: var(--amber-soft); }
+  .badge.crimson { background: var(--crimson-soft); color: var(--crimson); border-color: var(--crimson-soft); }
+  .dish-name { margin: 0; font-size: 15px; font-weight: 700; color: var(--text); }
+  .dish-desc { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .dish-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .dish-price { font-size: 16px; font-weight: 700; color: var(--text); }
+  .dish-prep { font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 4px; margin-top: 2px; }
+
+  /* Buttons */
+  .btn {
+    min-height: 48px; padding: 10px 18px; border-radius: var(--r-ctrl);
+    border: 1px solid transparent; font-size: 14px; font-weight: 700;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    transition: background .12s, transform .08s;
+  }
+  .btn:active { transform: scale(0.985); }
+  .btn-primary { background: var(--saffron); color: var(--surface); }
+  .btn-primary:hover { background: var(--saffron-press); }
+  .btn-teal { background: var(--teal); color: var(--surface); }
+  .btn-outline { background: var(--surface); color: var(--text); border-color: var(--border); }
+  .btn-ghost { background: transparent; color: var(--text-2); }
+  .btn-danger-outline { background: var(--surface); color: var(--crimson); border-color: var(--crimson-soft); }
+  .btn-block { width: 100%; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-add {
+    min-height: 48px; min-width: 96px; padding: 8px 16px;
+    border-radius: var(--r-ctrl); border: 1.5px solid var(--saffron);
+    background: var(--saffron-soft); color: var(--saffron);
+    font-size: 13.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .stepper {
+    display: inline-flex; align-items: center; border-radius: var(--r-ctrl);
+    background: var(--obsidian); color: var(--dark-text); overflow: hidden; height: 48px;
+  }
+  .stepper button {
+    width: 48px; height: 48px; border: none; background: transparent; color: var(--dark-text);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .stepper span { min-width: 26px; text-align: center; font-weight: 700; font-size: 14px; }
+
+  /* Sticky Bottom Cart Bar */
+  .cart-bar {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(to top, var(--ivory) 70%, rgba(247,245,240,0));
+    pointer-events: none;
+  }
+  .cart-bar-btn {
+    pointer-events: auto; max-width: 748px; margin: 0 auto; width: 100%;
+    min-height: 58px; padding: 12px 18px;
+    background: var(--saffron); color: var(--surface);
+    border: none; border-radius: var(--r-card);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    box-shadow: 0 10px 24px rgba(20, 23, 31, 0.22);
+    font-size: 14px; font-weight: 700;
+  }
+  .cart-bar-btn.teal { background: var(--teal); }
+  .cart-count-pill {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 28px; height: 28px; padding: 0 8px;
+    background: rgba(255,255,255,0.2); border-radius: var(--r-pill); font-size: 13px;
+  }
+
+  /* Cart / Review View */
+  .view-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .view-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.3px; }
+  .cart-item { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+  .cart-item:last-child { border-bottom: none; padding-bottom: 0; }
+  .cart-item-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; }
+  .cart-item-note { font-size: 12px; color: var(--saffron-press); background: var(--amber-soft); padding: 3px 8px; border-radius: 6px; display: inline-block; margin-top: 5px; }
+  .summary-row { display: flex; justify-content: space-between; align-items: center; padding: 6px 0; font-size: 14px; color: var(--text-2); }
+  .summary-row.total { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 12px; font-size: 17px; font-weight: 700; color: var(--text); }
+  .note-input {
+    width: 100%; min-height: 48px; padding: 12px 14px;
+    border: 1px solid var(--border); border-radius: var(--r-ctrl);
+    font-size: 14px; color: var(--text); background: var(--surface); resize: vertical; outline: none;
+  }
+  .note-input:focus { border-color: var(--saffron); }
+
+  /* Status Banners */
+  .banner {
+    border-radius: var(--r-card); padding: 14px 16px;
+    display: flex; align-items: flex-start; gap: 12px; border: 1px solid transparent;
+  }
+  .banner.amber { background: var(--amber-soft); border-color: var(--amber); color: var(--obsidian); }
+  .banner.teal { background: var(--teal-soft); border-color: var(--teal); color: var(--obsidian); }
+  .banner.crimson { background: var(--crimson-soft); border-color: var(--crimson); color: var(--crimson); }
+  .banner-title { margin: 0; font-size: 15px; font-weight: 700; }
+  .banner-sub { margin: 2px 0 0; font-size: 12.5px; color: var(--text-2); }
+
+  /* QR Display */
+  .qr-stage {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-card); padding: 20px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  .qr-box {
+    background: var(--surface); border: 2px solid var(--obsidian);
+    border-radius: var(--r-card); padding: 12px; display: inline-flex;
+    align-items: center; justify-content: center;
+    max-width: 100%;
+  }
+  .qr-box svg { display: block; width: min(260px, 72vw); height: min(260px, 72vw); }
+  .session-code-box {
+    background: var(--obsidian); color: var(--dark-text);
+    padding: 10px 18px; border-radius: var(--r-ctrl);
+    font-size: 18px; font-weight: 700; letter-spacing: 0.8px;
+  }
+
+  /* KOT Tracker Cards */
+  .kot-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-card); overflow: hidden;
+  }
+  .kot-head {
+    padding: 12px 14px; background: var(--subtle);
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  }
+  .kot-body { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .kot-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+  .kot-line-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .kot-qty { font-weight: 700; color: var(--saffron); min-width: 24px; }
+
+  /* Progress Steps */
+  .progress-bar { display: flex; gap: 6px; margin-top: 8px; }
+  .progress-seg { flex: 1; height: 5px; border-radius: var(--r-pill); background: var(--border); }
+  .progress-seg.done { background: var(--teal); }
+  .progress-seg.active { background: var(--amber); }
+
+  /* Modal / Bottom Sheet */
+  .overlay {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(20, 23, 31, 0.58);
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  @media (min-width: 640px) {
+    .overlay { align-items: center; padding: 24px; }
+  }
+  .sheet {
+    width: 100%; max-width: 520px; max-height: 90dvh; overflow-y: auto;
+    background: var(--surface); border-radius: 20px 20px 0 0;
+    padding: 18px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+    border: 1px solid var(--border);
+  }
+  @media (min-width: 640px) {
+    .sheet { border-radius: var(--r-card); }
+  }
+  .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+  .icon-btn {
+    width: 48px; height: 48px; border-radius: var(--r-ctrl);
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .option-group { margin: 14px 0; }
+  .option-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+  .option-row {
+    min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-ctrl);
+    margin-bottom: 8px; background: var(--surface); cursor: pointer;
+  }
+  .option-row.selected { border-color: var(--saffron); background: var(--saffron-soft); }
+  .option-row input { width: 18px; height: 18px; accent-color: var(--saffron); }
+
+  /* Toast */
+  .toast {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 88px; z-index: 80;
+    background: var(--obsidian); color: var(--dark-text);
+    padding: 10px 16px; border-radius: var(--r-ctrl);
+    font-size: 13px; font-weight: 600; max-width: calc(100vw - 32px);
+    box-shadow: 0 8px 20px rgba(20,23,31,0.28);
+  }
+  .empty { text-align: center; padding: 36px 20px; color: var(--muted); }
+  .empty-icon { width: 48px; height: 48px; border-radius: var(--r-pill); background: var(--subtle); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 10px; color: var(--text-2); }
+  .footer-note { text-align: center; font-size: 11.5px; color: var(--muted); padding: 8px 16px 20px; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-row">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+      </div>
+      <div style="min-width:0">
+        <h1 class="cafe-title" id="cafeName">$safeCafeName</h1>
+        <p class="cafe-sub"><span id="tableZone">$safeZone</span><span>·</span><span id="connLabel">Local Wi-Fi</span></p>
+      </div>
+    </div>
+    <div class="table-pill">
+      <span class="status-dot" id="headerDot"></span>
+      <span class="mono" id="tableCode">$safeTableCode</span>
+    </div>
+  </div>
+</header>
+
+<div id="netBanner" class="net-banner hidden">
+  <div class="left">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/></svg>
+    <span id="netBannerText">Offline — retrying local Wi-Fi...</span>
+  </div>
+  <button type="button" class="net-retry" id="netRetryBtn">Retry</button>
+</div>
+
+<div id="modeStrip" class="mode-strip hidden">
+  <span id="modeStripText">Adding to active session</span>
+  <button type="button" id="viewTrackerBtn">View Live Order</button>
+</div>
+
+<main class="shell">
+  <section id="appRoot" class="page" aria-live="polite"></section>
+  <p class="footer-note">Powered locally by PlateGrid Local · Zero internet required</p>
+</main>
+
+<div id="cartBarWrap" class="cart-bar hidden"></div>
+<div id="modalRoot"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script id="plategrid-bootstrap" type="application/json">$safeBootstrapJson</script>
+$qrScriptTag
+<script>
+(function () {
+  'use strict';
+
+  var ICONS = {
+    search: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+    x: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+    plus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+    minus: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+    trash: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+    clock: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
+    bag: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+    qr: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>',
+    check: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>',
+    back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
+    refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>',
+    chevron: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+    receipt: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>'
+  };
+
+  function esc(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function safeDiet(v) {
+    return (v === 'veg' || v === 'nonVeg' || v === 'egg') ? v : 'veg';
+  }
+
+  function getOrCreateClientFp() {
+    var key = 'pg_client_fp';
+    try {
+      var existing = window.localStorage.getItem(key);
+      if (existing && /^[A-Za-z0-9_-]{16,64}\$/.test(existing)) return existing;
+      var fp = '';
+      if (window.crypto && window.crypto.getRandomValues) {
+        var bytes = new Uint8Array(16);
+        window.crypto.getRandomValues(bytes);
+        for (var i = 0; i < bytes.length; i++) {
+          fp += bytes[i].toString(16).padStart(2, '0');
+        }
+      } else {
+        fp = 'fp' + Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+      }
+      window.localStorage.setItem(key, fp);
+      return fp;
+    } catch (_) {
+      return 'fp' + Date.now().toString(36) + Math.random().toString(36).slice(2);
+    }
+  }
+
+  function captureAndStripQuerySig(bootObj) {
+    var sig = (bootObj && typeof bootObj.tableSig === 'string') ? bootObj.tableSig.trim() : '';
+    try {
+      var params = new URLSearchParams(window.location.search || '');
+      var qSig = (params.get('sig') || '').trim();
+      if (qSig) sig = qSig;
+      if (params.has('sig') || params.has('token') || params.has('t')) {
+        params.delete('sig');
+        params.delete('token');
+        params.delete('t');
+        var qs = params.toString();
+        var cleanUrl = window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
+        if (window.history && typeof window.history.replaceState === 'function') {
+          window.history.replaceState(null, '', cleanUrl);
+        }
+      }
+    } catch (_) {}
+    return sig;
+  }
+
+  function readBootstrap() {
+    try {
+      var el = document.getElementById('plategrid-bootstrap');
+      return el ? JSON.parse(el.textContent || '{}') : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  var boot = readBootstrap();
+  var TABLE_SIG = captureAndStripQuerySig(boot);
+  var CLIENT_FP = getOrCreateClientFp();
+  var initialTable = boot.table || {};
+  var pathParts = window.location.pathname.split('/').filter(Boolean);
+  var urlTableId = pathParts.length ? decodeURIComponent(pathParts[pathParts.length - 1]) : '';
+  var TABLE_KEY = initialTable.id || urlTableId || 'table';
+  var STORAGE_KEY = 'plategrid_session_' + TABLE_KEY;
+  var WS_PATH = (boot && typeof boot.wsPath === 'string' && boot.wsPath.charAt(0) === '/') ? boot.wsPath : '/ws';
+
+  function publicHeaders(extra) {
+    var h = extra ? Object.assign({}, extra) : {};
+    if (TABLE_SIG) h['X-Table-Sig'] = TABLE_SIG;
+    if (CLIENT_FP) h['X-Client-Fp'] = CLIENT_FP;
+    return h;
+  }
+
+  var state = {
+    restaurant: boot.restaurant || { name: 'PlateGrid Cafe', currencySymbol: '₹', gstEnabledByDefault: true, defaultGstPercent: 5, enableCustomerSelfOrder: true },
+    table: initialTable,
+    categories: Array.isArray(boot.categories) ? boot.categories : [],
+    items: Array.isArray(boot.items) ? boot.items : [],
+    view: 'browse', // 'browse' | 'cart' | 'qr' | 'active' | 'closed'
+    search: '',
+    dietFilter: 'all', // 'all' | 'veg' | 'nonVeg' | 'egg'
+    categoryId: 'all',
+    cart: [], // [{key, menuItemId, name, variantName, addOns, qty, unitPrice, gstPercent, notes, dietaryType}]
+    customerNote: '',
+    session: null, // {sessionId, token, tableId, tableCode, status, qrPayload, draftItems, customerNote, subtotal, totalTax, estimatedTotal, verifiedAt, closedAt}
+    kots: [],
+    closedSummary: null,
+    submitting: false,
+    modalItem: null,
+    modalDraft: null,
+    wsConnected: false,
+    offlineMsg: ''
+  };
+
+  var ws = null;
+  var wsRetryTimer = null;
+  var wsHeartbeatTimer = null;
+  var wsAttempts = 0;
+  var pollTimer = null;
+  var toastTimer = null;
+
+  // --- Persistence Helpers ---
+  function loadStoredSession() {
+    try {
+      var raw = window.localStorage.getItem(STORAGE_KEY);
+      if (!raw) return null;
+      var parsed = JSON.parse(raw);
+      if (parsed && parsed.sessionId && parsed.token) return parsed;
+    } catch (_) {}
+    return null;
+  }
+
+  function saveStoredSession(sess) {
+    try {
+      if (!sess || !sess.sessionId || !sess.token) {
+        window.localStorage.removeItem(STORAGE_KEY);
+        return;
+      }
+      var status = sess.status || 'draftQr';
+      var record = {
+        sessionId: sess.sessionId,
+        token: sess.token,
+        tableId: sess.tableId || state.table.id || TABLE_KEY,
+        tableCode: sess.tableCode || state.table.code || TABLE_KEY,
+        status: status,
+        draftItems: sess.draftItems || [],
+        customerNote: sess.customerNote || '',
+        subtotal: sess.subtotal || 0,
+        totalTax: sess.totalTax || 0,
+        estimatedTotal: sess.estimatedTotal || 0
+      };
+      if (status === 'draftQr') {
+        record.qrPayload = sess.qrPayload || buildCartQrPayload(sess);
+      }
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(record));
+    } catch (_) {}
+  }
+
+  function clearStoredSession() {
+    try { window.localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+  }
+
+  function buildCartQrPayload(sess) {
+    return JSON.stringify({
+      type: 'PLATEGRID_CART',
+      sessionId: sess.sessionId,
+      tableId: sess.tableId || state.table.id || TABLE_KEY,
+      tableCode: sess.tableCode || state.table.code || TABLE_KEY,
+      token: sess.token
+    });
+  }
+
+  // --- Formatters ---
+  function money(val) {
+    var n = Number(val || 0);
+    var sym = state.restaurant.currencySymbol || '₹';
+    if (isNaN(n)) n = 0;
+    return sym + n.toFixed(2).replace(/\\.00\$/, '');
+  }
+
+  function toast(msg) {
+    var el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.remove('hidden');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 2600);
+  }
+
+  function setOffline(msg) {
+    state.offlineMsg = msg || '';
+    var banner = document.getElementById('netBanner');
+    var label = document.getElementById('netBannerText');
+    var conn = document.getElementById('connLabel');
+    var dot = document.getElementById('headerDot');
+    if (msg) {
+      banner.classList.remove('hidden');
+      label.textContent = msg;
+      conn.textContent = 'Reconnecting...';
+      dot.className = 'status-dot amber';
+    } else {
+      banner.classList.add('hidden');
+      conn.textContent = state.wsConnected ? 'Live Sync' : 'Local Wi-Fi';
+      if (state.session && state.session.status === 'draftQr') {
+        dot.className = 'status-dot amber';
+      } else if (state.session && state.session.status === 'closed') {
+        dot.className = 'status-dot crimson';
+      } else {
+        dot.className = 'status-dot';
+      }
+    }
+  }
+
+  function itemCartKey(menuItemId, variantName, addOns, notes) {
+    var ao = (addOns || []).map(function (a) { return a.name; }).sort().join('|');
+    return [menuItemId, variantName || '', ao, (notes || '').trim()].join('::');
+  }
+
+  function computeCartTotals(lines) {
+    var subtotal = 0;
+    var tax = 0;
+    var count = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var l = lines[i];
+      if (l.isVoided) continue;
+      var addOnSum = (l.addOns || []).reduce(function (s, a) { return s + Number(a.price || 0); }, 0);
+      var eff = Number(l.unitPrice || 0) + addOnSum;
+      var lineSub = eff * Number(l.qty || 0);
+      var gstPct = state.restaurant.gstEnabledByDefault === false ? 0 : Number(l.gstPercent != null ? l.gstPercent : (state.restaurant.defaultGstPercent || 5));
+      subtotal += lineSub;
+      tax += lineSub * (gstPct / 100);
+      count += Number(l.qty || 0);
+    }
+    return {
+      subtotal: Math.round(subtotal * 100) / 100,
+      tax: Math.round(tax * 100) / 100,
+      total: Math.round((subtotal + tax) * 100) / 100,
+      count: count
+    };
+  }
+
+  function isVerifiedMode() {
+    return !!(state.session && state.session.status === 'waiterVerified');
+  }
+
+  function isBillingMode() {
+    return !!(state.session && state.session.status === 'billing');
+  }
+
+  // --- API Calls ---
+  function fetchTableMenu() {
+    var targetId = encodeURIComponent(state.table.id || urlTableId || TABLE_KEY);
+    return fetch('/api/v1/public/table/' + targetId, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: publicHeaders()
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error('Menu unavailable (' + res.status + ')');
+        return res.json();
+      })
+      .then(function (data) {
+        setOffline('');
+        if (data.restaurant) state.restaurant = data.restaurant;
+        if (data.table) state.table = data.table;
+        if (Array.isArray(data.categories)) state.categories = data.categories;
+        if (Array.isArray(data.items)) state.items = data.items;
+        updateHeader();
+        render();
+      })
+      .catch(function () {
+        setOffline('Unable to reach local host server. Check cafe Wi-Fi.');
+      });
+  }
+
+  function pollSessionStatus() {
+    if (!state.session || !state.session.sessionId || !state.session.token) return Promise.resolve(false);
+    if (state.view === 'closed') return Promise.resolve(false);
+    var url = '/api/v1/public/session/' + encodeURIComponent(state.session.sessionId);
+    return fetch(url, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+      headers: publicHeaders({ 'X-Session-Token': state.session.token })
+    })
+      .then(function (res) {
+        if (res.status === 403 || res.status === 409) {
+          handleSessionClosed('Session closed or token expired.');
+          return null;
+        }
+        if (res.status === 404) {
+          handleSessionClosed('This session is no longer active.');
+          return null;
+        }
+        if (!res.ok) throw new Error('Poll failed');
+        return res.json();
+      })
+      .then(function (data) {
+        if (!data) return false;
+        setOffline('');
+        applySessionSnapshot(data);
+        return true;
+      })
+      .catch(function () {
+        setOffline('Wi-Fi connection dropped — retrying status sync...');
+        return false;
+      });
+  }
+
+  function applySessionSnapshot(data) {
+    if (!data || !state.session) return;
+    var prevStatus = state.session.status;
+    var tokenRotated = false;
+    if (typeof data.rotatedToken === 'string' && data.rotatedToken.trim()) {
+      state.session.token = data.rotatedToken.trim();
+      tokenRotated = true;
+    }
+    state.session.status = data.status || state.session.status;
+    if (state.session.status !== 'draftQr') {
+      state.session.qrPayload = '';
+    }
+    state.session.draftItems = Array.isArray(data.draftItems) ? data.draftItems : state.session.draftItems;
+    state.session.customerNote = data.customerNote != null ? data.customerNote : state.session.customerNote;
+    state.session.verifiedAt = data.verifiedAt || state.session.verifiedAt;
+    state.session.closedAt = data.closedAt || state.session.closedAt;
+    if (Array.isArray(data.kots)) state.kots = data.kots;
+    saveStoredSession(state.session);
+    if (tokenRotated) sendWsRegister();
+
+    if (state.session.status === 'closed') {
+      handleSessionClosed('Thank you for dining with us!');
+      return;
+    }
+
+    if (state.session.status === 'billing' && (state.view === 'browse' || state.view === 'cart')) {
+      state.cart = [];
+      state.view = 'active';
+      toast('Bill printed. Please ask your waiter to add items.');
+    } else if ((state.session.status === 'waiterVerified' || state.session.status === 'billing') &&
+        (prevStatus === 'draftQr' || state.view === 'qr')) {
+      state.view = 'active';
+      toast('Waiter verified your order! Self-order mode unlocked.');
+    }
+    updateHeader();
+    render();
+  }
+
+  function handleSessionClosed(reason) {
+    stopPolling();
+    var allLines = [];
+    if (state.kots && state.kots.length) {
+      for (var i = 0; i < state.kots.length; i++) {
+        var kot = state.kots[i];
+        if (kot.status === 'voided') continue;
+        var items = kot.items || [];
+        for (var j = 0; j < items.length; j++) allLines.push(items[j]);
+      }
+    } else if (state.session && state.session.draftItems) {
+      allLines = state.session.draftItems;
+    }
+    state.closedSummary = {
+      sessionId: state.session ? state.session.sessionId : '',
+      tableCode: state.table.code || TABLE_KEY,
+      reason: reason || 'Session closed.',
+      lines: allLines,
+      totals: computeCartTotals(allLines)
+    };
+    state.cart = [];
+    if (state.session) state.session.status = 'closed';
+    clearStoredSession();
+    state.view = 'closed';
+    updateHeader();
+    render();
+  }
+
+  function submitDraftCart() {
+    if (!state.cart.length || state.submitting) return;
+    state.submitting = true;
+    render();
+    var payload = {
+      tableId: state.table.id || TABLE_KEY,
+      customerNote: state.customerNote.trim(),
+      items: state.cart.map(function (c) {
+        return {
+          menuItemId: c.menuItemId,
+          variantName: c.variantName || null,
+          addOns: (c.addOns || []).map(function (a) { return { name: a.name }; }),
+          qty: c.qty,
+          notes: c.notes || ''
+        };
+      })
+    };
+    fetch('/api/v1/public/session/draft', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: publicHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) {
+        return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+      })
+      .then(function (result) {
+        state.submitting = false;
+        if (!result.ok) {
+          toast((result.body && result.body.error) || 'Could not generate waiter QR.');
+          render();
+          return;
+        }
+        var d = result.body;
+        var qrPayload = JSON.stringify({
+          type: 'PLATEGRID_CART',
+          sessionId: d.sessionId,
+          tableId: d.tableId,
+          tableCode: d.tableCode,
+          token: d.token
+        });
+        state.session = {
+          sessionId: d.sessionId,
+          token: d.token,
+          tableId: d.tableId,
+          tableCode: d.tableCode,
+          status: d.status || 'draftQr',
+          qrPayload: qrPayload,
+          draftItems: d.items || state.cart.slice(),
+          customerNote: d.customerNote || state.customerNote.trim(),
+          subtotal: d.subtotal || 0,
+          totalTax: d.totalTax || 0,
+          estimatedTotal: d.estimatedTotal || 0
+        };
+        state.kots = [];
+        state.cart = [];
+        saveStoredSession(state.session);
+        state.view = 'qr';
+        setOffline('');
+        startPolling();
+        connectWs();
+        sendWsRegister();
+        updateHeader();
+        render();
+      })
+      .catch(function () {
+        state.submitting = false;
+        setOffline('Network error creating QR cart. Tap to retry.');
+        toast('Unable to reach server. Please retry.');
+        render();
+      });
+  }
+
+  function submitSelfOrder(retriedAfterRotation) {
+    if (!state.cart.length || !isVerifiedMode() || state.submitting) return;
+    state.submitting = true;
+    render();
+    var payload = {
+      token: state.session.token,
+      note: state.customerNote.trim(),
+      items: state.cart.map(function (c) {
+        return {
+          menuItemId: c.menuItemId,
+          variantName: c.variantName || null,
+          addOns: (c.addOns || []).map(function (a) { return { name: a.name }; }),
+          qty: c.qty,
+          notes: c.notes || ''
+        };
+      })
+    };
+    fetch('/api/v1/public/session/' + encodeURIComponent(state.session.sessionId) + '/self-order', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: publicHeaders({
+        'Content-Type': 'application/json',
+        'X-Session-Token': state.session.token
+      }),
+      body: JSON.stringify(payload)
+    })
+      .then(function (res) {
+        return res.json().then(function (body) { return { status: res.status, ok: res.ok, body: body }; });
+      })
+      .then(function (result) {
+        state.submitting = false;
+        if (result.status === 403 && result.body && result.body.tokenRotated && !retriedAfterRotation) {
+          pollSessionStatus().then(function (refreshed) {
+            if (refreshed && isVerifiedMode() && state.cart.length) {
+              submitSelfOrder(true);
+            } else {
+              render();
+            }
+          });
+          return;
+        }
+        if (result.status === 403 || result.status === 409) {
+          if (result.body && result.body.status === 'closed') {
+            handleSessionClosed('Session closed by cashier.');
+            return;
+          }
+          toast((result.body && result.body.error) || 'Session cannot accept self-orders right now.');
+          pollSessionStatus();
+          render();
+          return;
+        }
+        if (!result.ok) {
+          toast((result.body && result.body.error) || 'Order could not be sent.');
+          render();
+          return;
+        }
+        if (result.body && result.body.kot) {
+          upsertKot(result.body.kot);
+        }
+        state.cart = [];
+        state.customerNote = '';
+        state.view = 'active';
+        setOffline('');
+        toast('Sent to kitchen! Tracking live status.');
+        render();
+      })
+      .catch(function () {
+        state.submitting = false;
+        setOffline('Wi-Fi dropped — order not sent. Please retry.');
+        toast('Failed to send order. Check Wi-Fi.');
+        render();
+      });
+  }
+
+  function upsertKot(kot) {
+    if (!kot || !kot.id) return;
+    var found = false;
+    for (var i = 0; i < state.kots.length; i++) {
+      if (state.kots[i].id === kot.id) {
+        state.kots[i] = kot;
+        found = true;
+        break;
+      }
+    }
+    if (!found) state.kots.unshift(kot);
+  }
+
+  // --- Polling & WebSocket ---
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(pollSessionStatus, 3000);
+  }
+  function stopPolling() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  function sendWsRegister() {
+    if (!ws || ws.readyState !== 1) return;
+    try {
+      var regFrame = {
+        type: 'REGISTER',
+        deviceId: 'cust-' + (state.table.code || TABLE_KEY) + '-' + CLIENT_FP.slice(0, 6),
+        name: 'Table ' + (state.table.code || TABLE_KEY) + ' Guest',
+        role: 'customer',
+        tableId: state.table.id || TABLE_KEY,
+        clientFp: CLIENT_FP
+      };
+      if (TABLE_SIG) regFrame.tableSig = TABLE_SIG;
+      if (state.session && state.session.sessionId) {
+        regFrame.sessionId = state.session.sessionId;
+        if (state.session.token) regFrame.sessionToken = state.session.token;
+      }
+      ws.send(JSON.stringify(regFrame));
+    } catch (_) {}
+  }
+
+  function connectWs() {
+    if (ws && (ws.readyState === 0 || ws.readyState === 1)) return;
+    if (wsRetryTimer) { clearTimeout(wsRetryTimer); wsRetryTimer = null; }
+    var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    var url = proto + '//' + window.location.host + WS_PATH;
+    try {
+      ws = new WebSocket(url);
+    } catch (_) {
+      scheduleWsReconnect();
+      return;
+    }
+
+    ws.onopen = function () {
+      state.wsConnected = true;
+      wsAttempts = 0;
+      setOffline('');
+      sendWsRegister();
+      if (wsHeartbeatTimer) clearInterval(wsHeartbeatTimer);
+      wsHeartbeatTimer = setInterval(function () {
+        if (ws && ws.readyState === 1) {
+          try { ws.send(JSON.stringify({ type: 'HEARTBEAT' })); } catch (_) {}
+        }
+      }, 25000);
+    };
+
+    ws.onmessage = function (evt) {
+      var msg;
+      try { msg = JSON.parse(evt.data); } catch (_) { return; }
+      if (!msg || !msg.type) return;
+      var payload = msg.payload || {};
+      var mySid = state.session ? state.session.sessionId : null;
+
+      if (msg.type === 'MENU_UPDATED') {
+        fetchTableMenu();
+        return;
+      }
+      if (!mySid) return;
+
+      if (msg.type === 'SESSION_VERIFIED' && payload.sessionId === mySid) {
+        state.session.status = 'waiterVerified';
+        state.session.qrPayload = '';
+        state.session.verifiedAt = payload.verifiedAt || new Date().toISOString();
+        saveStoredSession(state.session);
+        state.view = 'active';
+        toast('Session verified! You can now add more items directly.');
+        pollSessionStatus();
+        updateHeader();
+        render();
+      } else if (msg.type === 'SESSION_CLOSED' && payload.sessionId === mySid) {
+        handleSessionClosed('Thank you for dining with us!');
+      } else if ((msg.type === 'KOT_CREATED' || msg.type === 'KOT_UPDATED') && payload.sessionId === mySid) {
+        upsertKot(payload);
+        render();
+      }
+    };
+
+    ws.onclose = function () {
+      state.wsConnected = false;
+      if (wsHeartbeatTimer) { clearInterval(wsHeartbeatTimer); wsHeartbeatTimer = null; }
+      ws = null;
+      scheduleWsReconnect();
+    };
+    ws.onerror = function () {
+      try { ws.close(); } catch (_) {}
+    };
+  }
+
+  function scheduleWsReconnect() {
+    if (wsRetryTimer || state.view === 'closed') return;
+    var delay = Math.min(1000 * Math.pow(2, Math.min(wsAttempts, 4)), 12000);
+    wsAttempts++;
+    wsRetryTimer = setTimeout(function () {
+      wsRetryTimer = null;
+      connectWs();
+    }, delay);
+  }
+
+  // --- Cart Operations ---
+  function addSimpleOrOpenModal(itemId) {
+    var item = state.items.find(function (m) { return m.id === itemId; });
+    if (!item || item.isAvailable === false) return;
+    var hasCustom = (item.variants && item.variants.length) || (item.addOns && item.addOns.length);
+    if (hasCustom) {
+      openItemModal(item);
+      return;
+    }
+    var key = itemCartKey(item.id, null, [], '');
+    var existing = state.cart.find(function (c) { return c.key === key; });
+    if (existing) {
+      existing.qty += 1;
+    } else {
+      state.cart.push({
+        key: key,
+        menuItemId: item.id,
+        name: item.name,
+        variantName: null,
+        addOns: [],
+        qty: 1,
+        unitPrice: Number(item.price || 0),
+        gstPercent: Number(item.gstPercent != null ? item.gstPercent : 5),
+        notes: '',
+        dietaryType: item.dietaryType || 'veg'
+      });
+    }
+    render();
+  }
+
+  function changeSimpleQty(itemId, delta) {
+    var idx = -1;
+    for (var i = state.cart.length - 1; i >= 0; i--) {
+      if (state.cart[i].menuItemId === itemId) { idx = i; break; }
+    }
+    if (idx < 0) {
+      if (delta > 0) addSimpleOrOpenModal(itemId);
+      return;
+    }
+    state.cart[idx].qty += delta;
+    if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
+    render();
+  }
+
+  function changeCartKeyQty(key, delta) {
+    var idx = state.cart.findIndex(function (c) { return c.key === key; });
+    if (idx < 0) return;
+    state.cart[idx].qty += delta;
+    if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
+    render();
+  }
+
+  function qtyInCartForItem(itemId) {
+    return state.cart.reduce(function (sum, c) {
+      return c.menuItemId === itemId ? sum + c.qty : sum;
+    }, 0);
+  }
+
+  function openItemModal(item) {
+    var defaultVariant = (item.variants && item.variants.length) ? item.variants[0] : null;
+    state.modalItem = item;
+    state.modalDraft = {
+      variantName: defaultVariant ? defaultVariant.name : null,
+      unitPrice: defaultVariant ? Number(defaultVariant.price) : Number(item.price || 0),
+      addOns: [],
+      qty: 1,
+      notes: ''
+    };
+    renderModal();
+  }
+
+  function closeModal() {
+    state.modalItem = null;
+    state.modalDraft = null;
+    document.getElementById('modalRoot').innerHTML = '';
+  }
+
+  function confirmModalAdd() {
+    var item = state.modalItem;
+    var draft = state.modalDraft;
+    if (!item || !draft) return;
+    var key = itemCartKey(item.id, draft.variantName, draft.addOns, draft.notes);
+    var existing = state.cart.find(function (c) { return c.key === key; });
+    if (existing) {
+      existing.qty += draft.qty;
+    } else {
+      state.cart.push({
+        key: key,
+        menuItemId: item.id,
+        name: item.name,
+        variantName: draft.variantName,
+        addOns: draft.addOns.slice(),
+        qty: draft.qty,
+        unitPrice: draft.unitPrice,
+        gstPercent: Number(item.gstPercent != null ? item.gstPercent : 5),
+        notes: (draft.notes || '').trim(),
+        dietaryType: item.dietaryType || 'veg'
+      });
+    }
+    closeModal();
+    toast('Added ' + item.name);
+    render();
+  }
+
+  // --- Rendering ---
+  function updateHeader() {
+    document.getElementById('cafeName').textContent = state.restaurant.name || 'PlateGrid Cafe';
+    document.getElementById('tableCode').textContent = state.table.code || TABLE_KEY;
+    document.getElementById('tableZone').textContent = state.table.zone || 'Main Hall';
+    var dot = document.getElementById('headerDot');
+    if (state.offlineMsg) {
+      dot.className = 'status-dot amber';
+    } else if (state.session && state.session.status === 'draftQr') {
+      dot.className = 'status-dot amber';
+    } else if (state.session && state.session.status === 'closed') {
+      dot.className = 'status-dot crimson';
+    } else {
+      dot.className = 'status-dot';
+    }
+    var strip = document.getElementById('modeStrip');
+    if (isVerifiedMode() && (state.view === 'browse' || state.view === 'cart')) {
+      strip.classList.remove('hidden');
+      document.getElementById('modeStripText').textContent =
+        'Session ' + state.session.sessionId + ' active · Adding add-on KOT';
+    } else {
+      strip.classList.add('hidden');
+    }
+  }
+
+  function render() {
+    updateHeader();
+    var root = document.getElementById('appRoot');
+    if (state.view === 'cart') {
+      root.innerHTML = renderCartView();
+    } else if (state.view === 'qr') {
+      root.innerHTML = renderQrView();
+      renderQrSvgIntoStage();
+    } else if (state.view === 'active') {
+      root.innerHTML = renderActiveSessionView();
+    } else if (state.view === 'closed') {
+      root.innerHTML = renderClosedView();
+    } else {
+      root.innerHTML = renderBrowseView();
+    }
+    renderStickyCartBar();
+    bindViewEvents();
+  }
+
+  function renderMenuListHtml() {
+    var q = state.search.trim().toLowerCase();
+    var filtered = state.items.filter(function (item) {
+      if (state.dietFilter !== 'all' && item.dietaryType !== state.dietFilter) return false;
+      if (state.categoryId !== 'all' && item.categoryId !== state.categoryId) return false;
+      if (q) {
+        var hay = (item.name + ' ' + (item.description || '')).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      return '<div class="card empty"><div class="empty-icon">' + ICONS.search + '</div>' +
+        '<p style="margin:0;font-weight:700;color:var(--text)">No matching dishes</p>' +
+        '<p style="margin:4px 0 0;font-size:13px">Try clearing your search or dietary filter.</p></div>';
+    }
+    return '<div class="menu-grid">' + filtered.map(renderDishCard).join('') + '</div>';
+  }
+
+  function renderBrowseView() {
+    var activeBanner = '';
+    if (state.session && state.session.status === 'draftQr') {
+      activeBanner = '<div class="banner amber" style="cursor:pointer" data-action="go-qr">' +
+        '<span class="status-dot amber" style="margin-top:6px"></span>' +
+        '<div style="flex:1"><p class="banner-title">Waiting for waiter verification</p>' +
+        '<p class="banner-sub">Tap to reopen your QR code (<span class="mono">' + esc(state.session.sessionId) + '</span>)</p></div>' +
+        ICONS.chevron + '</div>';
+    }
+
+    var searchHtml = '<div class="search-wrap">' + ICONS.search +
+      '<input id="searchInput" class="search-input" type="search" placeholder="Search dishes, beverages..." value="' + esc(state.search) + '">' +
+      '<button type="button" id="searchClearBtn" class="search-clear' + (state.search ? '' : ' hidden') + '" data-action="clear-search" aria-label="Clear search">' + ICONS.x + '</button>' +
+      '</div>';
+
+    var dietRow = '<div class="chip-row">' +
+      dietPill('all', 'All', '') +
+      dietPill('veg', 'Veg', 'veg') +
+      dietPill('nonVeg', 'Non-Veg', 'nonveg') +
+      dietPill('egg', 'Egg', 'egg') +
+      '</div>';
+
+    var catRow = '<div class="chip-row">' +
+      '<button type="button" class="pill cat ' + (state.categoryId === 'all' ? 'active' : '') + '" data-cat="all">All Menu</button>' +
+      state.categories.map(function (c) {
+        return '<button type="button" class="pill cat ' + (state.categoryId === c.id ? 'active' : '') + '" data-cat="' + esc(c.id) + '">' + esc(c.name) + '</button>';
+      }).join('') +
+      '</div>';
+
+    return activeBanner + searchHtml + dietRow + catRow +
+      '<div id="menuListContainer">' + renderMenuListHtml() + '</div>';
+  }
+
+  function dietPill(val, label, cls) {
+    var active = state.dietFilter === val ? 'active' : '';
+    var dot = val === 'all' ? '' : '<span class="diet ' + safeDiet(val) + '"></span>';
+    return '<button type="button" class="pill ' + cls + ' ' + active + '" data-diet="' + esc(val) + '">' + dot + esc(label) + '</button>';
+  }
+
+  function renderDishCard(item) {
+    var soldOut = item.isAvailable === false;
+    var hasCustom = (item.variants && item.variants.length) || (item.addOns && item.addOns.length);
+    var inCartQty = qtyInCartForItem(item.id);
+    var minPrice = item.price;
+    if (item.variants && item.variants.length) {
+      minPrice = item.variants.reduce(function (m, v) { return Math.min(m, Number(v.price || 0)); }, Number(item.variants[0].price || 0));
+    }
+
+    var actionHtml = '';
+    if (soldOut) {
+      actionHtml = '<span class="badge crimson">Sold out</span>';
+    } else if (inCartQty > 0 && !hasCustom) {
+      actionHtml = '<div class="stepper">' +
+        '<button type="button" data-qty-item="' + esc(item.id) + '" data-delta="-1" aria-label="Decrease">' + ICONS.minus + '</button>' +
+        '<span class="mono">' + inCartQty + '</span>' +
+        '<button type="button" data-qty-item="' + esc(item.id) + '" data-delta="1" aria-label="Increase">' + ICONS.plus + '</button>' +
+        '</div>';
+    } else {
+      var btnLabel = hasCustom ? (inCartQty > 0 ? 'Add +' + inCartQty : 'Customize') : 'Add';
+      actionHtml = '<button type="button" class="btn-add" data-add-item="' + esc(item.id) + '">' + ICONS.plus + esc(btnLabel) + '</button>';
+    }
+
+    var badges = '<span class="diet ' + safeDiet(item.dietaryType) + '"></span>';
+    if (item.isBestSeller) badges += '<span class="badge brand">Best Seller</span>';
+    if (hasCustom) badges += '<span class="badge">Customizable</span>';
+
+    return '<article class="dish-card ' + (soldOut ? 'soldout' : '') + '">' +
+      '<div>' +
+        '<div class="dish-meta">' + badges + '</div>' +
+        '<h3 class="dish-name">' + esc(item.name) + '</h3>' +
+        (item.description ? '<p class="dish-desc">' + esc(item.description) + '</p>' : '') +
+      '</div>' +
+      '<div class="dish-foot">' +
+        '<div>' +
+          '<div class="dish-price mono">' + (hasCustom && item.variants && item.variants.length > 1 ? 'From ' : '') + esc(money(minPrice)) + '</div>' +
+          '<div class="dish-prep">' + ICONS.clock + ' ' + esc(item.prepTimeMinutes || 12) + ' min</div>' +
+        '</div>' +
+        actionHtml +
+      '</div>' +
+    '</article>';
+  }
+
+  function renderCartView() {
+    var totals = computeCartTotals(state.cart);
+    var isAddOn = isVerifiedMode();
+    var header = '<div class="view-header">' +
+      '<button type="button" class="btn btn-outline" data-action="go-browse">' + ICONS.back + 'Menu</button>' +
+      '<h2 class="view-title">' + (isAddOn ? 'Add-On Order' : 'Review Cart') + '</h2>' +
+      '<span class="badge ' + (isAddOn ? 'teal' : 'brand') + ' mono">' + esc(state.table.code || TABLE_KEY) + '</span>' +
+      '</div>';
+
+    if (!state.cart.length) {
+      return header + '<div class="card empty">' +
+        '<div class="empty-icon">' + ICONS.bag + '</div>' +
+        '<p style="margin:0;font-weight:700;color:var(--text)">Your cart is empty</p>' +
+        '<p style="margin:4px 0 16px;font-size:13px">Add dishes from the menu to get started.</p>' +
+        '<button type="button" class="btn btn-primary" data-action="go-browse">Browse Menu</button>' +
+        '</div>';
+    }
+
+    var linesHtml = state.cart.map(function (c) {
+      var aoText = (c.addOns || []).map(function (a) { return a.name; }).join(', ');
+      var subParts = [];
+      if (c.variantName) subParts.push(c.variantName);
+      if (aoText) subParts.push('+' + aoText);
+      var lineEff = Number(c.unitPrice || 0) + (c.addOns || []).reduce(function (s, a) { return s + Number(a.price || 0); }, 0);
+      return '<div class="cart-item">' +
+        '<div style="min-width:0;flex:1">' +
+          '<div style="display:flex;align-items:center;gap:6px">' +
+            '<span class="diet ' + safeDiet(c.dietaryType) + '"></span>' +
+            '<strong style="font-size:14.5px">' + esc(c.name) + '</strong>' +
+          '</div>' +
+          (subParts.length ? '<div class="cart-item-sub">' + esc(subParts.join(' · ')) + '</div>' : '') +
+          (c.notes ? '<div class="cart-item-note">Note: ' + esc(c.notes) + '</div>' : '') +
+          '<div class="mono" style="font-size:13.5px;font-weight:600;margin-top:6px">' + esc(money(lineEff * c.qty)) + '</div>' +
+        '</div>' +
+        '<div class="stepper">' +
+          '<button type="button" data-qty-key="' + esc(c.key) + '" data-delta="-1" aria-label="Remove one">' + (c.qty === 1 ? ICONS.trash : ICONS.minus) + '</button>' +
+          '<span class="mono">' + c.qty + '</span>' +
+          '<button type="button" data-qty-key="' + esc(c.key) + '" data-delta="1" aria-label="Add one">' + ICONS.plus + '</button>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+
+    var noteLabel = isAddOn ? 'Kitchen Note (Optional)' : 'Table Note (Optional)';
+    var ctaLabel = state.submitting
+      ? (isAddOn ? 'Sending to Kitchen...' : 'Generating QR...')
+      : (isAddOn ? 'Send Add-On Order to Kitchen' : 'Generate Waiter QR');
+    var ctaClass = isAddOn ? 'btn-teal' : 'btn-primary';
+    var ctaIcon = isAddOn ? ICONS.check : ICONS.qr;
+
+    return header +
+      '<div class="card">' + linesHtml + '</div>' +
+      '<div class="card">' +
+        '<label for="tableNoteInput" class="option-label" style="display:block">' + noteLabel + '</label>' +
+        '<textarea id="tableNoteInput" class="note-input" rows="2" placeholder="Less spicy, serve starters first, allergies...">' + esc(state.customerNote) + '</textarea>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="summary-row"><span>Subtotal</span><span class="mono">' + esc(money(totals.subtotal)) + '</span></div>' +
+        '<div class="summary-row"><span>Estimated GST</span><span class="mono">' + esc(money(totals.tax)) + '</span></div>' +
+        '<div class="summary-row total"><span>Estimated Total</span><span class="mono">' + esc(money(totals.total)) + '</span></div>' +
+        '<p style="margin:8px 0 14px;font-size:12px;color:var(--muted)">' +
+          (isAddOn ? 'Verified session: this order goes straight to the kitchen.' : 'Show the next QR code to your waiter to verify and send your first KOT.') +
+        '</p>' +
+        '<button type="button" class="btn ' + ctaClass + ' btn-block" id="submitCartBtn" ' + (state.submitting ? 'disabled' : '') + '>' + ctaIcon + ctaLabel + '</button>' +
+      '</div>';
+  }
+
+  function renderQrView() {
+    var sess = state.session;
+    if (!sess) return renderBrowseView();
+    var lines = sess.draftItems || [];
+    var totals = computeCartTotals(lines);
+
+    var linesHtml = lines.map(function (c) {
+      var aoText = (c.addOns || []).map(function (a) { return a.name; }).join(', ');
+      return '<div class="kot-line">' +
+        '<div class="kot-line-left">' +
+          '<span class="kot-qty mono">' + esc(c.qty) + '×</span>' +
+          '<div><div>' + esc(c.name) + (c.variantName ? ' (' + esc(c.variantName) + ')' : '') + '</div>' +
+          (aoText ? '<div style="font-size:11.5px;color:var(--muted)">+' + esc(aoText) + '</div>' : '') +
+          '</div>' +
+        '</div>' +
+        '<span class="mono" style="font-weight:600">' + esc(money((Number(c.unitPrice || 0) + (c.addOns || []).reduce(function (s,a){return s+Number(a.price||0);},0)) * c.qty)) + '</span>' +
+      '</div>';
+    }).join('');
+
+    return '<div class="banner amber">' +
+      '<span class="status-dot amber" style="margin-top:6px;flex-shrink:0"></span>' +
+      '<div><p class="banner-title">Waiting for waiter to verify...</p>' +
+      '<p class="banner-sub">Keep this screen open. Once scanned and confirmed, your phone unlocks live KOT tracking and self-ordering automatically.</p></div>' +
+      '</div>' +
+      '<div class="qr-stage">' +
+        '<div class="badge brand mono">TABLE ' + esc(sess.tableCode || state.table.code || TABLE_KEY) + '</div>' +
+        '<div id="qrSvgMount" class="qr-box" aria-label="Waiter verification QR code"></div>' +
+        '<div><div style="font-size:11.5px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:0.6px;margin-bottom:4px">Session ID</div>' +
+        '<div class="session-code-box mono">' + esc(sess.sessionId) + '</div></div>' +
+        '<div style="display:flex;gap:8px;width:100%;flex-wrap:wrap">' +
+          '<button type="button" class="btn btn-outline" style="flex:1" data-action="check-status">' + ICONS.refresh + 'Check Status</button>' +
+          '<button type="button" class="btn btn-ghost" style="flex:1" data-action="edit-new-cart">Start New Cart</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<h3 style="margin:0 0 10px;font-size:15px">Order Summary</h3>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' + linesHtml + '</div>' +
+        (sess.customerNote ? '<div class="cart-item-note" style="margin-top:10px">Table note: ' + esc(sess.customerNote) + '</div>' : '') +
+        '<div class="summary-row total" style="margin-top:12px"><span>Estimated Total (incl. GST)</span><span class="mono">' + esc(money(sess.estimatedTotal || totals.total)) + '</span></div>' +
+      '</div>';
+  }
+
+  function renderQrSvgIntoStage() {
+    var mount = document.getElementById('qrSvgMount');
+    if (!mount || !state.session) return;
+    var payload = state.session.qrPayload || buildCartQrPayload(state.session);
+    if (window.PlateGridQR && typeof window.PlateGridQR.renderSvg === 'function') {
+      try {
+        mount.innerHTML = window.PlateGridQR.renderSvg(payload, { size: 260, margin: 4, dark: '#14171F', light: '#FFFFFF' });
+        return;
+      } catch (e) {
+        mount.innerHTML = '<div style="padding:18px;color:var(--crimson);font-size:13px">Could not render QR: ' + esc(e.message || e) + '</div>';
+        return;
+      }
+    }
+    mount.innerHTML = '<div style="padding:18px;color:var(--muted);font-size:13px">QR generator loading... tap Check Status or reload.</div>';
+  }
+
+  function renderActiveSessionView() {
+    var sess = state.session;
+    var canSelfOrder = isVerifiedMode() && state.restaurant.enableCustomerSelfOrder !== false;
+    var allLines = [];
+    for (var i = 0; i < state.kots.length; i++) {
+      if (state.kots[i].status !== 'voided') {
+        allLines = allLines.concat(state.kots[i].items || []);
+      }
+    }
+    var totals = computeCartTotals(allLines);
+
+    var banner = '<div class="banner ' + (isBillingMode() ? 'amber' : 'teal') + '">' +
+      '<div style="color:' + (isBillingMode() ? 'var(--amber)' : 'var(--teal)') + ';flex-shrink:0">' + ICONS.check + '</div>' +
+      '<div style="flex:1">' +
+        '<p class="banner-title">' + (isBillingMode() ? 'Bill Printed — Awaiting Settlement' : 'Session Active (Verified)') + '</p>' +
+        '<p class="banner-sub">Table <span class="mono" style="font-weight:700">' + esc(sess.tableCode || state.table.code) + '</span> · ID <span class="mono" style="font-weight:700">' + esc(sess.sessionId) + '</span></p>' +
+      '</div>' +
+      '<button type="button" class="icon-btn" data-action="check-status" aria-label="Refresh status">' + ICONS.refresh + '</button>' +
+      '</div>';
+
+    var orderMore = canSelfOrder
+      ? '<button type="button" class="btn btn-primary btn-block" data-action="order-more">' + ICONS.plus + 'Order More / Add-On Items</button>'
+      : '<div class="card" style="font-size:13px;color:var(--text-2)">' +
+          (isBillingMode()
+            ? 'Your bill has been printed. Please ask your waiter if you wish to add more items.'
+            : 'Self-ordering is paused. Please call your waiter to add items.') +
+        '</div>';
+
+    var kotHtml = '';
+    if (!state.kots.length) {
+      kotHtml = '<div class="card empty"><p style="margin:0;font-weight:700;color:var(--text)">Preparing your kitchen ticket...</p>' +
+        '<p style="margin:4px 0 0;font-size:12.5px">Your orders will appear here live as soon as the kitchen receives them.</p></div>';
+    } else {
+      kotHtml = state.kots.map(renderKotCard).join('');
+    }
+
+    var billCard = allLines.length
+      ? '<div class="card">' +
+          '<div class="summary-row"><span>Running Subtotal</span><span class="mono">' + esc(money(totals.subtotal)) + '</span></div>' +
+          '<div class="summary-row"><span>Estimated GST</span><span class="mono">' + esc(money(totals.tax)) + '</span></div>' +
+          '<div class="summary-row total"><span>Current Bill Estimate</span><span class="mono">' + esc(money(totals.total)) + '</span></div>' +
+        '</div>'
+      : '';
+
+    return banner + orderMore +
+      '<h3 class="menu-section-title" style="margin-top:4px">Live KOT Tracker</h3>' +
+      kotHtml + billCard;
+  }
+
+  function renderKotCard(kot) {
+    var st = kot.status || 'newOrder';
+    var badgeCls = st === 'ready' || st === 'served' ? 'teal' : (st === 'preparing' ? 'amber' : (st === 'voided' ? 'crimson' : 'brand'));
+    var stLabel = st === 'newOrder' ? 'New' : (st === 'preparing' ? 'Preparing' : (st === 'ready' ? 'Ready' : (st === 'served' ? 'Served' : 'Voided')));
+    var srcLabel = kot.source === 'customerSelfOrder' ? 'Self-Order' : 'Waiter';
+    var stepIdx = st === 'newOrder' ? 0 : (st === 'preparing' ? 1 : (st === 'ready' ? 2 : (st === 'served' ? 3 : -1)));
+
+    var prog = stepIdx >= 0
+      ? '<div class="progress-bar">' + [0,1,2,3].map(function (i) {
+          var cls = i < stepIdx ? 'done' : (i === stepIdx ? (st === 'served' || st === 'ready' ? 'done' : 'active') : '');
+          return '<div class="progress-seg ' + cls + '"></div>';
+        }).join('') + '</div>'
+      : '';
+
+    var lines = (kot.items || []).map(function (it) {
+      var ao = (it.addOns || []).map(function (a) { return a.name; }).join(', ');
+      return '<div class="kot-line">' +
+        '<div class="kot-line-left">' +
+          '<span class="diet ' + safeDiet(it.dietaryType) + '"></span>' +
+          '<span class="kot-qty mono">' + esc(it.qty) + '×</span>' +
+          '<span>' + esc(it.name) + (it.variantName ? ' (' + esc(it.variantName) + ')' : '') + (ao ? ' · +' + esc(ao) : '') + '</span>' +
+        '</div>' +
+        (it.isDone ? '<span class="badge teal">Done</span>' : '') +
+      '</div>';
+    }).join('');
+
+    return '<div class="kot-card">' +
+      '<div class="kot-head">' +
+        '<div style="display:flex;align-items:center;gap:8px">' +
+          '<strong class="mono" style="font-size:14px">' + esc(kot.kotNumber || 'KOT') + '</strong>' +
+          '<span class="badge">' + esc(srcLabel) + '</span>' +
+        '</div>' +
+        '<span class="badge ' + badgeCls + '">' + esc(stLabel) + '</span>' +
+      '</div>' +
+      '<div class="kot-body">' + lines +
+        (kot.notes ? '<div class="cart-item-note">Note: ' + esc(kot.notes) + '</div>' : '') +
+        prog +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderClosedView() {
+    var sum = state.closedSummary || { sessionId: '', tableCode: state.table.code || TABLE_KEY, reason: 'Session closed.', lines: [], totals: { subtotal: 0, tax: 0, total: 0 } };
+    var linesHtml = (sum.lines || []).map(function (it) {
+      var addOnSum = (it.addOns || []).reduce(function (s, a) { return s + Number(a.price || 0); }, 0);
+      return '<div class="kot-line">' +
+        '<div class="kot-line-left"><span class="kot-qty mono">' + esc(it.qty) + '×</span><span>' + esc(it.name) + (it.variantName ? ' (' + esc(it.variantName) + ')' : '') + '</span></div>' +
+        '<span class="mono">' + esc(money((Number(it.unitPrice || 0) + addOnSum) * Number(it.qty || 1))) + '</span>' +
+      '</div>';
+    }).join('');
+
+    return '<div class="card-dark" style="text-align:center;padding:28px 20px">' +
+      '<div style="width:56px;height:56px;border-radius:999px;background:rgba(15,118,110,0.22);color:#FFFFFF;display:inline-flex;align-items:center;justify-content:center;margin-bottom:12px">' + ICONS.receipt + '</div>' +
+      '<h2 style="margin:0 0 6px;font-size:22px">Session Closed — Thank You!</h2>' +
+      '<p style="margin:0;color:var(--dark-text-2);font-size:13.5px">' + esc(sum.reason) + '</p>' +
+      (sum.sessionId ? '<div class="badge" style="margin-top:12px;background:var(--obsidian-elev);border-color:var(--obsidian-border);color:var(--dark-text)" ><span class="mono">Table ' + esc(sum.tableCode) + ' · ' + esc(sum.sessionId) + '</span></div>' : '') +
+      '</div>' +
+      (linesHtml ? '<div class="card"><h3 style="margin:0 0 10px;font-size:15px">Order Summary</h3>' +
+        '<div style="display:flex;flex-direction:column;gap:8px">' + linesHtml + '</div>' +
+        '<div class="summary-row" style="margin-top:10px"><span>Subtotal</span><span class="mono">' + esc(money(sum.totals.subtotal)) + '</span></div>' +
+        '<div class="summary-row"><span>Estimated GST</span><span class="mono">' + esc(money(sum.totals.tax)) + '</span></div>' +
+        '<div class="summary-row total"><span>Total</span><span class="mono">' + esc(money(sum.totals.total)) + '</span></div>' +
+      '</div>' : '') +
+      '<button type="button" class="btn btn-primary btn-block" data-action="start-fresh">Start Fresh Browse</button>';
+  }
+
+  function renderStickyCartBar() {
+    var wrap = document.getElementById('cartBarWrap');
+    var totals = computeCartTotals(state.cart);
+    if (state.view !== 'browse' || totals.count === 0) {
+      wrap.classList.add('hidden');
+      wrap.innerHTML = '';
+      return;
+    }
+    var isAddOn = isVerifiedMode();
+    wrap.classList.remove('hidden');
+    wrap.innerHTML = '<button type="button" class="cart-bar-btn ' + (isAddOn ? 'teal' : '') + '" data-action="go-cart">' +
+      '<div style="display:flex;align-items:center;gap:10px">' +
+        '<span class="cart-count-pill mono">' + totals.count + '</span>' +
+        '<span>' + (isAddOn ? 'Review Add-On Order' : 'Review Cart') + '</span>' +
+      '</div>' +
+      '<div style="display:flex;align-items:center;gap:6px">' +
+        '<span class="mono">' + esc(money(totals.total)) + '</span>' + ICONS.chevron +
+      '</div>' +
+    '</button>';
+    var btn = wrap.querySelector('[data-action="go-cart"]');
+    if (btn) btn.addEventListener('click', function () { state.view = 'cart'; render(); window.scrollTo(0, 0); });
+  }
+
+  function renderModal() {
+    var root = document.getElementById('modalRoot');
+    var item = state.modalItem;
+    var draft = state.modalDraft;
+    if (!item || !draft) { root.innerHTML = ''; return; }
+
+    var unitPlusAddOns = Number(draft.unitPrice || 0) + draft.addOns.reduce(function (s, a) { return s + Number(a.price || 0); }, 0);
+    var total = unitPlusAddOns * draft.qty;
+
+    var variantsHtml = (item.variants && item.variants.length)
+      ? '<div class="option-group"><div class="option-label">Choose Portion / Variant</div>' +
+          item.variants.map(function (v) {
+            var sel = draft.variantName === v.name;
+            return '<label class="option-row ' + (sel ? 'selected' : '') + '">' +
+              '<span style="display:flex;align-items:center;gap:10px"><input type="radio" name="pg_variant" value="' + esc(v.name) + '" ' + (sel ? 'checked' : '') + '><span>' + esc(v.name) + '</span></span>' +
+              '<strong class="mono">' + esc(money(v.price)) + '</strong>' +
+            '</label>';
+          }).join('') +
+        '</div>'
+      : '';
+
+    var addOnsHtml = (item.addOns && item.addOns.length)
+      ? '<div class="option-group"><div class="option-label">Add-Ons (Optional)</div>' +
+          item.addOns.map(function (a) {
+            var sel = draft.addOns.some(function (x) { return x.name === a.name; });
+            return '<label class="option-row ' + (sel ? 'selected' : '') + '">' +
+              '<span style="display:flex;align-items:center;gap:10px"><input type="checkbox" data-addon="' + esc(a.name) + '" data-price="' + esc(a.price) + '" ' + (sel ? 'checked' : '') + '><span>' + esc(a.name) + '</span></span>' +
+              '<span class="mono">+' + esc(money(a.price)) + '</span>' +
+            '</label>';
+          }).join('') +
+        '</div>'
+      : '';
+
+    root.innerHTML = '<div class="overlay" id="modalOverlay">' +
+      '<div class="sheet" role="dialog" aria-modal="true">' +
+        '<div class="sheet-head">' +
+          '<div>' +
+            '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px"><span class="diet ' + safeDiet(item.dietaryType) + '"></span><span style="font-size:12px;color:var(--muted)">' + esc(item.prepTimeMinutes || 12) + ' min prep</span></div>' +
+            '<h3 style="margin:0;font-size:18px;font-weight:700">' + esc(item.name) + '</h3>' +
+            (item.description ? '<p style="margin:4px 0 0;font-size:12.5px;color:var(--text-2)">' + esc(item.description) + '</p>' : '') +
+          '</div>' +
+          '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">' + ICONS.x + '</button>' +
+        '</div>' +
+        variantsHtml + addOnsHtml +
+        '<div class="option-group">' +
+          '<div class="option-label">Item Note (Optional)</div>' +
+          '<input id="modalNoteInput" class="note-input" style="min-height:48px" type="text" placeholder="e.g., No onion, extra crispy..." value="' + esc(draft.notes) + '">' +
+        '</div>' +
+        '<div style="display:flex;gap:12px;align-items:center;margin-top:16px">' +
+          '<div class="stepper">' +
+            '<button type="button" id="modalMinus" aria-label="Decrease">' + ICONS.minus + '</button>' +
+            '<span class="mono">' + draft.qty + '</span>' +
+            '<button type="button" id="modalPlus" aria-label="Increase">' + ICONS.plus + '</button>' +
+          '</div>' +
+          '<button type="button" class="btn btn-primary" style="flex:1" id="modalConfirmBtn">Add Item · <span class="mono">' + esc(money(total)) + '</span></button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+    document.getElementById('modalOverlay').addEventListener('click', function (e) {
+      if (e.target.id === 'modalOverlay') closeModal();
+    });
+    document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
+    document.getElementById('modalMinus').addEventListener('click', function () {
+      if (draft.qty > 1) { draft.qty--; renderModal(); }
+    });
+    document.getElementById('modalPlus').addEventListener('click', function () {
+      draft.qty++; renderModal();
+    });
+    document.getElementById('modalNoteInput').addEventListener('input', function (e) {
+      draft.notes = e.target.value;
+    });
+    document.getElementById('modalConfirmBtn').addEventListener('click', confirmModalAdd);
+
+    var radios = root.querySelectorAll('input[name="pg_variant"]');
+    radios.forEach(function (r) {
+      r.addEventListener('change', function () {
+        var found = item.variants.find(function (v) { return v.name === r.value; });
+        if (found) {
+          draft.variantName = found.name;
+          draft.unitPrice = Number(found.price || 0);
+          renderModal();
+        }
+      });
+    });
+
+    var checks = root.querySelectorAll('input[data-addon]');
+    checks.forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        var name = cb.getAttribute('data-addon');
+        var price = Number(cb.getAttribute('data-price') || 0);
+        if (cb.checked) {
+          if (!draft.addOns.some(function (x) { return x.name === name; })) {
+            draft.addOns.push({ name: name, price: price });
+          }
+        } else {
+          draft.addOns = draft.addOns.filter(function (x) { return x.name !== name; });
+        }
+        renderModal();
+      });
+    });
+  }
+
+  function bindMenuItemEvents(container) {
+    if (!container) return;
+    container.querySelectorAll('[data-add-item]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        addSimpleOrOpenModal(el.getAttribute('data-add-item'));
+      });
+    });
+    container.querySelectorAll('[data-qty-item]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        changeSimpleQty(el.getAttribute('data-qty-item'), Number(el.getAttribute('data-delta')));
+      });
+    });
+  }
+
+  function bindViewEvents() {
+    var root = document.getElementById('appRoot');
+    var search = document.getElementById('searchInput');
+    if (search) {
+      search.addEventListener('input', function (e) {
+        state.search = e.target.value;
+        var clearBtn = document.getElementById('searchClearBtn');
+        if (clearBtn) {
+          if (state.search) clearBtn.classList.remove('hidden');
+          else clearBtn.classList.add('hidden');
+        }
+        var listBox = document.getElementById('menuListContainer');
+        if (listBox) {
+          listBox.innerHTML = renderMenuListHtml();
+          bindMenuItemEvents(listBox);
+        }
+      });
+    }
+
+    root.querySelectorAll('[data-diet]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        state.dietFilter = el.getAttribute('data-diet');
+        render();
+      });
+    });
+    root.querySelectorAll('[data-cat]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        state.categoryId = el.getAttribute('data-cat');
+        render();
+      });
+    });
+    bindMenuItemEvents(root);
+    root.querySelectorAll('[data-qty-key]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        changeCartKeyQty(el.getAttribute('data-qty-key'), Number(el.getAttribute('data-delta')));
+      });
+    });
+
+    var noteEl = document.getElementById('tableNoteInput');
+    if (noteEl) {
+      noteEl.addEventListener('input', function (e) { state.customerNote = e.target.value; });
+    }
+    var submitBtn = document.getElementById('submitCartBtn');
+    if (submitBtn) {
+      submitBtn.addEventListener('click', function () {
+        if (isVerifiedMode()) submitSelfOrder(); else submitDraftCart();
+      });
+    }
+
+    root.querySelectorAll('[data-action]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var act = el.getAttribute('data-action');
+        if (act === 'clear-search') { state.search = ''; render(); }
+        else if (act === 'go-browse' || act === 'order-more') { state.view = 'browse'; render(); window.scrollTo(0, 0); }
+        else if (act === 'go-qr') { state.view = 'qr'; render(); window.scrollTo(0, 0); }
+        else if (act === 'check-status') { pollSessionStatus(); toast('Checking status...'); }
+        else if (act === 'edit-new-cart') {
+          clearStoredSession();
+          stopPolling();
+          state.session = null;
+          state.kots = [];
+          state.view = 'browse';
+          render();
+        } else if (act === 'start-fresh') {
+          clearStoredSession();
+          state.session = null;
+          state.closedSummary = null;
+          state.kots = [];
+          state.cart = [];
+          state.customerNote = '';
+          state.view = 'browse';
+          fetchTableMenu();
+          connectWs();
+          render();
+        }
+      });
+    });
+  }
+
+  // Global static controls
+  document.getElementById('netRetryBtn').addEventListener('click', function () {
+    fetchTableMenu();
+    if (state.session && state.session.token) pollSessionStatus();
+    connectWs();
+  });
+  document.getElementById('viewTrackerBtn').addEventListener('click', function () {
+    state.view = 'active';
+    render();
+    window.scrollTo(0, 0);
+  });
+
+  // --- Boot Sequence ---
+  var stored = loadStoredSession();
+  if (stored) {
+    state.session = stored;
+    if (stored.status === 'waiterVerified' || stored.status === 'billing') {
+      state.view = 'active';
+    } else if (stored.status === 'draftQr') {
+      state.view = 'qr';
+    }
+    startPolling();
+    pollSessionStatus();
+  }
+  render();
+  fetchTableMenu();
+  connectWs();
+})();
+</script>
+</body>
+</html>''';
+  }
+
+  static String _escapeHtml(String input) {
+    return input
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+  }
+
+  static String _escapeJsonForScript(Object? value) {
+    return jsonEncode(value)
+        .replaceAll('<', r'\u003c')
+        .replaceAll('>', r'\u003e')
+        .replaceAll('&', r'\u0026')
+        .replaceAll('\u2028', r'\u2028')
+        .replaceAll('\u2029', r'\u2029');
+  }
+}

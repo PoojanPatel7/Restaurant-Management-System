@@ -1,0 +1,1210 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/models/models.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/theme/plategrid_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/utils/security_utils.dart';
+import '../../core/widgets/widgets.dart';
+import 'bill_calculator.dart';
+import 'bill_printer_service.dart';
+import 'direct_bill_screen.dart';
+
+class _SettlementPrintIntent extends Intent {
+  const _SettlementPrintIntent();
+}
+
+/// Opens the responsive Table Session Settlement modal/sheet for [tableId].
+///
+/// Returns the finalized [BillModel] if settled, or `null` if dismissed.
+Future<BillModel?> showTableSettlementSheet(
+  BuildContext context, {
+  required String tableId,
+  VoidCallback? onSettled,
+}) {
+  final width = MediaQuery.sizeOf(context).width;
+  if (width >= 720) {
+    return showDialog<BillModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => Dialog(
+        insetPadding: const EdgeInsets.all(AppSpacing.xl),
+        clipBehavior: Clip.antiAlias,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960, maxHeight: 840),
+          child: TableSettlementSheet(tableId: tableId, onSettled: onSettled),
+        ),
+      ),
+    );
+  }
+
+  return showModalBottomSheet<BillModel>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: AppColors.pureSurface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+    ),
+    builder: (sheetCtx) => Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+      ),
+      child: DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.94,
+        minChildSize: 0.6,
+        maxChildSize: 0.98,
+        builder: (_, scrollController) => TableSettlementSheet(
+          tableId: tableId,
+          onSettled: onSettled,
+          scrollController: scrollController,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Merges all active KOTs for a dining table session into a single GST bill
+/// with interim printing, RBAC-capped discount, split payments, and session closure.
+class TableSettlementSheet extends ConsumerStatefulWidget {
+  const TableSettlementSheet({
+    super.key,
+    required this.tableId,
+    this.onSettled,
+    this.scrollController,
+  });
+
+  final String tableId;
+  final VoidCallback? onSettled;
+  final ScrollController? scrollController;
+
+  @override
+  ConsumerState<TableSettlementSheet> createState() =>
+      _TableSettlementSheetState();
+}
+
+class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
+  static const Uuid _uuid = Uuid();
+
+  final TextEditingController _customerNameController = TextEditingController();
+  final TextEditingController _customerPhoneController = TextEditingController();
+  final TextEditingController _discountController = TextEditingController();
+  final TextEditingController _cashTenderedController = TextEditingController();
+  final TextEditingController _splitCashController = TextEditingController();
+  final TextEditingController _splitUpiController = TextEditingController();
+  final TextEditingController _splitCardController = TextEditingController();
+
+  bool _gstEnabled = true;
+  bool _gstInitialized = false;
+  DiscountType _discountType = DiscountType.none;
+  double _discountValue = 0;
+  PaymentMode _paymentMode = PaymentMode.cash;
+  double _cashTendered = 0;
+  double _splitCash = 0;
+  double _splitUpi = 0;
+  double _splitCard = 0;
+  bool _isBusy = false;
+  VoidCallback? _unregisterPrintShortcut;
+
+  @override
+  void initState() {
+    super.initState();
+    _unregisterPrintShortcut = PlateGridShortcutBus.registerPrint(
+      _triggerPrintShortcut,
+    );
+  }
+
+  void _triggerPrintShortcut() {
+    if (!mounted || _isBusy) return;
+    final config = ref.read(restaurantConfigProvider);
+    final user = ref.read(currentUserProvider);
+    final table = _resolveTable(ref.read(tablesProvider));
+    final session = _resolveActiveSession(table, ref.read(sessionsProvider));
+    if (table == null || session == null) return;
+    final sessionKots = _resolveSessionKots(
+      table,
+      session,
+      ref.read(kotsProvider),
+    );
+    final usingDraftFallback =
+        sessionKots.isEmpty && session.draftItems.isNotEmpty;
+    final mergedItems = usingDraftFallback
+        ? session.draftItems.where((i) => !i.isVoided).toList()
+        : BillCalculator.mergeKots(sessionKots);
+    final computation = _compute(mergedItems, user);
+    final canPrintInterim = user != null && user.role != UserRole.kitchen;
+    final canClose = user?.permissions.canCloseSession ?? false;
+
+    if (canClose && computation.canFinalize) {
+      _settleBillAndFreeTable(
+        table: table,
+        session: session,
+        computation: computation,
+        user: user,
+        config: config,
+      );
+    } else if (canPrintInterim && computation.activeItems.isNotEmpty) {
+      _printInterimBill(
+        table: table,
+        session: session,
+        computation: computation,
+        user: user,
+        config: config,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _unregisterPrintShortcut?.call();
+    _customerNameController.dispose();
+    _customerPhoneController.dispose();
+    _discountController.dispose();
+    _cashTenderedController.dispose();
+    _splitCashController.dispose();
+    _splitUpiController.dispose();
+    _splitCardController.dispose();
+    super.dispose();
+  }
+
+  TableModel? _resolveTable(List<TableModel> tables) {
+    final target = widget.tableId.trim().toLowerCase();
+    return tables
+        .where(
+          (t) =>
+              t.id.toLowerCase() == target || t.code.toLowerCase() == target,
+        )
+        .firstOrNull;
+  }
+
+  TableSession? _resolveActiveSession(
+    TableModel? table,
+    List<TableSession> sessions,
+  ) {
+    if (table == null) return null;
+    if (table.currentSessionId != null && table.currentSessionId!.isNotEmpty) {
+      final linked = sessions
+          .where((s) => s.sessionId == table.currentSessionId)
+          .firstOrNull;
+      if (linked != null && linked.isOpen) return linked;
+    }
+    final openMatches = sessions
+        .where((s) => s.tableId == table.id && s.isOpen)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return openMatches.firstOrNull;
+  }
+
+  List<KotOrder> _resolveSessionKots(
+    TableModel? table,
+    TableSession? session,
+    List<KotOrder> allKots,
+  ) {
+    if (session == null) return const [];
+    final kotIds = session.kotIds.toSet();
+    final matched = allKots.where((k) {
+      if (k.status == KotStatus.voided) return false;
+      if (kotIds.contains(k.id)) return true;
+      if (k.sessionId != null && k.sessionId == session.sessionId) return true;
+      if (k.sessionId == null &&
+          table != null &&
+          k.tableId == table.id &&
+          !k.createdAt.isBefore(session.createdAt)) {
+        return true;
+      }
+      return false;
+    }).toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return matched;
+  }
+
+  BillComputation _compute(
+    List<OrderLineItem> mergedItems,
+    UserAccount? user,
+  ) {
+    final canDiscount = user?.permissions.canApplyDiscount ?? false;
+    final maxPct = user?.permissions.maxDiscountPercent ?? 0.0;
+    return BillCalculator.compute(
+      items: mergedItems,
+      gstEnabled: _gstEnabled,
+      discountType: _discountType,
+      discountValue: _discountValue,
+      canApplyDiscount: canDiscount,
+      maxDiscountPercent: maxPct,
+      paymentMode: _paymentMode,
+      cashReceived: _cashTendered,
+      splitCash: _splitCash,
+      splitUpi: _splitUpi,
+      splitCard: _splitCard,
+    );
+  }
+
+  Future<void> _printInterimBill({
+    required TableModel table,
+    required TableSession session,
+    required BillComputation computation,
+    required UserAccount? user,
+    required RestaurantConfig config,
+  }) async {
+    if (_isBusy || computation.activeItems.isEmpty) return;
+    if (user == null || user.role == UserRole.kitchen) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your role does not have permission to print bills.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _isBusy = true);
+    try {
+      final notifier = ref.read(appDataProvider.notifier);
+      final updatedTable = table.copyWith(
+        status: TableStatus.billPrinted,
+        currentSessionId: session.sessionId,
+      );
+      await notifier.upsertTable(updatedTable);
+      try {
+        await notifier.logEvent(
+          category: AuditCategory.billing,
+          action: 'INTERIM_BILL_PRINTED',
+          message:
+              'Printed interim bill for ${table.code} (${PgFormatters.inr(computation.grandTotal)}).',
+          metadata: {
+            'tableId': table.id,
+            'tableCode': table.code,
+            'sessionId': session.sessionId,
+            'grandTotal': computation.grandTotal,
+          },
+        );
+      } on LanMutationException {
+        // Best-effort audit log; table state already updated on Host.
+      }
+
+      final interimBill = BillCalculator.buildBill(
+        id: 'interim-${session.sessionId}',
+        billNumber: 'INTERIM-${table.code}',
+        orderType: OrderType.table,
+        computation: computation,
+        createdByUserId: user.id,
+        createdByName: user.displayName,
+        sessionId: session.sessionId,
+        tableId: table.id,
+        tableCode: table.code,
+        customerName: _customerNameController.text,
+        customerPhone: _customerPhoneController.text,
+      );
+
+      if (!mounted) return;
+      setState(() => _isBusy = false);
+      await showReceiptPreviewDialog(
+        context,
+        bill: interimBill,
+        config: config,
+        isInterim: true,
+      );
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        setState(() => _isBusy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } finally {
+      if (mounted && _isBusy) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _settleBillAndFreeTable({
+    required TableModel table,
+    required TableSession session,
+    required BillComputation computation,
+    required UserAccount? user,
+    required RestaurantConfig config,
+  }) async {
+    if (_isBusy) return;
+    if (user == null || !user.permissions.canCloseSession) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your role cannot settle and close table sessions.'),
+        ),
+      );
+      return;
+    }
+    if (!computation.canFinalize) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            computation.activeItems.isEmpty
+                ? 'No billable items found for this table.'
+                : (computation.paymentValidationMessage ??
+                      'Verify payment breakdown.'),
+          ),
+        ),
+      );
+      return;
+    }
+
+    // Concurrency guard: verify session is still open and not already billed.
+    final latestSession = ref
+        .read(sessionsProvider)
+        .where((s) => s.sessionId == session.sessionId)
+        .firstOrNull;
+    if (latestSession == null || !latestSession.isOpen) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('This table session was already settled or closed.'),
+        ),
+      );
+      return;
+    }
+    final alreadyBilled = ref.read(billsProvider).any(
+      (b) => !b.isVoided && b.sessionId == latestSession.sessionId,
+    );
+    if (alreadyBilled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('An active bill already exists for this table session.'),
+        ),
+      );
+      return;
+    }
+
+    setState(() => _isBusy = true);
+    try {
+      final notifier = ref.read(appDataProvider.notifier);
+      final isClientMode = notifier.isClientMode;
+      final billNumber =
+          isClientMode ? '' : await notifier.allocateNextBillNumber();
+      final now = DateTime.now().toUtc();
+
+      final bill = BillCalculator.buildBill(
+        id: _uuid.v4(),
+        billNumber: billNumber,
+        orderType: OrderType.table,
+        computation: computation,
+        createdByUserId: user.id,
+        createdByName: user.displayName,
+        createdAt: now,
+        sessionId: latestSession.sessionId,
+        tableId: table.id,
+        tableCode: table.code,
+        customerName: _customerNameController.text,
+        customerPhone: _customerPhoneController.text,
+      );
+
+      final savedBill = await notifier.createBill(bill);
+
+      if (!isClientMode) {
+        await notifier.logEvent(
+          category: AuditCategory.billing,
+          action: 'BILL_CREATED',
+          message:
+              'Settled Table ${table.code} bill ${savedBill.billNumber} '
+              '(${PgFormatters.inr(savedBill.grandTotal)} via ${savedBill.paymentMode.label}).',
+          metadata: {
+            'billId': savedBill.id,
+            'billNumber': savedBill.billNumber,
+            'tableId': table.id,
+            'tableCode': table.code,
+            'sessionId': latestSession.sessionId,
+            'grandTotal': savedBill.grandTotal,
+          },
+        );
+      }
+
+      // Invalidate session token before closing in host/offline mode (Host
+      // /close revokes automatically in client mode). Use sessionClosed event
+      // type so TableSession JSON is never emitted on tableUpdated channel.
+      if (!isClientMode) {
+        final revokedSession = latestSession.copyWith(
+          token: 'REVOKED_${SecurityUtils.generateToken(byteLength: 8)}',
+          status: SessionStatus.closed,
+          closedAt: now,
+        );
+        await notifier.upsertSession(
+          revokedSession,
+          wsEventType: WsEventType.sessionClosed,
+        );
+      }
+
+      await notifier.closeSession(latestSession.sessionId);
+
+      if (!isClientMode) {
+        await notifier.logEvent(
+          category: AuditCategory.sessions,
+          action: 'SESSION_CLOSED',
+          message:
+              'Closed session ${latestSession.sessionId} and freed ${table.code} after ${savedBill.billNumber}.',
+          metadata: {
+            'sessionId': latestSession.sessionId,
+            'tableId': table.id,
+            'tableCode': table.code,
+            'billNumber': savedBill.billNumber,
+          },
+        );
+      }
+
+      widget.onSettled?.call();
+
+      if (!mounted) return;
+      setState(() => _isBusy = false);
+      await showReceiptPreviewDialog(context, bill: savedBill, config: config);
+
+      if (mounted && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(savedBill);
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        setState(() => _isBusy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _isBusy = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not settle table bill. Please try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted && _isBusy) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final config = ref.watch(restaurantConfigProvider);
+    final user = ref.watch(currentUserProvider);
+    final tables = ref.watch(tablesProvider);
+    final sessions = ref.watch(sessionsProvider);
+    final allKots = ref.watch(kotsProvider);
+
+    if (!_gstInitialized) {
+      _gstEnabled = config.gstEnabledByDefault;
+      _gstInitialized = true;
+    }
+
+    final table = _resolveTable(tables);
+    final session = _resolveActiveSession(table, sessions);
+    final sessionKots = _resolveSessionKots(table, session, allKots);
+    final kotEntries = BillCalculator.buildKotEntries(sessionKots);
+
+    // Avoid double-counting: only fall back to session.draftItems when NO KOTs
+    // have been fired yet (waiter-verify retains draftItems alongside KOT #1).
+    final usingDraftFallback =
+        sessionKots.isEmpty && (session?.draftItems.isNotEmpty ?? false);
+    final mergedItems = usingDraftFallback
+        ? session!.draftItems.where((i) => !i.isVoided).toList()
+        : BillCalculator.mergeKots(sessionKots);
+
+    final computation = _compute(mergedItems, user);
+    final canPrintInterim = user != null && user.role != UserRole.kitchen;
+    final canClose = user?.permissions.canCloseSession ?? false;
+
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.keyP, control: true):
+            _SettlementPrintIntent(),
+        SingleActivator(LogicalKeyboardKey.keyP, meta: true):
+            _SettlementPrintIntent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          _SettlementPrintIntent: CallbackAction<_SettlementPrintIntent>(
+            onInvoke: (_) {
+              _triggerPrintShortcut();
+              return null;
+            },
+          ),
+        },
+        child: Focus(
+          autofocus: true,
+          child: ColoredBox(
+            color: AppColors.pureSurface,
+            child: Column(
+              children: [
+                _buildHeader(table, session, kotEntries.length),
+                const Divider(),
+                if (table == null || session == null)
+                  Expanded(
+                    child: PgEmptyState(
+                      icon: LucideIcons.receipt,
+                      title: table == null
+                          ? 'Table Not Found'
+                          : 'No Active Session on ${table.code}',
+                      message: table == null
+                          ? 'This table may have been deleted.'
+                          : 'Open a waiter session or verify a customer QR cart before settling.',
+                      actionLabel: 'Close',
+                      onAction: () => Navigator.of(context).maybePop(),
+                    ),
+                  )
+                else ...[
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isSplit = constraints.maxWidth >= 680;
+                        final kotListPane = _buildKotBreakdown(
+                          kotEntries: kotEntries,
+                          usingDraftFallback: usingDraftFallback,
+                          draftItems: session.draftItems,
+                          session: session,
+                          voidedCount: computation.voidedItemCount,
+                        );
+                        final controlsPane = _buildControlsPane(
+                          user: user,
+                          computation: computation,
+                          canClose: canClose,
+                        );
+
+                        if (isSplit) {
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Expanded(flex: 6, child: kotListPane),
+                              Container(
+                                width: 1,
+                                color: AppColors.borderLight,
+                              ),
+                              Expanded(flex: 5, child: controlsPane),
+                            ],
+                          );
+                        }
+
+                        return ListView(
+                          controller: widget.scrollController,
+                          padding: EdgeInsets.zero,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.all(AppSpacing.lg),
+                              child: _buildKotBreakdownContent(
+                                kotEntries: kotEntries,
+                                usingDraftFallback: usingDraftFallback,
+                                draftItems: session.draftItems,
+                                session: session,
+                                voidedCount: computation.voidedItemCount,
+                              ),
+                            ),
+                            const Divider(),
+                            Padding(
+                              padding: const EdgeInsets.all(AppSpacing.lg),
+                              child: _buildControlsContent(
+                                user: user,
+                                computation: computation,
+                                canClose: canClose,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const Divider(),
+                  _buildFooter(
+                    table: table,
+                    session: session,
+                    computation: computation,
+                    user: user,
+                    config: config,
+                    canPrintInterim: canPrintInterim,
+                    canClose: canClose,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(
+    TableModel? table,
+    TableSession? session,
+    int kotCount,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: AppColors.obsidianSlate,
+              borderRadius: AppRadius.controlBorder,
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              table?.code ?? '—',
+              style: AppTextStyles.monoSmall.copyWith(
+                color: AppColors.textDarkPrimary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  table != null
+                      ? 'Settle Table ${table.code}'
+                      : 'Table Settlement',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.h2.copyWith(
+                    color: AppColors.textLightPrimary,
+                  ),
+                ),
+                Wrap(
+                  spacing: AppSpacing.xs + 2,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (table != null)
+                      Text(
+                        table.zone,
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textLightMuted,
+                        ),
+                      ),
+                    if (session != null)
+                      PgBadge(
+                        label: '$kotCount KOT${kotCount == 1 ? '' : 's'}',
+                        tone: PgBadgeTone.brand,
+                        monospace: true,
+                      ),
+                    if (table?.status == TableStatus.billPrinted)
+                      const PgBadge(
+                        label: 'Interim Printed',
+                        tone: PgBadgeTone.warning,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Close',
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            onPressed: _isBusy ? null : () => Navigator.of(context).maybePop(),
+            icon: const Icon(LucideIcons.x, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildKotBreakdown({
+    required List<KotBillLineEntry> kotEntries,
+    required bool usingDraftFallback,
+    required List<OrderLineItem> draftItems,
+    required TableSession session,
+    required int voidedCount,
+  }) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: _buildKotBreakdownContent(
+        kotEntries: kotEntries,
+        usingDraftFallback: usingDraftFallback,
+        draftItems: draftItems,
+        session: session,
+        voidedCount: voidedCount,
+      ),
+    );
+  }
+
+  Widget _buildKotBreakdownContent({
+    required List<KotBillLineEntry> kotEntries,
+    required bool usingDraftFallback,
+    required List<OrderLineItem> draftItems,
+    required TableSession session,
+    required int voidedCount,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(
+              'Merged KOT Breakdown',
+              style: AppTextStyles.h3.copyWith(
+                color: AppColors.textLightPrimary,
+              ),
+            ),
+            Text(
+              'Session ${session.sessionId.length > 8 ? session.sessionId.substring(0, 8) : session.sessionId}',
+              style: AppTextStyles.monoSmall.copyWith(
+                color: AppColors.textLightMuted,
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+        if (voidedCount > 0) ...[
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '$voidedCount voided line item${voidedCount == 1 ? '' : 's'} automatically excluded from total.',
+            style: AppTextStyles.caption.copyWith(color: AppColors.crimson),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.md),
+        if (kotEntries.isEmpty && !usingDraftFallback)
+          const PgEmptyState(
+            icon: LucideIcons.clipboardList,
+            title: 'No KOTs in this session',
+            message: 'Add items from Waiter Orders before settling.',
+          )
+        else if (usingDraftFallback) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: AppSpacing.md),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.warmAmberSoft,
+              borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: AppColors.warmAmber.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  LucideIcons.alertTriangle,
+                  size: 16,
+                  color: AppColors.warmAmber,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Showing unverified draft cart items (no KOT fired yet).',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.burntSaffronPressed,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _KotGroupCard(
+            title: 'Draft Cart',
+            sourceBadgeLabel: 'Customer Self-Order',
+            sourceTone: PgBadgeTone.warning,
+            timestamp: session.createdAt,
+            items: draftItems,
+          ),
+        ] else
+          for (final entry in kotEntries) ...[
+            _KotGroupCard(
+              title: entry.kotNumber,
+              sourceBadgeLabel: switch (entry.source) {
+                KotSource.customerSelfOrder => 'Customer Self-Order',
+                KotSource.takeawayDirectBill => 'Takeaway',
+                KotSource.table => 'Table',
+              },
+              sourceTone: switch (entry.source) {
+                KotSource.customerSelfOrder => PgBadgeTone.brand,
+                KotSource.takeawayDirectBill => PgBadgeTone.warning,
+                KotSource.table => PgBadgeTone.neutral,
+              },
+              timestamp: entry.createdAt,
+              items: entry.items,
+            ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+      ],
+    );
+  }
+
+  Widget _buildControlsPane({
+    required UserAccount? user,
+    required BillComputation computation,
+    required bool canClose,
+  }) {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      child: _buildControlsContent(
+        user: user,
+        computation: computation,
+        canClose: canClose,
+      ),
+    );
+  }
+
+  Widget _buildControlsContent({
+    required UserAccount? user,
+    required BillComputation computation,
+    required bool canClose,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!canClose) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: AppSpacing.md),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: AppColors.crimsonSoft,
+              borderRadius: AppRadius.controlBorder,
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  LucideIcons.shieldAlert,
+                  size: 16,
+                  color: AppColors.crimson,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Your role can print an interim bill, but settling requires "Close Session" permission.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.crimson,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _customerNameController,
+                maxLength: 80,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
+                style: AppTextStyles.caption,
+                decoration: const InputDecoration(
+                  labelText: 'Customer Name (opt)',
+                  isDense: true,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: TextField(
+                controller: _customerPhoneController,
+                keyboardType: TextInputType.phone,
+                maxLength: 20,
+                buildCounter: (
+                  _, {
+                  required currentLength,
+                  required isFocused,
+                  maxLength,
+                }) => null,
+                inputFormatters: [
+                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
+                ],
+                style: AppTextStyles.monoSmall,
+                decoration: const InputDecoration(
+                  labelText: 'Phone (opt)',
+                  isDense: true,
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.md),
+        BillingOrderControls(
+          computation: computation,
+          canApplyDiscount: user?.permissions.canApplyDiscount ?? false,
+          maxDiscountPercent: user?.permissions.maxDiscountPercent ?? 0,
+          gstEnabled: _gstEnabled,
+          onGstChanged: (v) => setState(() => _gstEnabled = v),
+          discountType: _discountType,
+          discountController: _discountController,
+          onDiscountTypeChanged: (t) => setState(() {
+            if (t != _discountType) {
+              _discountType = t;
+              _discountValue = 0;
+              _discountController.clear();
+            }
+          }),
+          onDiscountValueChanged: (v) => setState(() => _discountValue = v),
+          paymentMode: _paymentMode,
+          onPaymentModeChanged: (mode) => setState(() {
+            _paymentMode = mode;
+            if (mode != PaymentMode.cash) {
+              _cashTendered = 0;
+              _cashTenderedController.clear();
+            }
+          }),
+          cashTenderedController: _cashTenderedController,
+          onCashTenderedChanged: (v) => setState(() => _cashTendered = v),
+          splitCashController: _splitCashController,
+          splitUpiController: _splitUpiController,
+          splitCardController: _splitCardController,
+          onSplitChanged: ({cash, upi, card}) => setState(() {
+            if (cash != null) _splitCash = cash;
+            if (upi != null) _splitUpi = upi;
+            if (card != null) _splitCard = card;
+          }),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFooter({
+    required TableModel table,
+    required TableSession session,
+    required BillComputation computation,
+    required UserAccount? user,
+    required RestaurantConfig config,
+    required bool canPrintInterim,
+    required bool canClose,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      color: AppColors.warmIvory,
+      child: SafeArea(
+        top: false,
+        child: Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '${computation.itemCount} items • ${computation.gstEnabled ? 'With GST' : 'Without GST'}',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textLightSecondary,
+                  ),
+                ),
+                Text(
+                  PgFormatters.inr(computation.grandTotal),
+                  style: AppTextStyles.monoLarge.copyWith(
+                    color: AppColors.obsidianSlate,
+                  ),
+                ),
+              ],
+            ),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                PgButton(
+                  label: 'Print Interim Bill',
+                  icon: LucideIcons.fileText,
+                  variant: PgButtonVariant.outline,
+                  isLoading: _isBusy,
+                  onPressed:
+                      (!canPrintInterim || computation.activeItems.isEmpty)
+                      ? null
+                      : () => _printInterimBill(
+                          table: table,
+                          session: session,
+                          computation: computation,
+                          user: user,
+                          config: config,
+                        ),
+                ),
+                PgButton(
+                  label: 'Settle Bill & Free Table',
+                  icon: LucideIcons.checkCircle2,
+                  isLoading: _isBusy,
+                  onPressed: (canClose && computation.canFinalize)
+                      ? () => _settleBillAndFreeTable(
+                          table: table,
+                          session: session,
+                          computation: computation,
+                          user: user,
+                          config: config,
+                        )
+                      : null,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _KotGroupCard extends StatelessWidget {
+  const _KotGroupCard({
+    required this.title,
+    required this.sourceBadgeLabel,
+    required this.sourceTone,
+    required this.timestamp,
+    required this.items,
+  });
+
+  final String title;
+  final String sourceBadgeLabel;
+  final PgBadgeTone sourceTone;
+  final DateTime timestamp;
+  final List<OrderLineItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final subtotal = PgFormatters.roundMoney(
+      items
+          .where((i) => !i.isVoided)
+          .fold<double>(0, (s, i) => s + i.lineSubtotal),
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.warmIvory,
+        borderRadius: AppRadius.cardBorder,
+        border: Border.all(color: AppColors.borderLight),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: AppColors.obsidianSlate,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  PgBadge(label: sourceBadgeLabel, tone: sourceTone),
+                ],
+              ),
+              Text(
+                PgFormatters.time(timestamp),
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: AppColors.textLightMuted,
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+            child: Divider(),
+          ),
+          for (final item in items) ...[
+            Opacity(
+              opacity: item.isVoided ? 0.5 : 1,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: PgVegIndicator(
+                        dietaryType: item.dietaryType,
+                        size: 12,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${item.qty}× ${item.name}',
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: AppColors.textLightPrimary,
+                              decoration: item.isVoided
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
+                          ),
+                          if (item.variantName != null &&
+                              item.variantName!.isNotEmpty)
+                            Text(
+                              item.variantName!,
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.textLightMuted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          if (item.addOns.isNotEmpty)
+                            Text(
+                              item.addOns.map((a) => '+${a.name}').join(', '),
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.textLightMuted,
+                                fontSize: 11,
+                              ),
+                            ),
+                          if (item.isVoided && item.voidReason.isNotEmpty)
+                            Text(
+                              'Voided: ${item.voidReason}',
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.crimson,
+                                fontSize: 11,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      item.isVoided
+                          ? 'VOID'
+                          : PgFormatters.inr(item.lineSubtotal),
+                      style: AppTextStyles.monoSmall.copyWith(
+                        color: item.isVoided
+                            ? AppColors.crimson
+                            : AppColors.textLightPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.xs),
+          Align(
+            alignment: Alignment.centerRight,
+            child: Text(
+              'KOT Subtotal: ${PgFormatters.inr(subtotal)}',
+              style: AppTextStyles.monoSmall.copyWith(
+                color: AppColors.textLightSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

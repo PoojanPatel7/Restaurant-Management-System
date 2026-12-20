@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PlateGrid Local: Allow cleartext HTTP/WebSocket on local restaurant Wi-Fi LANs.
+     App-layer PgValidators.isAllowedLanHost strictly limits connections to
+     RFC1918 private IPv4 (10/8, 172.16-31/12, 192.168/16), loopback, and *.local hosts. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

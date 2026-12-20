@@ -1,0 +1,1804 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../core/models/models.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/theme/plategrid_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../core/widgets/widgets.dart';
+import '../kds/kds_audio_chime.dart';
+import 'waiter_add_order_sheet.dart';
+
+/// Multi-waiter live floor orders workspace (Warm Ivory Light Theme).
+///
+/// Surfaces:
+/// - **Deep Teal `READY TO SERVE` live alert strip** for ready KOTs with one-tap Mark Served.
+/// - **Waiting Customer Draft Carts strip** (pulsing Warm Amber) linking to QR verification.
+/// - **Active Tables Grid** (or All Tables toggle to start fresh waiter-initiated sessions).
+class WaiterOrdersScreen extends ConsumerStatefulWidget {
+  const WaiterOrdersScreen({
+    super.key,
+    this.onOpenVerifyQr,
+    this.onOpenSettlement,
+    this.onOpenFloorPlan,
+    this.chime,
+    this.clock,
+  });
+
+  /// Optional callback invoked when a waiter taps Verify Cart QR.
+  final void Function(String? sessionId)? onOpenVerifyQr;
+
+  /// Optional callback invoked when a waiter taps Settle / Bill on a table card.
+  final void Function(String tableId)? onOpenSettlement;
+
+  /// Optional callback invoked to navigate to the full Floor Plan view.
+  final VoidCallback? onOpenFloorPlan;
+
+  /// Optional injected chime controller for READY alerts (helpful in tests).
+  final KdsAudioChime? chime;
+
+  /// Optional clock override returning current [DateTime] for tests.
+  final DateTime Function()? clock;
+
+  @override
+  ConsumerState<WaiterOrdersScreen> createState() => _WaiterOrdersScreenState();
+}
+
+class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
+  Timer? _tickTimer;
+  late DateTime _now;
+  bool _pulseOn = true;
+  bool _showAllTables = false;
+  Set<String> _knownReadyKotIds = <String>{};
+  final Set<String> _dismissedReadyKotIds = <String>{};
+
+  KdsAudioChime get _chime => widget.chime ?? ref.read(kdsAudioChimeProvider);
+  DateTime _readClock() => widget.clock?.call() ?? DateTime.now();
+
+  @override
+  void initState() {
+    super.initState();
+    _now = _readClock();
+    _knownReadyKotIds = ref
+        .read(kotsProvider)
+        .where((k) => k.status == KotStatus.ready)
+        .map((k) => k.id)
+        .toSet();
+    _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      setState(() {
+        _now = _readClock();
+        _pulseOn = !_pulseOn;
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _tickTimer?.cancel();
+    super.dispose();
+  }
+
+  void _handleKotsChanged(List<KotOrder>? previous, List<KotOrder> next) {
+    final nextReadyIds = next
+        .where((k) => k.status == KotStatus.ready)
+        .map((k) => k.id)
+        .toSet();
+    final newlyReady = nextReadyIds.difference(_knownReadyKotIds);
+    _knownReadyKotIds = nextReadyIds;
+    // Prune dismissed IDs for tickets that are no longer ready.
+    _dismissedReadyKotIds.removeWhere((id) => !nextReadyIds.contains(id));
+    if (newlyReady.isNotEmpty) {
+      // Ensure newly ready tickets show prominently in the banner.
+      _dismissedReadyKotIds.removeAll(newlyReady);
+      unawaited(_chime.playReadyAlert());
+    }
+  }
+
+  bool _canAccessWaiterPos(UserAccount? user) {
+    if (user == null) return false;
+    return user.role == UserRole.admin ||
+        user.role == UserRole.manager ||
+        user.role == UserRole.waiter ||
+        user.permissions.canVerifyCustomerSession;
+  }
+
+  Future<void> _markKotServed(KotOrder kot) async {
+    if (!_canAccessWaiterPos(ref.read(currentUserProvider))) return;
+    try {
+      await ref
+          .read(appDataProvider.notifier)
+          .updateKotStatus(kot.id, KotStatus.served);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${kot.kotNumber}${kot.tableCode != null ? ' (Table ${kot.tableCode})' : ''} marked Served.',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } on LanMutationException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.message)),
+      );
+    }
+  }
+
+  Future<void> _openTableKotsSheet(
+    TableModel table,
+    TableSession session,
+  ) async {
+    final width = MediaQuery.sizeOf(context).width;
+    if (width >= 720) {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => Dialog(
+          backgroundColor: AppColors.pureSurface,
+          insetPadding: const EdgeInsets.all(AppSpacing.xl),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640, maxHeight: 740),
+            child: _TableKotsSheet(table: table, sessionId: session.sessionId),
+          ),
+        ),
+      );
+      return;
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: AppColors.pureSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.card),
+        ),
+      ),
+      builder: (_) => FractionallySizedBox(
+        heightFactor: 0.88,
+        child: _TableKotsSheet(table: table, sessionId: session.sessionId),
+      ),
+    );
+  }
+
+  Future<void> _openAddOrderSheet(
+    TableModel table,
+    TableSession? session,
+  ) async {
+    final created = await WaiterAddOrderSheet.show(
+      context,
+      table: table,
+      existingSession: session,
+    );
+    if (created != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Fired ${created.kotNumber} for Table ${table.code} to Kitchen.',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  TableSession? _activeSessionFor(
+    TableModel table,
+    List<TableSession> sessions,
+  ) {
+    if (table.currentSessionId != null) {
+      final direct = sessions
+          .where((s) => s.sessionId == table.currentSessionId && s.isOpen)
+          .firstOrNull;
+      if (direct != null) return direct;
+    }
+    return sessions
+        .where(
+          (s) =>
+              s.tableId == table.id &&
+              s.status != SessionStatus.closed &&
+              s.status != SessionStatus.draftQr,
+        )
+        .firstOrNull;
+  }
+
+  List<KotOrder> _kotsForSession(
+    TableModel table,
+    TableSession? session,
+    List<KotOrder> allKots,
+  ) {
+    if (session == null) return const [];
+    final idSet = session.kotIds.toSet();
+    return allKots
+        .where((k) {
+          if (k.status == KotStatus.voided) return false;
+          if (idSet.contains(k.id)) return true;
+          if (k.sessionId != null && k.sessionId == session.sessionId) {
+            return true;
+          }
+          if (k.sessionId == null &&
+              k.tableId == table.id &&
+              !k.createdAt.isBefore(session.createdAt)) {
+            return true;
+          }
+          return false;
+        })
+        .toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<List<KotOrder>>(kotsProvider, _handleKotsChanged);
+
+    final currentUser = ref.watch(currentUserProvider);
+    if (!_canAccessWaiterPos(currentUser)) {
+      return Theme(
+        data: PlateGridTheme.light(),
+        child: const Scaffold(
+          backgroundColor: AppColors.warmIvory,
+          body: PgEmptyState(
+            icon: LucideIcons.shieldAlert,
+            title: 'Waiter POS Restricted',
+            message:
+                'Your role does not have permission to operate Waiter Floor Orders.',
+          ),
+        ),
+      );
+    }
+
+    final canVerifyQr =
+        currentUser!.role == UserRole.admin ||
+        currentUser.permissions.canVerifyCustomerSession;
+    final canCloseSession = currentUser.permissions.canCloseSession;
+    final canVoidItem = currentUser.permissions.canVoidItem;
+
+    final tables = List<TableModel>.from(ref.watch(tablesProvider))
+      ..sort((a, b) => a.code.compareTo(b.code));
+    final sessions = ref.watch(sessionsProvider);
+    final kots = ref.watch(kotsProvider);
+    final chime = _chime;
+
+    final readyKots = kots.where((k) => k.status == KotStatus.ready).toList()
+      ..sort((a, b) {
+        final aTime = a.readyAt ?? a.updatedAt;
+        final bTime = b.readyAt ?? b.updatedAt;
+        return aTime.compareTo(bTime);
+      });
+    final visibleReadyKots = readyKots
+        .where((k) => !_dismissedReadyKotIds.contains(k.id))
+        .toList();
+    final hiddenReadyCount = readyKots.length - visibleReadyKots.length;
+
+    final draftSessions =
+        sessions.where((s) => s.status == SessionStatus.draftQr).toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    final activeTables = tables.where((t) {
+      if (t.status == TableStatus.activeSession ||
+          t.status == TableStatus.billPrinted) {
+        return true;
+      }
+      final s = _activeSessionFor(t, sessions);
+      return s != null && s.status != SessionStatus.draftQr;
+    }).toList();
+
+    final displayedTables = _showAllTables ? tables : activeTables;
+
+    return Theme(
+      data: PlateGridTheme.light(),
+      child: Scaffold(
+        backgroundColor: AppColors.warmIvory,
+        body: SafeArea(
+          child: Column(
+            children: [
+              _buildHeader(
+                activeCount: activeTables.length,
+                draftCount: draftSessions.length,
+                readyCount: readyKots.length,
+                chime: chime,
+                canVerifyQr: canVerifyQr,
+              ),
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  children: [
+                    if (visibleReadyKots.isNotEmpty) ...[
+                      _ReadyAlertsBanner(
+                        readyKots: visibleReadyKots,
+                        now: _now,
+                        onMarkServed: _markKotServed,
+                        onDismissAll: () => setState(() {
+                          _dismissedReadyKotIds.addAll(
+                            visibleReadyKots.map((k) => k.id),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ] else if (hiddenReadyCount > 0) ...[
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Material(
+                          color: AppColors.deepTealSoft,
+                          borderRadius: AppRadius.pillBorder,
+                          child: InkWell(
+                            borderRadius: AppRadius.pillBorder,
+                            onTap: () =>
+                                setState(() => _dismissedReadyKotIds.clear()),
+                            child: Container(
+                              constraints: const BoxConstraints(
+                                minHeight: AppSpacing.minTouchTarget,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.md,
+                                vertical: AppSpacing.sm,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: AppRadius.pillBorder,
+                                border: Border.all(
+                                  color: AppColors.deepTeal.withValues(
+                                    alpha: 0.4,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    LucideIcons.bell,
+                                    size: 14,
+                                    color: AppColors.deepTeal,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs + 2),
+                                  Text(
+                                    'Show $hiddenReadyCount Ready Alert${hiddenReadyCount == 1 ? '' : 's'}',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: AppColors.deepTeal,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                    if (draftSessions.isNotEmpty) ...[
+                      _DraftCartsStrip(
+                        draftSessions: draftSessions,
+                        now: _now,
+                        pulseOn: _pulseOn,
+                        canVerifyQr:
+                            canVerifyQr && widget.onOpenVerifyQr != null,
+                        onVerifySession: (sessionId) =>
+                            widget.onOpenVerifyQr?.call(sessionId),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                    ],
+                    _buildGridSectionHeader(
+                      displayedCount: displayedTables.length,
+                      totalCount: tables.length,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (displayedTables.isEmpty)
+                      PgCard(
+                        child: PgEmptyState(
+                          icon: LucideIcons.utensils,
+                          title: 'No Active Tables Right Now',
+                          message:
+                              'Toggle "Show All Tables" to start a waiter-initiated order on any free table.',
+                          actionLabel: 'Show All Tables',
+                          onAction: () => setState(() => _showAllTables = true),
+                        ),
+                      )
+                    else
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final w = constraints.maxWidth;
+                          final cols = w >= 1024 ? 3 : (w >= 680 ? 2 : 1);
+                          final spacing = AppSpacing.md;
+                          final cardWidth =
+                              (w - (spacing * (cols - 1))) / cols;
+                          return Wrap(
+                            spacing: spacing,
+                            runSpacing: spacing,
+                            children: [
+                              for (final table in displayedTables) ...[
+                                Builder(
+                                  builder: (_) {
+                                    final activeSession = _activeSessionFor(
+                                      table,
+                                      sessions,
+                                    );
+                                    final tableKots = _kotsForSession(
+                                      table,
+                                      activeSession,
+                                      kots,
+                                    );
+                                    return SizedBox(
+                                      width: cardWidth,
+                                      child: _WaiterTableCard(
+                                        table: table,
+                                        session: activeSession,
+                                        draftSession: draftSessions
+                                            .where((s) => s.tableId == table.id)
+                                            .firstOrNull,
+                                        sessionKots: tableKots,
+                                        now: _now,
+                                        canVerifyQr:
+                                            canVerifyQr &&
+                                            widget.onOpenVerifyQr != null,
+                                        canCloseSession:
+                                            canCloseSession &&
+                                            widget.onOpenSettlement != null,
+                                        canVoidItem: canVoidItem,
+                                        onAddItems: (session) =>
+                                            _openAddOrderSheet(table, session),
+                                        onVerifyQr: (sessionId) =>
+                                            widget.onOpenVerifyQr?.call(
+                                              sessionId,
+                                            ),
+                                        onOpenSettlement: () =>
+                                            widget.onOpenSettlement?.call(
+                                              table.id,
+                                            ),
+                                        onInspectKots: activeSession != null
+                                            ? () => _openTableKotsSheet(
+                                                table,
+                                                activeSession,
+                                              )
+                                            : null,
+                                      ),
+                                    );
+                                  },
+                                ),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader({
+    required int activeCount,
+    required int draftCount,
+    required int readyCount,
+    required KdsAudioChime chime,
+    required bool canVerifyQr,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
+      decoration: const BoxDecoration(
+        color: AppColors.pureSurface,
+        border: Border(bottom: BorderSide(color: AppColors.borderLight)),
+      ),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.md,
+        runSpacing: AppSpacing.sm,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: AppColors.burntSaffronSoft,
+                  borderRadius: AppRadius.controlBorder,
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  LucideIcons.clipboardList,
+                  size: 20,
+                  color: AppColors.burntSaffron,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Waiter Floor Orders',
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.h1.copyWith(
+                        color: AppColors.textLightPrimary,
+                      ),
+                    ),
+                    Text(
+                      '$activeCount active • $draftCount QR waiting • $readyCount ready',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textLightSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ListenableBuilder(
+                listenable: chime,
+                builder: (context, _) => Tooltip(
+                  message: chime.isMuted
+                      ? 'Unmute Ready Alerts'
+                      : 'Mute Ready Alerts',
+                  child: Material(
+                    color: AppColors.pureSurface,
+                    borderRadius: AppRadius.controlBorder,
+                    child: InkWell(
+                      onTap: chime.toggleMute,
+                      borderRadius: AppRadius.controlBorder,
+                      child: Container(
+                        width: AppSpacing.minTouchTarget,
+                        height: AppSpacing.minTouchTarget,
+                        decoration: BoxDecoration(
+                          borderRadius: AppRadius.controlBorder,
+                          border: Border.all(color: AppColors.borderLight),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          chime.isMuted
+                              ? LucideIcons.volumeX
+                              : LucideIcons.volume2,
+                          size: 18,
+                          color: chime.isMuted
+                              ? AppColors.warmAmber
+                              : AppColors.deepTeal,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (widget.onOpenFloorPlan != null)
+                PgButton(
+                  label: 'Floor Plan',
+                  icon: LucideIcons.grid,
+                  variant: PgButtonVariant.outline,
+                  compact: true,
+                  onPressed: widget.onOpenFloorPlan,
+                ),
+              if (canVerifyQr && widget.onOpenVerifyQr != null)
+                PgButton(
+                  label: 'Verify QR',
+                  icon: LucideIcons.qrCode,
+                  variant: PgButtonVariant.secondary,
+                  compact: true,
+                  onPressed: () => widget.onOpenVerifyQr?.call(null),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGridSectionHeader({
+    required int displayedCount,
+    required int totalCount,
+  }) {
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      children: [
+        Text(
+          _showAllTables
+              ? 'All Tables ($displayedCount / $totalCount)'
+              : 'Active Tables ($displayedCount)',
+          style: AppTextStyles.h2.copyWith(color: AppColors.textLightPrimary),
+        ),
+        Material(
+          color: _showAllTables
+              ? AppColors.burntSaffronSoft
+              : AppColors.pureSurface,
+          borderRadius: AppRadius.pillBorder,
+          child: InkWell(
+            key: const ValueKey('waiter_toggle_all_tables'),
+            onTap: () => setState(() => _showAllTables = !_showAllTables),
+            borderRadius: AppRadius.pillBorder,
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: AppSpacing.minTouchTarget,
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.pillBorder,
+                border: Border.all(
+                  color: _showAllTables
+                      ? AppColors.burntSaffron
+                      : AppColors.borderLight,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    _showAllTables ? LucideIcons.eye : LucideIcons.plusCircle,
+                    size: 15,
+                    color: _showAllTables
+                        ? AppColors.burntSaffron
+                        : AppColors.textLightSecondary,
+                  ),
+                  const SizedBox(width: AppSpacing.xs + 2),
+                  Text(
+                    'Show All Tables',
+                    style: AppTextStyles.caption.copyWith(
+                      color: _showAllTables
+                          ? AppColors.burntSaffron
+                          : AppColors.textLightPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ReadyAlertsBanner extends StatelessWidget {
+  const _ReadyAlertsBanner({
+    required this.readyKots,
+    required this.now,
+    required this.onMarkServed,
+    required this.onDismissAll,
+  });
+
+  final List<KotOrder> readyKots;
+  final DateTime now;
+  final ValueChanged<KotOrder> onMarkServed;
+  final VoidCallback onDismissAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      key: const ValueKey('waiter_ready_banner'),
+      decoration: BoxDecoration(
+        color: AppColors.deepTealSoft,
+        borderRadius: AppRadius.cardBorder,
+        border: Border.all(color: AppColors.deepTeal, width: 1.5),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.card - 1),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              color: AppColors.deepTeal,
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    LucideIcons.bell,
+                    size: 18,
+                    color: AppColors.pureSurface,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'READY TO SERVE (${readyKots.length})',
+                      style: AppTextStyles.label.copyWith(
+                        color: AppColors.pureSurface,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('waiter_dismiss_ready_banner'),
+                    tooltip: 'Dismiss banner',
+                    constraints: const BoxConstraints(
+                      minWidth: AppSpacing.minTouchTarget,
+                      minHeight: AppSpacing.minTouchTarget,
+                    ),
+                    onPressed: onDismissAll,
+                    icon: const Icon(
+                      LucideIcons.x,
+                      size: 16,
+                      color: AppColors.pureSurface,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              child: Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  for (final kot in readyKots)
+                    _ReadyKotChip(
+                      kot: kot,
+                      now: now,
+                      onMarkServed: () => onMarkServed(kot),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReadyKotChip extends StatelessWidget {
+  const _ReadyKotChip({
+    required this.kot,
+    required this.now,
+    required this.onMarkServed,
+  });
+
+  final KotOrder kot;
+  final DateTime now;
+  final VoidCallback onMarkServed;
+
+  @override
+  Widget build(BuildContext context) {
+    final itemCount = kot.items
+        .where((i) => !i.isVoided)
+        .fold<int>(0, (sum, i) => sum + i.qty);
+    final sinceReady = now.difference(kot.readyAt ?? kot.updatedAt);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 330;
+        final maxCardWidth = constraints.maxWidth < 400
+            ? constraints.maxWidth
+            : 340.0;
+        final infoRow = Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs + 2,
+              ),
+              decoration: BoxDecoration(
+                color: AppColors.deepTealSoft,
+                borderRadius: AppRadius.controlBorder,
+              ),
+              child: Text(
+                kot.tableCode ?? 'Direct',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: AppColors.deepTeal,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    kot.kotNumber,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: AppColors.textLightPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    '$itemCount item${itemCount == 1 ? '' : 's'} • ${PgFormatters.elapsed(sinceReady)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      color: AppColors.textLightSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!compact) ...[
+              const SizedBox(width: AppSpacing.sm),
+              PgButton(
+                key: ValueKey('waiter_mark_served_${kot.id}'),
+                label: 'Mark Served',
+                variant: PgButtonVariant.secondary,
+                compact: true,
+                onPressed: onMarkServed,
+              ),
+            ],
+          ],
+        );
+
+        return Container(
+          key: ValueKey('waiter_ready_kot_${kot.id}'),
+          constraints: BoxConstraints(
+            minWidth: compact ? 0 : 220,
+            maxWidth: maxCardWidth,
+          ),
+          padding: const EdgeInsets.all(AppSpacing.sm + 2),
+          decoration: BoxDecoration(
+            color: AppColors.pureSurface,
+            borderRadius: AppRadius.controlBorder,
+            border: Border.all(
+              color: AppColors.deepTeal.withValues(alpha: 0.45),
+            ),
+          ),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    infoRow,
+                    const SizedBox(height: AppSpacing.sm),
+                    PgButton(
+                      key: ValueKey('waiter_mark_served_${kot.id}'),
+                      label: 'Mark Served',
+                      variant: PgButtonVariant.secondary,
+                      compact: true,
+                      expand: true,
+                      onPressed: onMarkServed,
+                    ),
+                  ],
+                )
+              : infoRow,
+        );
+      },
+    );
+  }
+}
+
+class _DraftCartsStrip extends StatelessWidget {
+  const _DraftCartsStrip({
+    required this.draftSessions,
+    required this.now,
+    required this.pulseOn,
+    required this.canVerifyQr,
+    required this.onVerifySession,
+  });
+
+  final List<TableSession> draftSessions;
+  final DateTime now;
+  final bool pulseOn;
+  final bool canVerifyQr;
+  final ValueChanged<String> onVerifySession;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('waiter_draft_strip'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.warmAmberSoft,
+        borderRadius: AppRadius.cardBorder,
+        border: Border.all(color: AppColors.warmAmber, width: 1.25),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AnimatedOpacity(
+                opacity: pulseOn ? 1.0 : 0.35,
+                duration: const Duration(milliseconds: 450),
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: const BoxDecoration(
+                    color: AppColors.warmAmber,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Waiting Customer Draft Carts (${draftSessions.length})',
+                  style: AppTextStyles.h3.copyWith(
+                    color: AppColors.obsidianSlate,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm + 2),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final session in draftSessions)
+                _DraftCartCard(
+                  session: session,
+                  now: now,
+                  canVerifyQr: canVerifyQr,
+                  onVerify: () => onVerifySession(session.sessionId),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DraftCartCard extends StatelessWidget {
+  const _DraftCartCard({
+    required this.session,
+    required this.now,
+    required this.canVerifyQr,
+    required this.onVerify,
+  });
+
+  final TableSession session;
+  final DateTime now;
+  final bool canVerifyQr;
+  final VoidCallback onVerify;
+
+  @override
+  Widget build(BuildContext context) {
+    final itemCount = session.draftItems.fold<int>(0, (s, i) => s + i.qty);
+    final total = PgFormatters.roundMoney(
+      session.draftItems.fold<double>(0, (s, i) => s + i.lineSubtotal),
+    );
+    final waiting = now.difference(session.createdAt);
+
+    return Container(
+      constraints: const BoxConstraints(minWidth: 230, maxWidth: 340),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: AppColors.pureSurface,
+        borderRadius: AppRadius.controlBorder,
+        border: Border.all(color: AppColors.warmAmber.withValues(alpha: 0.6)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Table ${session.tableCode}',
+                style: AppTextStyles.monoMedium.copyWith(
+                  color: AppColors.textLightPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                PgFormatters.elapsed(waiting),
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: AppColors.warmAmber,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '$itemCount item${itemCount == 1 ? '' : 's'} • ${PgFormatters.inr(total, trimZeroDecimals: true)}',
+            style: AppTextStyles.monoSmall.copyWith(
+              color: AppColors.textLightSecondary,
+            ),
+          ),
+          if (session.customerNote.trim().isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              session.customerNote.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.burntSaffronPressed,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          if (canVerifyQr)
+            PgButton(
+              label: 'Verify Cart QR',
+              icon: LucideIcons.qrCode,
+              variant: PgButtonVariant.primary,
+              compact: true,
+              expand: true,
+              onPressed: onVerify,
+            )
+          else
+            Text(
+              'Awaiting authorized staff verification',
+              style: AppTextStyles.caption.copyWith(
+                color: AppColors.textLightMuted,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WaiterTableCard extends StatelessWidget {
+  const _WaiterTableCard({
+    required this.table,
+    required this.session,
+    required this.draftSession,
+    required this.sessionKots,
+    required this.now,
+    required this.canVerifyQr,
+    required this.canCloseSession,
+    required this.canVoidItem,
+    required this.onAddItems,
+    required this.onVerifyQr,
+    required this.onOpenSettlement,
+    this.onInspectKots,
+  });
+
+  final TableModel table;
+  final TableSession? session;
+  final TableSession? draftSession;
+  final List<KotOrder> sessionKots;
+  final DateTime now;
+  final bool canVerifyQr;
+  final bool canCloseSession;
+  final bool canVoidItem;
+  final ValueChanged<TableSession?> onAddItems;
+  final ValueChanged<String?> onVerifyQr;
+  final VoidCallback onOpenSettlement;
+  final VoidCallback? onInspectKots;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasActiveSession =
+        session != null && session!.status != SessionStatus.draftQr;
+    final hasDraftOnly = !hasActiveSession && draftSession != null;
+
+    final topAccent = switch (table.status) {
+      TableStatus.activeSession => AppColors.burntSaffron,
+      TableStatus.billPrinted => AppColors.obsidianSlate,
+      TableStatus.draftCart => AppColors.warmAmber,
+      TableStatus.free =>
+        hasActiveSession ? AppColors.burntSaffron : AppColors.deepTeal,
+    };
+
+    final Widget statusBadge = hasActiveSession
+        ? (table.status == TableStatus.billPrinted
+              ? Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md - 2,
+                    vertical: AppSpacing.xs,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: AppColors.obsidianSlate,
+                    borderRadius: AppRadius.pillBorder,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: const BoxDecoration(
+                          color: AppColors.textDarkPrimary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.xs + 2),
+                      Text(
+                        'Bill Printed',
+                        style: AppTextStyles.label.copyWith(
+                          color: AppColors.textDarkPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : const PgBadge(
+                  label: 'Active Session',
+                  tone: PgBadgeTone.brand,
+                  showDot: true,
+                ))
+        : (hasDraftOnly
+              ? const PgBadge(
+                  label: 'Draft Cart Waiting',
+                  tone: PgBadgeTone.warning,
+                  showDot: true,
+                )
+              : const PgBadge(
+                  label: 'Free',
+                  tone: PgBadgeTone.success,
+                  showDot: true,
+                ));
+
+    final newCount =
+        sessionKots.where((k) => k.status == KotStatus.newOrder).length;
+    final prepCount =
+        sessionKots.where((k) => k.status == KotStatus.preparing).length;
+    final readyCount =
+        sessionKots.where((k) => k.status == KotStatus.ready).length;
+    final hasSelfOrder = sessionKots.any(
+      (k) => k.source == KotSource.customerSelfOrder,
+    );
+
+    final subtotal = PgFormatters.roundMoney(
+      sessionKots.fold<double>(
+        0,
+        (sum, k) =>
+            sum +
+            k.items.fold<double>(0, (itemSum, i) => itemSum + i.lineSubtotal),
+      ),
+    );
+
+    final elapsed = hasActiveSession
+        ? now.difference(session!.verifiedAt ?? session!.createdAt)
+        : Duration.zero;
+
+    return DecoratedBox(
+      key: ValueKey('waiter_table_card_${table.id}'),
+      decoration: BoxDecoration(
+        color: AppColors.pureSurface,
+        borderRadius: AppRadius.cardBorder,
+        border: Border.all(
+          color: readyCount > 0
+              ? AppColors.deepTeal
+              : (hasDraftOnly ? AppColors.warmAmber : AppColors.borderLight),
+          width: readyCount > 0 || hasDraftOnly ? 1.5 : 1,
+        ),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(AppRadius.card - 1),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(height: 3, color: topAccent),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              table.code,
+                              style: AppTextStyles.monoLarge.copyWith(
+                                color: AppColors.textLightPrimary,
+                                fontSize: 20,
+                              ),
+                            ),
+                            Text(
+                              '${table.zone} • ${table.capacity} seats',
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.textLightMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      statusBadge,
+                    ],
+                  ),
+                  if (hasActiveSession) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(
+                      spacing: AppSpacing.xs + 2,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        PgBadge(
+                          label: PgFormatters.elapsed(elapsed),
+                          icon: LucideIcons.clock,
+                          tone: PgBadgeTone.neutral,
+                          monospace: true,
+                        ),
+                        PgBadge(
+                          label:
+                              '${sessionKots.length} KOT${sessionKots.length == 1 ? '' : 's'}',
+                          tone: PgBadgeTone.neutral,
+                          monospace: true,
+                        ),
+                        if (hasSelfOrder)
+                          const PgBadge(
+                            label: 'QR Self-Order',
+                            icon: LucideIcons.qrCode,
+                            tone: PgBadgeTone.warning,
+                          ),
+                      ],
+                    ),
+                    if (newCount > 0 || prepCount > 0 || readyCount > 0) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: AppSpacing.xs + 2,
+                        runSpacing: AppSpacing.xs,
+                        children: [
+                          if (newCount > 0)
+                            PgBadge(
+                              label: '$newCount NEW',
+                              tone: PgBadgeTone.brand,
+                              monospace: true,
+                            ),
+                          if (prepCount > 0)
+                            PgBadge(
+                              label: '$prepCount PREP',
+                              tone: PgBadgeTone.warning,
+                              monospace: true,
+                            ),
+                          if (readyCount > 0)
+                            PgBadge(
+                              label: '$readyCount READY',
+                              tone: PgBadgeTone.success,
+                              monospace: true,
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    const Divider(height: 1, color: AppColors.borderLight),
+                    const SizedBox(height: AppSpacing.sm),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'Live Subtotal',
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textLightSecondary,
+                          ),
+                        ),
+                        Text(
+                          PgFormatters.inr(subtotal),
+                          style: AppTextStyles.monoMedium.copyWith(
+                            color: AppColors.textLightPrimary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (canCloseSession)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: PgButton(
+                              key: ValueKey('waiter_add_items_${table.id}'),
+                              label: 'Add Items',
+                              icon: LucideIcons.plusCircle,
+                              compact: true,
+                              onPressed: () => onAddItems(session),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: PgButton(
+                              key: ValueKey('waiter_settle_${table.id}'),
+                              label: 'Settle / Bill',
+                              icon: LucideIcons.receipt,
+                              variant: PgButtonVariant.outline,
+                              compact: true,
+                              onPressed: onOpenSettlement,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      PgButton(
+                        key: ValueKey('waiter_add_items_${table.id}'),
+                        label: 'Add Items',
+                        icon: LucideIcons.plusCircle,
+                        compact: true,
+                        expand: true,
+                        onPressed: () => onAddItems(session),
+                      ),
+                    if (sessionKots.isNotEmpty && onInspectKots != null) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      PgButton(
+                        key: ValueKey('waiter_view_kots_${table.id}'),
+                        label: canVoidItem
+                            ? 'Inspect / Void KOTs (${sessionKots.length})'
+                            : 'View KOTs (${sessionKots.length})',
+                        icon: canVoidItem
+                            ? LucideIcons.slidersHorizontal
+                            : LucideIcons.clipboardList,
+                        variant: PgButtonVariant.outline,
+                        compact: true,
+                        expand: true,
+                        onPressed: onInspectKots,
+                      ),
+                    ],
+                  ] else if (hasDraftOnly) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      'Customer scanned QR and submitted a draft cart awaiting waiter verification.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textLightSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    if (canVerifyQr)
+                      PgButton(
+                        label: 'Verify Cart QR',
+                        icon: LucideIcons.qrCode,
+                        expand: true,
+                        onPressed: () => onVerifyQr(draftSession!.sessionId),
+                      )
+                    else
+                      Text(
+                        'Your account does not have QR verification permission.',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textLightMuted,
+                        ),
+                      ),
+                  ] else ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      'Ready for walk-in guests or customer QR scan.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: AppColors.textLightMuted,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    PgButton(
+                      key: ValueKey('waiter_start_order_${table.id}'),
+                      label: 'Start Table Order',
+                      icon: LucideIcons.plusCircle,
+                      variant: PgButtonVariant.secondary,
+                      expand: true,
+                      onPressed: () => onAddItems(null),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Active table KOT inspector with `canVoidItem`-guarded item & KOT voiding.
+class _TableKotsSheet extends ConsumerStatefulWidget {
+  const _TableKotsSheet({
+    required this.table,
+    required this.sessionId,
+  });
+
+  final TableModel table;
+  final String sessionId;
+
+  @override
+  ConsumerState<_TableKotsSheet> createState() => _TableKotsSheetState();
+}
+
+class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
+  Future<void> _voidLineItem(KotOrder kot, int itemIndex) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null || !user.permissions.canVoidItem) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Voiding items requires "Void Item" permission.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (itemIndex < 0 || itemIndex >= kot.items.length) return;
+    final target = kot.items[itemIndex];
+    if (target.isVoided) return;
+
+    final reason = await PgConfirmDialog.showWithReason(
+      context,
+      title: 'Void ${target.name}?',
+      message:
+          'This removes ${target.qty}× ${target.name} from ${kot.kotNumber} and records a critical audit log.',
+      confirmLabel: 'Void Item',
+      hintText: 'Mandatory void reason',
+      isDestructive: true,
+    );
+    if (reason == null || reason.trim().isEmpty || !mounted) return;
+
+    final latest = ref
+        .read(kotsProvider)
+        .where((k) => k.id == kot.id)
+        .firstOrNull;
+    if (latest == null || itemIndex >= latest.items.length) return;
+
+    final trimmed = reason.trim();
+    final updatedItems = List<OrderLineItem>.from(latest.items);
+    updatedItems[itemIndex] = updatedItems[itemIndex].copyWith(
+      isVoided: true,
+      voidReason: trimmed,
+    );
+    final allVoided = updatedItems.every((i) => i.isVoided);
+
+    final repo = ref.read(appDataProvider.notifier);
+    try {
+      await repo.upsertKot(
+        latest.copyWith(
+          items: updatedItems,
+          status: allVoided ? KotStatus.voided : latest.status,
+        ),
+      );
+      try {
+        await repo.logEvent(
+          category: AuditCategory.ordersKot,
+          severity: AuditSeverity.critical,
+          action: 'ITEM_VOIDED',
+          message:
+              'Voided ${target.qty}× ${target.name} on ${latest.kotNumber} (Table ${widget.table.code}): $trimmed',
+          metadata: {
+            'kotId': latest.id,
+            'kotNumber': latest.kotNumber,
+            'tableId': widget.table.id,
+            'tableCode': widget.table.code,
+            'menuItemId': target.menuItemId,
+            'itemName': target.name,
+            'reason': trimmed,
+          },
+        );
+      } on LanMutationException {
+        // Item already voided on Host.
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    }
+  }
+
+  Future<void> _voidWholeKot(KotOrder kot) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null || !user.permissions.canVoidItem) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Voiding KOTs requires "Void Item" permission.'),
+          ),
+        );
+      }
+      return;
+    }
+    if (kot.status == KotStatus.voided) return;
+
+    final reason = await PgConfirmDialog.showWithReason(
+      context,
+      title: 'Void ${kot.kotNumber}?',
+      message:
+          'All line items on ${kot.kotNumber} (Table ${widget.table.code}) will be voided and excluded from the final bill.',
+      confirmLabel: 'Void KOT',
+      hintText: 'Mandatory void reason',
+      isDestructive: true,
+    );
+    if (reason == null || reason.trim().isEmpty || !mounted) return;
+
+    final trimmed = reason.trim();
+    final latest = ref
+        .read(kotsProvider)
+        .where((k) => k.id == kot.id)
+        .firstOrNull;
+    if (latest == null) return;
+
+    final voidedItems = latest.items
+        .map(
+          (i) => i.isVoided
+              ? i
+              : i.copyWith(isVoided: true, voidReason: trimmed),
+        )
+        .toList();
+    final repo = ref.read(appDataProvider.notifier);
+    try {
+      await repo.upsertKot(
+        latest.copyWith(status: KotStatus.voided, items: voidedItems),
+      );
+      try {
+        await repo.logEvent(
+          category: AuditCategory.ordersKot,
+          severity: AuditSeverity.critical,
+          action: 'KOT_VOIDED',
+          message:
+              'Voided ${latest.kotNumber} on Table ${widget.table.code}: $trimmed',
+          metadata: {
+            'kotId': latest.id,
+            'kotNumber': latest.kotNumber,
+            'tableId': widget.table.id,
+            'tableCode': widget.table.code,
+            'reason': trimmed,
+          },
+        );
+      } on LanMutationException {
+        // KOT already voided on Host.
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentUser = ref.watch(currentUserProvider);
+    final canVoid = currentUser?.permissions.canVoidItem ?? false;
+    final session = ref
+        .watch(sessionsProvider)
+        .where((s) => s.sessionId == widget.sessionId)
+        .firstOrNull;
+    final allKots = ref.watch(kotsProvider);
+    final idSet = session?.kotIds.toSet() ?? const <String>{};
+    final tableKots = allKots
+        .where(
+          (k) =>
+              idSet.contains(k.id) ||
+              k.sessionId == widget.sessionId ||
+              (session != null &&
+                  k.sessionId == null &&
+                  k.tableId == widget.table.id &&
+                  !k.createdAt.isBefore(session.createdAt)),
+        )
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    return Material(
+      color: AppColors.pureSurface,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.sm,
+              AppSpacing.md,
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Table ${widget.table.code} Orders',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.h2.copyWith(
+                          color: AppColors.textLightPrimary,
+                        ),
+                      ),
+                      Text(
+                        canVoid
+                            ? 'Tap Void to cancel a mistaken item or KOT (logged)'
+                            : 'Live KOT breakdown • Void requires Manager/Admin permission',
+                        style: AppTextStyles.caption.copyWith(
+                          color: AppColors.textLightSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  constraints: const BoxConstraints(
+                    minWidth: AppSpacing.minTouchTarget,
+                    minHeight: AppSpacing.minTouchTarget,
+                  ),
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(LucideIcons.x, size: 20),
+                ),
+              ],
+            ),
+          ),
+          const Divider(),
+          Expanded(
+            child: tableKots.isEmpty
+                ? const PgEmptyState(
+                    icon: LucideIcons.clipboardList,
+                    title: 'No KOTs Found',
+                    message: 'Add items to this table to generate a KOT.',
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(AppSpacing.lg),
+                    itemCount: tableKots.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.md),
+                    itemBuilder: (context, idx) {
+                      final kot = tableKots[idx];
+                      final isVoided = kot.status == KotStatus.voided;
+                      return Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: AppColors.warmIvory,
+                          borderRadius: AppRadius.cardBorder,
+                          border: Border.all(
+                            color: isVoided
+                                ? AppColors.crimson.withValues(alpha: 0.45)
+                                : AppColors.borderLight,
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: AppSpacing.xs,
+                              alignment: WrapAlignment.spaceBetween,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Wrap(
+                                  spacing: AppSpacing.xs + 2,
+                                  runSpacing: AppSpacing.xs,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      kot.kotNumber,
+                                      style: AppTextStyles.monoSmall.copyWith(
+                                        color: isVoided
+                                            ? AppColors.crimson
+                                            : AppColors.obsidianSlate,
+                                        fontWeight: FontWeight.w700,
+                                        decoration: isVoided
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                      ),
+                                    ),
+                                    PgBadge(
+                                      label: kot.status.label,
+                                      tone: switch (kot.status) {
+                                        KotStatus.newOrder => PgBadgeTone.brand,
+                                        KotStatus.preparing =>
+                                          PgBadgeTone.warning,
+                                        KotStatus.ready => PgBadgeTone.success,
+                                        KotStatus.served => PgBadgeTone.neutral,
+                                        KotStatus.voided => PgBadgeTone.danger,
+                                      },
+                                    ),
+                                  ],
+                                ),
+                                if (canVoid && !isVoided)
+                                  PgButton(
+                                    key: ValueKey('waiter_void_kot_${kot.id}'),
+                                    label: 'Void KOT',
+                                    icon: LucideIcons.ban,
+                                    variant: PgButtonVariant.danger,
+                                    compact: true,
+                                    onPressed: () => _voidWholeKot(kot),
+                                  ),
+                              ],
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(
+                                vertical: AppSpacing.sm,
+                              ),
+                              child: Divider(),
+                            ),
+                            for (var i = 0; i < kot.items.length; i++)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 2,
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.center,
+                                  children: [
+                                    PgVegIndicator(
+                                      dietaryType: kot.items[i].dietaryType,
+                                      size: 12,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '${kot.items[i].qty}× ${kot.items[i].name}',
+                                            style: AppTextStyles.bodyMedium
+                                                .copyWith(
+                                                  color: kot.items[i].isVoided
+                                                      ? AppColors.textLightMuted
+                                                      : AppColors
+                                                            .textLightPrimary,
+                                                  decoration:
+                                                      kot.items[i].isVoided
+                                                      ? TextDecoration
+                                                            .lineThrough
+                                                      : null,
+                                                ),
+                                          ),
+                                          if (kot.items[i].isVoided &&
+                                              kot.items[i].voidReason.isNotEmpty)
+                                            Text(
+                                              'Voided: ${kot.items[i].voidReason}',
+                                              style: AppTextStyles.caption
+                                                  .copyWith(
+                                                    color: AppColors.crimson,
+                                                  ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Text(
+                                      kot.items[i].isVoided
+                                          ? 'VOID'
+                                          : PgFormatters.inr(
+                                              kot.items[i].lineSubtotal,
+                                            ),
+                                      style: AppTextStyles.monoSmall.copyWith(
+                                        color: kot.items[i].isVoided
+                                            ? AppColors.crimson
+                                            : AppColors.obsidianSlate,
+                                      ),
+                                    ),
+                                    if (canVoid &&
+                                        !isVoided &&
+                                        !kot.items[i].isVoided) ...[
+                                      const SizedBox(width: AppSpacing.xs),
+                                      IconButton(
+                                        key: ValueKey(
+                                          'waiter_void_item_${kot.id}_$i',
+                                        ),
+                                        tooltip: 'Void line item',
+                                        constraints: const BoxConstraints(
+                                          minWidth: AppSpacing.minTouchTarget,
+                                          minHeight: AppSpacing.minTouchTarget,
+                                        ),
+                                        onPressed: () => _voidLineItem(kot, i),
+                                        icon: const Icon(
+                                          LucideIcons.ban,
+                                          size: 16,
+                                          color: AppColors.crimson,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}

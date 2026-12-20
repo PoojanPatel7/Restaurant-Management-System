@@ -1,0 +1,1985 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../../core/models/models.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/theme/plategrid_theme.dart';
+import '../../core/utils/utils.dart';
+import '../../core/widgets/widgets.dart';
+import '../lan_server/lan_providers.dart';
+import 'customer_qr_service.dart';
+
+/// Waiter & staff verification console for Customer Local Wi-Fi QR draft carts.
+///
+/// Supports camera QR scanning (`mobile_scanner` with graceful desktop
+/// fallback), manual Session ID / USB HID barcode scanner input, live Waiting
+/// Draft Sessions quick-pick list, read-aloud checklist with inline item
+/// editing, KOT #1 dispatch, and draft cancellation.
+class WaiterVerificationScreen extends ConsumerStatefulWidget {
+  const WaiterVerificationScreen({
+    super.key,
+    this.initialSessionId,
+    this.initialTableId,
+    this.initialQrPayload,
+    this.onOpenActiveOrders,
+    this.onSessionVerified,
+  });
+
+  final String? initialSessionId;
+  final String? initialTableId;
+  final String? initialQrPayload;
+  final VoidCallback? onOpenActiveOrders;
+  final ValueChanged<VerificationResult>? onSessionVerified;
+
+  @override
+  ConsumerState<WaiterVerificationScreen> createState() =>
+      _WaiterVerificationScreenState();
+}
+
+class _WaiterVerificationScreenState
+    extends ConsumerState<WaiterVerificationScreen> {
+  final TextEditingController _lookupCtrl = TextEditingController();
+  final TextEditingController _noteCtrl = TextEditingController();
+  final FocusNode _lookupFocus = FocusNode();
+
+  MobileScannerController? _scannerController;
+  bool _cameraOpen = false;
+  bool _scanLocked = false;
+
+  String? _selectedSessionId;
+  String? _scannedToken;
+  List<OrderLineItem> _editableItems = <OrderLineItem>[];
+  final Set<int> _checkedIndices = <int>{};
+
+  bool _isBusy = false;
+  String? _errorMessage;
+  VerificationResult? _verifiedResult;
+  VoidCallback? _unregisterSearchShortcut;
+
+  @override
+  void initState() {
+    super.initState();
+    _applyInitialSelection();
+    _unregisterSearchShortcut = PlateGridShortcutBus.registerSearch(() {
+      if (mounted) _lookupFocus.requestFocus();
+    });
+  }
+
+  @override
+  void dispose() {
+    _unregisterSearchShortcut?.call();
+    _scannerController?.dispose();
+    _lookupCtrl.dispose();
+    _noteCtrl.dispose();
+    _lookupFocus.dispose();
+    super.dispose();
+  }
+
+  String? _resolveAuthToken() {
+    final fromState = ref.read(authTokenProvider);
+    if (fromState != null && fromState.trim().isNotEmpty) {
+      return fromState.trim();
+    }
+    return ref.read(lanClientServiceProvider).authToken;
+  }
+
+  void _applyInitialSelection() {
+    final sessions = ref.read(sessionsProvider);
+    if (widget.initialQrPayload != null &&
+        widget.initialQrPayload!.trim().isNotEmpty) {
+      _handleLookupInput(widget.initialQrPayload!, fromInit: true);
+      return;
+    }
+    if (widget.initialSessionId != null &&
+        widget.initialSessionId!.trim().isNotEmpty) {
+      final match = sessions
+          .where((s) => s.sessionId == widget.initialSessionId!.trim())
+          .firstOrNull;
+      if (match == null) {
+        _lookupCtrl.text = widget.initialSessionId!.trim();
+        _errorMessage = 'Session "${widget.initialSessionId}" was not found.';
+      } else if (match.status == SessionStatus.closed) {
+        _lookupCtrl.text = match.sessionId;
+        _errorMessage =
+            'Session "${match.sessionId}" is already closed and cannot be verified.';
+      } else if (match.status != SessionStatus.draftQr) {
+        _lookupCtrl.text = match.sessionId;
+        _errorMessage =
+            'Session "${match.sessionId}" is already verified and active.';
+      } else {
+        _loadSession(match, fromInit: true);
+      }
+      return;
+    }
+    if (widget.initialTableId != null &&
+        widget.initialTableId!.trim().isNotEmpty) {
+      final target = widget.initialTableId!.trim().toLowerCase();
+      final match = sessions
+          .where(
+            (s) =>
+                s.status == SessionStatus.draftQr &&
+                (s.tableId.toLowerCase() == target ||
+                    s.tableCode.toLowerCase() == target),
+          )
+          .firstOrNull;
+      if (match != null) {
+        _loadSession(match, fromInit: true);
+      }
+    }
+  }
+
+  void _loadSession(
+    TableSession session, {
+    String? token,
+    bool fromInit = false,
+  }) {
+    void apply() {
+      _selectedSessionId = session.sessionId;
+      _scannedToken = token;
+      _editableItems = List<OrderLineItem>.from(session.draftItems);
+      _checkedIndices.clear();
+      _noteCtrl.text = session.customerNote;
+      _lookupCtrl.text = session.sessionId;
+      _errorMessage = null;
+      _verifiedResult = null;
+      _closeCamera();
+    }
+
+    if (fromInit) {
+      apply();
+    } else {
+      setState(apply);
+    }
+  }
+
+  void _handleLookupInput(String raw, {bool fromInit = false}) {
+    final parsed = parseCartQrPayload(raw);
+    if (parsed == null) {
+      final msg =
+          'Invalid QR code or Session ID. Scan a PlateGrid customer cart QR or enter an ID like SES-XXXX.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+
+    final sessions = ref.read(sessionsProvider);
+    final match = sessions
+        .where(
+          (s) => s.sessionId.toLowerCase() == parsed.sessionId.toLowerCase(),
+        )
+        .firstOrNull;
+
+    if (match == null) {
+      final msg = 'Session "${parsed.sessionId}" not found on this terminal.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+
+    if (match.status == SessionStatus.closed) {
+      final msg =
+          'Session "${match.sessionId}" is already closed and cannot be verified.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+
+    if (match.status != SessionStatus.draftQr) {
+      final msg =
+          'Session "${match.sessionId}" is already verified and active. Open Waiter POS to add items.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+
+    // Cross-table spoofing protection: verify QR metadata matches authoritative session table.
+    if (parsed.tableId != null &&
+        parsed.tableId!.toLowerCase() != match.tableId.toLowerCase()) {
+      final msg =
+          'Cross-table mismatch: QR table ID "${parsed.tableId}" does not match session table ${match.tableCode}.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+    if (parsed.tableCode != null &&
+        parsed.tableCode!.toLowerCase() != match.tableCode.toLowerCase()) {
+      final msg =
+          'Cross-table mismatch: QR table "${parsed.tableCode}" does not match session table ${match.tableCode}.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+    final expectedInitTable = widget.initialTableId?.trim().toLowerCase();
+    if (expectedInitTable != null &&
+        expectedInitTable.isNotEmpty &&
+        match.tableId.toLowerCase() != expectedInitTable &&
+        match.tableCode.toLowerCase() != expectedInitTable) {
+      final msg =
+          'This QR belongs to Table ${match.tableCode}, not the selected table.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+
+    if (parsed.token != null &&
+        parsed.token!.isNotEmpty &&
+        match.token.isNotEmpty &&
+        !SecurityUtils.constantTimeEquals(match.token, parsed.token!)) {
+      final msg =
+          'QR token mismatch for "${match.sessionId}". Ask customer to regenerate the cart QR.';
+      if (fromInit) {
+        _errorMessage = msg;
+      } else {
+        setState(() => _errorMessage = msg);
+      }
+      return;
+    }
+
+    _loadSession(match, token: parsed.token, fromInit: fromInit);
+  }
+
+  void _toggleCamera() {
+    if (_cameraOpen) {
+      setState(_closeCamera);
+    } else {
+      setState(() {
+        _errorMessage = null;
+        _scanLocked = false;
+        _scannerController ??= MobileScannerController();
+        _cameraOpen = true;
+      });
+    }
+  }
+
+  void _closeCamera() {
+    _cameraOpen = false;
+    _scanLocked = false;
+  }
+
+  void _resetForNextScan() {
+    setState(() {
+      _selectedSessionId = null;
+      _scannedToken = null;
+      _editableItems = <OrderLineItem>[];
+      _checkedIndices.clear();
+      _noteCtrl.clear();
+      _lookupCtrl.clear();
+      _errorMessage = null;
+      _verifiedResult = null;
+    });
+    _lookupFocus.requestFocus();
+  }
+
+  void _updateItemQty(int index, int delta) {
+    setState(() {
+      final item = _editableItems[index];
+      final nextQty = item.qty + delta;
+      if (nextQty <= 0) {
+        _editableItems.removeAt(index);
+        _reindexChecksAfterRemoval(index);
+      } else {
+        _editableItems[index] = item.copyWith(qty: nextQty);
+      }
+    });
+  }
+
+  void _removeItemAt(int index) {
+    setState(() {
+      _editableItems.removeAt(index);
+      _reindexChecksAfterRemoval(index);
+    });
+  }
+
+  void _reindexChecksAfterRemoval(int removedIndex) {
+    final next = <int>{};
+    for (final i in _checkedIndices) {
+      if (i < removedIndex) {
+        next.add(i);
+      } else if (i > removedIndex) {
+        next.add(i - 1);
+      }
+    }
+    _checkedIndices
+      ..clear()
+      ..addAll(next);
+  }
+
+  void _toggleCheckAll() {
+    setState(() {
+      if (_checkedIndices.length == _editableItems.length &&
+          _editableItems.isNotEmpty) {
+        _checkedIndices.clear();
+      } else {
+        _checkedIndices
+          ..clear()
+          ..addAll(List<int>.generate(_editableItems.length, (i) => i));
+      }
+    });
+  }
+
+  Future<void> _openAddMenuItemSheet() async {
+    final menuItems = ref.read(menuItemsProvider);
+    final categories = ref.read(menuCategoriesProvider);
+    final added = await showModalBottomSheet<OrderLineItem>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _AddMenuItemSheet(
+        menuItems: menuItems,
+        categories: categories,
+        currencySymbol: ref.read(restaurantConfigProvider).currencySymbol,
+      ),
+    );
+    if (added == null || !mounted) return;
+    setState(() {
+      final existingIdx = _editableItems.indexWhere(
+        (line) =>
+            line.menuItemId == added.menuItemId &&
+            (line.variantName ?? '') == (added.variantName ?? '') &&
+            line.notes.trim() == added.notes.trim() &&
+            _sameAddOns(line.addOns, added.addOns),
+      );
+      if (existingIdx >= 0) {
+        final cur = _editableItems[existingIdx];
+        _editableItems[existingIdx] = cur.copyWith(qty: cur.qty + added.qty);
+        _checkedIndices.add(existingIdx);
+      } else {
+        _editableItems.add(added);
+        _checkedIndices.add(_editableItems.length - 1);
+      }
+      _errorMessage = null;
+    });
+  }
+
+  bool _sameAddOns(List<OrderAddOn> a, List<OrderAddOn> b) {
+    if (a.length != b.length) return false;
+    final aNames = a.map((x) => x.name).toList()..sort();
+    final bNames = b.map((x) => x.name).toList()..sort();
+    for (var i = 0; i < aNames.length; i++) {
+      if (aNames[i] != bNames[i]) return false;
+    }
+    return true;
+  }
+
+  Future<void> _confirmAndStartSession(TableSession session) async {
+    if (_isBusy) return;
+    if (session.status != SessionStatus.draftQr) {
+      setState(() {
+        _errorMessage = session.status == SessionStatus.closed
+            ? 'This session was closed and can no longer be verified.'
+            : 'This session has already been verified on another terminal.';
+      });
+      return;
+    }
+    if (_editableItems.isEmpty) {
+      setState(() {
+        _errorMessage =
+            'Add at least one dish before confirming and starting the session.';
+      });
+      return;
+    }
+    if (_checkedIndices.length < _editableItems.length) {
+      final remaining = _editableItems.length - _checkedIndices.length;
+      setState(() {
+        _errorMessage =
+            'Please read aloud and check off all dishes ($remaining remaining) or tap "Check All" before confirming.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await verifySessionAndCreateKot(
+        repository: ref.read(appDataProvider.notifier),
+        currentState: ref.read(appDataProvider),
+        sessionId: session.sessionId,
+        items: _editableItems,
+        customerNote: _noteCtrl.text.trim(),
+        suppliedToken: _scannedToken,
+        expectedTableId: session.tableId,
+        actor: ref.read(currentUserProvider),
+        authToken: _resolveAuthToken(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _verifiedResult = result;
+      });
+      widget.onSessionVerified?.call(result);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
+
+  Future<void> _rejectDraft(TableSession session) async {
+    final reason = await PgConfirmDialog.showWithReason(
+      context,
+      title: 'Reject / Cancel Draft Cart?',
+      message:
+          'This closes session ${session.sessionId} for Table ${session.tableCode}, revokes the customer QR token, and frees the table.',
+      hintText: 'Reason (e.g., Guest left, wrong table scan)',
+      confirmLabel: 'Cancel Draft',
+      isDestructive: true,
+    );
+    if (reason == null || !mounted) return;
+
+    setState(() {
+      _isBusy = true;
+      _errorMessage = null;
+    });
+    try {
+      await closeCustomerSession(
+        repository: ref.read(appDataProvider.notifier),
+        currentState: ref.read(appDataProvider),
+        sessionId: session.sessionId,
+        reason: reason,
+        actor: ref.read(currentUserProvider),
+        authToken: _resolveAuthToken(),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Draft ${session.sessionId} cancelled and Table ${session.tableCode} freed.',
+          ),
+        ),
+      );
+      setState(() => _isBusy = false);
+      _resetForNextScan();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final user = ref.watch(currentUserProvider);
+    final config = ref.watch(restaurantConfigProvider);
+    final sessions = ref.watch(sessionsProvider);
+    final waitingDrafts = sessions
+        .where((s) => s.status == SessionStatus.draftQr)
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    final selectedSession = _selectedSessionId == null
+        ? null
+        : sessions
+            .where((s) => s.sessionId == _selectedSessionId)
+            .firstOrNull;
+
+    if (!canVerifyCustomerSession(user)) {
+      return Scaffold(
+        backgroundColor: AppColors.warmIvory,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: const PgCard(
+                child: PgEmptyState(
+                  icon: LucideIcons.shieldAlert,
+                  title: 'Verification Permission Required',
+                  message:
+                      'Your current role does not have permission to verify customer QR carts (requires canVerifyCustomerSession). Ask an Admin or Manager for access.',
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Scaffold(
+      backgroundColor: AppColors.warmIvory,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 960;
+            final showChecklistOnly = !isWide &&
+                (_verifiedResult != null || selectedSession != null);
+
+            return Padding(
+              padding: EdgeInsets.all(isWide ? AppSpacing.xl : AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(
+                    waitingCount: waitingDrafts.length,
+                    showBackToLookup: showChecklistOnly,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  if (_errorMessage != null) ...[
+                    _buildErrorBanner(_errorMessage!),
+                    const SizedBox(height: AppSpacing.md),
+                  ],
+                  Expanded(
+                    child: isWide
+                        ? Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              SizedBox(
+                                width: 380,
+                                child: SingleChildScrollView(
+                                  child: _buildLookupPane(waitingDrafts),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xl),
+                              Expanded(
+                                child: _buildWorkspacePane(
+                                  selectedSession: selectedSession,
+                                  config: config,
+                                ),
+                              ),
+                            ],
+                          )
+                        : showChecklistOnly
+                            ? _buildWorkspacePane(
+                                selectedSession: selectedSession,
+                                config: config,
+                              )
+                            : SingleChildScrollView(
+                                child: _buildLookupPane(waitingDrafts),
+                              ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader({
+    required int waitingCount,
+    required bool showBackToLookup,
+  }) {
+    return Row(
+      children: [
+        if (showBackToLookup) ...[
+          IconButton(
+            tooltip: 'Back to Waiting Carts',
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            onPressed: _resetForNextScan,
+            icon: const Icon(
+              LucideIcons.arrowLeft,
+              color: AppColors.textLightPrimary,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+        ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Verify Customer QR Cart',
+                style: AppTextStyles.h1.copyWith(
+                  color: AppColors.textLightPrimary,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Scan table QR, read aloud each dish, edit if needed, and fire KOT #1.',
+                style: AppTextStyles.caption.copyWith(
+                  color: AppColors.textLightSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        PgBadge(
+          label: '$waitingCount Waiting',
+          tone: waitingCount > 0 ? PgBadgeTone.warning : PgBadgeTone.neutral,
+          showDot: waitingCount > 0,
+          monospace: true,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildErrorBanner(String message) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: AppSpacing.md,
+      ),
+      decoration: BoxDecoration(
+        color: AppColors.crimsonSoft,
+        borderRadius: AppRadius.controlBorder,
+        border: Border.all(color: AppColors.crimson.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            LucideIcons.circleAlert,
+            size: 18,
+            color: AppColors.crimson,
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTextStyles.bodyMedium.copyWith(
+                color: AppColors.crimson,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            onPressed: () => setState(() => _errorMessage = null),
+            icon: const Icon(
+              LucideIcons.x,
+              size: 18,
+              color: AppColors.crimson,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLookupPane(List<TableSession> waitingDrafts) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Scanner + Manual Entry Card
+        PgCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    LucideIcons.qrCode,
+                    size: 18,
+                    color: AppColors.burntSaffron,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'QR / Session Lookup',
+                      style: AppTextStyles.h3.copyWith(
+                        color: AppColors.textLightPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (_cameraOpen) ...[
+                ClipRRect(
+                  borderRadius: AppRadius.controlBorder,
+                  child: SizedBox(
+                    height: 220,
+                    child: MobileScanner(
+                      controller: _scannerController,
+                      onDetect: (BarcodeCapture capture) {
+                        if (_scanLocked) return;
+                        for (final code in capture.barcodes) {
+                          final raw = code.rawValue;
+                          if (raw != null && raw.trim().isNotEmpty) {
+                            _scanLocked = true;
+                            _handleLookupInput(raw.trim());
+                            return;
+                          }
+                        }
+                      },
+                      errorBuilder: (context, error) {
+                        return Container(
+                          color: AppColors.obsidianSlate,
+                          padding: const EdgeInsets.all(AppSpacing.lg),
+                          alignment: Alignment.center,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                LucideIcons.cameraOff,
+                                size: 30,
+                                color: AppColors.textDarkSecondary,
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              Text(
+                                'Camera unavailable on this device.',
+                                textAlign: TextAlign.center,
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  color: AppColors.textDarkPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                'Use the USB barcode scanner / Session ID field below or tap a waiting table.',
+                                textAlign: TextAlign.center,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.textDarkSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+              PgButton(
+                label: _cameraOpen
+                    ? 'Close Camera Scanner'
+                    : 'Scan QR with Camera',
+                icon: _cameraOpen ? LucideIcons.cameraOff : LucideIcons.scanLine,
+                variant: _cameraOpen
+                    ? PgButtonVariant.outline
+                    : PgButtonVariant.primary,
+                expand: true,
+                onPressed: _toggleCamera,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _lookupCtrl,
+                focusNode: _lookupFocus,
+                autofocus: false,
+                style: AppTextStyles.mono,
+                textInputAction: TextInputAction.search,
+                onSubmitted: _handleLookupInput,
+                decoration: InputDecoration(
+                  labelText: 'Session ID or USB Scanner Input',
+                  hintText: 'SES-XXXX or paste QR JSON',
+                  prefixIcon: const Icon(LucideIcons.keyboard, size: 18),
+                  suffixIcon: IconButton(
+                    tooltip: 'Load Session',
+                    constraints: const BoxConstraints(
+                      minWidth: AppSpacing.minTouchTarget,
+                      minHeight: AppSpacing.minTouchTarget,
+                    ),
+                    icon: const Icon(
+                      LucideIcons.arrowRight,
+                      color: AppColors.burntSaffron,
+                    ),
+                    onPressed: () => _handleLookupInput(_lookupCtrl.text),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        // Waiting Draft Sessions Quick-Pick List
+        PgCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    LucideIcons.clock,
+                    size: 18,
+                    color: AppColors.warmAmber,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Waiting Draft Carts',
+                      style: AppTextStyles.h3.copyWith(
+                        color: AppColors.textLightPrimary,
+                      ),
+                    ),
+                  ),
+                  PgBadge(
+                    label: '${waitingDrafts.length}',
+                    tone: waitingDrafts.isNotEmpty
+                        ? PgBadgeTone.warning
+                        : PgBadgeTone.neutral,
+                    monospace: true,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              if (waitingDrafts.isEmpty)
+                const PgEmptyState(
+                  icon: LucideIcons.checkCircle2,
+                  title: 'All caught up',
+                  message:
+                      'No customer QR draft carts are waiting for verification right now.',
+                )
+              else
+                ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: waitingDrafts.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.sm),
+                  itemBuilder: (context, index) {
+                    final s = waitingDrafts[index];
+                    final isSelected = s.sessionId == _selectedSessionId;
+                    final wait = DateTime.now().toUtc().difference(
+                          s.createdAt.toUtc(),
+                        );
+                    final itemCount = s.draftItems.fold<int>(
+                      0,
+                      (sum, i) => sum + i.qty,
+                    );
+
+                    return Material(
+                      color: isSelected
+                          ? AppColors.burntSaffronSoft
+                          : AppColors.warmIvory,
+                      borderRadius: AppRadius.controlBorder,
+                      child: InkWell(
+                        onTap: () => _loadSession(s),
+                        borderRadius: AppRadius.controlBorder,
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minHeight: AppSpacing.minTouchTarget,
+                          ),
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(
+                              color: isSelected
+                                  ? AppColors.burntSaffron
+                                  : AppColors.borderLight,
+                              width: isSelected ? 1.5 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 46,
+                                height: 46,
+                                decoration: BoxDecoration(
+                                  color: AppColors.warmAmberSoft,
+                                  borderRadius: AppRadius.controlBorder,
+                                  border: Border.all(
+                                    color: AppColors.warmAmber.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                  ),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  s.tableCode,
+                                  style: AppTextStyles.monoSmall.copyWith(
+                                    color: AppColors.burntSaffronPressed,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.md),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            s.sessionId,
+                                            style: AppTextStyles.monoSmall
+                                                .copyWith(
+                                              color: AppColors.textLightPrimary,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                        const SizedBox(width: AppSpacing.sm),
+                                        Text(
+                                          PgFormatters.elapsed(wait),
+                                          style: AppTextStyles.monoSmall
+                                              .copyWith(
+                                            color: AppColors.warmAmber,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      '$itemCount items · ${s.guestCount} guests'
+                                      '${s.customerNote.isNotEmpty ? ' · "${s.customerNote}"' : ''}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.caption.copyWith(
+                                        color: AppColors.textLightSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const Icon(
+                                LucideIcons.chevronRight,
+                                size: 18,
+                                color: AppColors.textLightMuted,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildWorkspacePane({
+    required TableSession? selectedSession,
+    required RestaurantConfig config,
+  }) {
+    if (_verifiedResult != null) {
+      return _buildSuccessCard(_verifiedResult!);
+    }
+
+    if (selectedSession == null) {
+      return const PgCard(
+        child: PgEmptyState(
+          icon: LucideIcons.clipboardCheck,
+          title: 'Select or scan a customer draft cart',
+          message:
+              'Tap any waiting table on the left, enter a Session ID, or scan the QR shown on the guest phone to review items.',
+        ),
+      );
+    }
+
+    if (selectedSession.status != SessionStatus.draftQr) {
+      final isClosed = selectedSession.status == SessionStatus.closed;
+      return Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: PgCard(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: PgEmptyState(
+              icon: isClosed
+                  ? LucideIcons.lock
+                  : LucideIcons.checkCircle2,
+              title: isClosed
+                  ? 'Session ${selectedSession.sessionId} Closed'
+                  : 'Session ${selectedSession.sessionId} Already Verified',
+              message: isClosed
+                  ? 'Table ${selectedSession.tableCode} was closed and freed while open on this screen.'
+                  : 'Verified by ${selectedSession.verifiedByWaiterName ?? "staff"} for Table ${selectedSession.tableCode}. Open Waiter POS to add items.',
+              actionLabel: 'Scan Next QR',
+              onAction: _resetForNextScan,
+            ),
+          ),
+        ),
+      );
+    }
+
+    final subtotal = PgFormatters.roundMoney(
+      _editableItems.fold<double>(0, (sum, i) => sum + i.lineSubtotal),
+    );
+    final gstTotal = config.gstEnabledByDefault
+        ? PgFormatters.roundMoney(
+            _editableItems.fold<double>(0, (sum, i) => sum + i.lineTax),
+          )
+        : 0.0;
+    final grandTotal = PgFormatters.roundMoney(subtotal + gstTotal);
+    final allChecked = _editableItems.isNotEmpty &&
+        _checkedIndices.length == _editableItems.length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Session Metadata Header Card
+                PgCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Wrap(
+                            spacing: AppSpacing.sm,
+                            runSpacing: AppSpacing.xs,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              PgBadge(
+                                label: 'TABLE ${selectedSession.tableCode}',
+                                tone: PgBadgeTone.brand,
+                                monospace: true,
+                              ),
+                              Text(
+                                selectedSession.sessionId,
+                                style: AppTextStyles.monoMedium.copyWith(
+                                  color: AppColors.textLightPrimary,
+                                ),
+                              ),
+                              if (_scannedToken != null &&
+                                  _scannedToken!.isNotEmpty)
+                                const PgBadge(
+                                  label: 'QR Token Verified',
+                                  tone: PgBadgeTone.success,
+                                  icon: LucideIcons.shieldCheck,
+                                ),
+                            ],
+                          ),
+                          PgButton(
+                            label: 'Add Menu Item',
+                            icon: LucideIcons.plus,
+                            variant: PgButtonVariant.outline,
+                            compact: true,
+                            onPressed: _isBusy ? null : _openAddMenuItemSheet,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextField(
+                        controller: _noteCtrl,
+                        maxLines: 2,
+                        decoration: const InputDecoration(
+                          labelText: 'Customer / Kitchen Note',
+                          hintText: 'Any dietary or serving instruction...',
+                          prefixIcon: Icon(LucideIcons.messageSquare, size: 18),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // Read-Aloud Checklist Card
+                PgCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Read-Aloud Checklist',
+                                  style: AppTextStyles.h3.copyWith(
+                                    color: AppColors.textLightPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${_checkedIndices.length} of ${_editableItems.length} dishes read aloud & confirmed',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: allChecked
+                                        ? AppColors.deepTeal
+                                        : AppColors.textLightSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_editableItems.isNotEmpty)
+                            PgButton(
+                              label: allChecked ? 'Uncheck All' : 'Check All',
+                              variant: PgButtonVariant.ghost,
+                              compact: true,
+                              onPressed: _toggleCheckAll,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      ClipRRect(
+                        borderRadius: AppRadius.pillBorder,
+                        child: LinearProgressIndicator(
+                          minHeight: 6,
+                          value: _editableItems.isEmpty
+                              ? 0
+                              : _checkedIndices.length / _editableItems.length,
+                          backgroundColor: AppColors.subtleLightFill,
+                          color: allChecked
+                              ? AppColors.deepTeal
+                              : AppColors.burntSaffron,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      if (_editableItems.isEmpty)
+                        PgEmptyState(
+                          icon: LucideIcons.utensils,
+                          title: 'No items left in cart',
+                          message:
+                              'Add a menu item or cancel this draft cart to free the table.',
+                          actionLabel: 'Add Menu Item',
+                          onAction: _openAddMenuItemSheet,
+                        )
+                      else
+                        ListView.separated(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: _editableItems.length,
+                          separatorBuilder: (_, _) =>
+                              const Divider(height: AppSpacing.md),
+                          itemBuilder: (context, idx) {
+                            final item = _editableItems[idx];
+                            final checked = _checkedIndices.contains(idx);
+                            return _buildChecklistRow(
+                              index: idx,
+                              item: item,
+                              checked: checked,
+                              currencySymbol: config.currencySymbol,
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                // Estimate Summary Card
+                PgCard(
+                  child: Column(
+                    children: [
+                      _summaryRow(
+                        'Estimated Subtotal',
+                        PgFormatters.inr(
+                          subtotal,
+                          symbol: config.currencySymbol,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      _summaryRow(
+                        config.gstEnabledByDefault
+                            ? 'Estimated GST'
+                            : 'GST (Disabled)',
+                        PgFormatters.inr(
+                          gstTotal,
+                          symbol: config.currencySymbol,
+                        ),
+                      ),
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                        child: Divider(),
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Estimated Total',
+                              style: AppTextStyles.h3.copyWith(
+                                color: AppColors.textLightPrimary,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Text(
+                            PgFormatters.inr(
+                              grandTotal,
+                              symbol: config.currencySymbol,
+                            ),
+                            style: AppTextStyles.monoMedium.copyWith(
+                              color: AppColors.obsidianSlate,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        // Bottom Sticky Action Footer
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          alignment: WrapAlignment.end,
+          children: [
+            PgButton(
+              label: 'Reject / Cancel Draft',
+              icon: LucideIcons.trash2,
+              variant: PgButtonVariant.danger,
+              onPressed: _isBusy ? null : () => _rejectDraft(selectedSession),
+            ),
+            PgButton(
+              label: 'Confirm & Start Table Session',
+              icon: LucideIcons.checkCircle2,
+              variant: PgButtonVariant.primary,
+              isLoading: _isBusy,
+              onPressed: _editableItems.isEmpty
+                  ? null
+                  : () => _confirmAndStartSession(selectedSession),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChecklistRow({
+    required int index,
+    required OrderLineItem item,
+    required bool checked,
+    required String currencySymbol,
+  }) {
+    final addOnText = item.addOns.map((a) => a.name).join(', ');
+    final checkbox = SizedBox(
+      width: AppSpacing.minTouchTarget,
+      height: AppSpacing.minTouchTarget,
+      child: Checkbox(
+        value: checked,
+        activeColor: AppColors.deepTeal,
+        side: const BorderSide(
+          color: AppColors.textLightMuted,
+          width: 1.5,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(5),
+        ),
+        onChanged: (val) {
+          setState(() {
+            if (val == true) {
+              _checkedIndices.add(index);
+            } else {
+              _checkedIndices.remove(index);
+            }
+          });
+        },
+      ),
+    );
+
+    final details = InkWell(
+      borderRadius: AppRadius.controlBorder,
+      onTap: () {
+        setState(() {
+          if (checked) {
+            _checkedIndices.remove(index);
+          } else {
+            _checkedIndices.add(index);
+          }
+        });
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                PgVegIndicator(dietaryType: item.dietaryType, size: 14),
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Text(
+                    item.name,
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: AppColors.textLightPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            if ((item.variantName ?? '').isNotEmpty || addOnText.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  [
+                    if ((item.variantName ?? '').isNotEmpty) item.variantName!,
+                    if (addOnText.isNotEmpty) '+$addOnText',
+                  ].join(' · '),
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.textLightSecondary,
+                  ),
+                ),
+              ),
+            if (item.notes.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                  'Note: ${item.notes}',
+                  style: AppTextStyles.caption.copyWith(
+                    color: AppColors.burntSaffronPressed,
+                  ),
+                ),
+              ),
+            const SizedBox(height: 2),
+            Text(
+              PgFormatters.inr(
+                item.lineSubtotal,
+                symbol: currencySymbol,
+              ),
+              style: AppTextStyles.monoSmall.copyWith(
+                color: AppColors.obsidianSlate,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    final controls = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _qtyButton(
+          tooltip: 'Decrease quantity',
+          icon: LucideIcons.minus,
+          onTap: () => _updateItemQty(index, -1),
+        ),
+        SizedBox(
+          width: 28,
+          child: Text(
+            '${item.qty}',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.mono.copyWith(
+              color: AppColors.textLightPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+        _qtyButton(
+          tooltip: 'Increase quantity',
+          icon: LucideIcons.plus,
+          onTap: () => _updateItemQty(index, 1),
+        ),
+        IconButton(
+          tooltip: 'Remove item',
+          constraints: const BoxConstraints(
+            minWidth: AppSpacing.minTouchTarget,
+            minHeight: AppSpacing.minTouchTarget,
+          ),
+          icon: const Icon(
+            LucideIcons.trash2,
+            size: 18,
+            color: AppColors.crimson,
+          ),
+          onPressed: () => _removeItemAt(index),
+        ),
+      ],
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 460;
+        return Container(
+          decoration: BoxDecoration(
+            color: checked
+                ? AppColors.deepTealSoft.withValues(alpha: 0.55)
+                : Colors.transparent,
+            borderRadius: AppRadius.controlBorder,
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: AppSpacing.xs,
+          ),
+          child: compact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        checkbox,
+                        const SizedBox(width: AppSpacing.xs),
+                        Expanded(child: details),
+                      ],
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: controls,
+                    ),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    checkbox,
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(child: details),
+                    controls,
+                  ],
+                ),
+        );
+      },
+    );
+  }
+
+  Widget _qtyButton({
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onTap,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      constraints: const BoxConstraints(
+        minWidth: AppSpacing.minTouchTarget,
+        minHeight: AppSpacing.minTouchTarget,
+      ),
+      style: IconButton.styleFrom(
+        backgroundColor: AppColors.subtleLightFill,
+        shape: const RoundedRectangleBorder(
+          borderRadius: AppRadius.controlBorder,
+        ),
+      ),
+      icon: Icon(icon, size: 16, color: AppColors.obsidianSlate),
+      onPressed: onTap,
+    );
+  }
+
+  Widget _summaryRow(String label, String value) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: AppTextStyles.body.copyWith(
+              color: AppColors.textLightSecondary,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Text(
+          value,
+          style: AppTextStyles.mono.copyWith(
+            color: AppColors.textLightPrimary,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSuccessCard(VerificationResult result) {
+    final totalQty = result.kot.items.fold<int>(0, (sum, i) => sum + i.qty);
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 520),
+        child: PgCard(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: const BoxDecoration(
+                  color: AppColors.deepTealSoft,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  LucideIcons.checkCircle2,
+                  size: 32,
+                  color: AppColors.deepTeal,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Text(
+                'Table Session Verified & Active',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.h1.copyWith(
+                  color: AppColors.textLightPrimary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                'Kitchen ticket dispatched and customer self-order mode is now unlocked.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.body.copyWith(
+                  color: AppColors.textLightSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                decoration: BoxDecoration(
+                  color: AppColors.obsidianSlate,
+                  borderRadius: AppRadius.controlBorder,
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      'DISPATCHED TO KITCHEN',
+                      style: AppTextStyles.label.copyWith(
+                        color: AppColors.textDarkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      result.kot.kotNumber,
+                      style: AppTextStyles.monoLarge.copyWith(
+                        color: AppColors.textDarkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.xs,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        PgBadge(
+                          label: 'Table ${result.session.tableCode}',
+                          tone: PgBadgeTone.brand,
+                          monospace: true,
+                        ),
+                        PgBadge(
+                          label: '$totalQty items',
+                          tone: PgBadgeTone.success,
+                          monospace: true,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  PgButton(
+                    label: 'Scan Next QR',
+                    icon: LucideIcons.scanLine,
+                    onPressed: _resetForNextScan,
+                  ),
+                  if (widget.onOpenActiveOrders != null)
+                    PgButton(
+                      label: 'Open Active Orders',
+                      icon: LucideIcons.clipboardList,
+                      variant: PgButtonVariant.outline,
+                      onPressed: widget.onOpenActiveOrders,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Modal bottom sheet allowing waiters to add a menu item before confirming.
+class _AddMenuItemSheet extends StatefulWidget {
+  const _AddMenuItemSheet({
+    required this.menuItems,
+    required this.categories,
+    required this.currencySymbol,
+  });
+
+  final List<MenuItem> menuItems;
+  final List<MenuCategory> categories;
+  final String currencySymbol;
+
+  @override
+  State<_AddMenuItemSheet> createState() => _AddMenuItemSheetState();
+}
+
+class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
+  String _query = '';
+  DietaryType? _dietFilter;
+  String? _categoryFilter;
+
+  Future<void> _selectItem(MenuItem item) async {
+    if (item.variants.isEmpty && item.addOns.isEmpty) {
+      Navigator.of(context).pop(
+        OrderLineItem(
+          menuItemId: item.id,
+          name: item.name,
+          qty: 1,
+          unitPrice: item.price,
+          gstPercent: item.gstPercent,
+          dietaryType: item.dietaryType,
+        ),
+      );
+      return;
+    }
+
+    MenuVariant? chosenVariant =
+        item.variants.isNotEmpty ? item.variants.first : null;
+    final chosenAddOns = <OrderAddOn>{};
+    final noteCtrl = TextEditingController();
+
+    final configured = await showDialog<OrderLineItem>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          return AlertDialog(
+            title: Text(item.name, style: AppTextStyles.h2),
+            content: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (item.variants.isNotEmpty) ...[
+                      Text(
+                        'PORTION / VARIANT',
+                        style: AppTextStyles.label.copyWith(
+                          color: AppColors.textLightMuted,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      RadioGroup<MenuVariant>(
+                        groupValue: chosenVariant,
+                        onChanged: (val) =>
+                            setDialogState(() => chosenVariant = val),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (final v in item.variants)
+                              RadioListTile<MenuVariant>(
+                                value: v,
+                                activeColor: AppColors.burntSaffron,
+                                contentPadding: EdgeInsets.zero,
+                                title: Text(
+                                  v.name,
+                                  style: AppTextStyles.bodyMedium,
+                                ),
+                                secondary: Text(
+                                  PgFormatters.inr(
+                                    v.price,
+                                    symbol: widget.currencySymbol,
+                                  ),
+                                  style: AppTextStyles.monoSmall,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+                    if (item.addOns.isNotEmpty) ...[
+                      Text(
+                        'ADD-ONS',
+                        style: AppTextStyles.label.copyWith(
+                          color: AppColors.textLightMuted,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      for (final a in item.addOns)
+                        CheckboxListTile(
+                          value: chosenAddOns.any((x) => x.name == a.name),
+                          activeColor: AppColors.deepTeal,
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(a.name, style: AppTextStyles.bodyMedium),
+                          secondary: Text(
+                            '+${PgFormatters.inr(a.price, symbol: widget.currencySymbol)}',
+                            style: AppTextStyles.monoSmall,
+                          ),
+                          onChanged: (checked) {
+                            setDialogState(() {
+                              if (checked == true) {
+                                chosenAddOns.add(
+                                  OrderAddOn(name: a.name, price: a.price),
+                                );
+                              } else {
+                                chosenAddOns.removeWhere(
+                                  (x) => x.name == a.name,
+                                );
+                              }
+                            });
+                          },
+                        ),
+                      const SizedBox(height: AppSpacing.md),
+                    ],
+                    TextField(
+                      controller: noteCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Item Note (Optional)',
+                        hintText: 'Less spicy, no onion...',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              PgButton(
+                label: 'Cancel',
+                variant: PgButtonVariant.outline,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+              PgButton(
+                label: 'Add Dish',
+                onPressed: () => Navigator.of(ctx).pop(
+                  OrderLineItem(
+                    menuItemId: item.id,
+                    name: item.name,
+                    variantName: chosenVariant?.name,
+                    addOns: chosenAddOns.toList(),
+                    qty: 1,
+                    unitPrice: chosenVariant?.price ?? item.price,
+                    gstPercent: item.gstPercent,
+                    notes: noteCtrl.text.trim(),
+                    dietaryType: item.dietaryType,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    noteCtrl.dispose();
+    if (configured != null && mounted) {
+      Navigator.of(context).pop(configured);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.trim().toLowerCase();
+    final available = widget.menuItems.where((m) {
+      if (!m.isAvailable) return false;
+      if (_dietFilter != null && m.dietaryType != _dietFilter) return false;
+      if (_categoryFilter != null && m.categoryId != _categoryFilter) {
+        return false;
+      }
+      if (q.isNotEmpty &&
+          !m.name.toLowerCase().contains(q) &&
+          !m.description.toLowerCase().contains(q)) {
+        return false;
+      }
+      return true;
+    }).toList();
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.78,
+      minChildSize: 0.5,
+      maxChildSize: 0.94,
+      expand: false,
+      builder: (context, scrollController) {
+        return Material(
+          color: AppColors.pureSurface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          clipBehavior: Clip.antiAlias,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.lg,
+            ),
+            child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.borderLight,
+                    borderRadius: AppRadius.pillBorder,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Add Menu Item',
+                      style: AppTextStyles.h2.copyWith(
+                        color: AppColors.textLightPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    constraints: const BoxConstraints(
+                      minWidth: AppSpacing.minTouchTarget,
+                      minHeight: AppSpacing.minTouchTarget,
+                    ),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(LucideIcons.x),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              PgSearchField(
+                hintText: 'Search menu items...',
+                onChanged: (val) => setState(() => _query = val),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _filterChip('All', _dietFilter == null, () {
+                      setState(() => _dietFilter = null);
+                    }),
+                    const SizedBox(width: AppSpacing.xs),
+                    _filterChip('Veg', _dietFilter == DietaryType.veg, () {
+                      setState(() => _dietFilter = DietaryType.veg);
+                    }),
+                    const SizedBox(width: AppSpacing.xs),
+                    _filterChip(
+                      'Non-Veg',
+                      _dietFilter == DietaryType.nonVeg,
+                      () {
+                        setState(() => _dietFilter = DietaryType.nonVeg);
+                      },
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    _filterChip('Egg', _dietFilter == DietaryType.egg, () {
+                      setState(() => _dietFilter = DietaryType.egg);
+                    }),
+                    if (widget.categories.isNotEmpty) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      for (final cat in widget.categories) ...[
+                        _filterChip(
+                          cat.name,
+                          _categoryFilter == cat.id,
+                          () => setState(
+                            () => _categoryFilter =
+                                _categoryFilter == cat.id ? null : cat.id,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Expanded(
+                child: available.isEmpty
+                    ? const PgEmptyState(
+                        icon: LucideIcons.search,
+                        title: 'No matching items',
+                        message: 'Try clearing your search or dietary filter.',
+                      )
+                    : ListView.separated(
+                        controller: scrollController,
+                        itemCount: available.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, idx) {
+                          final item = available[idx];
+                          return ListTile(
+                            minVerticalPadding: AppSpacing.md,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.xs,
+                            ),
+                            leading: PgVegIndicator(
+                              dietaryType: item.dietaryType,
+                            ),
+                            title: Text(
+                              item.name,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                color: AppColors.textLightPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            subtitle: Text(
+                              PgFormatters.inr(
+                                item.price,
+                                symbol: widget.currencySymbol,
+                              ),
+                              style: AppTextStyles.monoSmall.copyWith(
+                                color: AppColors.textLightSecondary,
+                              ),
+                            ),
+                            trailing: const Icon(
+                              LucideIcons.plusCircle,
+                              color: AppColors.burntSaffron,
+                            ),
+                            onTap: () => _selectItem(item),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+        );
+      },
+    );
+  }
+
+  Widget _filterChip(String label, bool selected, VoidCallback onTap) {
+    return InkWell(
+      borderRadius: AppRadius.pillBorder,
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.obsidianSlate : AppColors.subtleLightFill,
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(
+            color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTextStyles.caption.copyWith(
+            color: selected
+                ? AppColors.textDarkPrimary
+                : AppColors.textLightPrimary,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+}

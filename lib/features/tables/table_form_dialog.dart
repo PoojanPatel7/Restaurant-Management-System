@@ -1,0 +1,445 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../core/models/models.dart';
+import '../../core/providers/app_providers.dart';
+import '../../core/theme/plategrid_theme.dart';
+import '../../core/utils/utils.dart';
+import '../../core/widgets/widgets.dart';
+
+/// Dialog for adding or editing a dining table in the floor plan.
+class TableFormDialog extends ConsumerStatefulWidget {
+  const TableFormDialog({
+    super.key,
+    this.existing,
+    this.suggestedZones = const [],
+  });
+
+  final TableModel? existing;
+  final List<String> suggestedZones;
+
+  /// Opens the table form dialog and returns the saved [TableModel] if committed.
+  static Future<TableModel?> show(
+    BuildContext context, {
+    TableModel? existing,
+    List<String> suggestedZones = const [],
+  }) {
+    return showDialog<TableModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => TableFormDialog(
+        existing: existing,
+        suggestedZones: suggestedZones,
+      ),
+    );
+  }
+
+  @override
+  ConsumerState<TableFormDialog> createState() => _TableFormDialogState();
+}
+
+class _TableFormDialogState extends ConsumerState<TableFormDialog> {
+  static const Uuid _uuid = Uuid();
+  static const List<String> _defaultZones = <String>[
+    'Main Hall',
+    'Outdoor',
+    'AC Lounge',
+  ];
+
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _codeCtrl;
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _zoneCtrl;
+  late final TextEditingController _capacityCtrl;
+  late final TextEditingController _headlineCtrl;
+  late final TextEditingController _wifiCtrl;
+
+  bool _isSaving = false;
+
+  bool get _isEditing => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final table = widget.existing;
+    final config = ref.read(restaurantConfigProvider);
+    final defaultWifi = config.wifiSsid.trim().isEmpty
+        ? ''
+        : (config.wifiPassword.trim().isEmpty
+              ? 'Wi-Fi: ${config.wifiSsid.trim()}'
+              : 'Wi-Fi: ${config.wifiSsid.trim()} · Pass: ${config.wifiPassword.trim()}');
+
+    _codeCtrl = TextEditingController(text: table?.code ?? '');
+    _nameCtrl = TextEditingController(text: table?.name ?? '');
+    _zoneCtrl = TextEditingController(text: table?.zone ?? 'Main Hall');
+    _capacityCtrl = TextEditingController(
+      text: (table?.capacity ?? 4).toString(),
+    );
+    _headlineCtrl = TextEditingController(
+      text: table?.qrHeadline ?? 'Scan to Browse & Order',
+    );
+    _wifiCtrl = TextEditingController(text: table?.qrWifiNote ?? defaultWifi);
+  }
+
+  @override
+  void dispose() {
+    _codeCtrl.dispose();
+    _nameCtrl.dispose();
+    _zoneCtrl.dispose();
+    _capacityCtrl.dispose();
+    _headlineCtrl.dispose();
+    _wifiCtrl.dispose();
+    super.dispose();
+  }
+
+  List<String> _zoneChips(List<TableModel> tables) {
+    final seen = <String>{};
+    final result = <String>[];
+    void add(String z) {
+      final trimmed = z.trim();
+      if (trimmed.isEmpty) return;
+      if (seen.add(trimmed.toLowerCase())) {
+        result.add(trimmed);
+      }
+    }
+
+    for (final z in _defaultZones) {
+      add(z);
+    }
+    for (final z in widget.suggestedZones) {
+      add(z);
+    }
+    for (final t in tables) {
+      add(t.zone);
+    }
+    return result;
+  }
+
+  Future<void> _save() async {
+    final actor = ref.read(currentUserProvider);
+    final canManage =
+        actor != null &&
+        actor.isActive &&
+        (actor.role == UserRole.admin || actor.permissions.canManageTables);
+    if (!canManage) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Table management permission is required to save tables.'),
+        ),
+      );
+      return;
+    }
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+
+    final existing = widget.existing;
+    final code = _codeCtrl.text.trim().toUpperCase();
+    final name = _nameCtrl.text.trim();
+    final zone = _zoneCtrl.text.trim();
+    final capacity = int.tryParse(_capacityCtrl.text.trim()) ?? 4;
+    final headline = _headlineCtrl.text.trim().isEmpty
+        ? 'Scan to Order · $code'
+        : _headlineCtrl.text.trim();
+    final wifiNote = _wifiCtrl.text.trim();
+
+    final saved = (existing ??
+            TableModel(
+              id: 'tbl-${code.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${_uuid.v4().substring(0, 4)}',
+              code: code,
+              name: name,
+              zone: zone,
+              capacity: capacity,
+              updatedAt: DateTime.now().toUtc(),
+            ))
+        .copyWith(
+          code: code,
+          name: name,
+          zone: zone,
+          capacity: capacity,
+          qrHeadline: headline,
+          qrWifiNote: wifiNote,
+          updatedAt: DateTime.now().toUtc(),
+        );
+
+    setState(() => _isSaving = true);
+    try {
+      final repo = ref.read(appDataProvider.notifier);
+      await repo.upsertTable(saved);
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.tables,
+          action: _isEditing ? 'TABLE_UPDATED' : 'TABLE_CREATED',
+          message:
+              '${_isEditing ? "Updated" : "Created"} table ${saved.code} (${saved.name}) in ${saved.zone}.',
+          metadata: {
+            'tableId': saved.id,
+            'code': saved.code,
+            'zone': saved.zone,
+            'capacity': saved.capacity,
+          },
+        );
+      }
+      if (mounted) Navigator.of(context).pop(saved);
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.message)),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tables = ref.watch(tablesProvider);
+    final zones = _zoneChips(tables);
+    final media = MediaQuery.sizeOf(context);
+    final isPhone = PgBreakpoints.ofWidth(media.width) == PgBreakpoint.phone;
+    final maxWidth = (media.width - 32).clamp(280.0, 560.0);
+    final maxHeight = (media.height * 0.88).clamp(360.0, 740.0);
+
+    return Dialog(
+      insetPadding: const EdgeInsets.all(AppSpacing.lg),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.md,
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.burntSaffronSoft,
+                      borderRadius: AppRadius.controlBorder,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      _isEditing ? LucideIcons.pencil : LucideIcons.layoutGrid,
+                      size: 18,
+                      color: AppColors.burntSaffron,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Text(
+                      _isEditing ? 'Edit Table ${widget.existing!.code}' : 'Add New Table',
+                      style: AppTextStyles.h2.copyWith(
+                        color: AppColors.textLightPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: _isSaving
+                        ? null
+                        : () => Navigator.of(context).pop(null),
+                    icon: const Icon(LucideIcons.x, size: 18),
+                    constraints: const BoxConstraints(
+                      minWidth: AppSpacing.minTouchTarget,
+                      minHeight: AppSpacing.minTouchTarget,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (isPhone) ...[
+                        _buildCodeField(tables),
+                        const SizedBox(height: AppSpacing.md),
+                        _buildCapacityField(),
+                      ] else
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 3, child: _buildCodeField(tables)),
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(flex: 2, child: _buildCapacityField()),
+                          ],
+                        ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _nameCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        validator: (v) =>
+                            PgValidators.required(v, label: 'Table name'),
+                        decoration: const InputDecoration(
+                          labelText: 'Display Name *',
+                          hintText: 'e.g., Window Booth 09',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _zoneCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        validator: (v) =>
+                            PgValidators.required(v, label: 'Zone'),
+                        decoration: const InputDecoration(
+                          labelText: 'Floor Zone *',
+                          hintText: 'e.g., Main Hall, Outdoor, Rooftop',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        children: zones.map((zone) {
+                          final selected =
+                              _zoneCtrl.text.trim().toLowerCase() ==
+                              zone.toLowerCase();
+                          return InkWell(
+                            borderRadius: AppRadius.pillBorder,
+                            onTap: () => setState(() => _zoneCtrl.text = zone),
+                            child: Container(
+                              constraints: const BoxConstraints(
+                                minHeight: AppSpacing.minTouchTarget,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.md,
+                                vertical: AppSpacing.sm,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? AppColors.obsidianSlate
+                                    : AppColors.warmIvory,
+                                borderRadius: AppRadius.pillBorder,
+                                border: Border.all(
+                                  color: selected
+                                      ? AppColors.obsidianSlate
+                                      : AppColors.borderLight,
+                                ),
+                              ),
+                              child: Text(
+                                zone,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: selected
+                                      ? AppColors.pureSurface
+                                      : AppColors.textLightPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      TextFormField(
+                        controller: _headlineCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'QR Tent Headline',
+                          hintText: 'Scan to Browse & Order',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _wifiCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'QR Wi-Fi Helper Note',
+                          hintText: 'Wi-Fi: Cafe_LAN · Pass: welcome123',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xl,
+                vertical: AppSpacing.md,
+              ),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                children: [
+                  PgButton(
+                    label: 'Cancel',
+                    variant: PgButtonVariant.outline,
+                    onPressed: _isSaving
+                        ? null
+                        : () => Navigator.of(context).pop(null),
+                  ),
+                  PgButton(
+                    label: _isEditing ? 'Save Table' : 'Create Table',
+                    icon: LucideIcons.check,
+                    isLoading: _isSaving,
+                    onPressed: _save,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCodeField(List<TableModel> tables) => TextFormField(
+    controller: _codeCtrl,
+    textCapitalization: TextCapitalization.characters,
+    inputFormatters: [
+      FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
+      LengthLimitingTextInputFormatter(16),
+    ],
+    style: AppTextStyles.mono,
+    validator: (v) {
+      final base = PgValidators.tableCode(v);
+      if (base != null) return base;
+      final normalized = v!.trim().toUpperCase();
+      final dup = tables.any(
+        (t) =>
+            t.id != widget.existing?.id &&
+            t.code.trim().toUpperCase() == normalized,
+      );
+      if (dup) return 'Code "$normalized" already exists';
+      return null;
+    },
+    decoration: const InputDecoration(
+      labelText: 'Table Code *',
+      hintText: 'T09',
+    ),
+  );
+
+  Widget _buildCapacityField() => TextFormField(
+    controller: _capacityCtrl,
+    keyboardType: TextInputType.number,
+    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+    style: AppTextStyles.mono,
+    validator: (v) {
+      final n = int.tryParse((v ?? '').trim());
+      if (n == null || n < 1) return 'Min 1 seat';
+      if (n > 50) return 'Max 50 seats';
+      return null;
+    },
+    decoration: const InputDecoration(
+      labelText: 'Capacity *',
+      suffixText: 'seats',
+      hintText: '4',
+    ),
+  );
+}
