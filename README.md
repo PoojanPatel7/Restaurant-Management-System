@@ -222,6 +222,8 @@ test/
 └── widget_test.dart
 ```
 
+> `dinedesk_pos_live_restaurant_management_system_3.html` — an earlier standalone HTML prototype of the POS UI, kept for reference.
+
 ---
 
 ## Tech Stack
