@@ -108,7 +108,9 @@ class _DashboardOverviewScreenState
         )
         .length;
 
-    _syncPulseAnimation(draftSessions.isNotEmpty);
+    _syncPulseAnimation(
+      draftSessions.isNotEmpty && PgMotion.shouldAnimateAmbient(context),
+    );
 
     final recentLogs = state.logs.take(8).toList();
     final canViewLogs = canAccessRoute(user, AppRoutes.logs);
@@ -429,6 +431,8 @@ class _DashboardOverviewScreenState
       child: PgStatTile(
         label: 'Draft Carts Waiting',
         value: '$draftCount',
+        numericValue: draftCount.toDouble(),
+        valueFormatter: (v) => v.round().toString(),
         subtitle: draftCount > 0
             ? (canVerify ? 'Tap to verify QR cart' : 'Awaiting waiter verify')
             : 'No pending QR drafts',
@@ -442,6 +446,8 @@ class _DashboardOverviewScreenState
       PgStatTile(
         label: "Today's Net Sales",
         value: PgFormatters.inr(todayNetSales, symbol: currency),
+        numericValue: todayNetSales,
+        valueFormatter: (v) => PgFormatters.inr(v, symbol: currency),
         subtitle: '$todayBills settled bills today',
         icon: LucideIcons.indianRupee,
         accentColor: AppColors.deepTeal,
@@ -459,6 +465,8 @@ class _DashboardOverviewScreenState
       PgStatTile(
         label: 'Open KOTs',
         value: '$openKotCount',
+        numericValue: openKotCount.toDouble(),
+        valueFormatter: (v) => v.round().toString(),
         subtitle: readyKotCount > 0
             ? '$readyKotCount ready to serve'
             : 'Kitchen queue synced',

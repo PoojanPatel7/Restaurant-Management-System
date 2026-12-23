@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -308,6 +310,28 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
         PgToast.warning(context, kotWarning);
       }
       await showReceiptPreviewDialog(context, bill: savedBill, config: config);
+      if (mounted) {
+        PgToast.success(
+          context,
+          'Bill ${savedBill.billNumber} settled',
+          subtitle: PgFormatters.inr(
+            savedBill.grandTotal,
+            symbol: config.currencySymbol,
+          ),
+          actionLabel: 'Reprint Receipt',
+          onAction: () {
+            if (mounted) {
+              unawaited(
+                showReceiptPreviewDialog(
+                  context,
+                  bill: savedBill,
+                  config: config,
+                ),
+              );
+            }
+          },
+        );
+      }
     } on LanMutationException catch (e) {
       if (mounted) {
         setState(() => _isGenerating = false);
@@ -717,8 +741,9 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  Text(
-                    PgFormatters.inr(computation.grandTotal),
+                  PgAnimatedNumber(
+                    value: computation.grandTotal,
+                    formatter: (v) => PgFormatters.inr(v),
                     style: AppTextStyles.monoMedium.copyWith(
                       color: AppColors.textDarkPrimary,
                     ),
@@ -920,19 +945,34 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                   ),
                 )
               else
-                Column(
-                  children: [
-                    for (var i = 0; i < _cart.length; i++) ...[
-                      _CartLineRow(
-                        item: _cart[i],
-                        gstEnabled: _gstEnabled,
-                        onDecrement: () => mutate(() => _updateCartQty(i, -1)),
-                        onIncrement: () => mutate(() => _updateCartQty(i, 1)),
-                        onRemove: () => mutate(() => _removeCartLine(i)),
-                      ),
-                      if (i < _cart.length - 1) const SizedBox(height: AppSpacing.sm),
+                AnimatedSize(
+                  duration: PgMotion.duration(context, PgMotion.fast),
+                  curve: PgMotion.emphasizedDecelerate,
+                  alignment: Alignment.topCenter,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < _cart.length; i++) ...[
+                        PgFadeSlideIn(
+                          key: ValueKey(
+                            'cart_${_cart[i].menuItemId}_${_cart[i].variantName ?? ''}_${_cart[i].notes}',
+                          ),
+                          beginOffset: const Offset(10, 0),
+                          duration: PgMotion.fast,
+                          child: _CartLineRow(
+                            item: _cart[i],
+                            gstEnabled: _gstEnabled,
+                            onDecrement: () =>
+                                mutate(() => _updateCartQty(i, -1)),
+                            onIncrement: () =>
+                                mutate(() => _updateCartQty(i, 1)),
+                            onRemove: () => mutate(() => _removeCartLine(i)),
+                          ),
+                        ),
+                        if (i < _cart.length - 1)
+                          const SizedBox(height: AppSpacing.sm),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               const SizedBox(height: AppSpacing.lg),
 
@@ -1047,8 +1087,9 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                         color: AppColors.textLightSecondary,
                       ),
                     ),
-                    Text(
-                      PgFormatters.inr(computation.grandTotal),
+                    PgAnimatedNumber(
+                      value: computation.grandTotal,
+                      formatter: (v) => PgFormatters.inr(v),
                       style: AppTextStyles.monoLarge.copyWith(
                         color: AppColors.obsidianSlate,
                       ),
@@ -1348,8 +1389,9 @@ class BillingOrderControls extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Text(
-                    PgFormatters.inr(computation.grandTotal),
+                  PgAnimatedNumber(
+                    value: computation.grandTotal,
+                    formatter: (v) => PgFormatters.inr(v),
                     style: AppTextStyles.monoMedium.copyWith(
                       color: AppColors.obsidianSlate,
                     ),
@@ -1909,20 +1951,31 @@ class _MenuQuickTile extends StatelessWidget {
                 PgVegIndicator(dietaryType: item.dietaryType, size: 14),
                 const Spacer(),
                 if (qtyInCart > 0)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
+                  AnimatedSwitcher(
+                    duration: PgMotion.duration(context, PgMotion.fast),
+                    transitionBuilder: (child, anim) => ScaleTransition(
+                      scale: CurvedAnimation(
+                        parent: anim,
+                        curve: PgMotion.springFastCurve,
+                      ),
+                      child: child,
                     ),
-                    decoration: BoxDecoration(
-                      color: AppColors.burntSaffron,
-                      borderRadius: AppRadius.pillBorder,
-                    ),
-                    child: Text(
-                      '×$qtyInCart',
-                      style: AppTextStyles.monoSmall.copyWith(
-                        color: AppColors.pureSurface,
-                        fontSize: 11,
+                    child: Container(
+                      key: ValueKey<int>(qtyInCart),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.burntSaffron,
+                        borderRadius: AppRadius.pillBorder,
+                      ),
+                      child: Text(
+                        '×$qtyInCart',
+                        style: AppTextStyles.monoSmall.copyWith(
+                          color: AppColors.pureSurface,
+                          fontSize: 11,
+                        ),
                       ),
                     ),
                   )
@@ -2417,8 +2470,9 @@ class _MoneyLine extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
-          Text(
-            PgFormatters.inr(amount),
+          PgAnimatedNumber(
+            value: amount,
+            formatter: (v) => PgFormatters.inr(v),
             style: AppTextStyles.monoSmall.copyWith(
               color: color ?? AppColors.textLightPrimary,
             ),

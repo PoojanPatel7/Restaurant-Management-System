@@ -163,6 +163,8 @@ abstract final class CustomerWebAppBundle {
     --r-pill: 999px;
     --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace;
+    --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -258,8 +260,10 @@ abstract final class CustomerWebAppBundle {
     min-height: 48px; padding: 10px 16px; border-radius: var(--r-pill);
     border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
     font-size: 13px; font-weight: 600; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
-    flex-shrink: 0; transition: background .15s, color .15s, border-color .15s;
+    flex-shrink: 0;
+    transition: background .16s var(--ease-standard), color .16s var(--ease-standard), border-color .16s var(--ease-standard), transform .16s var(--ease-spring);
   }
+  .pill:active { transform: scale(0.97); }
   .pill.active { background: var(--obsidian); color: var(--dark-text); border-color: var(--obsidian); }
   .pill.cat.active { background: var(--saffron); color: var(--surface); border-color: var(--saffron); }
   .pill.veg.active { background: var(--teal); color: var(--surface); border-color: var(--teal); }
@@ -288,6 +292,13 @@ abstract final class CustomerWebAppBundle {
     background: var(--surface); border: 1px solid var(--border);
     border-radius: var(--r-card); padding: 14px;
     display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+    transition: transform .18s var(--ease-spring), border-color .16s var(--ease-standard), box-shadow .18s var(--ease-standard);
+  }
+  @media (hover: hover) {
+    .dish-card:not(.soldout):hover {
+      border-color: rgba(194, 81, 30, 0.38);
+      box-shadow: 0 6px 16px rgba(20, 23, 31, 0.06);
+    }
   }
   .dish-card.soldout { opacity: 0.62; background: var(--subtle); }
   .dish-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -313,9 +324,9 @@ abstract final class CustomerWebAppBundle {
     min-height: 48px; padding: 10px 18px; border-radius: var(--r-ctrl);
     border: 1px solid transparent; font-size: 14px; font-weight: 700;
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    transition: background .12s, transform .08s;
+    transition: background .15s var(--ease-standard), border-color .15s var(--ease-standard), transform .16s var(--ease-spring);
   }
-  .btn:active { transform: scale(0.985); }
+  .btn:active, .btn-add:active, .stepper button:active, .icon-btn:active, .cart-bar-btn:active { transform: scale(0.97); }
   .btn-primary { background: var(--saffron); color: var(--surface); }
   .btn-primary:hover { background: var(--saffron-press); }
   .btn-teal { background: var(--teal); color: var(--surface); }
@@ -329,6 +340,7 @@ abstract final class CustomerWebAppBundle {
     border-radius: var(--r-ctrl); border: 1.5px solid var(--saffron);
     background: var(--saffron-soft); color: var(--saffron);
     font-size: 13.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: background .15s var(--ease-standard), transform .16s var(--ease-spring);
   }
   .stepper {
     display: inline-flex; align-items: center; border-radius: var(--r-ctrl);
@@ -337,6 +349,7 @@ abstract final class CustomerWebAppBundle {
   .stepper button {
     width: 48px; height: 48px; border: none; background: transparent; color: var(--dark-text);
     display: flex; align-items: center; justify-content: center;
+    transition: background .12s var(--ease-standard), transform .14s var(--ease-spring);
   }
   .stepper span { min-width: 26px; text-align: center; font-weight: 700; font-size: 14px; }
 
@@ -355,13 +368,18 @@ abstract final class CustomerWebAppBundle {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
     box-shadow: 0 10px 24px rgba(20, 23, 31, 0.22);
     font-size: 14px; font-weight: 700;
+    transition: transform .16s var(--ease-spring), background .15s var(--ease-standard);
   }
+  .cart-bar.pop-in .cart-bar-btn { animation: pgCartPopIn .26s var(--ease-spring) both; }
   .cart-bar-btn.teal { background: var(--teal); }
   .cart-count-pill {
     display: inline-flex; align-items: center; justify-content: center;
     min-width: 28px; height: 28px; padding: 0 8px;
     background: rgba(255,255,255,0.2); border-radius: var(--r-pill); font-size: 13px;
   }
+  .cart-count-pill.bump { animation: pgQtyBump .24s var(--ease-spring); }
+  @keyframes pgCartPopIn { from { opacity: 0; transform: translateY(18px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes pgQtyBump { 0% { transform: scale(1); } 45% { transform: scale(1.24); } 100% { transform: scale(1); } }
 
   /* Cart / Review View */
   .view-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -425,16 +443,26 @@ abstract final class CustomerWebAppBundle {
   .kot-qty { font-weight: 700; color: var(--saffron); min-width: 24px; }
 
   /* Progress Steps */
-  .progress-bar { display: flex; gap: 6px; margin-top: 8px; }
-  .progress-seg { flex: 1; height: 5px; border-radius: var(--r-pill); background: var(--border); }
+  .progress-wrap { margin-top: 8px; }
+  .progress-bar { display: flex; gap: 6px; }
+  .progress-seg {
+    flex: 1; height: 6px; border-radius: var(--r-pill); background: var(--border);
+    transition: background .28s var(--ease-spring), opacity .2s ease;
+  }
   .progress-seg.done { background: var(--teal); }
-  .progress-seg.active { background: var(--amber); }
+  .progress-seg.active { background: var(--amber); animation: pgSegPulse 1.6s ease-in-out infinite; }
+  .progress-labels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 5px; }
+  .progress-step-label { font-size: 10.5px; font-weight: 600; color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .progress-step-label.done { color: var(--teal); font-weight: 700; }
+  .progress-step-label.active { color: var(--saffron-press); font-weight: 700; }
+  @keyframes pgSegPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
 
   /* Modal / Bottom Sheet */
   .overlay {
     position: fixed; inset: 0; z-index: 60;
     background: rgba(20, 23, 31, 0.58);
     display: flex; align-items: flex-end; justify-content: center;
+    animation: pgFadeIn .18s var(--ease-standard);
   }
   @media (min-width: 640px) {
     .overlay { align-items: center; padding: 24px; }
@@ -444,15 +472,20 @@ abstract final class CustomerWebAppBundle {
     background: var(--surface); border-radius: 20px 20px 0 0;
     padding: 18px 18px calc(20px + env(safe-area-inset-bottom, 0px));
     border: 1px solid var(--border);
+    animation: pgSheetUp .26s var(--ease-spring);
   }
   @media (min-width: 640px) {
-    .sheet { border-radius: var(--r-card); }
+    .sheet { border-radius: var(--r-card); animation: pgDialogScale .22s var(--ease-spring); }
   }
+  @keyframes pgFadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes pgSheetUp { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes pgDialogScale { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
   .sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
   .icon-btn {
     width: 48px; height: 48px; border-radius: var(--r-ctrl);
     border: 1px solid var(--border); background: var(--surface); color: var(--text);
     display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    transition: background .15s var(--ease-standard), transform .14s var(--ease-spring);
   }
   .option-group { margin: 14px 0; }
   .option-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
@@ -460,17 +493,74 @@ abstract final class CustomerWebAppBundle {
     min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
     padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-ctrl);
     margin-bottom: 8px; background: var(--surface); cursor: pointer;
+    transition: border-color .15s var(--ease-standard), background .15s var(--ease-standard);
   }
   .option-row.selected { border-color: var(--saffron); background: var(--saffron-soft); }
   .option-row input { width: 18px; height: 18px; accent-color: var(--saffron); }
 
-  /* Toast */
-  .toast {
-    position: fixed; left: 50%; transform: translateX(-50%); bottom: 88px; z-index: 80;
+  /* Floating Toast Stack */
+  .toast-stack {
+    position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 80;
+    width: min(400px, calc(100vw - 24px));
+    display: flex; flex-direction: column; gap: 8px;
+    pointer-events: none;
+  }
+  @media (min-width: 720px) {
+    .toast-stack { left: auto; right: 20px; transform: none; width: 372px; }
+  }
+  .toast-item {
+    pointer-events: auto; position: relative; overflow: hidden;
     background: var(--obsidian); color: var(--dark-text);
-    padding: 10px 16px; border-radius: var(--r-ctrl);
-    font-size: 13px; font-weight: 600; max-width: calc(100vw - 32px);
-    box-shadow: 0 8px 20px rgba(20,23,31,0.28);
+    border: 1px solid var(--obsidian-border);
+    border-radius: var(--r-card);
+    padding: 11px 14px 13px;
+    display: flex; align-items: center; gap: 10px;
+    box-shadow: 0 12px 28px rgba(20, 23, 31, 0.30);
+    animation: pgToastIn .24s var(--ease-spring);
+    touch-action: pan-y; user-select: none; cursor: pointer;
+  }
+  .toast-item.toast-leaving { opacity: 0; transform: translateY(-8px) scale(0.97); transition: opacity .16s ease, transform .16s ease; }
+  .toast-item.toast-error { border-color: rgba(220, 38, 38, 0.65); animation: pgToastShake .32s var(--ease-spring); }
+  .toast-item.toast-success { border-color: rgba(15, 118, 110, 0.6); }
+  .toast-item.toast-warning { border-color: rgba(217, 119, 6, 0.6); }
+  .toast-icon {
+    width: 26px; height: 26px; border-radius: var(--r-pill);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .toast-success .toast-icon { background: rgba(15, 118, 110, 0.24); color: #34D399; }
+  .toast-error .toast-icon { background: rgba(220, 38, 38, 0.24); color: #F87171; }
+  .toast-warning .toast-icon { background: rgba(217, 119, 6, 0.24); color: #FBBF24; }
+  .toast-info .toast-icon { background: rgba(194, 81, 30, 0.24); color: #FB923C; }
+  .toast-check-path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: pgDrawCheck .32s .05s var(--ease-spring) forwards; }
+  .toast-msg { flex: 1; font-size: 13px; font-weight: 600; line-height: 1.35; }
+  .toast-count {
+    font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+    padding: 2px 7px; border-radius: var(--r-pill);
+    background: rgba(255, 255, 255, 0.14); color: var(--dark-text);
+  }
+  .toast-progress {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px;
+    background: rgba(255,255,255,0.22); transform-origin: left;
+  }
+  .toast-success .toast-progress { background: #10B981; }
+  .toast-error .toast-progress { background: #EF4444; }
+  .toast-warning .toast-progress { background: #F59E0B; }
+  .toast-info .toast-progress { background: var(--saffron); }
+  @keyframes pgToastIn { from { opacity: 0; transform: translateY(-10px) scale(0.96); } to { opacity: 1; transform: translateY(0) scale(1); } }
+  @keyframes pgToastShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px); }
+    45% { transform: translateX(5px); }
+    70% { transform: translateX(-3px); }
+  }
+  @keyframes pgDrawCheck { to { stroke-dashoffset: 0; } }
+  @keyframes pgToastTimer { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
+    }
   }
   .empty { text-align: center; padding: 36px 20px; color: var(--muted); }
   .empty-icon { width: 48px; height: 48px; border-radius: var(--r-pill); background: var(--subtle); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 10px; color: var(--text-2); }
@@ -516,7 +606,7 @@ abstract final class CustomerWebAppBundle {
 
 <div id="cartBarWrap" class="cart-bar hidden"></div>
 <div id="modalRoot"></div>
-<div id="toast" class="toast hidden"></div>
+<div id="toastRoot" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
 
 <script id="plategrid-bootstrap" type="application/json">$safeBootstrapJson</script>
 $qrScriptTag
@@ -639,7 +729,8 @@ $qrScriptTag
     modalItem: null,
     modalDraft: null,
     wsConnected: false,
-    offlineMsg: ''
+    offlineMsg: '',
+    lastCartCount: 0
   };
 
   var ws = null;
@@ -647,7 +738,6 @@ $qrScriptTag
   var wsHeartbeatTimer = null;
   var wsAttempts = 0;
   var pollTimer = null;
-  var toastTimer = null;
 
   // --- Persistence Helpers ---
   function loadStoredSession() {
@@ -708,13 +798,86 @@ $qrScriptTag
     return sym + n.toFixed(2).replace(/\\.00\$/, '');
   }
 
-  function toast(msg) {
-    var el = document.getElementById('toast');
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.remove('hidden');
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 2600);
+  var activeToasts = [];
+  function toastIconSvg(type) {
+    if (type === 'success') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path class="toast-check-path" d="m5 13 4 4L19 7"/></svg>';
+    }
+    if (type === 'error') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>';
+    }
+    if (type === 'warning') {
+      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m10.29 3.86-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
+    }
+    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>';
+  }
+
+  function dismissToastItem(entry) {
+    if (!entry || entry.leaving) return;
+    entry.leaving = true;
+    if (entry.timer) clearTimeout(entry.timer);
+    if (entry.el) entry.el.classList.add('toast-leaving');
+    setTimeout(function () {
+      activeToasts = activeToasts.filter(function (t) { return t !== entry; });
+      if (entry.el && entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+    }, 170);
+  }
+
+  function toast(msg, opts) {
+    var root = document.getElementById('toastRoot');
+    if (!root) return;
+    opts = opts || {};
+    var type = opts.type || 'info';
+    var dedupeKey = opts.dedupeKey || null;
+    var duration = opts.duration || (type === 'error' ? 4200 : 2800);
+
+    if (dedupeKey) {
+      var existing = activeToasts.find(function (t) { return t.dedupeKey === dedupeKey && !t.leaving; });
+      if (existing) {
+        existing.count += 1;
+        existing.msgEl.textContent = msg;
+        existing.countEl.textContent = '×' + existing.count;
+        existing.countEl.classList.remove('hidden');
+        if (existing.timer) clearTimeout(existing.timer);
+        if (existing.progEl) {
+          existing.progEl.style.animation = 'none';
+          void existing.progEl.offsetWidth;
+          existing.progEl.style.animation = 'pgToastTimer ' + duration + 'ms linear forwards';
+        }
+        existing.timer = setTimeout(function () { dismissToastItem(existing); }, duration);
+        return;
+      }
+    }
+
+    if (activeToasts.length >= 3) {
+      dismissToastItem(activeToasts[0]);
+    }
+
+    var el = document.createElement('div');
+    el.className = 'toast-item toast-' + type;
+    el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+    el.innerHTML =
+      '<span class="toast-icon">' + toastIconSvg(type) + '</span>' +
+      '<span class="toast-msg"></span>' +
+      '<span class="toast-count hidden"></span>' +
+      '<div class="toast-progress" style="animation:pgToastTimer ' + duration + 'ms linear forwards"></div>';
+    var msgEl = el.querySelector('.toast-msg');
+    var countEl = el.querySelector('.toast-count');
+    var progEl = el.querySelector('.toast-progress');
+    msgEl.textContent = msg;
+
+    var entry = { el: el, msgEl: msgEl, countEl: countEl, progEl: progEl, dedupeKey: dedupeKey, count: 1, timer: null, leaving: false };
+    var startX = 0;
+    el.addEventListener('click', function () { dismissToastItem(entry); });
+    el.addEventListener('touchstart', function (e) { startX = e.touches[0].clientX; }, { passive: true });
+    el.addEventListener('touchend', function (e) {
+      var dx = (e.changedTouches[0] ? e.changedTouches[0].clientX : startX) - startX;
+      if (Math.abs(dx) > 48) dismissToastItem(entry);
+    }, { passive: true });
+
+    root.appendChild(el);
+    activeToasts.push(entry);
+    entry.timer = setTimeout(function () { dismissToastItem(entry); }, duration);
   }
 
   function setOffline(msg) {
@@ -931,7 +1094,7 @@ $qrScriptTag
       .then(function (result) {
         state.submitting = false;
         if (!result.ok) {
-          toast((result.body && result.body.error) || 'Could not generate waiter QR.');
+          toast((result.body && result.body.error) || 'Could not generate waiter QR.', { type: 'error' });
           render();
           return;
         }
@@ -965,12 +1128,13 @@ $qrScriptTag
         connectWs();
         sendWsRegister();
         updateHeader();
+        toast('Order sent to waiter! Show QR to confirm.', { type: 'success', dedupeKey: 'draft-qr' });
         render();
       })
       .catch(function () {
         state.submitting = false;
         setOffline('Network error creating QR cart. Tap to retry.');
-        toast('Unable to reach server. Please retry.');
+        toast('Unable to reach server. Please retry.', { type: 'error', dedupeKey: 'net-err' });
         render();
       });
   }
@@ -1021,13 +1185,13 @@ $qrScriptTag
             handleSessionClosed('Session closed by cashier.');
             return;
           }
-          toast((result.body && result.body.error) || 'Session cannot accept self-orders right now.');
+          toast((result.body && result.body.error) || 'Session cannot accept self-orders right now.', { type: 'warning' });
           pollSessionStatus();
           render();
           return;
         }
         if (!result.ok) {
-          toast((result.body && result.body.error) || 'Order could not be sent.');
+          toast((result.body && result.body.error) || 'Order could not be sent.', { type: 'error' });
           render();
           return;
         }
@@ -1038,13 +1202,13 @@ $qrScriptTag
         state.customerNote = '';
         state.view = 'active';
         setOffline('');
-        toast('Sent to kitchen! Tracking live status.');
+        toast('Sent to kitchen! Tracking live status.', { type: 'success', dedupeKey: 'kot-sent' });
         render();
       })
       .catch(function () {
         state.submitting = false;
         setOffline('Wi-Fi dropped — order not sent. Please retry.');
-        toast('Failed to send order. Check Wi-Fi.');
+        toast('Failed to send order. Check Wi-Fi.', { type: 'error', dedupeKey: 'net-err' });
         render();
       });
   }
@@ -1135,7 +1299,7 @@ $qrScriptTag
         state.session.verifiedAt = payload.verifiedAt || new Date().toISOString();
         saveStoredSession(state.session);
         state.view = 'active';
-        toast('Session verified! You can now add more items directly.');
+        toast('Session verified! You can now add more items directly.', { type: 'success', dedupeKey: 'verified' });
         pollSessionStatus();
         updateHeader();
         render();
@@ -1195,6 +1359,7 @@ $qrScriptTag
         dietaryType: item.dietaryType || 'veg'
       });
     }
+    toast('Added ' + item.name + ' to cart', { type: 'success', dedupeKey: 'cart-add' });
     render();
   }
 
@@ -1207,8 +1372,12 @@ $qrScriptTag
       if (delta > 0) addSimpleOrOpenModal(itemId);
       return;
     }
+    var itemName = state.cart[idx].name;
     state.cart[idx].qty += delta;
     if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
+    if (delta > 0) {
+      toast('Added ' + itemName + ' to cart', { type: 'success', dedupeKey: 'cart-add' });
+    }
     render();
   }
 
@@ -1268,7 +1437,7 @@ $qrScriptTag
       });
     }
     closeModal();
-    toast('Added ' + item.name);
+    toast('Added ' + item.name + ' to cart', { type: 'success', dedupeKey: 'cart-add' });
     render();
   }
 
@@ -1598,11 +1767,15 @@ $qrScriptTag
     var srcLabel = kot.source === 'customerSelfOrder' ? 'Self-Order' : 'Waiter';
     var stepIdx = st === 'newOrder' ? 0 : (st === 'preparing' ? 1 : (st === 'ready' ? 2 : (st === 'served' ? 3 : -1)));
 
+    var stepNames = ['Sent', 'Preparing', 'Ready', 'Served'];
     var prog = stepIdx >= 0
-      ? '<div class="progress-bar">' + [0,1,2,3].map(function (i) {
+      ? '<div class="progress-wrap"><div class="progress-bar">' + [0,1,2,3].map(function (i) {
           var cls = i < stepIdx ? 'done' : (i === stepIdx ? (st === 'served' || st === 'ready' ? 'done' : 'active') : '');
           return '<div class="progress-seg ' + cls + '"></div>';
-        }).join('') + '</div>'
+        }).join('') + '</div><div class="progress-labels">' + [0,1,2,3].map(function (i) {
+          var lCls = i < stepIdx ? 'done' : (i === stepIdx ? (st === 'served' || st === 'ready' ? 'done' : 'active') : '');
+          return '<span class="progress-step-label ' + lCls + '">' + stepNames[i] + '</span>';
+        }).join('') + '</div></div>'
       : '';
 
     var lines = (kot.items || []).map(function (it) {
@@ -1660,16 +1833,21 @@ $qrScriptTag
   function renderStickyCartBar() {
     var wrap = document.getElementById('cartBarWrap');
     var totals = computeCartTotals(state.cart);
+    var prevCount = state.lastCartCount || 0;
+    state.lastCartCount = totals.count;
     if (state.view !== 'browse' || totals.count === 0) {
       wrap.classList.add('hidden');
+      wrap.classList.remove('pop-in');
       wrap.innerHTML = '';
       return;
     }
     var isAddOn = isVerifiedMode();
     wrap.classList.remove('hidden');
+    wrap.classList.toggle('pop-in', prevCount === 0);
+    var pillBump = totals.count > prevCount && prevCount > 0 ? ' bump' : '';
     wrap.innerHTML = '<button type="button" class="cart-bar-btn ' + (isAddOn ? 'teal' : '') + '" data-action="go-cart">' +
       '<div style="display:flex;align-items:center;gap:10px">' +
-        '<span class="cart-count-pill mono">' + totals.count + '</span>' +
+        '<span class="cart-count-pill mono' + pillBump + '">' + totals.count + '</span>' +
         '<span>' + (isAddOn ? 'Review Add-On Order' : 'Review Cart') + '</span>' +
       '</div>' +
       '<div style="display:flex;align-items:center;gap:6px">' +

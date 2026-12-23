@@ -80,6 +80,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
       );
       if (!confirmed) return;
       await ctrl.stopHost();
+      if (mounted) {
+        PgToast.info(
+          context,
+          'LAN Host server stopped.',
+          dedupeKey: 'lan_host_toggle',
+        );
+      }
       return;
     }
 
@@ -88,13 +95,28 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
       PgToast.warning(context, portError, dedupeKey: 'lan_port_err');
       return;
     }
-    await ctrl.startHost(port: int.parse(_hostPortCtrl.text.trim()));
+    final port = int.parse(_hostPortCtrl.text.trim());
+    await ctrl.startHost(port: port);
+    if (mounted) {
+      PgToast.success(
+        context,
+        'LAN Host server started on port $port.',
+        dedupeKey: 'lan_host_toggle',
+      );
+    }
   }
 
   Future<void> _handleClientConnect(LanStatus lanStatus) async {
     final ctrl = ref.read(lanControllerProvider.notifier);
     if (lanStatus.mode == AppMode.client && lanStatus.isOnline) {
       await ctrl.disconnectClient();
+      if (mounted) {
+        PgToast.info(
+          context,
+          'Disconnected from LAN Host.',
+          dedupeKey: 'lan_client_toggle',
+        );
+      }
       return;
     }
 
@@ -108,10 +130,19 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
       PgToast.warning(context, portError, dedupeKey: 'lan_port_err');
       return;
     }
+    final host = _clientIpCtrl.text.trim();
+    final port = int.parse(_clientPortCtrl.text.trim());
     await ctrl.connectClient(
-      host: _clientIpCtrl.text.trim(),
-      port: int.parse(_clientPortCtrl.text.trim()),
+      host: host,
+      port: port,
     );
+    if (mounted && ref.read(lanStatusProvider).isOnline) {
+      PgToast.success(
+        context,
+        'Connected to LAN Host ($host:$port).',
+        dedupeKey: 'lan_client_toggle',
+      );
+    }
   }
 
   Future<void> _openHostQrScanner() async {

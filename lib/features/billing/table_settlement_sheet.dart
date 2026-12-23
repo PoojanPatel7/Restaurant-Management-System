@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -449,10 +451,33 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
 
       if (!mounted) return;
       setState(() => _isBusy = false);
+      final rootNavigator = Navigator.of(context, rootNavigator: true);
       await showReceiptPreviewDialog(context, bill: savedBill, config: config);
 
-      if (mounted && Navigator.of(context).canPop()) {
-        Navigator.of(context).pop(savedBill);
+      if (mounted) {
+        PgToast.success(
+          context,
+          'Table ${table.code} settled (${savedBill.billNumber})',
+          subtitle: PgFormatters.inr(
+            savedBill.grandTotal,
+            symbol: config.currencySymbol,
+          ),
+          actionLabel: 'Reprint Receipt',
+          onAction: () {
+            if (rootNavigator.mounted) {
+              unawaited(
+                showReceiptPreviewDialog(
+                  rootNavigator.context,
+                  bill: savedBill,
+                  config: config,
+                ),
+              );
+            }
+          },
+        );
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(savedBill);
+        }
       }
     } on LanMutationException catch (e) {
       if (mounted) {
@@ -994,8 +1019,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                     color: AppColors.textLightSecondary,
                   ),
                 ),
-                Text(
-                  PgFormatters.inr(computation.grandTotal),
+                PgAnimatedNumber(
+                  value: computation.grandTotal,
+                  formatter: (v) => PgFormatters.inr(v),
                   style: AppTextStyles.monoLarge.copyWith(
                     color: AppColors.obsidianSlate,
                   ),

@@ -1501,27 +1501,34 @@ class _WaiterVerificationScreenState
   Widget _buildSuccessCard(VerificationResult result) {
     final totalQty = result.kot.items.fold<int>(0, (sum, i) => sum + i.qty);
     return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 520),
-        child: PgCard(
-          padding: const EdgeInsets.all(AppSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 64,
-                height: 64,
-                decoration: const BoxDecoration(
-                  color: AppColors.deepTealSoft,
-                  shape: BoxShape.circle,
+      child: PgFadeSlideIn(
+        beginOffset: const Offset(0, 12),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: PgCard(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 64,
+                      height: 64,
+                      decoration: const BoxDecoration(
+                        color: AppColors.deepTealSoft,
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: const Icon(
+                        LucideIcons.checkCircle2,
+                        size: 32,
+                        color: AppColors.deepTeal,
+                      ),
+                    ),
+                  ],
                 ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  LucideIcons.checkCircle2,
-                  size: 32,
-                  color: AppColors.deepTeal,
-                ),
-              ),
               const SizedBox(height: AppSpacing.lg),
               Text(
                 'Table Session Verified & Active',
@@ -1605,6 +1612,7 @@ class _WaiterVerificationScreenState
             ],
           ),
         ),
+      ),
       ),
     );
   }

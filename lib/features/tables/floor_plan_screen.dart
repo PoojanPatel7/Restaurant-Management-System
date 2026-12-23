@@ -175,9 +175,10 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
     required bool hasDraftCart,
     required bool hasTimedTable,
   }) {
-    if (hasDraftCart && !_pulseCtrl.isAnimating) {
+    final allowAmbient = PgMotion.shouldAnimateAmbient(context);
+    if (hasDraftCart && allowAmbient && !_pulseCtrl.isAnimating) {
       _pulseCtrl.repeat(reverse: true);
-    } else if (!hasDraftCart && _pulseCtrl.isAnimating) {
+    } else if ((!hasDraftCart || !allowAmbient) && _pulseCtrl.isAnimating) {
       _pulseCtrl.stop();
       _pulseCtrl.value = 0;
     }
@@ -502,6 +503,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
                           PgStatTile(
                             label: 'Free',
                             value: freeCount.toString(),
+                            numericValue: freeCount.toDouble(),
+                            valueFormatter: (v) => v.round().toString(),
                             subtitle: 'Ready to seat',
                             icon: LucideIcons.checkCircle2,
                             accentColor: AppColors.deepTeal,
@@ -509,6 +512,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
                           PgStatTile(
                             label: 'Draft Cart Waiting',
                             value: draftCount.toString(),
+                            numericValue: draftCount.toDouble(),
+                            valueFormatter: (v) => v.round().toString(),
                             subtitle: 'Needs waiter verify',
                             icon: LucideIcons.clipboardCheck,
                             accentColor: AppColors.warmAmber,
@@ -516,6 +521,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
                           PgStatTile(
                             label: 'Active Session',
                             value: activeCount.toString(),
+                            numericValue: activeCount.toDouble(),
+                            valueFormatter: (v) => v.round().toString(),
                             subtitle: 'Live dining orders',
                             icon: LucideIcons.flame,
                             accentColor: AppColors.burntSaffron,
@@ -523,6 +530,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
                           PgStatTile(
                             label: 'Bill Printed',
                             value: billPrintedCount.toString(),
+                            numericValue: billPrintedCount.toDouble(),
+                            valueFormatter: (v) => v.round().toString(),
                             subtitle: 'Awaiting settlement',
                             icon: LucideIcons.receiptText,
                             accentColor: AppColors.textLightSecondary,
@@ -733,28 +742,38 @@ class _LiveTableCard extends StatelessWidget {
       TableStatus.billPrinted => PgBadgeTone.neutral,
     };
 
-    return Material(
-      color: Colors.transparent,
+    return PgPressable(
+      passThroughPointers: true,
       borderRadius: AppRadius.cardBorder,
-      child: InkWell(
-        onTap: onTap,
+      pressedScale: 0.985,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: AppRadius.cardBorder,
-        child: Container(
-          decoration: BoxDecoration(
-            color: bgTint,
-            borderRadius: AppRadius.cardBorder,
-            border: Border.all(
-              color: borderColor,
-              width: status == TableStatus.draftCart ? 2 : 1.25,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppRadius.cardBorder,
+          child: AnimatedContainer(
+            duration: PgMotion.duration(context, PgMotion.fast),
+            curve: PgMotion.standardEasing,
+            decoration: BoxDecoration(
+              color: bgTint,
+              borderRadius: AppRadius.cardBorder,
+              border: Border.all(
+                color: borderColor,
+                width: status == TableStatus.draftCart ? 2 : 1.25,
+              ),
             ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Accent top strip
-              Container(height: 5, color: accent),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Accent top strip
+                AnimatedContainer(
+                  duration: PgMotion.duration(context, PgMotion.fast),
+                  height: 5,
+                  color: accent,
+                ),
               Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Column(
@@ -967,6 +986,7 @@ class _LiveTableCard extends StatelessWidget {
             ],
           ),
         ),
+      ),
       ),
     );
   }
@@ -1358,22 +1378,30 @@ class _ZoneTabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
+    return PgPressable(
+      passThroughPointers: true,
       borderRadius: AppRadius.pillBorder,
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.obsidianSlate : AppColors.pureSurface,
-          borderRadius: AppRadius.pillBorder,
-          border: Border.all(
-            color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+      pressedScale: 0.96,
+      child: InkWell(
+        borderRadius: AppRadius.pillBorder,
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: PgMotion.duration(context, PgMotion.fast),
+          curve: PgMotion.standardEasing,
+          constraints: const BoxConstraints(
+            minHeight: AppSpacing.minTouchTarget,
           ),
-        ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.lg,
+            vertical: AppSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.obsidianSlate : AppColors.pureSurface,
+            borderRadius: AppRadius.pillBorder,
+            border: Border.all(
+              color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+            ),
+          ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1406,6 +1434,7 @@ class _ZoneTabChip extends StatelessWidget {
             ),
           ],
         ),
+      ),
       ),
     );
   }

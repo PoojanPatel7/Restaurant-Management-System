@@ -589,7 +589,21 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                                 ? _buildCartPane(isFullMobileView: true)
                                 : _buildMenuPane(categories, filteredMenu),
                           ),
-                          if (!_showMobileCart) _buildMobileCartFooterBar(),
+                          AnimatedSwitcher(
+                            duration: PgMotion.duration(context, PgMotion.fast),
+                            switchInCurve: PgMotion.emphasizedDecelerate,
+                            switchOutCurve: PgMotion.emphasizedAccelerate,
+                            transitionBuilder: (child, anim) => SizeTransition(
+                              sizeFactor: anim,
+                              axisAlignment: -1.0,
+                              child: FadeTransition(opacity: anim, child: child),
+                            ),
+                            child: (!_showMobileCart && _cartItemCount > 0)
+                                ? _buildMobileCartFooterBar()
+                                : (!_showMobileCart
+                                      ? _buildMobileCartFooterBar()
+                                      : const SizedBox.shrink()),
+                          ),
                         ],
                       );
                     },
@@ -963,8 +977,9 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                     color: AppColors.textLightSecondary,
                   ),
                 ),
-                Text(
-                  PgFormatters.inr(_cartTotal),
+                PgAnimatedNumber(
+                  value: _cartTotal,
+                  formatter: (v) => PgFormatters.inr(v),
                   style: AppTextStyles.monoMedium.copyWith(
                     color: AppColors.textLightPrimary,
                     fontWeight: FontWeight.w700,
@@ -1276,11 +1291,22 @@ class _InlineStepper extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              '$value',
-              style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textLightPrimary,
-                fontWeight: FontWeight.w700,
+            child: AnimatedSwitcher(
+              duration: PgMotion.duration(context, PgMotion.fast),
+              transitionBuilder: (child, anim) => ScaleTransition(
+                scale: CurvedAnimation(
+                  parent: anim,
+                  curve: PgMotion.springFastCurve,
+                ),
+                child: FadeTransition(opacity: anim, child: child),
+              ),
+              child: Text(
+                '$value',
+                key: ValueKey(value),
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: AppColors.textLightPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
           ),

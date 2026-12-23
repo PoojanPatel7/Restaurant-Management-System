@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,29 +46,63 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends ConsumerState<LoginScreen> {
+class _LoginScreenState extends ConsumerState<LoginScreen>
+    with SingleTickerProviderStateMixin {
   static const int _maxPinLength = 6;
 
   final GlobalKey<FormState> _passwordFormKey = GlobalKey<FormState>();
   final TextEditingController _usernameCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();
   final FocusNode _pinFocusNode = FocusNode(debugLabel: 'login_pin_keypad');
+  late final AnimationController _errorShakeCtrl;
 
   _AuthMode _authMode = _AuthMode.pin;
   String? _selectedAccountId;
   String _pin = '';
   bool _obscurePassword = true;
   bool _isBusy = false;
+  bool _isUnlockSuccess = false;
   String? _errorMessage;
   Timer? _lockoutTicker;
 
   @override
+  void initState() {
+    super.initState();
+    _errorShakeCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 280),
+    );
+  }
+
+  @override
   void dispose() {
     _lockoutTicker?.cancel();
+    _errorShakeCtrl.dispose();
     _usernameCtrl.dispose();
     _passwordCtrl.dispose();
     _pinFocusNode.dispose();
     super.dispose();
+  }
+
+  void _triggerErrorShake() {
+    HapticFeedback.heavyImpact();
+    if (!mounted || PgMotion.reduced(context)) return;
+    _errorShakeCtrl.forward(from: 0.0);
+  }
+
+  Future<void> _completeSignInWithFeedback(UserAccount user) async {
+    if (!PgMotion.reduced(context) && !PgMotion.isTestEnvironment) {
+      setState(() {
+        _isBusy = false;
+        _isUnlockSuccess = true;
+      });
+      HapticFeedback.mediumImpact();
+      await Future<void>.delayed(const Duration(milliseconds: 180));
+      if (!mounted) return;
+    } else {
+      setState(() => _isBusy = false);
+    }
+    _finishLogin(user);
   }
 
   void _syncLockoutTicker(DateTime? lockoutUntil) {
@@ -297,6 +332,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             : (clientNetworkError ??
                   'Invalid credentials or account unavailable.');
       });
+      _triggerErrorShake();
       _pinFocusNode.requestFocus();
       return;
     }
@@ -307,8 +343,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .setCurrentUser(authed, authToken: authToken);
     }
 
-    setState(() => _isBusy = false);
-    _finishLogin(authed);
+    await _completeSignInWithFeedback(authed);
   }
 
   Future<void> _submitPassword() async {
@@ -381,6 +416,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             : (clientNetworkError ??
                   'Invalid credentials or account unavailable.');
       });
+      _triggerErrorShake();
       return;
     }
 
@@ -390,8 +426,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           .setCurrentUser(authed, authToken: authToken);
     }
 
-    setState(() => _isBusy = false);
-    _finishLogin(authed);
+    await _completeSignInWithFeedback(authed);
   }
 
   void _finishLogin(UserAccount user) {
@@ -684,7 +719,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ] else if (_errorMessage != null) ...[
             const SizedBox(height: AppSpacing.lg),
-            _ErrorBanner(message: _errorMessage!),
+            AnimatedBuilder(
+              animation: _errorShakeCtrl,
+              builder: (context, child) {
+                final v = _errorShakeCtrl.value;
+                final dx = v > 0 && v < 1
+                    ? math.sin(v * math.pi * 6) * 6.0 * (1.0 - v)
+                    : 0.0;
+                return Transform.translate(
+                  offset: Offset(dx, 0),
+                  child: child,
+                );
+              },
+              child: _ErrorBanner(message: _errorMessage!),
+            ),
           ],
           const SizedBox(height: AppSpacing.lg),
           if (_authMode == _AuthMode.pin)
@@ -863,11 +911,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           const SizedBox(height: AppSpacing.lg),
           PgButton(
             key: const Key('login_pin_submit_btn'),
-            label: selected != null
-                ? 'Sign In as ${selected.displayName.split(' ').first}'
-                : 'Sign In with PIN',
+            label: _isUnlockSuccess
+                ? 'Signed In'
+                : (selected != null
+                      ? 'Sign In as ${selected.displayName.split(' ').first}'
+                      : 'Sign In with PIN'),
             icon: LucideIcons.logIn,
             isLoading: _isBusy,
+            isSuccess: _isUnlockSuccess,
             expand: true,
             onPressed: (_pin.isEmpty || isLockedOut) ? null : _submitPin,
           ),
@@ -940,9 +991,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           const SizedBox(height: AppSpacing.xl),
           PgButton(
             key: const Key('login_password_submit_btn'),
-            label: 'Sign In',
+            label: _isUnlockSuccess ? 'Signed In' : 'Sign In',
             icon: LucideIcons.logIn,
             isLoading: _isBusy,
+            isSuccess: _isUnlockSuccess,
             expand: true,
             onPressed: isLockedOut ? null : _submitPassword,
           ),
@@ -1459,32 +1511,41 @@ class _StaffAvatarChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final roleColor = staffRoleColor(account.role);
-    return Material(
-      color: isSelected ? AppColors.burntSaffronSoft : AppColors.pureSurface,
+    return PgPressable(
+      passThroughPointers: true,
       borderRadius: AppRadius.pillBorder,
-      child: InkWell(
-        onTap: onTap,
+      pressedScale: 0.96,
+      child: Material(
+        color: Colors.transparent,
         borderRadius: AppRadius.pillBorder,
-        child: Container(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-            maxWidth: 260,
-          ),
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.xs + 2,
-            AppSpacing.xs,
-            AppSpacing.md,
-            AppSpacing.xs,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: isSelected
-                  ? AppColors.burntSaffron
-                  : AppColors.borderLight,
-              width: isSelected ? 1.5 : 1,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: AppRadius.pillBorder,
+          child: AnimatedContainer(
+            duration: PgMotion.duration(context, PgMotion.fast),
+            curve: PgMotion.standardEasing,
+            constraints: const BoxConstraints(
+              minHeight: AppSpacing.minTouchTarget,
+              maxWidth: 260,
             ),
-          ),
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.xs + 2,
+              AppSpacing.xs,
+              AppSpacing.md,
+              AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? AppColors.burntSaffronSoft
+                  : AppColors.pureSurface,
+              borderRadius: AppRadius.pillBorder,
+              border: Border.all(
+                color: isSelected
+                    ? AppColors.burntSaffron
+                    : AppColors.borderLight,
+                width: isSelected ? 1.5 : 1,
+              ),
+            ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -1534,6 +1595,7 @@ class _StaffAvatarChip extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 }
@@ -1579,19 +1641,28 @@ class _PinDisplayBox extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(slotCount, (index) {
               final filled = index < pinLength;
-              return AnimatedContainer(
-                duration: const Duration(milliseconds: 120),
-                margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs + 2),
-                width: 18,
-                height: 18,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: filled ? AppColors.burntSaffron : AppColors.pureSurface,
-                  border: Border.all(
+              return AnimatedScale(
+                scale: filled ? 1.12 : 1.0,
+                duration: PgMotion.duration(context, PgMotion.instant),
+                curve: PgMotion.emphasizedDecelerate,
+                child: AnimatedContainer(
+                  duration: PgMotion.duration(context, PgMotion.fast),
+                  margin: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs + 2,
+                  ),
+                  width: 18,
+                  height: 18,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
                     color: filled
                         ? AppColors.burntSaffron
-                        : AppColors.textLightMuted.withValues(alpha: 0.45),
-                    width: 1.5,
+                        : AppColors.pureSurface,
+                    border: Border.all(
+                      color: filled
+                          ? AppColors.burntSaffron
+                          : AppColors.textLightMuted.withValues(alpha: 0.45),
+                      width: 1.5,
+                    ),
                   ),
                 ),
               );
@@ -1630,31 +1701,37 @@ class _PinKeypad extends StatelessWidget {
       return Expanded(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.xs),
-          child: Material(
-            color: AppColors.pureSurface,
+          child: PgPressable(
+            enabled: !disabled && onTap != null,
+            passThroughPointers: true,
+            pressedScale: 0.94,
             borderRadius: AppRadius.controlBorder,
-            child: InkWell(
-              key: Key('pin_key_$label'),
+            child: Material(
+              color: AppColors.pureSurface,
               borderRadius: AppRadius.controlBorder,
-              onTap: disabled ? null : onTap,
-              child: Container(
-                height: 56,
-                decoration: BoxDecoration(
-                  borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: AppColors.borderLight),
-                ),
-                alignment: Alignment.center,
-                child:
-                    child ??
-                    Text(
-                      label,
-                      style: AppTextStyles.monoMedium.copyWith(
-                        fontSize: 20,
-                        color: disabled
-                            ? AppColors.textLightMuted
-                            : AppColors.textLightPrimary,
+              child: InkWell(
+                key: Key('pin_key_$label'),
+                borderRadius: AppRadius.controlBorder,
+                onTap: disabled ? null : onTap,
+                child: Container(
+                  height: 56,
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadius.controlBorder,
+                    border: Border.all(color: AppColors.borderLight),
+                  ),
+                  alignment: Alignment.center,
+                  child:
+                      child ??
+                      Text(
+                        label,
+                        style: AppTextStyles.monoMedium.copyWith(
+                          fontSize: 20,
+                          color: disabled
+                              ? AppColors.textLightMuted
+                              : AppColors.textLightPrimary,
+                        ),
                       ),
-                    ),
+                ),
               ),
             ),
           ),

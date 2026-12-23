@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -52,29 +53,30 @@ class KdsTicketCard extends StatelessWidget {
     required this.now,
     required this.onToggleItemDone,
     required this.onChangeStatus,
+    this.nowListenable,
     this.onVoidKot,
     this.canVoid = false,
   });
 
   final KotOrder kot;
   final DateTime now;
+  final ValueListenable<DateTime>? nowListenable;
   final ValueChanged<int> onToggleItemDone;
   final ValueChanged<KotStatus> onChangeStatus;
   final VoidCallback? onVoidKot;
   final bool canVoid;
 
-  Duration get _elapsed {
+  Duration _elapsedAt(DateTime currentTime) {
     final end = kot.status == KotStatus.served || kot.status == KotStatus.voided
         ? (kot.servedAt ?? kot.updatedAt)
-        : now;
+        : currentTime;
     final raw = end.difference(kot.createdAt);
     return raw.isNegative ? Duration.zero : raw;
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildCardBody(BuildContext context, DateTime currentTime) {
     final isActive = kot.isActiveOnKds;
-    final elapsed = _elapsed;
+    final elapsed = _elapsedAt(currentTime);
     final severity = isActive
         ? kdsTimerSeverityFor(elapsed)
         : KdsTimerSeverity.normal;
@@ -87,8 +89,8 @@ class KdsTicketCard extends StatelessWidget {
     final progress = totalActive == 0 ? 0.0 : doneCount / totalActive;
 
     final borderColor = switch (severity) {
-      KdsTimerSeverity.overdue => AppColors.crimson.withValues(alpha: 0.75),
-      KdsTimerSeverity.warning => AppColors.warmAmber.withValues(alpha: 0.55),
+      KdsTimerSeverity.overdue => AppColors.crimson.withValues(alpha: 0.78),
+      KdsTimerSeverity.warning => AppColors.warmAmber.withValues(alpha: 0.58),
       KdsTimerSeverity.normal =>
         kot.source == KotSource.customerSelfOrder &&
                 kot.status == KotStatus.newOrder
@@ -96,8 +98,10 @@ class KdsTicketCard extends StatelessWidget {
             : AppColors.borderDark,
     };
 
-    return DecoratedBox(
+    return AnimatedContainer(
       key: ValueKey('kds_ticket_${kot.id}'),
+      duration: PgMotion.duration(context, PgMotion.medium),
+      curve: PgMotion.standardEasing,
       decoration: BoxDecoration(
         color: AppColors.elevatedObsidian,
         borderRadius: AppRadius.cardBorder,
@@ -113,21 +117,32 @@ class KdsTicketCard extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Top status accent strip
-            Container(height: 4, color: statusAccent),
+            AnimatedContainer(
+              duration: PgMotion.duration(context, PgMotion.fast),
+              height: 4,
+              color: statusAccent,
+            ),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _buildHeader(elapsed, severity, timerColor),
+                  RepaintBoundary(
+                    child: _buildHeader(elapsed, severity, timerColor),
+                  ),
                   const SizedBox(height: AppSpacing.sm),
                   _buildSourceBadges(),
                   const SizedBox(height: AppSpacing.xs),
                   _buildMetaRow(),
                   if (isActive && totalActive > 0) ...[
                     const SizedBox(height: AppSpacing.sm),
-                    _buildProgressStrip(doneCount, totalActive, progress, statusAccent),
+                    _buildProgressStrip(
+                      doneCount,
+                      totalActive,
+                      progress,
+                      statusAccent,
+                    ),
                   ],
                   const SizedBox(height: AppSpacing.sm),
                   const Divider(color: AppColors.borderDark, height: 1),
@@ -154,6 +169,18 @@ class KdsTicketCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final listenable = nowListenable;
+    if (listenable == null) {
+      return _buildCardBody(context, now);
+    }
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: listenable,
+      builder: (context, currentTime, _) => _buildCardBody(context, currentTime),
     );
   }
 

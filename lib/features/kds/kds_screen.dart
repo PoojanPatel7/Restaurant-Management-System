@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -54,7 +55,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   Timer? _tickTimer;
-  late DateTime _now;
+  late final ValueNotifier<DateTime> _nowNotifier;
   KdsSourceFilter _sourceFilter = KdsSourceFilter.all;
   KotStatus _mobileTab = KotStatus.newOrder;
   Set<String> _knownNewKotIds = <String>{};
@@ -65,7 +66,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
   @override
   void initState() {
     super.initState();
-    _now = _readClock();
+    _nowNotifier = ValueNotifier<DateTime>(_readClock());
     _knownNewKotIds = ref
         .read(kotsProvider)
         .where((k) => k.status == KotStatus.newOrder)
@@ -73,13 +74,14 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
         .toSet();
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
-      setState(() => _now = _readClock());
+      _nowNotifier.value = _readClock();
     });
   }
 
   @override
   void dispose() {
     _tickTimer?.cancel();
+    _nowNotifier.dispose();
     super.dispose();
   }
 
@@ -128,10 +130,27 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
 
   Future<void> _changeStatus(KotOrder kot, KotStatus nextStatus) async {
     if (!_canAccessKds(ref.read(currentUserProvider))) return;
+    final previousStatus = kot.status;
     try {
       await ref
           .read(appDataProvider.notifier)
           .updateKotStatus(kot.id, nextStatus);
+      if (mounted &&
+          (nextStatus == KotStatus.ready || nextStatus == KotStatus.served)) {
+        PgToast.info(
+          context,
+          '${kot.kotNumber} marked ${nextStatus.label}',
+          dedupeKey: 'kds_bump_${kot.id}',
+          actionLabel: 'Undo',
+          onAction: () {
+            unawaited(
+              ref
+                  .read(appDataProvider.notifier)
+                  .updateKotStatus(kot.id, previousStatus),
+            );
+          },
+        );
+      }
     } on LanMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
@@ -260,7 +279,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           backgroundColor: AppColors.obsidianSlate,
           endDrawer: _KdsHistoryDrawer(
             historyKots: historyKots,
-            now: _now,
+            now: _nowNotifier.value,
             onRecallToReady: (kot) => _changeStatus(kot, KotStatus.ready),
           ),
           body: SafeArea(
@@ -276,7 +295,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                       setState(() => _sourceFilter = filter),
                   chime: chime,
                   lanStatus: lanStatus,
-                  now: _now,
+                  nowListenable: _nowNotifier,
                   onOpenHistory: () =>
                       _scaffoldKey.currentState?.openEndDrawer(),
                 ),
@@ -329,7 +348,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
               title: 'NEW',
               status: KotStatus.newOrder,
               kots: newKots,
-              now: _now,
+              nowListenable: _nowNotifier,
               canVoid: canVoid,
               emptyMessage: 'No new tickets waiting.',
               onToggleItemDone: _toggleItemDone,
@@ -343,7 +362,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
               title: 'PREPARING',
               status: KotStatus.preparing,
               kots: preparingKots,
-              now: _now,
+              nowListenable: _nowNotifier,
               canVoid: canVoid,
               emptyMessage: 'Nothing currently on the flame.',
               onToggleItemDone: _toggleItemDone,
@@ -357,7 +376,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
               title: 'READY',
               status: KotStatus.ready,
               kots: readyKots,
-              now: _now,
+              nowListenable: _nowNotifier,
               canVoid: canVoid,
               emptyMessage: 'No tickets waiting for pickup.',
               onToggleItemDone: _toggleItemDone,
@@ -451,14 +470,20 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                       const SizedBox(height: AppSpacing.md),
                   itemBuilder: (context, index) {
                     final kot = activeList[index];
-                    return KdsTicketCard(
-                      kot: kot,
-                      now: _now,
-                      canVoid: canVoid,
-                      onToggleItemDone: (itemIdx) =>
-                          _toggleItemDone(kot, itemIdx),
-                      onChangeStatus: (status) => _changeStatus(kot, status),
-                      onVoidKot: () => _voidKot(dialogContext, kot),
+                    return PgFadeSlideIn(
+                      key: ValueKey('kds_phone_fade_${kot.id}'),
+                      index: index,
+                      beginOffset: const Offset(0, 10),
+                      child: KdsTicketCard(
+                        kot: kot,
+                        now: _nowNotifier.value,
+                        nowListenable: _nowNotifier,
+                        canVoid: canVoid,
+                        onToggleItemDone: (itemIdx) =>
+                            _toggleItemDone(kot, itemIdx),
+                        onChangeStatus: (status) => _changeStatus(kot, status),
+                        onVoidKot: () => _voidKot(dialogContext, kot),
+                      ),
                     );
                   },
                 ),
@@ -478,7 +503,7 @@ class _KdsTopBar extends StatelessWidget {
     required this.onSourceFilterChanged,
     required this.chime,
     required this.lanStatus,
-    required this.now,
+    required this.nowListenable,
     required this.onOpenHistory,
   });
 
@@ -490,7 +515,7 @@ class _KdsTopBar extends StatelessWidget {
   final ValueChanged<KdsSourceFilter> onSourceFilterChanged;
   final KdsAudioChime chime;
   final LanStatus lanStatus;
-  final DateTime now;
+  final ValueListenable<DateTime> nowListenable;
   final VoidCallback onOpenHistory;
 
   @override
@@ -613,11 +638,18 @@ class _KdsTopBar extends StatelessWidget {
                       borderRadius: AppRadius.controlBorder,
                       border: Border.all(color: AppColors.borderDark),
                     ),
-                    child: Text(
-                      PgFormatters.time24(now),
-                      style: AppTextStyles.monoSmall.copyWith(
-                        color: AppColors.textDarkPrimary,
-                        fontWeight: FontWeight.w700,
+                    child: RepaintBoundary(
+                      child: ValueListenableBuilder<DateTime>(
+                        valueListenable: nowListenable,
+                        builder: (context, currentNow, _) {
+                          return Text(
+                            PgFormatters.time24(currentNow),
+                            style: AppTextStyles.monoSmall.copyWith(
+                              color: AppColors.textDarkPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          );
+                        },
                       ),
                     ),
                   ),
@@ -853,7 +885,7 @@ class _KdsColumn extends StatelessWidget {
     required this.title,
     required this.status,
     required this.kots,
-    required this.now,
+    required this.nowListenable,
     required this.canVoid,
     required this.emptyMessage,
     required this.onToggleItemDone,
@@ -864,7 +896,7 @@ class _KdsColumn extends StatelessWidget {
   final String title;
   final KotStatus status;
   final List<KotOrder> kots;
-  final DateTime now;
+  final ValueListenable<DateTime> nowListenable;
   final bool canVoid;
   final String emptyMessage;
   final void Function(KotOrder kot, int itemIndex) onToggleItemDone;
@@ -950,14 +982,25 @@ class _KdsColumn extends StatelessWidget {
                           const SizedBox(height: AppSpacing.md),
                       itemBuilder: (context, index) {
                         final kot = kots[index];
-                        return KdsTicketCard(
-                          kot: kot,
-                          now: now,
-                          canVoid: canVoid,
-                          onToggleItemDone: (itemIdx) =>
-                              onToggleItemDone(kot, itemIdx),
-                          onChangeStatus: (next) => onChangeStatus(kot, next),
-                          onVoidKot: () => onVoidKot(kot),
+                        return PgFadeSlideIn(
+                          key: ValueKey('kds_col_fade_${kot.id}'),
+                          index: index,
+                          beginOffset: const Offset(0, 10),
+                          child: AnimatedSize(
+                            duration: PgMotion.duration(context, PgMotion.medium),
+                            curve: PgMotion.emphasizedDecelerate,
+                            child: KdsTicketCard(
+                              kot: kot,
+                              now: nowListenable.value,
+                              nowListenable: nowListenable,
+                              canVoid: canVoid,
+                              onToggleItemDone: (itemIdx) =>
+                                  onToggleItemDone(kot, itemIdx),
+                              onChangeStatus: (next) =>
+                                  onChangeStatus(kot, next),
+                              onVoidKot: () => onVoidKot(kot),
+                            ),
+                          ),
                         );
                       },
                     ),

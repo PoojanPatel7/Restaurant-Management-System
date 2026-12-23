@@ -555,8 +555,8 @@ class _MenuItemCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      item.name,
+                    AnimatedDefaultTextStyle(
+                      duration: PgMotion.duration(context, PgMotion.fast),
                       style: AppTextStyles.h3.copyWith(
                         color: isInStock
                             ? AppColors.textLightPrimary
@@ -567,6 +567,7 @@ class _MenuItemCard extends StatelessWidget {
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
+                      child: Text(item.name),
                     ),
                     const SizedBox(height: AppSpacing.xs),
                     Wrap(

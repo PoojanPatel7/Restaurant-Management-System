@@ -41,8 +41,11 @@ class ChannelSplitChart extends StatelessWidget {
       ),
     ];
 
-    return PgCard(
-      child: Column(
+    return RepaintBoundary(
+      child: PgFadeSlideIn(
+        beginOffset: const Offset(0, 10),
+        child: PgCard(
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -103,6 +106,8 @@ class ChannelSplitChart extends StatelessWidget {
           ],
         ],
       ),
+        ),
+      ),
     );
   }
 }
@@ -142,8 +147,11 @@ class PaymentDistributionChart extends StatelessWidget {
       ),
     ];
 
-    return PgCard(
-      child: Column(
+    return RepaintBoundary(
+      child: PgFadeSlideIn(
+        beginOffset: const Offset(0, 10),
+        child: PgCard(
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -192,6 +200,8 @@ class PaymentDistributionChart extends StatelessWidget {
           ],
         ],
       ),
+    ),
+    ),
     );
   }
 }
@@ -213,8 +223,11 @@ class TopDishesChart extends StatelessWidget {
         ? 1.0
         : dishes.map((d) => d.revenue).reduce((a, b) => a > b ? a : b);
 
-    return PgCard(
-      child: Column(
+    return RepaintBoundary(
+      child: PgFadeSlideIn(
+        beginOffset: const Offset(0, 10),
+        child: PgCard(
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -262,6 +275,8 @@ class TopDishesChart extends StatelessWidget {
             ],
         ],
       ),
+    ),
+    ),
     );
   }
 }
@@ -347,11 +362,21 @@ class _LegendBarRow extends StatelessWidget {
                     fit: StackFit.expand,
                     children: [
                       const ColoredBox(color: AppColors.subtleLightFill),
-                      FractionallySizedBox(
-                        alignment: Alignment.centerLeft,
-                        widthFactor: ratio.clamp(0.0, 1.0),
-                        child: ColoredBox(color: color),
-                      ),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween<double>(
+                            begin: 0.0,
+                            end: ratio.clamp(0.0, 1.0),
+                          ),
+                          duration: PgMotion.duration(context, PgMotion.medium),
+                          curve: PgMotion.emphasizedDecelerate,
+                          builder: (context, animatedRatio, _) {
+                            return FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: animatedRatio,
+                              child: ColoredBox(color: color),
+                            );
+                          },
+                        ),
                     ],
                   ),
                 ),
@@ -457,10 +482,20 @@ class _DishRankRow extends StatelessWidget {
                       fit: StackFit.expand,
                       children: [
                         const ColoredBox(color: AppColors.subtleLightFill),
-                        FractionallySizedBox(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: barRatio.clamp(0.0, 1.0),
-                          child: ColoredBox(color: barColor),
+                        TweenAnimationBuilder<double>(
+                          tween: Tween<double>(
+                            begin: 0.0,
+                            end: barRatio.clamp(0.0, 1.0),
+                          ),
+                          duration: PgMotion.duration(context, PgMotion.medium),
+                          curve: PgMotion.emphasizedDecelerate,
+                          builder: (context, animatedRatio, _) {
+                            return FractionallySizedBox(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: animatedRatio,
+                              child: ColoredBox(color: barColor),
+                            );
+                          },
                         ),
                       ],
                     ),
