@@ -431,6 +431,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
     final canVerify = canVerifyCustomerSession(currentUser);
 
     final zones = _buildZones(tables);
+    final tokens = context.pgTokens;
     final activeZone =
         (_selectedZone == 'All' || zones.contains(_selectedZone))
         ? _selectedZone
@@ -474,160 +475,169 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
         : snapshots.where((s) => s.table.zone == activeZone).toList();
 
     return ColoredBox(
-      color: AppColors.warmIvory,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bp = PgBreakpoints.ofWidth(constraints.maxWidth);
-          final pad = bp == PgBreakpoint.phone ? AppSpacing.lg : AppSpacing.xl;
-          final kpiCols = bp == PgBreakpoint.phone ? 2 : 4;
-          final cardCols = constraints.maxWidth >= 1120
-              ? 4
-              : (constraints.maxWidth >= 820
-                    ? 3
-                    : (constraints.maxWidth >= 560 ? 2 : 1));
+      color: tokens.canvas,
+      child: SingleChildScrollView(
+        child: PgContentContainer(
+          maxWidth: 1440,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final gap = PgScreenMetrics.gridGapFor(constraints.maxWidth);
+              final kpiCols = PgScreenMetrics.kpiColumnsFor(
+                constraints.maxWidth,
+              );
+              final cardCols = PgScreenMetrics.columnsFor(
+                constraints.maxWidth,
+                minTileWidth: 230,
+                minCols: 1,
+                maxCols: 5,
+                spacing: gap,
+              );
 
-          return CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(pad, pad, pad, AppSpacing.md),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(context, canManageTables, zones),
+                  const SizedBox(height: AppSpacing.lg),
+                  _FloorGrid(
+                    columns: kpiCols,
+                    spacing: gap,
                     children: [
-                      _buildHeader(context, canManageTables, zones),
-                      const SizedBox(height: AppSpacing.lg),
-                      _FloorGrid(
-                        columns: kpiCols,
-                        spacing: AppSpacing.md,
-                        children: [
-                          PgStatTile(
-                            label: 'Free',
-                            value: freeCount.toString(),
-                            numericValue: freeCount.toDouble(),
-                            valueFormatter: (v) => v.round().toString(),
-                            subtitle: 'Ready to seat',
-                            icon: LucideIcons.checkCircle2,
-                            accentColor: AppColors.deepTeal,
-                          ),
-                          PgStatTile(
-                            label: 'Draft Cart Waiting',
-                            value: draftCount.toString(),
-                            numericValue: draftCount.toDouble(),
-                            valueFormatter: (v) => v.round().toString(),
-                            subtitle: 'Needs waiter verify',
-                            icon: LucideIcons.clipboardCheck,
-                            accentColor: AppColors.warmAmber,
-                          ),
-                          PgStatTile(
-                            label: 'Active Session',
-                            value: activeCount.toString(),
-                            numericValue: activeCount.toDouble(),
-                            valueFormatter: (v) => v.round().toString(),
-                            subtitle: 'Live dining orders',
-                            icon: LucideIcons.flame,
-                            accentColor: AppColors.burntSaffron,
-                          ),
-                          PgStatTile(
-                            label: 'Bill Printed',
-                            value: billPrintedCount.toString(),
-                            numericValue: billPrintedCount.toDouble(),
-                            valueFormatter: (v) => v.round().toString(),
-                            subtitle: 'Awaiting settlement',
-                            icon: LucideIcons.receiptText,
-                            accentColor: AppColors.textLightSecondary,
-                          ),
-                        ],
+                      PgStatTile(
+                        label: 'Free',
+                        value: freeCount.toString(),
+                        numericValue: freeCount.toDouble(),
+                        valueFormatter: (v) => v.round().toString(),
+                        subtitle: 'Ready to seat',
+                        icon: LucideIcons.checkCircle2,
+                        accentColor: tokens.textSecondary,
                       ),
-                      const SizedBox(height: AppSpacing.lg),
-                      PgCard(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        child: SingleChildScrollView(
-                          scrollDirection: Axis.horizontal,
-                          child: Row(
-                            children: [
-                              _ZoneTabChip(
-                                label: 'All Zones',
-                                count: snapshots.length,
-                                selected: activeZone == 'All',
-                                onTap: () =>
-                                    setState(() => _selectedZone = 'All'),
-                              ),
-                              for (final zone in zones) ...[
-                                const SizedBox(width: AppSpacing.sm),
-                                _ZoneTabChip(
-                                  label: zone,
-                                  count: snapshots
-                                      .where((s) => s.table.zone == zone)
-                                      .length,
-                                  selected: activeZone == zone,
-                                  onTap: () =>
-                                      setState(() => _selectedZone = zone),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
+                      PgStatTile(
+                        label: 'Draft Cart Waiting',
+                        value: draftCount.toString(),
+                        numericValue: draftCount.toDouble(),
+                        valueFormatter: (v) => v.round().toString(),
+                        subtitle: 'Needs waiter verify',
+                        icon: LucideIcons.clipboardCheck,
+                        accentColor: tokens.statusDiningBg,
+                      ),
+                      PgStatTile(
+                        label: 'Active Session',
+                        value: activeCount.toString(),
+                        numericValue: activeCount.toDouble(),
+                        valueFormatter: (v) => v.round().toString(),
+                        subtitle: 'Live dining orders',
+                        icon: LucideIcons.flame,
+                        accentColor: tokens.statusLiveBg,
+                      ),
+                      PgStatTile(
+                        label: 'Bill Printed',
+                        value: billPrintedCount.toString(),
+                        numericValue: billPrintedCount.toDouble(),
+                        valueFormatter: (v) => v.round().toString(),
+                        subtitle: 'Awaiting settlement',
+                        icon: LucideIcons.receiptText,
+                        accentColor: tokens.statusRushBg,
                       ),
                     ],
                   ),
-                ),
-              ),
-              if (visible.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Padding(
-                    padding: EdgeInsets.all(pad),
-                    child: PgEmptyState(
-                      title: 'No tables in this zone',
-                      message:
-                          'Add a dining table to start tracking live orders and QR carts.',
-                      icon: LucideIcons.layoutGrid,
-                      actionLabel: canManageTables ? 'Add Table' : null,
-                      onAction: canManageTables
-                          ? () => TableFormDialog.show(
-                              context,
-                              suggestedZones: zones,
-                            )
-                          : null,
+                  const SizedBox(height: AppSpacing.lg),
+                  Container(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceLow,
+                      borderRadius: AppRadius.cardBorder,
+                      border: Border.all(color: tokens.hairlineBorder),
+                    ),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          _ZoneTabChip(
+                            label: 'All Zones',
+                            count: snapshots.length,
+                            selected: activeZone == 'All',
+                            onTap: () => setState(() => _selectedZone = 'All'),
+                          ),
+                          for (final zone in zones) ...[
+                            const SizedBox(width: AppSpacing.sm),
+                            _ZoneTabChip(
+                              label: zone,
+                              count: snapshots
+                                  .where((s) => s.table.zone == zone)
+                                  .length,
+                              selected: activeZone == zone,
+                              onTap: () =>
+                                  setState(() => _selectedZone = zone),
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
-                )
-              else
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(pad, 0, pad, AppSpacing.xxl),
-                  sliver: SliverToBoxAdapter(
-                    child: AnimatedBuilder(
-                      animation: _pulseCtrl,
-                      builder: (context, _) {
-                        return _FloorGrid(
-                          columns: cardCols,
-                          spacing: AppSpacing.md,
-                          children: visible
-                              .map(
-                                (snap) => _LiveTableCard(
-                                  snapshot: snap,
-                                  pulseValue: _pulseCtrl.value,
-                                  currencySymbol: config.currencySymbol,
-                                  onTap: () => _openQuickActions(
-                                    context,
-                                    snap,
-                                    canManageTables,
-                                    canCloseSession,
-                                    canVerify,
-                                    config.currencySymbol,
-                                    zones,
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                        );
-                      },
+                  const SizedBox(height: AppSpacing.lg),
+                  // Architectural floor zone frame
+                  Container(
+                    padding: EdgeInsets.all(
+                      constraints.maxWidth < 480 ? AppSpacing.md : AppSpacing.lg,
                     ),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceLow,
+                      borderRadius: AppRadius.cardBorder,
+                      border: Border.all(color: tokens.surfaceDefault, width: 1.5),
+                    ),
+                    child: visible.isEmpty
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.xl,
+                            ),
+                            child: PgEmptyState(
+                              title: 'No tables in this zone',
+                              message:
+                                  'Add a dining table to start tracking live orders and QR carts.',
+                              icon: LucideIcons.layoutGrid,
+                              actionLabel: canManageTables ? 'Add Table' : null,
+                              onAction: canManageTables
+                                  ? () => TableFormDialog.show(
+                                      context,
+                                      suggestedZones: zones,
+                                    )
+                                  : null,
+                            ),
+                          )
+                        : AnimatedBuilder(
+                            animation: _pulseCtrl,
+                            builder: (context, _) {
+                              return _FloorGrid(
+                                columns: cardCols,
+                                spacing: gap,
+                                children: visible
+                                    .map(
+                                      (snap) => _LiveTableCard(
+                                        snapshot: snap,
+                                        pulseValue: _pulseCtrl.value,
+                                        currencySymbol: config.currencySymbol,
+                                        onTap: () => _openQuickActions(
+                                          context,
+                                          snap,
+                                          canManageTables,
+                                          canCloseSession,
+                                          canVerify,
+                                          config.currencySymbol,
+                                          zones,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                              );
+                            },
+                          ),
                   ),
-                ),
-            ],
-          );
-        },
+                  const SizedBox(height: AppSpacing.xl),
+                ],
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -637,6 +647,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
     bool canManageTables,
     List<String> zones,
   ) {
+    final tokens = context.pgTokens;
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -648,13 +659,13 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
           children: [
             Text(
               'Live Floor Plan',
-              style: AppTextStyles.h1.copyWith(color: AppColors.textLightPrimary),
+              style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Tap any table for draft verification, ordering, settlement, or QR tents.',
               style: AppTextStyles.body.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
               ),
             ),
           ],
@@ -687,7 +698,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
   }
 }
 
-class _LiveTableCard extends StatelessWidget {
+class _LiveTableCard extends StatefulWidget {
   const _LiveTableCard({
     required this.snapshot,
     required this.pulseValue,
@@ -701,80 +712,105 @@ class _LiveTableCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_LiveTableCard> createState() => _LiveTableCardState();
+}
+
+class _LiveTableCardState extends State<_LiveTableCard> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    final table = snapshot.table;
-    final status = snapshot.effectiveStatus;
+    final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
+    final table = widget.snapshot.table;
+    final status = widget.snapshot.effectiveStatus;
 
-    final Color accent = switch (status) {
-      TableStatus.free => AppColors.deepTeal,
-      TableStatus.draftCart => AppColors.warmAmber,
-      TableStatus.activeSession => AppColors.burntSaffron,
-      TableStatus.billPrinted => AppColors.textLightSecondary,
+    final bool isVacant = status == TableStatus.free;
+    final bool isLive = status == TableStatus.activeSession;
+    final bool isDraft = status == TableStatus.draftCart;
+    final bool isRush = status == TableStatus.billPrinted;
+
+    final Color tileBg = switch (status) {
+      TableStatus.free => tokens.statusVacantBg,
+      TableStatus.activeSession => tokens.statusLiveBg,
+      TableStatus.draftCart => tokens.statusDiningBg,
+      TableStatus.billPrinted => tokens.statusRushBg,
     };
 
-    final Color bgTint = switch (status) {
-      TableStatus.free => AppColors.pureSurface,
-      TableStatus.draftCart => Color.lerp(
-        AppColors.pureSurface,
-        AppColors.warmAmberSoft,
-        0.22 + (pulseValue * 0.28),
-      )!,
-      TableStatus.activeSession => Color.lerp(
-        AppColors.pureSurface,
-        AppColors.burntSaffronSoft,
-        0.38,
-      )!,
-      TableStatus.billPrinted => AppColors.subtleLightFill,
+    final Color tileInk = switch (status) {
+      TableStatus.free => tokens.textPrimary,
+      TableStatus.activeSession => tokens.statusLiveInk,
+      TableStatus.draftCart => tokens.statusDiningInk,
+      TableStatus.billPrinted => tokens.statusRushInk,
     };
 
-    final Color borderColor = status == TableStatus.draftCart
-        ? Color.lerp(
-            AppColors.warmAmber.withValues(alpha: 0.45),
-            AppColors.warmAmber,
-            pulseValue,
-          )!
-        : accent.withValues(alpha: status == TableStatus.free ? 0.35 : 0.65);
-
-    final PgBadgeTone badgeTone = switch (status) {
-      TableStatus.free => PgBadgeTone.success,
-      TableStatus.draftCart => PgBadgeTone.warning,
-      TableStatus.activeSession => PgBadgeTone.brand,
-      TableStatus.billPrinted => PgBadgeTone.neutral,
+    final Color secondaryInk = switch (status) {
+      TableStatus.free => tokens.textSecondary,
+      TableStatus.activeSession =>
+        tokens.statusLiveInk.withValues(alpha: 0.82),
+      TableStatus.draftCart =>
+        tokens.statusDiningInk.withValues(alpha: 0.82),
+      TableStatus.billPrinted =>
+        tokens.statusRushInk.withValues(alpha: 0.86),
     };
 
-    return PgPressable(
-      passThroughPointers: true,
-      borderRadius: AppRadius.cardBorder,
-      pressedScale: 0.985,
-      child: Material(
-        color: Colors.transparent,
+    final Color borderColor = isVacant
+        ? (_hovered ? tokens.textPrimary : tokens.statusVacantBorder)
+        : tileBg;
+
+    final List<BoxShadow> tileShadows = switch (status) {
+      TableStatus.free => const [],
+      TableStatus.activeSession => tokens.glowShadow(
+        tokens.statusLiveGlow,
+        intensity: _hovered ? 0.95 : 0.75,
+        reducedMotion: reduced,
+      ),
+      TableStatus.draftCart => tokens.glowShadow(
+        tokens.statusDiningGlow,
+        intensity: reduced ? 0.65 : (0.55 + widget.pulseValue * 0.25),
+        reducedMotion: reduced,
+      ),
+      TableStatus.billPrinted => tokens.glowShadow(
+        tokens.statusRushGlow,
+        intensity: _hovered ? 0.9 : 0.7,
+        reducedMotion: reduced,
+      ),
+    };
+
+    final Color codeBadgeBg = isVacant
+        ? tokens.surfaceHigh
+        : (isRush ? AppColors.carbonInk.withValues(alpha: 0.32) : tileInk);
+    final Color codeBadgeFg = isVacant
+        ? tokens.textPrimary
+        : (isRush ? tokens.statusRushInk : tileBg);
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: PgPressable(
+        passThroughPointers: true,
         borderRadius: AppRadius.cardBorder,
-        child: InkWell(
-          onTap: onTap,
+        pressedScale: 0.985,
+        child: Material(
+          color: Colors.transparent,
           borderRadius: AppRadius.cardBorder,
-          child: AnimatedContainer(
-            duration: PgMotion.duration(context, PgMotion.fast),
-            curve: PgMotion.standardEasing,
-            decoration: BoxDecoration(
-              color: bgTint,
-              borderRadius: AppRadius.cardBorder,
-              border: Border.all(
-                color: borderColor,
-                width: status == TableStatus.draftCart ? 2 : 1.25,
-              ),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Accent top strip
-                AnimatedContainer(
-                  duration: PgMotion.duration(context, PgMotion.fast),
-                  height: 5,
-                  color: accent,
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: AppRadius.cardBorder,
+            child: AnimatedContainer(
+              duration: PgMotion.duration(context, PgMotion.fast),
+              curve: PgMotion.standardEasing,
+              decoration: BoxDecoration(
+                color: tileBg,
+                borderRadius: AppRadius.cardBorder,
+                border: Border.all(
+                  color: borderColor,
+                  width: isVacant ? 1.0 : 1.5,
                 ),
-              Padding(
+                boxShadow: tileShadows,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.lg),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -789,13 +825,16 @@ class _LiveTableCard extends StatelessWidget {
                             vertical: AppSpacing.xs,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.obsidianSlate,
+                            color: codeBadgeBg,
                             borderRadius: AppRadius.controlBorder,
+                            border: isVacant
+                                ? Border.all(color: tokens.hairlineBorder)
+                                : null,
                           ),
                           child: Text(
                             table.code,
                             style: AppTextStyles.monoMedium.copyWith(
-                              color: AppColors.textDarkPrimary,
+                              color: codeBadgeFg,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -808,7 +847,7 @@ class _LiveTableCard extends StatelessWidget {
                               Text(
                                 table.name,
                                 style: AppTextStyles.h3.copyWith(
-                                  color: AppColors.textLightPrimary,
+                                  color: tileInk,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -816,7 +855,7 @@ class _LiveTableCard extends StatelessWidget {
                               Text(
                                 table.zone,
                                 style: AppTextStyles.caption.copyWith(
-                                  color: AppColors.textLightMuted,
+                                  color: secondaryInk,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -827,16 +866,17 @@ class _LiveTableCard extends StatelessWidget {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               LucideIcons.users,
                               size: 13,
-                              color: AppColors.textLightMuted,
+                              color: secondaryInk,
                             ),
                             const SizedBox(width: 4),
                             Text(
                               '${table.capacity}',
                               style: AppTextStyles.monoSmall.copyWith(
-                                color: AppColors.textLightSecondary,
+                                color: secondaryInk,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                           ],
@@ -845,50 +885,105 @@ class _LiveTableCard extends StatelessWidget {
                     ),
                     const SizedBox(height: AppSpacing.md),
 
-                    // Status pill (with pulsing dot on draftCart)
-                    Row(
+                    // Status pill + LIVE badge
+                    Wrap(
+                      spacing: AppSpacing.xs + 2,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (status == TableStatus.draftCart) ...[
+                        if (isLive)
                           Container(
-                            width: 9,
-                            height: 9,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                              vertical: 3,
+                            ),
                             decoration: BoxDecoration(
-                              color: AppColors.warmAmber.withValues(
-                                alpha: 0.4 + (pulseValue * 0.6),
+                              color: tileInk,
+                              borderRadius: AppRadius.pillBorder,
+                            ),
+                            child: Text(
+                              'LIVE',
+                              style: AppTextStyles.label.copyWith(
+                                color: tileBg,
+                                fontWeight: FontWeight.w800,
                               ),
-                              shape: BoxShape.circle,
                             ),
                           ),
-                          const SizedBox(width: 6),
-                        ],
-                        Flexible(
-                          child: PgBadge(
-                            label: status.label,
-                            tone: badgeTone,
-                            showDot: status != TableStatus.draftCart,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md - 2,
+                            vertical: AppSpacing.xs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isVacant
+                                ? tokens.surfaceHigh
+                                : (isRush
+                                      ? AppColors.carbonInk.withValues(alpha: 0.25)
+                                      : tileInk.withValues(alpha: 0.14)),
+                            borderRadius: AppRadius.pillBorder,
+                            border: Border.all(
+                              color: isVacant
+                                  ? tokens.hairlineBorder
+                                  : tileInk.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: isDraft
+                                      ? tileInk.withValues(
+                                          alpha: 0.45 + (widget.pulseValue * 0.55),
+                                        )
+                                      : (isVacant ? tokens.neonCyan : tileInk),
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xs + 2),
+                              Flexible(
+                                child: Text(
+                                  status.label,
+                                  style: AppTextStyles.label.copyWith(
+                                    color: isVacant
+                                        ? tokens.textSecondary
+                                        : tileInk,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    const Divider(),
+                    Divider(
+                      color: isVacant
+                          ? tokens.hairlineBorder
+                          : tileInk.withValues(alpha: 0.22),
+                    ),
                     const SizedBox(height: AppSpacing.md),
 
                     // Dynamic bottom metric panel
-                    if (status == TableStatus.free)
+                    if (isVacant)
                       Row(
                         children: [
-                          const Icon(
+                          Icon(
                             LucideIcons.sparkles,
                             size: 15,
-                            color: AppColors.deepTeal,
+                            color: tokens.textSecondary,
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
                             child: Text(
                               'Ready · Tap to order or print QR',
                               style: AppTextStyles.caption.copyWith(
-                                color: AppColors.deepTeal,
+                                color: tokens.textSecondary,
                                 fontWeight: FontWeight.w600,
                               ),
                               maxLines: 1,
@@ -897,7 +992,7 @@ class _LiveTableCard extends StatelessWidget {
                           ),
                         ],
                       )
-                    else ...[
+                    else
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
@@ -906,13 +1001,11 @@ class _LiveTableCard extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  status == TableStatus.draftCart
+                                  isDraft
                                       ? 'Est. Draft'
-                                      : (status == TableStatus.billPrinted
-                                            ? 'Bill Total'
-                                            : 'Subtotal'),
+                                      : (isRush ? 'Bill Total' : 'Subtotal'),
                                   style: AppTextStyles.label.copyWith(
-                                    color: AppColors.textLightMuted,
+                                    color: secondaryInk,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -920,14 +1013,14 @@ class _LiveTableCard extends StatelessWidget {
                                 const SizedBox(height: 2),
                                 Text(
                                   PgFormatters.inr(
-                                    status == TableStatus.billPrinted
-                                        ? snapshot.total
-                                        : snapshot.subtotal,
-                                    symbol: currencySymbol,
+                                    isRush
+                                        ? widget.snapshot.total
+                                        : widget.snapshot.subtotal,
+                                    symbol: widget.currencySymbol,
                                     trimZeroDecimals: true,
                                   ),
                                   style: AppTextStyles.monoMedium.copyWith(
-                                    color: AppColors.textLightPrimary,
+                                    color: tileInk,
                                     fontWeight: FontWeight.w700,
                                   ),
                                   maxLines: 1,
@@ -947,14 +1040,16 @@ class _LiveTableCard extends StatelessWidget {
                                     Icon(
                                       LucideIcons.clock,
                                       size: 13,
-                                      color: accent,
+                                      color: tileInk,
                                     ),
                                     const SizedBox(width: 4),
                                     Flexible(
                                       child: Text(
-                                        PgFormatters.elapsed(snapshot.elapsed),
+                                        PgFormatters.elapsed(
+                                          widget.snapshot.elapsed,
+                                        ),
                                         style: AppTextStyles.monoSmall.copyWith(
-                                          color: accent,
+                                          color: tileInk,
                                           fontWeight: FontWeight.w700,
                                         ),
                                         maxLines: 1,
@@ -965,11 +1060,11 @@ class _LiveTableCard extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  status == TableStatus.draftCart
-                                      ? '${snapshot.itemCount} draft item${snapshot.itemCount == 1 ? '' : 's'}'
-                                      : '${snapshot.linkedKots.length} KOT · ${snapshot.itemCount} item${snapshot.itemCount == 1 ? '' : 's'}',
+                                  isDraft
+                                      ? '${widget.snapshot.itemCount} draft item${widget.snapshot.itemCount == 1 ? '' : 's'}'
+                                      : '${widget.snapshot.linkedKots.length} KOT · ${widget.snapshot.itemCount} item${widget.snapshot.itemCount == 1 ? '' : 's'}',
                                   style: AppTextStyles.monoSmall.copyWith(
-                                    color: AppColors.textLightMuted,
+                                    color: secondaryInk,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -979,14 +1074,12 @@ class _LiveTableCard extends StatelessWidget {
                           ),
                         ],
                       ),
-                    ],
                   ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -1025,6 +1118,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final table = snapshot.table;
     final status = snapshot.effectiveStatus;
     final session = snapshot.session;
@@ -1035,16 +1129,19 @@ class _TableQuickActionsSheet extends StatelessWidget {
             session.draftItems.isNotEmpty);
 
     final badgeTone = switch (status) {
-      TableStatus.free => PgBadgeTone.success,
-      TableStatus.draftCart => PgBadgeTone.warning,
+      TableStatus.free => PgBadgeTone.neutral,
+      TableStatus.draftCart => PgBadgeTone.success,
       TableStatus.activeSession => PgBadgeTone.brand,
-      TableStatus.billPrinted => PgBadgeTone.neutral,
+      TableStatus.billPrinted => PgBadgeTone.rush,
     };
 
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.pureSurface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+      decoration: BoxDecoration(
+        color: tokens.surfaceHigh,
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AppRadius.card),
+        ),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(AppSpacing.xl),
@@ -1060,13 +1157,13 @@ class _TableQuickActionsSheet extends StatelessWidget {
                     vertical: AppSpacing.sm,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.obsidianSlate,
+                    color: tokens.electricApricot,
                     borderRadius: AppRadius.controlBorder,
                   ),
                   child: Text(
                     table.code,
                     style: AppTextStyles.monoMedium.copyWith(
-                      color: AppColors.textDarkPrimary,
+                      color: AppColors.carbonInk,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1079,7 +1176,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                       Text(
                         table.name,
                         style: AppTextStyles.h2.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 2),
@@ -1090,7 +1187,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                           Text(
                             '${table.zone} · ${table.capacity} seats',
                             style: AppTextStyles.caption.copyWith(
-                              color: AppColors.textLightMuted,
+                              color: tokens.textMuted,
                             ),
                           ),
                           PgBadge(
@@ -1106,7 +1203,11 @@ class _TableQuickActionsSheet extends StatelessWidget {
                 IconButton(
                   tooltip: 'Close',
                   onPressed: onClose,
-                  icon: const Icon(LucideIcons.x, size: 18),
+                  icon: Icon(
+                    LucideIcons.x,
+                    size: 18,
+                    color: tokens.textSecondary,
+                  ),
                   constraints: const BoxConstraints(
                     minWidth: AppSpacing.minTouchTarget,
                     minHeight: AppSpacing.minTouchTarget,
@@ -1120,9 +1221,9 @@ class _TableQuickActionsSheet extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(AppSpacing.lg),
               decoration: BoxDecoration(
-                color: AppColors.warmIvory,
+                color: tokens.surfaceDefault,
                 borderRadius: AppRadius.cardBorder,
-                border: Border.all(color: AppColors.borderLight),
+                border: Border.all(color: tokens.hairlineBorder),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1133,7 +1234,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                       Text(
                         'Live Summary',
                         style: AppTextStyles.h3.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                         ),
                       ),
                       if (status != TableStatus.free)
@@ -1150,7 +1251,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                     Text(
                       'No open session. Start a waiter order or let guests scan the table QR.',
                       style: AppTextStyles.body.copyWith(
-                        color: AppColors.textLightSecondary,
+                        color: tokens.textSecondary,
                       ),
                     )
                   else ...[
@@ -1161,7 +1262,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                           child: Text(
                             'Items (${snapshot.itemCount})',
                             style: AppTextStyles.caption.copyWith(
-                              color: AppColors.textLightSecondary,
+                              color: tokens.textSecondary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1173,7 +1274,9 @@ class _TableQuickActionsSheet extends StatelessWidget {
                             snapshot.subtotal,
                             symbol: currencySymbol,
                           ),
-                          style: AppTextStyles.mono,
+                          style: AppTextStyles.mono.copyWith(
+                            color: tokens.textPrimary,
+                          ),
                         ),
                       ],
                     ),
@@ -1185,7 +1288,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                           child: Text(
                             'Est. GST',
                             style: AppTextStyles.caption.copyWith(
-                              color: AppColors.textLightSecondary,
+                              color: tokens.textSecondary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1197,12 +1300,14 @@ class _TableQuickActionsSheet extends StatelessWidget {
                             snapshot.tax,
                             symbol: currencySymbol,
                           ),
-                          style: AppTextStyles.mono,
+                          style: AppTextStyles.mono.copyWith(
+                            color: tokens.textPrimary,
+                          ),
                         ),
                       ],
                     ),
                     const SizedBox(height: AppSpacing.sm),
-                    const Divider(),
+                    Divider(color: tokens.hairlineBorder),
                     const SizedBox(height: AppSpacing.sm),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1211,6 +1316,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                           child: Text(
                             'Estimated Total',
                             style: AppTextStyles.bodyMedium.copyWith(
+                              color: tokens.textPrimary,
                               fontWeight: FontWeight.w700,
                             ),
                             maxLines: 1,
@@ -1224,7 +1330,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                             symbol: currencySymbol,
                           ),
                           style: AppTextStyles.monoMedium.copyWith(
-                            color: AppColors.burntSaffron,
+                            color: tokens.electricApricot,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1258,7 +1364,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                       Text(
                         'Verified by ${session.verifiedByWaiterName}',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightMuted,
+                          color: tokens.textMuted,
                         ),
                       ),
                     ],
@@ -1267,7 +1373,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
                       Text(
                         'Guest note: ${session.customerNote}',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightSecondary,
+                          color: tokens.textSecondary,
                         ),
                       ),
                     ],
@@ -1332,7 +1438,7 @@ class _TableQuickActionsSheet extends StatelessWidget {
             ],
             if (canManageTables) ...[
               const SizedBox(height: AppSpacing.md),
-              const Divider(),
+              Divider(color: tokens.hairlineBorder),
               const SizedBox(height: AppSpacing.md),
               Row(
                 children: [
@@ -1378,6 +1484,7 @@ class _ZoneTabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return PgPressable(
       passThroughPointers: true,
       borderRadius: AppRadius.pillBorder,
@@ -1396,45 +1503,44 @@ class _ZoneTabChip extends StatelessWidget {
             vertical: AppSpacing.sm,
           ),
           decoration: BoxDecoration(
-            color: selected ? AppColors.obsidianSlate : AppColors.pureSurface,
+            color: selected ? tokens.electricApricot : tokens.surfaceDefault,
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+              color: selected ? tokens.electricApricot : tokens.hairlineBorder,
             ),
           ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: selected
-                    ? AppColors.textDarkPrimary
-                    : AppColors.textLightPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: selected
-                    ? AppColors.pureSurface.withValues(alpha: 0.16)
-                    : AppColors.subtleLightFill,
-                borderRadius: AppRadius.pillBorder,
-              ),
-              child: Text(
-                count.toString(),
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: selected
-                      ? AppColors.textDarkPrimary
-                      : AppColors.textLightSecondary,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: selected ? AppColors.carbonInk : tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: AppSpacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? AppColors.carbonInk.withValues(alpha: 0.16)
+                      : tokens.surfaceHigh,
+                  borderRadius: AppRadius.pillBorder,
+                ),
+                child: Text(
+                  count.toString(),
+                  style: AppTextStyles.monoSmall.copyWith(
+                    color: selected
+                        ? AppColors.carbonInk
+                        : tokens.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }

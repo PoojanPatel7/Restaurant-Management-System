@@ -90,6 +90,7 @@ class _AccountsManagementScreenState
 
   Future<void> _toggleActive(UserAccount account) async {
     if (!_canModifyTarget(account)) return;
+    final tokens = context.pgTokens;
     final accounts = ref.read(accountsProvider);
     if (account.isActive && isLastActiveAdmin(accounts, account)) {
       await showDialog<void>(
@@ -97,10 +98,10 @@ class _AccountsManagementScreenState
         builder: (ctx) => AlertDialog(
           title: Row(
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.shieldAlert,
                 size: 20,
-                color: AppColors.crimson,
+                color: tokens.dangerRed,
               ),
               const SizedBox(width: AppSpacing.sm),
               const Expanded(child: Text('Action Blocked')),
@@ -164,6 +165,7 @@ class _AccountsManagementScreenState
 
   Future<void> _deleteAccount(UserAccount account) async {
     if (!_canModifyTarget(account)) return;
+    final tokens = context.pgTokens;
     final accounts = ref.read(accountsProvider);
     if (isLastActiveAdmin(accounts, account)) {
       await showDialog<void>(
@@ -171,10 +173,10 @@ class _AccountsManagementScreenState
         builder: (ctx) => AlertDialog(
           title: Row(
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.shieldAlert,
                 size: 20,
-                color: AppColors.crimson,
+                color: tokens.dangerRed,
               ),
               const SizedBox(width: AppSpacing.sm),
               const Expanded(child: Text('Cannot Delete Last Admin')),
@@ -240,6 +242,7 @@ class _AccountsManagementScreenState
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final currentUser = ref.watch(currentUserProvider);
     final canManage =
         currentUser != null &&
@@ -248,24 +251,20 @@ class _AccountsManagementScreenState
 
     if (!canManage) {
       return ColoredBox(
-        color: AppColors.obsidianSlate,
+        color: tokens.canvas,
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.xl),
               child: PgCard(
-                isDark: true,
-                borderColor: AppColors.crimson.withValues(alpha: 0.55),
+                borderColor: tokens.dangerRed.withValues(alpha: 0.55),
                 padding: const EdgeInsets.all(AppSpacing.xl),
-                child: Theme(
-                  data: PlateGridTheme.darkKds(),
-                  child: PgEmptyState(
-                    icon: LucideIcons.shieldAlert,
-                    title: 'Admin Access Required',
-                    message:
-                        'You do not have permission to manage staff accounts or RBAC settings. Ask an Admin to grant "Manage Accounts".',
-                  ),
+                child: const PgEmptyState(
+                  icon: LucideIcons.shieldAlert,
+                  title: 'Admin Access Required',
+                  message:
+                      'You do not have permission to manage staff accounts or RBAC settings. Ask an Admin to grant "Manage Accounts".',
                 ),
               ),
             ),
@@ -283,214 +282,227 @@ class _AccountsManagementScreenState
     final inactiveCount = accounts.length - activeCount;
 
     return ColoredBox(
-      color: AppColors.warmIvory,
+      color: tokens.canvas,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final isCompact = constraints.maxWidth < 560;
-                final titleCol = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Staff Accounts & RBAC',
-                      style: AppTextStyles.h1.copyWith(
-                        color: AppColors.textLightPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Manage local credentials, role presets, and all 11 granular staff permissions.',
-                      style: AppTextStyles.body.copyWith(
-                        color: AppColors.textLightSecondary,
-                      ),
-                    ),
-                  ],
-                );
-                final addBtn = PgButton(
-                  key: const Key('accounts_new_btn'),
-                  label: 'New Staff Account',
-                  icon: LucideIcons.userPlus,
-                  onPressed: _openCreateDialog,
-                );
-                if (isCompact) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: PgContentContainer(
+          maxWidth: 1200,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Header
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final isCompact = constraints.maxWidth < 560;
+                  final titleCol = Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      titleCol,
-                      const SizedBox(height: AppSpacing.md),
+                      Text(
+                        'Staff Accounts & RBAC',
+                        style: AppTextStyles.h1.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        'Manage local credentials, role presets, and all 11 granular staff permissions.',
+                        style: AppTextStyles.body.copyWith(
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  );
+                  final addBtn = PgButton(
+                    key: const Key('accounts_new_btn'),
+                    label: 'New Staff Account',
+                    icon: LucideIcons.userPlus,
+                    onPressed: _openCreateDialog,
+                  );
+                  if (isCompact) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        titleCol,
+                        const SizedBox(height: AppSpacing.md),
+                        addBtn,
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: titleCol),
+                      const SizedBox(width: AppSpacing.md),
                       addBtn,
                     ],
                   );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: titleCol),
-                    const SizedBox(width: AppSpacing.md),
-                    addBtn,
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.xl),
-
-            // KPI Strip
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final cols = constraints.maxWidth >= 900 ? 4 : 2;
-                final gap = AppSpacing.md;
-                final tileWidth =
-                    (constraints.maxWidth - gap * (cols - 1)) / cols;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Total Accounts',
-                        value: '${accounts.length}',
-                        subtitle: 'Stored in accounts.json',
-                        icon: LucideIcons.users,
-                        accentColor: AppColors.obsidianSlate,
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Active Staff',
-                        value: '$activeCount',
-                        subtitle: 'Can sign in now',
-                        icon: LucideIcons.userCheck,
-                        accentColor: AppColors.deepTeal,
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Active Admins',
-                        value: '$adminCount',
-                        subtitle: 'Min 1 required',
-                        icon: LucideIcons.shieldCheck,
-                        accentColor: AppColors.burntSaffron,
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Inactive / Locked',
-                        value: '$inactiveCount',
-                        subtitle: inactiveCount == 0
-                            ? 'All staff active'
-                            : 'Sign-in blocked',
-                        icon: LucideIcons.userX,
-                        accentColor: AppColors.crimson,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Search & Role Filters
-            PgCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  PgSearchField(
-                    key: const Key('accounts_search_field'),
-                    controller: _searchCtrl,
-                    focusNode: _searchFocusNode,
-                    hintText: 'Search staff by name, @username, or role... (F4)',
-                    onChanged: (v) => setState(() => _searchQuery = v),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      _FilterPill(
-                        label: 'All (${accounts.length})',
-                        selected: _roleFilter == null,
-                        onTap: () => setState(() => _roleFilter = null),
-                      ),
-                      for (final role in UserRole.values)
-                        _FilterPill(
-                          label:
-                              '${shortRoleLabel(role)} (${accounts.where((a) => a.role == role).length})',
-                          selected: _roleFilter == role,
-                          accentColor: staffRoleColor(role),
-                          onTap: () => setState(
-                            () => _roleFilter = _roleFilter == role
-                                ? null
-                                : role,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+                },
               ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
+              const SizedBox(height: AppSpacing.xl),
 
-            // Responsive staff cards
-            if (filtered.isEmpty)
-              PgCard(
-                child: PgEmptyState(
-                  icon: LucideIcons.users,
-                  title: 'No matching staff accounts',
-                  message:
-                      'Try clearing your search or selecting a different role filter.',
-                  actionLabel: 'Clear Filters',
-                  onAction: () {
-                    _searchCtrl.clear();
-                    setState(() {
-                      _searchQuery = '';
-                      _roleFilter = null;
-                    });
-                  },
-                ),
-              )
-            else
+              // KPI Strip
               LayoutBuilder(
                 builder: (context, constraints) {
-                  final gap = AppSpacing.md;
-                  final cols = constraints.maxWidth >= 1220
-                      ? 3
-                      : (constraints.maxWidth >= 720 ? 2 : 1);
-                  final cardWidth =
+                  final cols = PgScreenMetrics.kpiColumnsFor(
+                    constraints.maxWidth,
+                  );
+                  final gap = PgScreenMetrics.gridGapFor(constraints.maxWidth);
+                  final tileWidth =
                       (constraints.maxWidth - gap * (cols - 1)) / cols;
                   return Wrap(
                     spacing: gap,
                     runSpacing: gap,
                     children: [
-                      for (final account in filtered)
-                        SizedBox(
-                          width: cardWidth,
-                          child: _AccountCard(
-                            account: account,
-                            isProtectedLastAdmin: isLastActiveAdmin(
-                              accounts,
-                              account,
-                            ),
-                            isSelf: currentUser.id == account.id,
-                            onEdit: () => _openEditDialog(account),
-                            onResetCredentials: () =>
-                                _openResetDialog(account),
-                            onToggleActive: () => _toggleActive(account),
-                            onDelete: () => _deleteAccount(account),
-                          ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: PgStatTile(
+                          label: 'Total Accounts',
+                          value: '${accounts.length}',
+                          subtitle: 'Stored in accounts.json',
+                          icon: LucideIcons.users,
+                          accentColor: tokens.textPrimary,
                         ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: PgStatTile(
+                          label: 'Active Staff',
+                          value: '$activeCount',
+                          subtitle: 'Can sign in now',
+                          icon: LucideIcons.userCheck,
+                          accentColor: tokens.neonCyan,
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: PgStatTile(
+                          label: 'Active Admins',
+                          value: '$adminCount',
+                          subtitle: 'Min 1 required',
+                          icon: LucideIcons.shieldCheck,
+                          accentColor: tokens.electricApricot,
+                        ),
+                      ),
+                      SizedBox(
+                        width: tileWidth,
+                        child: PgStatTile(
+                          label: 'Inactive / Locked',
+                          value: '$inactiveCount',
+                          subtitle: inactiveCount == 0
+                              ? 'All staff active'
+                              : 'Sign-in blocked',
+                          icon: LucideIcons.userX,
+                          accentColor: tokens.dangerRed,
+                        ),
+                      ),
                     ],
                   );
                 },
               ),
-          ],
+              const SizedBox(height: AppSpacing.lg),
+
+              // Search & Role Filters
+              PgCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    PgSearchField(
+                      key: const Key('accounts_search_field'),
+                      controller: _searchCtrl,
+                      focusNode: _searchFocusNode,
+                      hintText:
+                          'Search staff by name, @username, or role... (F4)',
+                      onChanged: (v) => setState(() => _searchQuery = v),
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    Wrap(
+                      spacing: AppSpacing.sm,
+                      runSpacing: AppSpacing.sm,
+                      children: [
+                        _FilterPill(
+                          label: 'All (${accounts.length})',
+                          selected: _roleFilter == null,
+                          accentColor: tokens.electricApricot,
+                          onTap: () => setState(() => _roleFilter = null),
+                        ),
+                        for (final role in UserRole.values)
+                          _FilterPill(
+                            label:
+                                '${shortRoleLabel(role)} (${accounts.where((a) => a.role == role).length})',
+                            selected: _roleFilter == role,
+                            accentColor: staffRoleColor(role, tokens),
+                            selectedInkColor: staffRoleInkColor(role),
+                            onTap: () => setState(
+                              () => _roleFilter = _roleFilter == role
+                                  ? null
+                                  : role,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // Responsive staff cards
+              if (filtered.isEmpty)
+                PgCard(
+                  child: PgEmptyState(
+                    icon: LucideIcons.users,
+                    title: 'No matching staff accounts',
+                    message:
+                        'Try clearing your search or selecting a different role filter.',
+                    actionLabel: 'Clear Filters',
+                    onAction: () {
+                      _searchCtrl.clear();
+                      setState(() {
+                        _searchQuery = '';
+                        _roleFilter = null;
+                      });
+                    },
+                  ),
+                )
+              else
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final gap = PgScreenMetrics.gridGapFor(
+                      constraints.maxWidth,
+                    );
+                    final cols = PgScreenMetrics.columnsFor(
+                      constraints.maxWidth,
+                      minTileWidth: 320,
+                      minCols: 1,
+                      maxCols: 3,
+                      spacing: gap,
+                    );
+                    final cardWidth =
+                        (constraints.maxWidth - gap * (cols - 1)) / cols;
+                    return Wrap(
+                      spacing: gap,
+                      runSpacing: gap,
+                      children: [
+                        for (final account in filtered)
+                          SizedBox(
+                            width: cardWidth,
+                            child: _AccountCard(
+                              account: account,
+                              isProtectedLastAdmin: isLastActiveAdmin(
+                                accounts,
+                                account,
+                              ),
+                              isSelf: currentUser.id == account.id,
+                              onEdit: () => _openEditDialog(account),
+                              onResetCredentials: () =>
+                                  _openResetDialog(account),
+                              onToggleActive: () => _toggleActive(account),
+                              onDelete: () => _deleteAccount(account),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -539,16 +551,18 @@ class _AccountCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final roleColor = staffRoleColor(account.role);
+    final tokens = context.pgTokens;
+    final roleColor = staffRoleColor(account.role, tokens);
+    final roleInk = staffRoleInkColor(account.role);
     final chips = _permissionChips();
     final visibleChips = chips.take(5).toList();
     final extraCount = chips.length - visibleChips.length;
 
     return PgCard(
       borderColor: !account.isActive
-          ? AppColors.crimson.withValues(alpha: 0.35)
+          ? tokens.dangerRed.withValues(alpha: 0.4)
           : (isProtectedLastAdmin
-                ? AppColors.burntSaffron.withValues(alpha: 0.45)
+                ? tokens.electricApricot.withValues(alpha: 0.45)
                 : null),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -562,16 +576,14 @@ class _AccountCard extends StatelessWidget {
                 width: 44,
                 height: 44,
                 decoration: BoxDecoration(
-                  color: account.isActive
-                      ? roleColor
-                      : AppColors.textLightMuted.withValues(alpha: 0.5),
+                  color: account.isActive ? roleColor : tokens.surfaceHighest,
                   shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
                 child: Text(
                   staffInitials(account.displayName),
                   style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.pureSurface,
+                    color: account.isActive ? roleInk : tokens.textMuted,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -587,7 +599,7 @@ class _AccountCard extends StatelessWidget {
                           child: Text(
                             account.displayName,
                             style: AppTextStyles.h3.copyWith(
-                              color: AppColors.textLightPrimary,
+                              color: tokens.textPrimary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -606,12 +618,13 @@ class _AccountCard extends StatelessWidget {
                     Text(
                       '@${account.username}',
                       style: AppTextStyles.monoSmall.copyWith(
-                        color: AppColors.textLightSecondary,
+                        color: tokens.textSecondary,
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: AppSpacing.xs),
               PgBadge(
                 label: account.isActive ? 'Active' : 'Disabled',
                 tone: account.isActive
@@ -648,7 +661,7 @@ class _AccountCard extends StatelessWidget {
             Text(
               'KDS view only · No POS overrides granted',
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textLightMuted,
+                color: tokens.textMuted,
               ),
             )
           else
@@ -663,19 +676,19 @@ class _AccountCard extends StatelessWidget {
                       vertical: AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.subtleLightFill,
+                      color: tokens.surfaceHigh,
                       borderRadius: AppRadius.pillBorder,
-                      border: Border.all(color: AppColors.borderLight),
+                      border: Border.all(color: tokens.hairlineBorder),
                     ),
                     child: Text(
                       chip,
                       style: chip.startsWith('Disc')
                           ? AppTextStyles.monoSmall.copyWith(
                               fontSize: 11,
-                              color: AppColors.textLightPrimary,
+                              color: tokens.textPrimary,
                             )
                           : AppTextStyles.label.copyWith(
-                              color: AppColors.textLightSecondary,
+                              color: tokens.textSecondary,
                             ),
                     ),
                   ),
@@ -686,14 +699,14 @@ class _AccountCard extends StatelessWidget {
                       vertical: AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.burntSaffronSoft,
+                      color: tokens.electricApricot.withValues(alpha: 0.16),
                       borderRadius: AppRadius.pillBorder,
                     ),
                     child: Text(
                       '+$extraCount more',
                       style: AppTextStyles.monoSmall.copyWith(
                         fontSize: 11,
-                        color: AppColors.burntSaffron,
+                        color: tokens.electricApricot,
                       ),
                     ),
                   ),
@@ -705,12 +718,12 @@ class _AccountCard extends StatelessWidget {
           Text(
             'Updated ${PgFormatters.dateTime(account.updatedAt)}',
             style: AppTextStyles.monoSmall.copyWith(
-              color: AppColors.textLightMuted,
+              color: tokens.textMuted,
               fontSize: 11,
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          const Divider(color: AppColors.borderLight),
+          Divider(color: tokens.hairlineBorder),
           const SizedBox(height: AppSpacing.xs),
 
           // Actions row (min 48dp touch targets)
@@ -724,7 +737,7 @@ class _AccountCard extends StatelessWidget {
                 onPressed: onEdit,
                 style: TextButton.styleFrom(
                   minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  foregroundColor: AppColors.textLightPrimary,
+                  foregroundColor: tokens.textPrimary,
                 ),
                 icon: const Icon(LucideIcons.pencil, size: 15),
                 label: const Text('Edit'),
@@ -734,7 +747,7 @@ class _AccountCard extends StatelessWidget {
                 onPressed: onResetCredentials,
                 style: TextButton.styleFrom(
                   minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  foregroundColor: AppColors.warmAmber,
+                  foregroundColor: tokens.amberWarn,
                 ),
                 icon: const Icon(LucideIcons.keyRound, size: 15),
                 label: const Text('PIN/Pwd'),
@@ -745,8 +758,8 @@ class _AccountCard extends StatelessWidget {
                 style: TextButton.styleFrom(
                   minimumSize: const Size(0, AppSpacing.minTouchTarget),
                   foregroundColor: account.isActive
-                      ? AppColors.textLightSecondary
-                      : AppColors.deepTeal,
+                      ? tokens.textSecondary
+                      : tokens.neonCyan,
                 ),
                 icon: Icon(
                   account.isActive
@@ -770,8 +783,8 @@ class _AccountCard extends StatelessWidget {
                   LucideIcons.trash2,
                   size: 17,
                   color: isProtectedLastAdmin
-                      ? AppColors.textLightMuted
-                      : AppColors.crimson,
+                      ? tokens.textMuted
+                      : tokens.dangerRed,
                 ),
               ),
             ],
@@ -787,18 +800,21 @@ class _FilterPill extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.accentColor = AppColors.burntSaffron,
+    required this.accentColor,
+    this.selectedInkColor = AppColors.carbonInk,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Color accentColor;
+  final Color selectedInkColor;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Material(
-      color: selected ? accentColor : AppColors.pureSurface,
+      color: selected ? accentColor : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
       child: InkWell(
         onTap: onTap,
@@ -814,7 +830,7 @@ class _FilterPill extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? accentColor : AppColors.borderLight,
+              color: selected ? accentColor : tokens.hairlineBorder,
             ),
           ),
           child: Row(
@@ -823,9 +839,7 @@ class _FilterPill extends StatelessWidget {
               Text(
                 label,
                 style: AppTextStyles.caption.copyWith(
-                  color: selected
-                      ? AppColors.pureSurface
-                      : AppColors.textLightSecondary,
+                  color: selected ? selectedInkColor : tokens.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),

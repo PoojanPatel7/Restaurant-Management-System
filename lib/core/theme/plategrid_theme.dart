@@ -2,44 +2,399 @@ import 'package:flutter/material.dart';
 
 export 'pg_motion.dart';
 
-/// PlateGrid Local brand & semantic color palette (non-negotiable contract).
+/// PlateGrid Local Theme 04 — "Neon Apricot & Carbon Ink" color palette.
+///
+/// Dark-first cyber-hospitality tokens with WCAG AA+ contrast pairs.
+/// Legacy token names (`burntSaffron`, `deepTeal`, `warmIvory`, etc.) are mapped
+/// to the new Theme 04 palette so existing imports migrate cleanly without any
+/// legacy orange or cream canvas leaking into the UI.
 abstract final class AppColors {
-  // Core Canvas & Surfaces
-  static const Color obsidianSlate = Color(0xFF14171F);
-  static const Color elevatedObsidian = Color(0xFF1C202B);
-  static const Color warmIvory = Color(0xFFF7F5F0);
-  static const Color pureSurface = Color(0xFFFFFFFF);
+  // Core Canvas & Tonal Elevation Ladder (Dark-First)
+  static const Color carbonInk = Color(0xFF0A0F18);
+  static const Color surfaceLowest = Color(0xFF070B12);
+  static const Color surfaceLow = Color(0xFF0F1623);
+  static const Color surfaceDefault = Color(0xFF151D2C);
+  static const Color surfaceHigh = Color(0xFF1C2638);
+  static const Color surfaceHighest = Color(0xFF243147);
+  static const Color hairlineBorder = Color(0xFF243044);
+  static const Color focusBorder = Color(0xFF3B4D6B);
 
   // Brand & Semantic Accents
-  static const Color burntSaffron = Color(0xFFC2511E);
-  static const Color burntSaffronPressed = Color(0xFF9F3F14);
-  static const Color burntSaffronSoft = Color(0xFFFCEEE7);
+  static const Color electricApricot = Color(0xFFFF5E25);
+  static const Color electricApricotPressed = Color(0xFFD9410C);
+  static const Color electricApricotSoft = Color(0xFF2A1817);
 
-  static const Color deepTeal = Color(0xFF0F766E);
-  static const Color deepTealSoft = Color(0xFFE6F4F1);
+  static const Color neonCyan = Color(0xFF00D8B4);
+  static const Color neonCyanPressed = Color(0xFF00A88C);
+  static const Color neonCyanSoft = Color(0xFF0D282C);
 
-  static const Color warmAmber = Color(0xFFD97706);
-  static const Color warmAmberSoft = Color(0xFFFEF3C7);
+  static const Color cyberViolet = Color(0xFF7D38FF);
+  static const Color cyberVioletPressed = Color(0xFF6222DC);
+  static const Color cyberVioletSoft = Color(0xFF1E1638);
 
-  static const Color crimson = Color(0xFFDC2626);
-  static const Color crimsonSoft = Color(0xFFFEE2E2);
+  static const Color dangerRed = Color(0xFFFF3B5C);
+  static const Color dangerRedSoft = Color(0xFF2E1421);
 
-  // Text Colors — Light Canvas
-  static const Color textLightPrimary = Color(0xFF14171F);
-  static const Color textLightSecondary = Color(0xFF475569);
-  static const Color textLightMuted = Color(0xFF64748B);
+  static const Color amberWarn = Color(0xFFFFB020);
+  static const Color amberWarnSoft = Color(0xFF2C2214);
 
-  // Text Colors — Dark Canvas
-  static const Color textDarkPrimary = Color(0xFFF8FAFC);
-  static const Color textDarkSecondary = Color(0xFF94A3B8);
+  // Typography & High-Contrast Surfaces
+  static const Color lightAsh = Color(0xFFEBEFF4);
+  static const Color mutedAsh = Color(0xFF94A3B8);
+  static const Color subtleAsh = Color(0xFF64748B);
+  static const Color toastSurface = Color(0xFFF1F5F9);
+  static const Color toastOnSurface = Color(0xFF0A0F18);
+  static const Color toastSubtleInk = Color(0xFF475569);
 
-  // Borders
-  static const Color borderLight = Color(0xFFE5E7EB);
-  static const Color borderDark = Color(0xFF2A3040);
+  // Clean Light Mode Counterpart Tokens (used only if light mode requested)
+  static const Color lightCanvas = Color(0xFFF4F7FB);
+  static const Color lightSurface = Color(0xFFFFFFFF);
+  static const Color lightSurfaceAlt = Color(0xFFEBF0F6);
+  static const Color lightInkPrimary = Color(0xFF0A0F18);
+  static const Color lightInkSecondary = Color(0xFF475569);
+  static const Color lightInkMuted = Color(0xFF64748B);
+  static const Color lightHairline = Color(0xFFD8E0EC);
 
-  // Neutral Hover/Overlay Surfaces (derived from palette)
-  static const Color subtleLightFill = Color(0xFFF1EFE9);
-  static const Color subtleDarkFill = Color(0xFF242936);
+  // Unified Semantic Aliases (maintains symbol compatibility while purging orange/cream)
+  static const Color obsidianSlate = carbonInk;
+  static const Color elevatedObsidian = surfaceDefault;
+  static const Color warmIvory = carbonInk;
+  static const Color pureSurface = lightSurface;
+
+  static const Color burntSaffron = electricApricot;
+  static const Color burntSaffronPressed = electricApricotPressed;
+  static const Color burntSaffronSoft = electricApricotSoft;
+
+  static const Color deepTeal = neonCyan;
+  static const Color deepTealSoft = neonCyanSoft;
+
+  static const Color warmAmber = amberWarn;
+  static const Color warmAmberSoft = amberWarnSoft;
+
+  static const Color crimson = dangerRed;
+  static const Color crimsonSoft = dangerRedSoft;
+
+  static const Color textLightPrimary = lightAsh;
+  static const Color textLightSecondary = mutedAsh;
+  static const Color textLightMuted = subtleAsh;
+
+  static const Color textDarkPrimary = lightAsh;
+  static const Color textDarkSecondary = mutedAsh;
+
+  static const Color borderLight = hairlineBorder;
+  static const Color borderDark = hairlineBorder;
+
+  static const Color subtleLightFill = surfaceHigh;
+  static const Color subtleDarkFill = surfaceHigh;
+}
+
+/// Strongly typed design tokens attached as a Material [ThemeExtension].
+@immutable
+class PgDesignTokens extends ThemeExtension<PgDesignTokens> {
+  const PgDesignTokens({
+    required this.canvas,
+    required this.surfaceLowest,
+    required this.surfaceLow,
+    required this.surfaceDefault,
+    required this.surfaceHigh,
+    required this.surfaceHighest,
+    required this.hairlineBorder,
+    required this.focusBorder,
+    required this.textPrimary,
+    required this.textSecondary,
+    required this.textMuted,
+    required this.electricApricot,
+    required this.neonCyan,
+    required this.cyberViolet,
+    required this.amberWarn,
+    required this.dangerRed,
+    required this.statusVacantBg,
+    required this.statusVacantBorder,
+    required this.statusLiveBg,
+    required this.statusLiveInk,
+    required this.statusLiveGlow,
+    required this.statusDiningBg,
+    required this.statusDiningInk,
+    required this.statusDiningGlow,
+    required this.statusRushBg,
+    required this.statusRushInk,
+    required this.statusRushGlow,
+    required this.lanSyncColor,
+    required this.toastSurface,
+    required this.toastOnSurface,
+    required this.toastSubtleInk,
+    required this.chartRevenue,
+    required this.chartOrders,
+    required this.chartCategory,
+    required this.isDark,
+  });
+
+  final Color canvas;
+  final Color surfaceLowest;
+  final Color surfaceLow;
+  final Color surfaceDefault;
+  final Color surfaceHigh;
+  final Color surfaceHighest;
+  final Color hairlineBorder;
+  final Color focusBorder;
+  final Color textPrimary;
+  final Color textSecondary;
+  final Color textMuted;
+  final Color electricApricot;
+  final Color neonCyan;
+  final Color cyberViolet;
+  final Color amberWarn;
+  final Color dangerRed;
+  final Color statusVacantBg;
+  final Color statusVacantBorder;
+  final Color statusLiveBg;
+  final Color statusLiveInk;
+  final Color statusLiveGlow;
+  final Color statusDiningBg;
+  final Color statusDiningInk;
+  final Color statusDiningGlow;
+  final Color statusRushBg;
+  final Color statusRushInk;
+  final Color statusRushGlow;
+  final Color lanSyncColor;
+  final Color toastSurface;
+  final Color toastOnSurface;
+  final Color toastSubtleInk;
+  final Color chartRevenue;
+  final Color chartOrders;
+  final Color chartCategory;
+  final bool isDark;
+
+  static const PgDesignTokens dark = PgDesignTokens(
+    canvas: AppColors.carbonInk,
+    surfaceLowest: AppColors.surfaceLowest,
+    surfaceLow: AppColors.surfaceLow,
+    surfaceDefault: AppColors.surfaceDefault,
+    surfaceHigh: AppColors.surfaceHigh,
+    surfaceHighest: AppColors.surfaceHighest,
+    hairlineBorder: AppColors.hairlineBorder,
+    focusBorder: AppColors.focusBorder,
+    textPrimary: AppColors.lightAsh,
+    textSecondary: AppColors.mutedAsh,
+    textMuted: AppColors.subtleAsh,
+    electricApricot: AppColors.electricApricot,
+    neonCyan: AppColors.neonCyan,
+    cyberViolet: AppColors.cyberViolet,
+    amberWarn: AppColors.amberWarn,
+    dangerRed: AppColors.dangerRed,
+    statusVacantBg: AppColors.surfaceDefault,
+    statusVacantBorder: Color(0xFF2A374E),
+    statusLiveBg: AppColors.electricApricot,
+    statusLiveInk: AppColors.carbonInk,
+    statusLiveGlow: AppColors.electricApricot,
+    statusDiningBg: AppColors.neonCyan,
+    statusDiningInk: AppColors.carbonInk,
+    statusDiningGlow: AppColors.neonCyan,
+    statusRushBg: AppColors.cyberViolet,
+    statusRushInk: Color(0xFFFFFFFF),
+    statusRushGlow: AppColors.cyberViolet,
+    lanSyncColor: AppColors.neonCyan,
+    toastSurface: AppColors.toastSurface,
+    toastOnSurface: AppColors.toastOnSurface,
+    toastSubtleInk: AppColors.toastSubtleInk,
+    chartRevenue: AppColors.neonCyan,
+    chartOrders: AppColors.electricApricot,
+    chartCategory: AppColors.cyberViolet,
+    isDark: true,
+  );
+
+  static const PgDesignTokens light = PgDesignTokens(
+    canvas: AppColors.lightCanvas,
+    surfaceLowest: AppColors.lightSurface,
+    surfaceLow: AppColors.lightSurfaceAlt,
+    surfaceDefault: AppColors.lightSurface,
+    surfaceHigh: AppColors.lightSurfaceAlt,
+    surfaceHighest: Color(0xFFDCE4F0),
+    hairlineBorder: AppColors.lightHairline,
+    focusBorder: Color(0xFF94A3B8),
+    textPrimary: AppColors.lightInkPrimary,
+    textSecondary: AppColors.lightInkSecondary,
+    textMuted: AppColors.lightInkMuted,
+    electricApricot: AppColors.electricApricotPressed,
+    neonCyan: AppColors.neonCyanPressed,
+    cyberViolet: AppColors.cyberVioletPressed,
+    amberWarn: Color(0xFFD97706),
+    dangerRed: Color(0xFFE11D48),
+    statusVacantBg: AppColors.lightSurface,
+    statusVacantBorder: AppColors.lightHairline,
+    statusLiveBg: AppColors.electricApricot,
+    statusLiveInk: AppColors.carbonInk,
+    statusLiveGlow: AppColors.electricApricot,
+    statusDiningBg: AppColors.neonCyan,
+    statusDiningInk: AppColors.carbonInk,
+    statusDiningGlow: AppColors.neonCyan,
+    statusRushBg: AppColors.cyberViolet,
+    statusRushInk: Color(0xFFFFFFFF),
+    statusRushGlow: AppColors.cyberViolet,
+    lanSyncColor: AppColors.neonCyanPressed,
+    toastSurface: AppColors.surfaceDefault,
+    toastOnSurface: AppColors.lightAsh,
+    toastSubtleInk: AppColors.mutedAsh,
+    chartRevenue: AppColors.neonCyanPressed,
+    chartOrders: AppColors.electricApricotPressed,
+    chartCategory: AppColors.cyberVioletPressed,
+    isDark: false,
+  );
+
+  /// Controlled dual-layer semantic glow for live statuses and primary CTA hover.
+  ///
+  /// Automatically flattens when reduced motion or high contrast is enabled.
+  List<BoxShadow> glowShadow(
+    Color color, {
+    double intensity = 1.0,
+    bool reducedMotion = false,
+  }) {
+    if (reducedMotion || !isDark || intensity <= 0) {
+      return const [];
+    }
+    final clamped = intensity.clamp(0.0, 1.5);
+    return [
+      BoxShadow(
+        color: color.withValues(alpha: (0.20 * clamped).clamp(0.0, 0.45)),
+        blurRadius: 6,
+        spreadRadius: 0,
+      ),
+      BoxShadow(
+        color: color.withValues(alpha: (0.34 * clamped).clamp(0.0, 0.55)),
+        blurRadius: 18,
+        spreadRadius: 1,
+      ),
+    ];
+  }
+
+  @override
+  PgDesignTokens copyWith({
+    Color? canvas,
+    Color? surfaceLowest,
+    Color? surfaceLow,
+    Color? surfaceDefault,
+    Color? surfaceHigh,
+    Color? surfaceHighest,
+    Color? hairlineBorder,
+    Color? focusBorder,
+    Color? textPrimary,
+    Color? textSecondary,
+    Color? textMuted,
+    Color? electricApricot,
+    Color? neonCyan,
+    Color? cyberViolet,
+    Color? amberWarn,
+    Color? dangerRed,
+    Color? statusVacantBg,
+    Color? statusVacantBorder,
+    Color? statusLiveBg,
+    Color? statusLiveInk,
+    Color? statusLiveGlow,
+    Color? statusDiningBg,
+    Color? statusDiningInk,
+    Color? statusDiningGlow,
+    Color? statusRushBg,
+    Color? statusRushInk,
+    Color? statusRushGlow,
+    Color? lanSyncColor,
+    Color? toastSurface,
+    Color? toastOnSurface,
+    Color? toastSubtleInk,
+    Color? chartRevenue,
+    Color? chartOrders,
+    Color? chartCategory,
+    bool? isDark,
+  }) {
+    return PgDesignTokens(
+      canvas: canvas ?? this.canvas,
+      surfaceLowest: surfaceLowest ?? this.surfaceLowest,
+      surfaceLow: surfaceLow ?? this.surfaceLow,
+      surfaceDefault: surfaceDefault ?? this.surfaceDefault,
+      surfaceHigh: surfaceHigh ?? this.surfaceHigh,
+      surfaceHighest: surfaceHighest ?? this.surfaceHighest,
+      hairlineBorder: hairlineBorder ?? this.hairlineBorder,
+      focusBorder: focusBorder ?? this.focusBorder,
+      textPrimary: textPrimary ?? this.textPrimary,
+      textSecondary: textSecondary ?? this.textSecondary,
+      textMuted: textMuted ?? this.textMuted,
+      electricApricot: electricApricot ?? this.electricApricot,
+      neonCyan: neonCyan ?? this.neonCyan,
+      cyberViolet: cyberViolet ?? this.cyberViolet,
+      amberWarn: amberWarn ?? this.amberWarn,
+      dangerRed: dangerRed ?? this.dangerRed,
+      statusVacantBg: statusVacantBg ?? this.statusVacantBg,
+      statusVacantBorder: statusVacantBorder ?? this.statusVacantBorder,
+      statusLiveBg: statusLiveBg ?? this.statusLiveBg,
+      statusLiveInk: statusLiveInk ?? this.statusLiveInk,
+      statusLiveGlow: statusLiveGlow ?? this.statusLiveGlow,
+      statusDiningBg: statusDiningBg ?? this.statusDiningBg,
+      statusDiningInk: statusDiningInk ?? this.statusDiningInk,
+      statusDiningGlow: statusDiningGlow ?? this.statusDiningGlow,
+      statusRushBg: statusRushBg ?? this.statusRushBg,
+      statusRushInk: statusRushInk ?? this.statusRushInk,
+      statusRushGlow: statusRushGlow ?? this.statusRushGlow,
+      lanSyncColor: lanSyncColor ?? this.lanSyncColor,
+      toastSurface: toastSurface ?? this.toastSurface,
+      toastOnSurface: toastOnSurface ?? this.toastOnSurface,
+      toastSubtleInk: toastSubtleInk ?? this.toastSubtleInk,
+      chartRevenue: chartRevenue ?? this.chartRevenue,
+      chartOrders: chartOrders ?? this.chartOrders,
+      chartCategory: chartCategory ?? this.chartCategory,
+      isDark: isDark ?? this.isDark,
+    );
+  }
+
+  @override
+  PgDesignTokens lerp(covariant ThemeExtension<PgDesignTokens>? other, double t) {
+    if (other is! PgDesignTokens) return this;
+    return PgDesignTokens(
+      canvas: Color.lerp(canvas, other.canvas, t)!,
+      surfaceLowest: Color.lerp(surfaceLowest, other.surfaceLowest, t)!,
+      surfaceLow: Color.lerp(surfaceLow, other.surfaceLow, t)!,
+      surfaceDefault: Color.lerp(surfaceDefault, other.surfaceDefault, t)!,
+      surfaceHigh: Color.lerp(surfaceHigh, other.surfaceHigh, t)!,
+      surfaceHighest: Color.lerp(surfaceHighest, other.surfaceHighest, t)!,
+      hairlineBorder: Color.lerp(hairlineBorder, other.hairlineBorder, t)!,
+      focusBorder: Color.lerp(focusBorder, other.focusBorder, t)!,
+      textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
+      textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
+      textMuted: Color.lerp(textMuted, other.textMuted, t)!,
+      electricApricot: Color.lerp(electricApricot, other.electricApricot, t)!,
+      neonCyan: Color.lerp(neonCyan, other.neonCyan, t)!,
+      cyberViolet: Color.lerp(cyberViolet, other.cyberViolet, t)!,
+      amberWarn: Color.lerp(amberWarn, other.amberWarn, t)!,
+      dangerRed: Color.lerp(dangerRed, other.dangerRed, t)!,
+      statusVacantBg: Color.lerp(statusVacantBg, other.statusVacantBg, t)!,
+      statusVacantBorder:
+          Color.lerp(statusVacantBorder, other.statusVacantBorder, t)!,
+      statusLiveBg: Color.lerp(statusLiveBg, other.statusLiveBg, t)!,
+      statusLiveInk: Color.lerp(statusLiveInk, other.statusLiveInk, t)!,
+      statusLiveGlow: Color.lerp(statusLiveGlow, other.statusLiveGlow, t)!,
+      statusDiningBg: Color.lerp(statusDiningBg, other.statusDiningBg, t)!,
+      statusDiningInk: Color.lerp(statusDiningInk, other.statusDiningInk, t)!,
+      statusDiningGlow:
+          Color.lerp(statusDiningGlow, other.statusDiningGlow, t)!,
+      statusRushBg: Color.lerp(statusRushBg, other.statusRushBg, t)!,
+      statusRushInk: Color.lerp(statusRushInk, other.statusRushInk, t)!,
+      statusRushGlow: Color.lerp(statusRushGlow, other.statusRushGlow, t)!,
+      lanSyncColor: Color.lerp(lanSyncColor, other.lanSyncColor, t)!,
+      toastSurface: Color.lerp(toastSurface, other.toastSurface, t)!,
+      toastOnSurface: Color.lerp(toastOnSurface, other.toastOnSurface, t)!,
+      toastSubtleInk: Color.lerp(toastSubtleInk, other.toastSubtleInk, t)!,
+      chartRevenue: Color.lerp(chartRevenue, other.chartRevenue, t)!,
+      chartOrders: Color.lerp(chartOrders, other.chartOrders, t)!,
+      chartCategory: Color.lerp(chartCategory, other.chartCategory, t)!,
+      isDark: t < 0.5 ? isDark : other.isDark,
+    );
+  }
+}
+
+/// Convenience accessor for [PgDesignTokens] from any [BuildContext].
+extension PgThemeContextX on BuildContext {
+  PgDesignTokens get pgTokens =>
+      Theme.of(this).extension<PgDesignTokens>() ?? PgDesignTokens.dark;
+
+  ColorScheme get pgColors => Theme.of(this).colorScheme;
 }
 
 /// PlateGrid 4/8/12/16/24/32px spacing grid & touch target constants.
@@ -59,7 +414,7 @@ abstract final class AppSpacing {
 /// PlateGrid geometry radii.
 abstract final class AppRadius {
   static const double card = 14;
-  static const double control = 10;
+  static const double control = 12;
   static const double pill = 999;
 
   static const BorderRadius cardBorder = BorderRadius.all(Radius.circular(card));
@@ -161,7 +516,7 @@ abstract final class AppTextStyles {
     fontFamilyFallback: uiFallback,
     fontSize: 11,
     fontWeight: FontWeight.w600,
-    letterSpacing: 0.4,
+    letterSpacing: 0.8,
     height: 1.2,
   );
 
@@ -202,58 +557,119 @@ abstract final class AppTextStyles {
   );
 }
 
-/// PlateGrid Material 3 theme builders for Light POS and Dark KDS surfaces.
+/// PlateGrid Material 3 theme builders for Neon Apricot & Carbon Ink.
 abstract final class PlateGridTheme {
-  static ThemeData light() {
+  /// Primary dark-first Neon Apricot & Carbon Ink theme across all screens.
+  static ThemeData dark() {
+    const tokens = PgDesignTokens.dark;
     const colorScheme = ColorScheme(
-      brightness: Brightness.light,
-      primary: AppColors.burntSaffron,
-      onPrimary: AppColors.pureSurface,
-      primaryContainer: AppColors.burntSaffronSoft,
-      onPrimaryContainer: AppColors.burntSaffronPressed,
-      secondary: AppColors.deepTeal,
-      onSecondary: AppColors.pureSurface,
-      secondaryContainer: AppColors.deepTealSoft,
-      onSecondaryContainer: AppColors.deepTeal,
-      tertiary: AppColors.warmAmber,
-      onTertiary: AppColors.pureSurface,
-      tertiaryContainer: AppColors.warmAmberSoft,
-      onTertiaryContainer: AppColors.obsidianSlate,
-      error: AppColors.crimson,
-      onError: AppColors.pureSurface,
-      errorContainer: AppColors.crimsonSoft,
-      onErrorContainer: AppColors.crimson,
-      surface: AppColors.warmIvory,
-      onSurface: AppColors.textLightPrimary,
-      onSurfaceVariant: AppColors.textLightSecondary,
-      outline: AppColors.borderLight,
-      outlineVariant: AppColors.borderLight,
-      surfaceContainerLowest: AppColors.pureSurface,
-      surfaceContainerLow: AppColors.pureSurface,
-      surfaceContainer: AppColors.subtleLightFill,
-      surfaceContainerHigh: AppColors.subtleLightFill,
-      surfaceContainerHighest: AppColors.borderLight,
+      brightness: Brightness.dark,
+      primary: AppColors.electricApricot,
+      onPrimary: AppColors.carbonInk,
+      primaryContainer: AppColors.electricApricotSoft,
+      onPrimaryContainer: AppColors.electricApricot,
+      secondary: AppColors.neonCyan,
+      onSecondary: AppColors.carbonInk,
+      secondaryContainer: AppColors.neonCyanSoft,
+      onSecondaryContainer: AppColors.neonCyan,
+      tertiary: AppColors.cyberViolet,
+      onTertiary: Color(0xFFFFFFFF),
+      tertiaryContainer: AppColors.cyberVioletSoft,
+      onTertiaryContainer: Color(0xFFD6C2FF),
+      error: AppColors.dangerRed,
+      onError: Color(0xFFFFFFFF),
+      errorContainer: AppColors.dangerRedSoft,
+      onErrorContainer: AppColors.dangerRed,
+      surface: AppColors.carbonInk,
+      onSurface: AppColors.lightAsh,
+      onSurfaceVariant: AppColors.mutedAsh,
+      outline: AppColors.focusBorder,
+      outlineVariant: AppColors.hairlineBorder,
+      surfaceContainerLowest: AppColors.surfaceLowest,
+      surfaceContainerLow: AppColors.surfaceLow,
+      surfaceContainer: AppColors.surfaceDefault,
+      surfaceContainerHigh: AppColors.surfaceHigh,
+      surfaceContainerHighest: AppColors.surfaceHighest,
+      inverseSurface: AppColors.toastSurface,
+      onInverseSurface: AppColors.toastOnSurface,
+      inversePrimary: AppColors.electricApricotPressed,
     );
 
+    return _buildTheme(
+      colorScheme: colorScheme,
+      tokens: tokens,
+    );
+  }
+
+  /// Unified dark theme for KDS & test harnesses.
+  static ThemeData darkKds() => dark();
+
+  /// Clean non-orange light counterpart (for optional light-theme overrides/tests).
+  static ThemeData light() {
+    const tokens = PgDesignTokens.light;
+    const colorScheme = ColorScheme(
+      brightness: Brightness.light,
+      primary: AppColors.electricApricotPressed,
+      onPrimary: Color(0xFFFFFFFF),
+      primaryContainer: Color(0xFFFFE9E1),
+      onPrimaryContainer: Color(0xFF8C2505),
+      secondary: AppColors.neonCyanPressed,
+      onSecondary: Color(0xFFFFFFFF),
+      secondaryContainer: Color(0xFFD8F7F1),
+      onSecondaryContainer: Color(0xFF065F50),
+      tertiary: AppColors.cyberVioletPressed,
+      onTertiary: Color(0xFFFFFFFF),
+      tertiaryContainer: Color(0xFFEDE4FF),
+      onTertiaryContainer: Color(0xFF4B16B8),
+      error: Color(0xFFE11D48),
+      onError: Color(0xFFFFFFFF),
+      errorContainer: Color(0xFFFFE4EA),
+      onErrorContainer: Color(0xFF9F1239),
+      surface: AppColors.lightCanvas,
+      onSurface: AppColors.lightInkPrimary,
+      onSurfaceVariant: AppColors.lightInkSecondary,
+      outline: Color(0xFF94A3B8),
+      outlineVariant: AppColors.lightHairline,
+      surfaceContainerLowest: AppColors.lightSurface,
+      surfaceContainerLow: AppColors.lightSurfaceAlt,
+      surfaceContainer: AppColors.lightSurface,
+      surfaceContainerHigh: AppColors.lightSurfaceAlt,
+      surfaceContainerHighest: Color(0xFFDCE4F0),
+      inverseSurface: AppColors.surfaceDefault,
+      onInverseSurface: AppColors.lightAsh,
+      inversePrimary: AppColors.electricApricot,
+    );
+
+    return _buildTheme(
+      colorScheme: colorScheme,
+      tokens: tokens,
+    );
+  }
+
+  static ThemeData _buildTheme({
+    required ColorScheme colorScheme,
+    required PgDesignTokens tokens,
+  }) {
+    final isDark = colorScheme.brightness == Brightness.dark;
     return ThemeData(
       useMaterial3: true,
-      brightness: Brightness.light,
+      brightness: colorScheme.brightness,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.warmIvory,
+      scaffoldBackgroundColor: tokens.canvas,
+      canvasColor: tokens.canvas,
       fontFamily: AppTextStyles.uiFontFamily,
       fontFamilyFallback: AppTextStyles.uiFallback,
-      textTheme: _buildTextTheme(
-        AppColors.textLightPrimary,
-        AppColors.textLightSecondary,
-      ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.borderLight,
+      extensions: <ThemeExtension<dynamic>>[tokens],
+      textTheme: _buildTextTheme(tokens.textPrimary, tokens.textSecondary),
+      dividerTheme: DividerThemeData(
+        color: tokens.hairlineBorder,
         thickness: 1,
         space: 1,
       ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.pureSurface,
-        foregroundColor: AppColors.textLightPrimary,
+      appBarTheme: AppBarTheme(
+        backgroundColor: tokens.surfaceLow,
+        foregroundColor: tokens.textPrimary,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
@@ -262,51 +678,58 @@ abstract final class PlateGridTheme {
           fontFamilyFallback: AppTextStyles.uiFallback,
           fontSize: 18,
           fontWeight: FontWeight.w700,
-          color: AppColors.textLightPrimary,
+          color: tokens.textPrimary,
         ),
-        shape: Border(bottom: BorderSide(color: AppColors.borderLight)),
+        shape: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
       ),
-      cardTheme: const CardThemeData(
-        color: AppColors.pureSurface,
+      cardTheme: CardThemeData(
+        color: tokens.surfaceDefault,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: AppColors.borderLight),
+          side: BorderSide(color: tokens.hairlineBorder),
+        ),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: tokens.surfaceHigh,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          side: BorderSide(color: tokens.hairlineBorder),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: AppColors.pureSurface,
+        fillColor: tokens.surfaceLowest,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
           vertical: AppSpacing.md,
         ),
-        hintStyle: AppTextStyles.body.copyWith(
-          color: AppColors.textLightMuted,
-        ),
+        hintStyle: AppTextStyles.body.copyWith(color: tokens.textMuted),
         labelStyle: AppTextStyles.bodyMedium.copyWith(
-          color: AppColors.textLightSecondary,
+          color: tokens.textSecondary,
         ),
-        border: const OutlineInputBorder(
+        border: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.borderLight),
+          borderSide: BorderSide(color: tokens.hairlineBorder),
         ),
-        enabledBorder: const OutlineInputBorder(
+        enabledBorder: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.borderLight),
+          borderSide: BorderSide(color: tokens.hairlineBorder),
         ),
-        focusedBorder: const OutlineInputBorder(
+        focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.burntSaffron, width: 1.5),
+          borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
         ),
-        errorBorder: const OutlineInputBorder(
+        errorBorder: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.crimson),
+          borderSide: BorderSide(color: colorScheme.error),
         ),
-        focusedErrorBorder: const OutlineInputBorder(
+        focusedErrorBorder: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.crimson, width: 1.5),
+          borderSide: BorderSide(color: colorScheme.error, width: 1.5),
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -316,33 +739,36 @@ abstract final class PlateGridTheme {
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
-              return AppColors.borderLight;
+              return tokens.surfaceHighest;
             }
             if (states.contains(WidgetState.pressed)) {
-              return AppColors.burntSaffronPressed;
+              return isDark
+                  ? AppColors.electricApricotPressed
+                  : colorScheme.primary;
             }
-            return AppColors.burntSaffron;
+            return colorScheme.primary;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
-              return AppColors.textLightMuted;
+              return tokens.textMuted;
             }
-            return AppColors.pureSurface;
+            return colorScheme.onPrimary;
           }),
           elevation: const WidgetStatePropertyAll(0),
           shape: const WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: AppRadius.controlBorder),
           ),
           textStyle: WidgetStatePropertyAll(
-            AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+            AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w700),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, AppSpacing.minTouchTarget),
-          foregroundColor: AppColors.textLightPrimary,
-          side: const BorderSide(color: AppColors.borderLight),
+          foregroundColor: tokens.textPrimary,
+          backgroundColor: tokens.surfaceDefault,
+          side: BorderSide(color: tokens.hairlineBorder),
           shape: const RoundedRectangleBorder(
             borderRadius: AppRadius.controlBorder,
           ),
@@ -354,7 +780,7 @@ abstract final class PlateGridTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           minimumSize: const Size(0, AppSpacing.minTouchTarget),
-          foregroundColor: AppColors.burntSaffron,
+          foregroundColor: colorScheme.primary,
           shape: const RoundedRectangleBorder(
             borderRadius: AppRadius.controlBorder,
           ),
@@ -364,20 +790,20 @@ abstract final class PlateGridTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: AppColors.subtleLightFill,
-        selectedColor: AppColors.burntSaffronSoft,
-        disabledColor: AppColors.subtleLightFill,
-        side: const BorderSide(color: AppColors.borderLight),
+        backgroundColor: tokens.surfaceHigh,
+        selectedColor: colorScheme.primary.withValues(alpha: 0.18),
+        disabledColor: tokens.surfaceLow,
+        side: BorderSide(color: tokens.hairlineBorder),
         shape: const RoundedRectangleBorder(
           borderRadius: AppRadius.pillBorder,
         ),
         labelStyle: AppTextStyles.caption.copyWith(
-          color: AppColors.textLightPrimary,
+          color: tokens.textPrimary,
           fontWeight: FontWeight.w600,
         ),
         secondaryLabelStyle: AppTextStyles.caption.copyWith(
-          color: AppColors.burntSaffronPressed,
-          fontWeight: FontWeight.w600,
+          color: colorScheme.primary,
+          fontWeight: FontWeight.w700,
         ),
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.md,
@@ -385,16 +811,15 @@ abstract final class PlateGridTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: AppColors.pureSurface,
+        backgroundColor: tokens.surfaceLow,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: AppColors.burntSaffronSoft,
+        indicatorColor: colorScheme.primary.withValues(alpha: 0.16),
         elevation: 0,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return AppTextStyles.label.copyWith(
-            color: selected
-                ? AppColors.burntSaffron
-                : AppColors.textLightSecondary,
+            letterSpacing: 0.2,
+            color: selected ? colorScheme.primary : tokens.textSecondary,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           );
         }),
@@ -402,233 +827,52 @@ abstract final class PlateGridTheme {
           final selected = states.contains(WidgetState.selected);
           return IconThemeData(
             size: 20,
-            color: selected
-                ? AppColors.burntSaffron
-                : AppColors.textLightSecondary,
+            color: selected ? colorScheme.primary : tokens.textSecondary,
           );
         }),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: const WidgetStatePropertyAll(AppColors.pureSurface),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.carbonInk;
+          }
+          return tokens.textSecondary;
+        }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return AppColors.deepTeal;
+            return tokens.neonCyan;
           }
-          return AppColors.borderLight;
+          return tokens.surfaceHighest;
         }),
+        trackOutlineColor: WidgetStatePropertyAll(tokens.hairlineBorder),
       ),
-      datePickerTheme: const DatePickerThemeData(
-        backgroundColor: AppColors.pureSurface,
+      datePickerTheme: DatePickerThemeData(
+        backgroundColor: tokens.surfaceHigh,
         surfaceTintColor: Colors.transparent,
-        headerBackgroundColor: AppColors.obsidianSlate,
-        headerForegroundColor: AppColors.textDarkPrimary,
+        headerBackgroundColor: tokens.surfaceLow,
+        headerForegroundColor: tokens.textPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: AppColors.borderLight),
+          side: BorderSide(color: tokens.hairlineBorder),
         ),
       ),
-      dialogTheme: const DialogThemeData(
-        backgroundColor: AppColors.pureSurface,
+      dialogTheme: DialogThemeData(
+        backgroundColor: tokens.surfaceHigh,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: AppColors.borderLight),
+          side: BorderSide(color: tokens.hairlineBorder),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.obsidianSlate,
+        backgroundColor: tokens.toastSurface,
         contentTextStyle: AppTextStyles.body.copyWith(
-          color: AppColors.textDarkPrimary,
-        ),
-        shape: const RoundedRectangleBorder(
-          borderRadius: AppRadius.controlBorder,
-        ),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
-  }
-
-  /// High-contrast Obsidian dark theme used for Kitchen Display System (KDS).
-  static ThemeData darkKds() {
-    const colorScheme = ColorScheme(
-      brightness: Brightness.dark,
-      primary: AppColors.burntSaffron,
-      onPrimary: AppColors.textDarkPrimary,
-      primaryContainer: AppColors.burntSaffronPressed,
-      onPrimaryContainer: AppColors.textDarkPrimary,
-      secondary: AppColors.deepTeal,
-      onSecondary: AppColors.textDarkPrimary,
-      secondaryContainer: AppColors.deepTeal,
-      onSecondaryContainer: AppColors.textDarkPrimary,
-      tertiary: AppColors.warmAmber,
-      onTertiary: AppColors.obsidianSlate,
-      tertiaryContainer: AppColors.warmAmber,
-      onTertiaryContainer: AppColors.obsidianSlate,
-      error: AppColors.crimson,
-      onError: AppColors.textDarkPrimary,
-      errorContainer: AppColors.crimson,
-      onErrorContainer: AppColors.textDarkPrimary,
-      surface: AppColors.obsidianSlate,
-      onSurface: AppColors.textDarkPrimary,
-      onSurfaceVariant: AppColors.textDarkSecondary,
-      outline: AppColors.borderDark,
-      outlineVariant: AppColors.borderDark,
-      surfaceContainerLowest: AppColors.obsidianSlate,
-      surfaceContainerLow: AppColors.elevatedObsidian,
-      surfaceContainer: AppColors.elevatedObsidian,
-      surfaceContainerHigh: AppColors.subtleDarkFill,
-      surfaceContainerHighest: AppColors.borderDark,
-    );
-
-    return ThemeData(
-      useMaterial3: true,
-      brightness: Brightness.dark,
-      colorScheme: colorScheme,
-      scaffoldBackgroundColor: AppColors.obsidianSlate,
-      fontFamily: AppTextStyles.uiFontFamily,
-      fontFamilyFallback: AppTextStyles.uiFallback,
-      textTheme: _buildTextTheme(
-        AppColors.textDarkPrimary,
-        AppColors.textDarkSecondary,
-      ),
-      dividerTheme: const DividerThemeData(
-        color: AppColors.borderDark,
-        thickness: 1,
-        space: 1,
-      ),
-      appBarTheme: const AppBarTheme(
-        backgroundColor: AppColors.elevatedObsidian,
-        foregroundColor: AppColors.textDarkPrimary,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        centerTitle: false,
-        titleTextStyle: TextStyle(
-          fontFamily: AppTextStyles.uiFontFamily,
-          fontFamilyFallback: AppTextStyles.uiFallback,
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          color: AppColors.textDarkPrimary,
-        ),
-        shape: Border(bottom: BorderSide(color: AppColors.borderDark)),
-      ),
-      cardTheme: const CardThemeData(
-        color: AppColors.elevatedObsidian,
-        elevation: 0,
-        margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: AppColors.borderDark),
-        ),
-      ),
-      inputDecorationTheme: InputDecorationTheme(
-        filled: true,
-        fillColor: AppColors.elevatedObsidian,
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.md,
-        ),
-        hintStyle: AppTextStyles.body.copyWith(
-          color: AppColors.textDarkSecondary,
-        ),
-        border: const OutlineInputBorder(
-          borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.borderDark),
-        ),
-        enabledBorder: const OutlineInputBorder(
-          borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.borderDark),
-        ),
-        focusedBorder: const OutlineInputBorder(
-          borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: AppColors.burntSaffron, width: 1.5),
-        ),
-      ),
-      elevatedButtonTheme: ElevatedButtonThemeData(
-        style: ButtonStyle(
-          minimumSize: const WidgetStatePropertyAll(
-            Size(0, AppSpacing.minTouchTarget),
-          ),
-          backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) {
-              return AppColors.borderDark;
-            }
-            if (states.contains(WidgetState.pressed)) {
-              return AppColors.burntSaffronPressed;
-            }
-            return AppColors.burntSaffron;
-          }),
-          foregroundColor: WidgetStateProperty.resolveWith((states) {
-            if (states.contains(WidgetState.disabled)) {
-              return AppColors.textDarkSecondary;
-            }
-            return AppColors.textDarkPrimary;
-          }),
-          elevation: const WidgetStatePropertyAll(0),
-          shape: const WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: AppRadius.controlBorder),
-          ),
-          textStyle: WidgetStatePropertyAll(
-            AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
-          ),
-        ),
-      ),
-      outlinedButtonTheme: OutlinedButtonThemeData(
-        style: OutlinedButton.styleFrom(
-          minimumSize: const Size(0, AppSpacing.minTouchTarget),
-          foregroundColor: AppColors.textDarkPrimary,
-          side: const BorderSide(color: AppColors.borderDark),
-          shape: const RoundedRectangleBorder(
-            borderRadius: AppRadius.controlBorder,
-          ),
-          textStyle: AppTextStyles.bodyMedium.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(
-          minimumSize: const Size(0, AppSpacing.minTouchTarget),
-          foregroundColor: AppColors.textDarkPrimary,
-          shape: const RoundedRectangleBorder(
-            borderRadius: AppRadius.controlBorder,
-          ),
-          textStyle: AppTextStyles.bodyMedium.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-      chipTheme: ChipThemeData(
-        backgroundColor: AppColors.subtleDarkFill,
-        selectedColor: AppColors.burntSaffron,
-        side: const BorderSide(color: AppColors.borderDark),
-        shape: const RoundedRectangleBorder(
-          borderRadius: AppRadius.pillBorder,
-        ),
-        labelStyle: AppTextStyles.caption.copyWith(
-          color: AppColors.textDarkPrimary,
+          color: tokens.toastOnSurface,
           fontWeight: FontWeight.w600,
         ),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.sm,
-        ),
-      ),
-      dialogTheme: const DialogThemeData(
-        backgroundColor: AppColors.elevatedObsidian,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: AppColors.borderDark),
-        ),
-      ),
-      snackBarTheme: SnackBarThemeData(
-        backgroundColor: AppColors.elevatedObsidian,
-        contentTextStyle: AppTextStyles.body.copyWith(
-          color: AppColors.textDarkPrimary,
-        ),
         shape: const RoundedRectangleBorder(
           borderRadius: AppRadius.controlBorder,
-          side: BorderSide(color: AppColors.borderDark),
         ),
         behavior: SnackBarBehavior.floating,
       ),

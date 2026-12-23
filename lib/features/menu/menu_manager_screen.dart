@@ -187,85 +187,113 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
 
-    return ColoredBox(
-      color: AppColors.warmIvory,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final bp = PgBreakpoints.ofWidth(constraints.maxWidth);
-          final pad = bp == PgBreakpoint.phone ? AppSpacing.lg : AppSpacing.xl;
-          final kpiCols = bp == PgBreakpoint.phone ? 2 : 4;
-          final cardCols = constraints.maxWidth >= 1120
-              ? 3
-              : (constraints.maxWidth >= 680 ? 2 : 1);
+    final tokens = context.pgTokens;
 
-          return CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(pad, pad, pad, AppSpacing.md),
-                sliver: SliverToBoxAdapter(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildHeader(context, canEditMenu, activeCategoryId),
-                      const SizedBox(height: AppSpacing.lg),
-                      _buildKpiStrip(
-                        total: allItems.length,
-                        available: availableCount,
-                        outOfStock: outOfStockCount,
-                        categoriesCount: categories.length,
-                        columns: kpiCols,
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      _buildFilterCard(
-                        categories: categories,
-                        catItemCounts: catItemCounts,
-                        totalItemsCount: allItems.length,
-                        activeCategoryId: activeCategoryId,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              if (filtered.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Padding(
-                    padding: EdgeInsets.all(pad),
-                    child: PgEmptyState(
-                      title: allItems.isEmpty
-                          ? 'No menu items yet'
-                          : 'No matching dishes',
-                      message: allItems.isEmpty
-                          ? 'Add your first dish to populate the POS and Customer QR menu.'
-                          : 'Try adjusting your search, category, dietary, or availability filters.',
-                      icon: LucideIcons.utensilsCrossed,
-                      actionLabel: allItems.isEmpty
-                          ? (canEditMenu ? 'Add First Item' : null)
-                          : 'Clear Filters',
-                      onAction: allItems.isEmpty
-                          ? (canEditMenu
-                                ? () => MenuItemDialog.show(context)
-                                : null)
-                          : _clearFilters,
-                    ),
-                  ),
-                )
-              else
+    return ColoredBox(
+      color: tokens.canvas,
+      child: PgContentContainer(
+        maxWidth: 1440,
+        padding: EdgeInsets.zero,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final pad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
+            final gap = PgScreenMetrics.gridGapFor(constraints.maxWidth);
+            final innerWidth = (constraints.maxWidth - (pad.horizontal))
+                .clamp(200.0, double.infinity);
+            final kpiCols = PgScreenMetrics.kpiColumnsFor(innerWidth);
+            final cardCols = PgScreenMetrics.columnsFor(
+              innerWidth,
+              minTileWidth: 260,
+              minCols: 1,
+              maxCols: 5,
+              spacing: gap,
+            );
+
+            return CustomScrollView(
+              slivers: [
                 SliverPadding(
-                  padding: EdgeInsets.fromLTRB(pad, 0, pad, AppSpacing.xxl),
+                  padding: EdgeInsets.fromLTRB(
+                    pad.left,
+                    pad.top,
+                    pad.right,
+                    AppSpacing.md,
+                  ),
                   sliver: SliverToBoxAdapter(
-                    child: _buildItemsGrid(
-                      items: filtered,
-                      catById: catById,
-                      columns: cardCols,
-                      canEditMenu: canEditMenu,
-                      currencySymbol: config.currencySymbol,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildHeader(context, canEditMenu, activeCategoryId),
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildKpiStrip(
+                          context: context,
+                          total: allItems.length,
+                          available: availableCount,
+                          outOfStock: outOfStockCount,
+                          categoriesCount: categories.length,
+                          columns: kpiCols,
+                          gap: gap,
+                        ),
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildFilterCard(
+                          context: context,
+                          categories: categories,
+                          catItemCounts: catItemCounts,
+                          totalItemsCount: allItems.length,
+                          activeCategoryId: activeCategoryId,
+                          isPhone:
+                              constraints.maxWidth < PgBreakpoints.tabletMin,
+                        ),
+                      ],
                     ),
                   ),
                 ),
-            ],
-          );
-        },
+                if (filtered.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Padding(
+                      padding: pad,
+                      child: PgEmptyState(
+                        title: allItems.isEmpty
+                            ? 'No menu items yet'
+                            : 'No matching dishes',
+                        message: allItems.isEmpty
+                            ? 'Add your first dish to populate the POS and Customer QR menu.'
+                            : 'Try adjusting your search, category, dietary, or availability filters.',
+                        icon: LucideIcons.utensilsCrossed,
+                        actionLabel: allItems.isEmpty
+                            ? (canEditMenu ? 'Add First Item' : null)
+                            : 'Clear Filters',
+                        onAction: allItems.isEmpty
+                            ? (canEditMenu
+                                  ? () => MenuItemDialog.show(context)
+                                  : null)
+                            : _clearFilters,
+                      ),
+                    ),
+                  )
+                else
+                  SliverPadding(
+                    padding: EdgeInsets.fromLTRB(
+                      pad.left,
+                      0,
+                      pad.right,
+                      AppSpacing.xxl,
+                    ),
+                    sliver: SliverToBoxAdapter(
+                      child: _buildItemsGrid(
+                        items: filtered,
+                        catById: catById,
+                        columns: cardCols,
+                        gap: gap,
+                        canEditMenu: canEditMenu,
+                        currencySymbol: config.currencySymbol,
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -275,6 +303,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     bool canEditMenu,
     String activeCategoryId,
   ) {
+    final tokens = context.pgTokens;
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -291,7 +320,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                 Text(
                   'Menu Manager',
                   style: AppTextStyles.h1.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                   ),
                 ),
                 if (!canEditMenu)
@@ -306,7 +335,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
             Text(
               'Instant stock toggles sync live to Waiter POS and Customer QR tables.',
               style: AppTextStyles.body.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
               ),
             ),
           ],
@@ -339,56 +368,62 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
   }
 
   Widget _buildKpiStrip({
+    required BuildContext context,
     required int total,
     required int available,
     required int outOfStock,
     required int categoriesCount,
     required int columns,
+    required double gap,
   }) {
+    final tokens = context.pgTokens;
     final tiles = <Widget>[
       PgStatTile(
         label: 'Total Items',
         value: total.toString(),
         subtitle: 'Catalog dishes',
         icon: LucideIcons.utensilsCrossed,
-        accentColor: AppColors.obsidianSlate,
+        accentColor: tokens.cyberViolet,
       ),
       PgStatTile(
         label: 'Available',
         value: available.toString(),
         subtitle: 'Live on POS & QR',
         icon: LucideIcons.checkCircle2,
-        accentColor: AppColors.deepTeal,
+        accentColor: tokens.neonCyan,
       ),
       PgStatTile(
         label: 'Out of Stock',
         value: outOfStock.toString(),
         subtitle: 'Paused from ordering',
         icon: LucideIcons.pauseCircle,
-        accentColor: outOfStock > 0 ? AppColors.crimson : AppColors.textLightMuted,
+        accentColor: outOfStock > 0 ? tokens.dangerRed : tokens.textMuted,
       ),
       PgStatTile(
         label: 'Categories',
         value: categoriesCount.toString(),
         subtitle: 'Menu sections',
         icon: LucideIcons.layers,
-        accentColor: AppColors.burntSaffron,
+        accentColor: tokens.electricApricot,
       ),
     ];
 
     return _ResponsiveColumnGrid(
       columns: columns,
-      spacing: AppSpacing.md,
+      spacing: gap,
       children: tiles,
     );
   }
 
   Widget _buildFilterCard({
+    required BuildContext context,
     required List<MenuCategory> categories,
     required Map<String, int> catItemCounts,
     required int totalItemsCount,
     required String activeCategoryId,
+    required bool isPhone,
   }) {
+    final tokens = context.pgTokens;
     return PgCard(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
@@ -400,7 +435,10 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               ConstrainedBox(
-                constraints: const BoxConstraints(minWidth: 220, maxWidth: 380),
+                constraints: BoxConstraints(
+                  minWidth: isPhone ? 0 : 220,
+                  maxWidth: isPhone ? double.infinity : 380,
+                ),
                 child: PgSearchField(
                   controller: _searchCtrl,
                   focusNode: _searchFocus,
@@ -438,9 +476,9 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                     label: f.label,
                     selected: _availabilityFilter == f,
                     accentColor: switch (f) {
-                      _AvailabilityFilter.all => AppColors.obsidianSlate,
-                      _AvailabilityFilter.inStock => AppColors.deepTeal,
-                      _AvailabilityFilter.outOfStock => AppColors.crimson,
+                      _AvailabilityFilter.all => tokens.electricApricot,
+                      _AvailabilityFilter.inStock => tokens.neonCyan,
+                      _AvailabilityFilter.outOfStock => tokens.dangerRed,
                     },
                     onTap: () => setState(() => _availabilityFilter = f),
                   );
@@ -483,6 +521,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     required List<MenuItem> items,
     required Map<String, MenuCategory> catById,
     required int columns,
+    required double gap,
     required bool canEditMenu,
     required String currencySymbol,
   }) {
@@ -501,7 +540,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
 
     return _ResponsiveColumnGrid(
       columns: columns,
-      spacing: AppSpacing.md,
+      spacing: gap,
       children: cards,
     );
   }
@@ -528,15 +567,16 @@ class _MenuItemCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final isInStock = item.isAvailable;
 
     return PgCard(
       borderColor: isInStock
-          ? AppColors.borderLight
-          : AppColors.crimson.withValues(alpha: 0.35),
+          ? tokens.hairlineBorder
+          : tokens.dangerRed.withValues(alpha: 0.40),
       backgroundColor: isInStock
-          ? AppColors.pureSurface
-          : AppColors.subtleLightFill,
+          ? tokens.surfaceDefault
+          : tokens.surfaceLow,
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -559,8 +599,8 @@ class _MenuItemCard extends StatelessWidget {
                       duration: PgMotion.duration(context, PgMotion.fast),
                       style: AppTextStyles.h3.copyWith(
                         color: isInStock
-                            ? AppColors.textLightPrimary
-                            : AppColors.textLightMuted,
+                            ? tokens.textPrimary
+                            : tokens.textMuted,
                         decoration: isInStock
                             ? TextDecoration.none
                             : TextDecoration.lineThrough,
@@ -599,7 +639,7 @@ class _MenuItemCard extends StatelessWidget {
             Text(
               item.description,
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
               ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
@@ -626,7 +666,7 @@ class _MenuItemCard extends StatelessWidget {
                       trimZeroDecimals: true,
                     ),
                     style: AppTextStyles.monoMedium.copyWith(
-                      color: AppColors.textLightPrimary,
+                      color: tokens.textPrimary,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -634,7 +674,7 @@ class _MenuItemCard extends StatelessWidget {
                   Text(
                     '+${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}% GST',
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: AppColors.textLightMuted,
+                      color: tokens.textMuted,
                     ),
                   ),
                 ],
@@ -669,60 +709,94 @@ class _MenuItemCard extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
 
           // Instant Stock toggle + edit actions
-          Row(
-            children: [
-              Expanded(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Switch.adaptive(
-                      value: isInStock,
-                      activeThumbColor: AppColors.deepTeal,
-                      onChanged: canEditMenu ? onToggleStock : null,
+          LayoutBuilder(
+            builder: (context, actionConstraints) {
+              final tight = actionConstraints.maxWidth < 250;
+              final statusGroup = Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Switch.adaptive(
+                    value: isInStock,
+                    onChanged: canEditMenu ? onToggleStock : null,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Flexible(
+                    child: PgBadge(
+                      label: isInStock ? 'In Stock' : 'Out of Stock',
+                      tone: isInStock
+                          ? PgBadgeTone.success
+                          : PgBadgeTone.danger,
+                      showDot: true,
                     ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Flexible(
-                      child: PgBadge(
-                        label: isInStock ? 'In Stock' : 'Out of Stock',
-                        tone: isInStock
-                            ? PgBadgeTone.success
-                            : PgBadgeTone.danger,
-                        showDot: true,
-                      ),
+                  ),
+                ],
+              );
+
+              final actionButtons = canEditMenu
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Edit ${item.name}',
+                          onPressed: onEdit,
+                          icon: Icon(
+                            LucideIcons.pencil,
+                            size: 17,
+                            color: tokens.textSecondary,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: AppSpacing.minTouchTarget,
+                            minHeight: AppSpacing.minTouchTarget,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Delete ${item.name}',
+                          onPressed: onDelete,
+                          icon: Icon(
+                            LucideIcons.trash2,
+                            size: 17,
+                            color: tokens.dangerRed,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: AppSpacing.minTouchTarget,
+                            minHeight: AppSpacing.minTouchTarget,
+                          ),
+                        ),
+                      ],
+                    )
+                  : const SizedBox.shrink();
+
+              if (tight && canEditMenu) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    statusGroup,
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: actionButtons,
                     ),
                   ],
-                ),
-              ),
-              if (canEditMenu) ...[
-                IconButton(
-                  tooltip: 'Edit ${item.name}',
-                  onPressed: onEdit,
-                  icon: const Icon(LucideIcons.pencil, size: 17),
-                  constraints: const BoxConstraints(
-                    minWidth: AppSpacing.minTouchTarget,
-                    minHeight: AppSpacing.minTouchTarget,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Delete ${item.name}',
-                  onPressed: onDelete,
-                  icon: const Icon(
-                    LucideIcons.trash2,
-                    size: 17,
-                    color: AppColors.crimson,
-                  ),
-                  constraints: const BoxConstraints(
-                    minWidth: AppSpacing.minTouchTarget,
-                    minHeight: AppSpacing.minTouchTarget,
-                  ),
-                ),
-              ],
-            ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: statusGroup),
+                  if (canEditMenu) actionButtons,
+                ],
+              );
+            },
           ),
         ],
       ),
     );
   }
+}
+
+Color _menuChipContrastInk(Color bg) {
+  return bg.computeLuminance() > 0.179
+      ? AppColors.carbonInk
+      : const Color(0xFFFFFFFF);
 }
 
 class _FilterChipButton extends StatelessWidget {
@@ -731,17 +805,20 @@ class _FilterChipButton extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.leading,
-    this.accentColor = AppColors.obsidianSlate,
+    this.accentColor,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Widget? leading;
-  final Color accentColor;
+  final Color? accentColor;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final active = accentColor ?? tokens.electricApricot;
+    final selectedInk = _menuChipContrastInk(active);
     return InkWell(
       borderRadius: AppRadius.pillBorder,
       onTap: onTap,
@@ -752,10 +829,10 @@ class _FilterChipButton extends StatelessWidget {
           vertical: AppSpacing.xs,
         ),
         decoration: BoxDecoration(
-          color: selected ? accentColor : AppColors.pureSurface,
+          color: selected ? active : tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? accentColor : AppColors.borderLight,
+            color: selected ? active : tokens.hairlineBorder,
           ),
         ),
         child: Row(
@@ -765,9 +842,7 @@ class _FilterChipButton extends StatelessWidget {
             Text(
               label,
               style: AppTextStyles.caption.copyWith(
-                color: selected
-                    ? AppColors.pureSurface
-                    : AppColors.textLightPrimary,
+                color: selected ? selectedInk : tokens.textPrimary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -795,6 +870,8 @@ class _CategoryTabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final colors = context.pgColors;
     return InkWell(
       borderRadius: AppRadius.pillBorder,
       onTap: onTap,
@@ -805,10 +882,10 @@ class _CategoryTabChip extends StatelessWidget {
           vertical: AppSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: selected ? AppColors.burntSaffron : AppColors.pureSurface,
+          color: selected ? tokens.electricApricot : tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? AppColors.burntSaffron : AppColors.borderLight,
+            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
           ),
         ),
         child: Row(
@@ -818,10 +895,8 @@ class _CategoryTabChip extends StatelessWidget {
               muted ? '$label (Hidden)' : label,
               style: AppTextStyles.bodyMedium.copyWith(
                 color: selected
-                    ? AppColors.pureSurface
-                    : (muted
-                          ? AppColors.textLightMuted
-                          : AppColors.textLightPrimary),
+                    ? colors.onPrimary
+                    : (muted ? tokens.textMuted : tokens.textPrimary),
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -830,16 +905,14 @@ class _CategoryTabChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
                 color: selected
-                    ? AppColors.pureSurface.withValues(alpha: 0.22)
-                    : AppColors.subtleLightFill,
+                    ? colors.onPrimary.withValues(alpha: 0.18)
+                    : tokens.surfaceHighest,
                 borderRadius: AppRadius.pillBorder,
               ),
               child: Text(
                 count.toString(),
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: selected
-                      ? AppColors.pureSurface
-                      : AppColors.textLightSecondary,
+                  color: selected ? colors.onPrimary : tokens.textSecondary,
                 ),
               ),
             ),

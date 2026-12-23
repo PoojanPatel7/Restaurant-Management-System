@@ -75,7 +75,7 @@ void main() {
   }
 
   Future<void> flushRealIo(WidgetTester tester) async {
-    for (var i = 0; i < 30; i++) {
+    for (var i = 0; i < 120; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 30)),
       );

@@ -260,53 +260,54 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     if (!picked.preview.isValid) {
       await showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Row(
-            children: [
-              const Icon(
-                LucideIcons.shieldAlert,
-                color: AppColors.crimson,
-                size: 20,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'Invalid Backup File',
-                  style: AppTextStyles.h2.copyWith(
-                    color: AppColors.textLightPrimary,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        builder: (ctx) {
+          final tokens = ctx.pgTokens;
+          return AlertDialog(
+            title: Row(
               children: [
-                Text(
-                  picked.filename,
-                  style: AppTextStyles.monoSmall.copyWith(
-                    color: AppColors.textLightSecondary,
-                  ),
+                Icon(
+                  LucideIcons.shieldAlert,
+                  color: tokens.dangerRed,
+                  size: 20,
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  picked.preview.errorMessage ?? 'Integrity check failed.',
-                  style: AppTextStyles.body.copyWith(color: AppColors.crimson),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Invalid Backup File',
+                    style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
+                  ),
                 ),
               ],
             ),
-          ),
-          actions: [
-            PgButton(
-              label: 'Close',
-              variant: PgButtonVariant.outline,
-              onPressed: () => Navigator.of(ctx).pop(),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    picked.filename,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    picked.preview.errorMessage ?? 'Integrity check failed.',
+                    style: AppTextStyles.body.copyWith(color: tokens.dangerRed),
+                  ),
+                ],
+              ),
             ),
-          ],
-        ),
+            actions: [
+              PgButton(
+                label: 'Close',
+                variant: PgButtonVariant.outline,
+                onPressed: () => Navigator.of(ctx).pop(),
+              ),
+            ],
+          );
+        },
       );
       return;
     }
@@ -332,6 +333,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final appState = ref.watch(appDataProvider);
     final lanUi = ref.watch(lanControllerProvider);
     _syncInitialFields(appState);
@@ -344,14 +346,15 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
 
     if (!canManageLan) {
       return ColoredBox(
-        color: AppColors.warmIvory,
+        color: tokens.canvas,
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
-              child: const PgCard(
-                child: PgEmptyState(
+              child: PgCard(
+                borderColor: tokens.dangerRed,
+                child: const PgEmptyState(
                   icon: LucideIcons.shieldAlert,
                   title: 'Restricted: LAN & Backup Admin Only',
                   message:
@@ -368,93 +371,90 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     return ColoredBox(
-      color: AppColors.warmIvory,
-      child: PgResponsiveLayout(
-        phone: (ctx) => _buildScrollableBody(
-          ctx,
-          appState: appState,
-          lanUi: lanUi,
-          openSessions: openSessions,
-          breakpoint: PgBreakpoint.phone,
-        ),
-        tablet: (ctx) => _buildScrollableBody(
-          ctx,
-          appState: appState,
-          lanUi: lanUi,
-          openSessions: openSessions,
-          breakpoint: PgBreakpoint.tablet,
-        ),
-        desktop: (ctx) => _buildScrollableBody(
-          ctx,
-          appState: appState,
-          lanUi: lanUi,
-          openSessions: openSessions,
-          breakpoint: PgBreakpoint.desktop,
-        ),
-      ),
-    );
-  }
+      color: tokens.canvas,
+      child: SingleChildScrollView(
+        child: PgContentContainer(
+          maxWidth: 1440,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final innerWidth = constraints.maxWidth;
+              final breakpoint = PgBreakpoints.ofWidth(innerWidth);
+              final isDesktop = innerWidth >= 960;
 
-  Widget _buildScrollableBody(
-    BuildContext context, {
-    required PlateGridState appState,
-    required LanUiState lanUi,
-    required List<TableSession> openSessions,
-    required PgBreakpoint breakpoint,
-  }) {
-    final isPhone = breakpoint == PgBreakpoint.phone;
-    final isDesktop = breakpoint == PgBreakpoint.desktop;
-    final pad = isPhone ? AppSpacing.lg : AppSpacing.xl;
-
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(pad),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1280),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _buildPageHeader(appState, lanUi),
-              if (lanUi.noticeMessage != null || lanUi.errorMessage != null) ...[
-                const SizedBox(height: AppSpacing.md),
-                _buildBanner(lanUi),
-              ],
-              const SizedBox(height: AppSpacing.lg),
-              _buildObsidianHeroCard(appState, lanUi, breakpoint),
-              const SizedBox(height: AppSpacing.lg),
-              _buildSecurityHardeningCard(appState, lanUi, breakpoint),
-              const SizedBox(height: AppSpacing.lg),
-              if (isDesktop)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: 6,
-                      child: _buildConnectedDevicesCard(appState, breakpoint),
-                    ),
-                    const SizedBox(width: AppSpacing.lg),
-                    Expanded(
-                      flex: 5,
-                      child: _buildActiveSessionsCard(openSessions),
-                    ),
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildPageHeader(tokens, appState, lanUi),
+                  if (lanUi.noticeMessage != null ||
+                      lanUi.errorMessage != null) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    _buildBanner(tokens, lanUi),
                   ],
-                )
-              else ...[
-                _buildConnectedDevicesCard(appState, breakpoint),
-                const SizedBox(height: AppSpacing.lg),
-                _buildActiveSessionsCard(openSessions),
-              ],
-              const SizedBox(height: AppSpacing.lg),
-              _buildBackupPanel(appState, lanUi, breakpoint),
-              const SizedBox(height: AppSpacing.xl),
-            ],
+                  const SizedBox(height: AppSpacing.lg),
+                  _buildHubHeroCard(
+                    context,
+                    tokens,
+                    appState,
+                    lanUi,
+                    breakpoint,
+                    innerWidth: innerWidth,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  _buildSecurityHardeningCard(
+                    tokens,
+                    appState,
+                    lanUi,
+                    breakpoint,
+                    innerWidth: innerWidth,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  if (isDesktop)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 6,
+                          child: _buildConnectedDevicesCard(
+                            context,
+                            tokens,
+                            appState,
+                            breakpoint,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(
+                          flex: 5,
+                          child: _buildActiveSessionsCard(tokens, openSessions),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    _buildConnectedDevicesCard(
+                      context,
+                      tokens,
+                      appState,
+                      breakpoint,
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    _buildActiveSessionsCard(tokens, openSessions),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  _buildBackupPanel(tokens, appState, lanUi, breakpoint),
+                  const SizedBox(height: AppSpacing.xl),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _buildPageHeader(PlateGridState appState, LanUiState lanUi) {
+  Widget _buildPageHeader(
+    PgDesignTokens tokens,
+    PlateGridState appState,
+    LanUiState lanUi,
+  ) {
     final lanStatus = appState.lanStatus;
     return Wrap(
       spacing: AppSpacing.md,
@@ -467,16 +467,12 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           children: [
             Text(
               'LAN Server & Backups',
-              style: AppTextStyles.h1.copyWith(
-                color: AppColors.textLightPrimary,
-              ),
+              style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
               'Offline Wi-Fi hub, IP-locked security, real-time terminal sync, and signed JSON recovery.',
-              style: AppTextStyles.body.copyWith(
-                color: AppColors.textLightSecondary,
-              ),
+              style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
             ),
           ],
         ),
@@ -492,6 +488,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                   ? PgBadgeTone.success
                   : PgBadgeTone.neutral,
               showDot: true,
+              pulseDot: lanStatus.isOnline,
             ),
             PgBadge(
               label: appState.config.enableSubnetLock
@@ -515,10 +512,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
   }
 
-  Widget _buildBanner(LanUiState lanUi) {
+  Widget _buildBanner(PgDesignTokens tokens, LanUiState lanUi) {
     final isError = lanUi.errorMessage != null;
-    final bg = isError ? AppColors.crimsonSoft : AppColors.deepTealSoft;
-    final fg = isError ? AppColors.crimson : AppColors.deepTeal;
+    final fg = isError ? tokens.dangerRed : tokens.neonCyan;
     final msg = lanUi.errorMessage ?? lanUi.noticeMessage ?? '';
 
     return Container(
@@ -527,9 +523,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         vertical: AppSpacing.md,
       ),
       decoration: BoxDecoration(
-        color: bg,
+        color: fg.withValues(alpha: 0.14),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: fg.withValues(alpha: 0.35)),
+        border: Border.all(color: fg.withValues(alpha: 0.42)),
       ),
       child: Row(
         children: [
@@ -560,23 +556,26 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
   }
 
-  // --- Obsidian Hero Card ---
+  // --- Hub Control Hero Card ---
 
-  Widget _buildObsidianHeroCard(
+  Widget _buildHubHeroCard(
+    BuildContext context,
+    PgDesignTokens tokens,
     PlateGridState appState,
     LanUiState lanUi,
-    PgBreakpoint breakpoint,
-  ) {
+    PgBreakpoint breakpoint, {
+    required double innerWidth,
+  }) {
+    final reducedMotion = PgMotion.reduced(context);
     final isCompact = breakpoint == PgBreakpoint.phone;
     final isHostSelected = lanUi.selectedMode == AppMode.host;
     final lanStatus = appState.lanStatus;
     final isHostRunning = lanStatus.mode == AppMode.host && lanStatus.isOnline;
     final isClientConnected =
         lanStatus.mode == AppMode.client && lanStatus.isOnline;
+    final isLive = isHostRunning || isClientConnected;
 
-    final badgeTone = (isHostRunning || isClientConnected)
-        ? PgBadgeTone.success
-        : PgBadgeTone.neutral;
+    final badgeTone = isLive ? PgBadgeTone.success : PgBadgeTone.neutral;
     final badgeLabel = isHostRunning
         ? 'HUB ACTIVE'
         : isClientConnected
@@ -589,22 +588,25 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           width: 44,
           height: 44,
           decoration: BoxDecoration(
-            color: (isHostRunning || isClientConnected)
-                ? AppColors.deepTeal.withValues(alpha: 0.22)
-                : AppColors.subtleDarkFill,
+            color: isLive
+                ? tokens.lanSyncColor.withValues(alpha: 0.18)
+                : tokens.surfaceHigh,
             borderRadius: AppRadius.controlBorder,
             border: Border.all(
-              color: (isHostRunning || isClientConnected)
-                  ? AppColors.deepTeal
-                  : AppColors.borderDark,
+              color: isLive ? tokens.lanSyncColor : tokens.hairlineBorder,
             ),
+            boxShadow: isLive
+                ? tokens.glowShadow(
+                    tokens.lanSyncColor,
+                    intensity: 0.65,
+                    reducedMotion: reducedMotion,
+                  )
+                : null,
           ),
           alignment: Alignment.center,
           child: Icon(
             isHostSelected ? LucideIcons.server : LucideIcons.wifi,
-            color: (isHostRunning || isClientConnected)
-                ? AppColors.deepTeal
-                : AppColors.textDarkSecondary,
+            color: isLive ? tokens.lanSyncColor : tokens.textSecondary,
             size: 20,
           ),
         ),
@@ -620,14 +622,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 children: [
                   Text(
                     isHostSelected ? 'Host Hub Control' : 'LAN Client Terminal',
-                    style: AppTextStyles.h2.copyWith(
-                      color: AppColors.textDarkPrimary,
-                    ),
+                    style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
                   ),
                   PgBadge(
                     label: badgeLabel,
                     tone: badgeTone,
                     showDot: true,
+                    pulseDot: isLive,
                     monospace: true,
                   ),
                 ],
@@ -636,7 +637,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               Text(
                 appState.config.hostDeviceName,
                 style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textDarkSecondary,
+                  color: tokens.textSecondary,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -647,48 +648,55 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
 
     return PgCard(
-      isDark: true,
-      backgroundColor: AppColors.obsidianSlate,
-      borderColor: AppColors.borderDark,
+      backgroundColor: tokens.surfaceLow,
+      borderColor: isLive
+          ? tokens.lanSyncColor.withValues(alpha: 0.42)
+          : tokens.hairlineBorder,
       padding: EdgeInsets.all(isCompact ? AppSpacing.lg : AppSpacing.xl),
-      child: Theme(
-        data: PlateGridTheme.darkKds(),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (isCompact) ...[
-              titleBlock,
-              const SizedBox(height: AppSpacing.md),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: _buildModeToggle(lanUi.selectedMode),
-              ),
-            ] else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(child: titleBlock),
-                  const SizedBox(width: AppSpacing.lg),
-                  _buildModeToggle(lanUi.selectedMode),
-                ],
-              ),
-            const SizedBox(height: AppSpacing.xl),
-            if (isHostSelected)
-              _buildHostHeroContent(appState, lanUi, isHostRunning, breakpoint)
-            else
-              _buildClientHeroContent(
-                appState,
-                lanUi,
-                isClientConnected,
-                breakpoint,
-              ),
-          ],
-        ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (isCompact) ...[
+            titleBlock,
+            const SizedBox(height: AppSpacing.md),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: _buildModeToggle(tokens, lanUi.selectedMode),
+            ),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(child: titleBlock),
+                const SizedBox(width: AppSpacing.lg),
+                _buildModeToggle(tokens, lanUi.selectedMode),
+              ],
+            ),
+          const SizedBox(height: AppSpacing.xl),
+          if (isHostSelected)
+            _buildHostHeroContent(
+              tokens,
+              appState,
+              lanUi,
+              isHostRunning,
+              breakpoint,
+              innerWidth: innerWidth,
+            )
+          else
+            _buildClientHeroContent(
+              tokens,
+              appState,
+              lanUi,
+              isClientConnected,
+              breakpoint,
+            ),
+        ],
       ),
     );
   }
 
-  Widget _buildModeToggle(AppMode selected) {
+  Widget _buildModeToggle(PgDesignTokens tokens, AppMode selected) {
+    final activeFg = tokens.isDark ? AppColors.carbonInk : Colors.white;
     Widget segment(AppMode mode, String label, IconData icon) {
       final active = selected == mode;
       return InkWell(
@@ -703,7 +711,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             vertical: AppSpacing.sm,
           ),
           decoration: BoxDecoration(
-            color: active ? AppColors.burntSaffron : Colors.transparent,
+            color: active ? tokens.electricApricot : Colors.transparent,
             borderRadius: AppRadius.controlBorder,
           ),
           child: Row(
@@ -712,17 +720,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               Icon(
                 icon,
                 size: 16,
-                color: active
-                    ? AppColors.pureSurface
-                    : AppColors.textDarkSecondary,
+                color: active ? activeFg : tokens.textSecondary,
               ),
               const SizedBox(width: AppSpacing.xs + 2),
               Text(
                 label,
                 style: AppTextStyles.caption.copyWith(
-                  color: active
-                      ? AppColors.pureSurface
-                      : AppColors.textDarkSecondary,
+                  color: active ? activeFg : tokens.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -735,9 +739,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: AppColors.elevatedObsidian,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.borderDark),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Wrap(
         spacing: 2,
@@ -751,11 +755,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   }
 
   Widget _buildHostHeroContent(
+    PgDesignTokens tokens,
     PlateGridState appState,
     LanUiState lanUi,
     bool isRunning,
-    PgBreakpoint breakpoint,
-  ) {
+    PgBreakpoint breakpoint, {
+    required double innerWidth,
+  }) {
     final lanStatus = appState.lanStatus;
     final config = appState.config;
     final portText = isRunning ? lanStatus.port.toString() : _hostPortCtrl.text;
@@ -799,7 +805,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 style: AppTextStyles.monoMedium.copyWith(
-                  color: AppColors.textDarkPrimary,
+                  color: tokens.textPrimary,
                 ),
                 decoration: const InputDecoration(
                   labelText: 'Server Port',
@@ -821,7 +827,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         const SizedBox(height: AppSpacing.lg),
         LayoutBuilder(
           builder: (context, constraints) {
-            final tileWidth = constraints.maxWidth >= 560
+            final tileWidth = constraints.maxWidth >= 520
                 ? (constraints.maxWidth - AppSpacing.md) / 2
                 : constraints.maxWidth;
             return Wrap(
@@ -831,7 +837,6 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 SizedBox(
                   width: tileWidth,
                   child: PgStatTile(
-                    isDark: true,
                     label: config.hostAlias.isNotEmpty
                         ? 'Local Alias & Port'
                         : 'Local IPv4 & Port',
@@ -840,19 +845,18 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                         : '${lanStatus.hostIp}:$portText',
                     subtitle: 'Wi-Fi SSID: $ssidText',
                     icon: LucideIcons.globe,
-                    accentColor: AppColors.deepTeal,
+                    accentColor: tokens.neonCyan,
                   ),
                 ),
                 SizedBox(
                   width: tileWidth,
                   child: PgStatTile(
-                    isDark: true,
                     label: 'Uptime & Terminals',
                     value: uptimeStr,
                     subtitle:
                         '${lanStatus.connectedClientCount} authenticated staff device(s)',
                     icon: LucideIcons.activity,
-                    accentColor: AppColors.burntSaffron,
+                    accentColor: tokens.electricApricot,
                   ),
                 ),
               ],
@@ -865,6 +869,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           runSpacing: AppSpacing.sm,
           children: [
             _buildEndpointChip(
+              tokens,
               label: 'Hub Endpoint',
               displayValue: displayHostPort,
               copyValue: lanStatus.publicBaseUrl,
@@ -872,6 +877,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             ),
             if (sampleTable != null)
               _buildEndpointChip(
+                tokens,
                 label: config.requireSignedQrUrls
                     ? 'Signed Menu (${sampleTable.code})'
                     : 'Customer Menu (${sampleTable.code})',
@@ -889,9 +895,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     final qrCard = Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: AppColors.elevatedObsidian,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: AppColors.borderDark),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -899,47 +905,45 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.pureSurface,
+              color: Colors.white,
               borderRadius: AppRadius.controlBorder,
             ),
             child: QrImageView(
               data: qrPayload,
               size: 168,
-              backgroundColor: AppColors.pureSurface,
+              backgroundColor: Colors.white,
               eyeStyle: const QrEyeStyle(
                 eyeShape: QrEyeShape.square,
-                color: AppColors.obsidianSlate,
+                color: AppColors.carbonInk,
               ),
               dataModuleStyle: const QrDataModuleStyle(
                 dataModuleShape: QrDataModuleShape.square,
-                color: AppColors.obsidianSlate,
+                color: AppColors.carbonInk,
               ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
           Text(
             'Staff Connect QR',
-            style: AppTextStyles.h3.copyWith(color: AppColors.textDarkPrimary),
+            style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
             'Staff PIN sign-in required after scan',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textDarkSecondary,
-            ),
+            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: AppSpacing.xs),
           Text(
             displayHostPort,
-            style: AppTextStyles.monoSmall.copyWith(color: AppColors.deepTeal),
+            style: AppTextStyles.monoSmall.copyWith(color: tokens.neonCyan),
             overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
     );
 
-    if (breakpoint == PgBreakpoint.phone) {
+    if (innerWidth < 760) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -961,6 +965,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   }
 
   Widget _buildClientHeroContent(
+    PgDesignTokens tokens,
     PlateGridState appState,
     LanUiState lanUi,
     bool isConnected,
@@ -984,9 +989,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               child: TextField(
                 controller: _clientIpCtrl,
                 enabled: !isConnected && !lanUi.isBusy,
-                style: AppTextStyles.mono.copyWith(
-                  color: AppColors.textDarkPrimary,
-                ),
+                style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
                 decoration: const InputDecoration(
                   labelText: 'Private LAN IP or .local Alias',
                   hintText: '192.168.1.10',
@@ -1001,9 +1004,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 enabled: !isConnected && !lanUi.isBusy,
                 keyboardType: TextInputType.number,
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: AppTextStyles.mono.copyWith(
-                  color: AppColors.textDarkPrimary,
-                ),
+                style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
                 decoration: const InputDecoration(
                   labelText: 'Port',
                   hintText: '8080',
@@ -1030,7 +1031,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         const SizedBox(height: AppSpacing.lg),
         LayoutBuilder(
           builder: (context, constraints) {
-            final width = constraints.maxWidth >= 560
+            final width = constraints.maxWidth >= 520
                 ? (constraints.maxWidth - AppSpacing.md) / 2
                 : constraints.maxWidth;
             return Wrap(
@@ -1040,7 +1041,6 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 SizedBox(
                   width: width,
                   child: PgStatTile(
-                    isDark: true,
                     label: 'Host Endpoint',
                     value: isConnected
                         ? lanStatus.displayEndpoint(isAdminOrManager: true)
@@ -1049,20 +1049,19 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                         ? 'Private-LAN & Bearer auth active'
                         : 'RFC1918 / .local connections only',
                     icon: LucideIcons.link,
-                    accentColor: AppColors.deepTeal,
+                    accentColor: tokens.neonCyan,
                   ),
                 ),
                 SizedBox(
                   width: width,
                   child: PgStatTile(
-                    isDark: true,
                     label: 'Last Live Sync',
                     value: lastSync,
                     subtitle: isConnected
                         ? 'Auto-reconnect active'
                         : 'Waiting for connection',
                     icon: LucideIcons.refreshCw,
-                    accentColor: AppColors.warmAmber,
+                    accentColor: tokens.amberWarn,
                   ),
                 ),
               ],
@@ -1073,7 +1072,8 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
   }
 
-  Widget _buildEndpointChip({
+  Widget _buildEndpointChip(
+    PgDesignTokens tokens, {
     required String label,
     required String displayValue,
     required String copyValue,
@@ -1089,14 +1089,14 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           vertical: AppSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: AppColors.elevatedObsidian,
+          color: tokens.surfaceDefault,
           borderRadius: AppRadius.controlBorder,
-          border: Border.all(color: AppColors.borderDark),
+          border: Border.all(color: tokens.hairlineBorder),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 15, color: AppColors.textDarkSecondary),
+            Icon(icon, size: 15, color: tokens.textSecondary),
             const SizedBox(width: AppSpacing.sm),
             Flexible(
               child: Text.rich(
@@ -1105,13 +1105,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                     TextSpan(
                       text: '$label: ',
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textDarkSecondary,
+                        color: tokens.textSecondary,
                       ),
                     ),
                     TextSpan(
                       text: displayValue,
                       style: AppTextStyles.monoSmall.copyWith(
-                        color: AppColors.textDarkPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ],
@@ -1121,10 +1121,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
-            const Icon(
+            Icon(
               LucideIcons.copy,
               size: 14,
-              color: AppColors.textDarkSecondary,
+              color: tokens.textSecondary,
             ),
           ],
         ),
@@ -1135,10 +1135,12 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   // --- Network Security & IP Lock Panel ---
 
   Widget _buildSecurityHardeningCard(
+    PgDesignTokens tokens,
     PlateGridState appState,
     LanUiState lanUi,
-    PgBreakpoint breakpoint,
-  ) {
+    PgBreakpoint breakpoint, {
+    required double innerWidth,
+  }) {
     final config = appState.config;
     final ctrl = ref.read(lanControllerProvider.notifier);
     final isPhone = breakpoint == PgBreakpoint.phone;
@@ -1153,18 +1155,16 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.shieldCheck,
                 size: 20,
-                color: AppColors.deepTeal,
+                color: tokens.neonCyan,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   'Network Security & IP Lock',
-                  style: AppTextStyles.h2.copyWith(
-                    color: AppColors.textLightPrimary,
-                  ),
+                  style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
                 ),
               ),
             ],
@@ -1189,21 +1189,21 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           const SizedBox(height: AppSpacing.xs),
           Text(
             'Protects local APIs, WebSockets, and table QR URLs from IP leaks, DNS rebinding, session hijacking, and off-subnet access.',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightSecondary,
-            ),
+            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
           ),
           const SizedBox(height: AppSpacing.md),
-          const Divider(),
+          Divider(color: tokens.hairlineBorder),
           _buildSecurityToggleRow(
+            tokens,
             title: 'Private-LAN & Same-Subnet IP Lock',
             subtitle:
                 'Restrict HTTP & WebSocket access to RFC1918 private LAN on $subnetLabel (ignores spoofed X-Forwarded-For).',
             value: config.enableSubnetLock,
             onChanged: (v) => ctrl.updateSecuritySettings(enableSubnetLock: v),
           ),
-          const Divider(),
+          Divider(color: tokens.hairlineBorder),
           _buildSecurityToggleRow(
+            tokens,
             title: 'HMAC-Signed Table QR URLs',
             subtitle:
                 'Require server-signed ?sig= tokens on /order/<tableId> and public APIs to block table enumeration & spoofing.',
@@ -1211,8 +1211,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             onChanged: (v) =>
                 ctrl.updateSecuritySettings(requireSignedQrUrls: v),
           ),
-          const Divider(),
+          Divider(color: tokens.hairlineBorder),
           _buildSecurityToggleRow(
+            tokens,
             title: 'Bind Customer Sessions to Client IP & Device',
             subtitle:
                 'Lock customer self-order tokens to the originating Wi-Fi IP/device and rotate tokens upon waiter verification.',
@@ -1220,15 +1221,16 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             onChanged: (v) =>
                 ctrl.updateSecuritySettings(bindSessionToClientIp: v),
           ),
-          const Divider(),
+          Divider(color: tokens.hairlineBorder),
           _buildSecurityToggleRow(
+            tokens,
             title: 'Mask Raw Host IP in Non-Admin & Public Views',
             subtitle:
                 'Hide raw 192.168.x.x IP in waiter/kitchen headers and printed QR table tents.',
             value: config.maskHostIpInUi,
             onChanged: (v) => ctrl.updateSecuritySettings(maskHostIpInUi: v),
           ),
-          const Divider(),
+          Divider(color: tokens.hairlineBorder),
           const SizedBox(height: AppSpacing.md),
           // Host Alias + Key Rotation + Revoke All Staff Tokens
           Wrap(
@@ -1240,9 +1242,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 width: isPhone ? double.infinity : 280,
                 child: TextField(
                   controller: _hostAliasCtrl,
-                  style: AppTextStyles.mono.copyWith(
-                    color: AppColors.textLightPrimary,
-                  ),
+                  style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
                   decoration: const InputDecoration(
                     labelText: 'Local Host Alias (optional .local)',
                     hintText: 'plategrid.local',
@@ -1272,29 +1272,34 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
-          const Divider(),
+          Divider(color: tokens.hairlineBorder),
           const SizedBox(height: AppSpacing.md),
           // Active Staff Auth Sessions + Banned IPs
-          if (breakpoint == PgBreakpoint.desktop)
+          if (innerWidth >= 900)
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(child: _buildStaffSessionsSubPanel(lanUi, isPhone)),
+                Expanded(
+                  child: _buildStaffSessionsSubPanel(tokens, lanUi, isPhone),
+                ),
                 const SizedBox(width: AppSpacing.xl),
-                Expanded(child: _buildBannedIpsSubPanel(config, isPhone)),
+                Expanded(
+                  child: _buildBannedIpsSubPanel(tokens, config, isPhone),
+                ),
               ],
             )
           else ...[
-            _buildStaffSessionsSubPanel(lanUi, isPhone),
+            _buildStaffSessionsSubPanel(tokens, lanUi, isPhone),
             const SizedBox(height: AppSpacing.lg),
-            _buildBannedIpsSubPanel(config, isPhone),
+            _buildBannedIpsSubPanel(tokens, config, isPhone),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildSecurityToggleRow({
+  Widget _buildSecurityToggleRow(
+    PgDesignTokens tokens, {
     required String title,
     required String subtitle,
     required bool value,
@@ -1312,7 +1317,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 Text(
                   title,
                   style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1320,7 +1325,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 Text(
                   subtitle,
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textLightSecondary,
+                    color: tokens.textSecondary,
                   ),
                 ),
               ],
@@ -1332,7 +1337,6 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             child: Center(
               child: Switch(
                 value: value,
-                activeThumbColor: AppColors.deepTeal,
                 onChanged: onChanged,
               ),
             ),
@@ -1342,7 +1346,11 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
   }
 
-  Widget _buildStaffSessionsSubPanel(LanUiState lanUi, bool isPhone) {
+  Widget _buildStaffSessionsSubPanel(
+    PgDesignTokens tokens,
+    LanUiState lanUi,
+    bool isPhone,
+  ) {
     final sessions = lanUi.activeStaffSessions;
     final ctrl = ref.read(lanControllerProvider.notifier);
 
@@ -1354,9 +1362,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             Expanded(
               child: Text(
                 'Active Staff LAN Tokens',
-                style: AppTextStyles.h3.copyWith(
-                  color: AppColors.textLightPrimary,
-                ),
+                style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
               ),
             ),
             PgBadge(
@@ -1372,9 +1378,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         if (sessions.isEmpty)
           Text(
             'No remote staff Bearer tokens currently active.',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightMuted,
-            ),
+            style: AppTextStyles.caption.copyWith(color: tokens.textMuted),
           )
         else
           Column(
@@ -1385,9 +1389,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(AppSpacing.md),
                     decoration: BoxDecoration(
-                      color: AppColors.subtleLightFill,
+                      color: tokens.surfaceLow,
                       borderRadius: AppRadius.controlBorder,
-                      border: Border.all(color: AppColors.borderLight),
+                      border: Border.all(color: tokens.hairlineBorder),
                     ),
                     child: Wrap(
                       spacing: AppSpacing.sm,
@@ -1401,14 +1405,14 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                             Text(
                               '${s.displayName} (${s.role.toUpperCase()})',
                               style: AppTextStyles.bodyMedium.copyWith(
-                                color: AppColors.textLightPrimary,
+                                color: tokens.textPrimary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                             Text(
                               '${s.ip} · Issued ${PgFormatters.time24(s.issuedAt)}',
                               style: AppTextStyles.monoSmall.copyWith(
-                                color: AppColors.textLightMuted,
+                                color: tokens.textMuted,
                               ),
                             ),
                           ],
@@ -1430,7 +1434,11 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
   }
 
-  Widget _buildBannedIpsSubPanel(RestaurantConfig config, bool isPhone) {
+  Widget _buildBannedIpsSubPanel(
+    PgDesignTokens tokens,
+    RestaurantConfig config,
+    bool isPhone,
+  ) {
     final banned = config.bannedIps;
     final ctrl = ref.read(lanControllerProvider.notifier);
 
@@ -1442,9 +1450,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             Expanded(
               child: Text(
                 'Blocked Network IPs',
-                style: AppTextStyles.h3.copyWith(
-                  color: AppColors.textLightPrimary,
-                ),
+                style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
               ),
             ),
             PgBadge(
@@ -1467,7 +1473,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               child: TextField(
                 controller: _banIpCtrl,
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.textLightPrimary,
+                  color: tokens.textPrimary,
                 ),
                 decoration: const InputDecoration(
                   labelText: 'IPv4 to Block',
@@ -1487,9 +1493,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         if (banned.isEmpty)
           Text(
             'No IPs blocked. Misbehaving LAN devices can be banned immediately.',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightMuted,
-            ),
+            style: AppTextStyles.caption.copyWith(color: tokens.textMuted),
           )
         else
           Wrap(
@@ -1506,10 +1510,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                     right: AppSpacing.xs,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.crimsonSoft,
+                    color: tokens.dangerRed.withValues(alpha: 0.14),
                     borderRadius: AppRadius.pillBorder,
                     border: Border.all(
-                      color: AppColors.crimson.withValues(alpha: 0.4),
+                      color: tokens.dangerRed.withValues(alpha: 0.42),
                     ),
                   ),
                   child: Row(
@@ -1518,7 +1522,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       Text(
                         ip,
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.crimson,
+                          color: tokens.dangerRed,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -1528,10 +1532,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                         child: IconButton(
                           tooltip: 'Unban $ip',
                           onPressed: () => ctrl.unbanIp(ip),
-                          icon: const Icon(
+                          icon: Icon(
                             LucideIcons.x,
                             size: 16,
-                            color: AppColors.crimson,
+                            color: tokens.dangerRed,
                           ),
                         ),
                       ),
@@ -1547,9 +1551,12 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   // --- Connected Devices & Active Sessions ---
 
   Widget _buildConnectedDevicesCard(
+    BuildContext context,
+    PgDesignTokens tokens,
     PlateGridState appState,
     PgBreakpoint breakpoint,
   ) {
+    final reducedMotion = PgMotion.reduced(context);
     final devices = appState.connectedDevices;
     final user = appState.currentUser;
     final canDisconnect =
@@ -1564,18 +1571,16 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.monitorSmartphone,
                 size: 18,
-                color: AppColors.deepTeal,
+                color: tokens.neonCyan,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   'Live Connected Devices',
-                  style: AppTextStyles.h2.copyWith(
-                    color: AppColors.textLightPrimary,
-                  ),
+                  style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
                 ),
               ),
               PgBadge(
@@ -1600,7 +1605,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: devices.length,
-              separatorBuilder: (_, _) => const Divider(height: AppSpacing.lg),
+              separatorBuilder: (_, _) => Divider(
+                height: AppSpacing.lg,
+                color: tokens.hairlineBorder,
+              ),
               itemBuilder: (context, index) {
                 final d = devices[index];
                 final actions = (!d.isHost && canDisconnect)
@@ -1634,14 +1642,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       width: 10,
                       height: 10,
                       decoration: BoxDecoration(
-                        color: AppColors.deepTeal,
+                        color: tokens.lanSyncColor,
                         shape: BoxShape.circle,
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.deepTeal.withValues(alpha: 0.35),
-                            blurRadius: 6,
-                          ),
-                        ],
+                        boxShadow: tokens.glowShadow(
+                          tokens.lanSyncColor,
+                          intensity: 0.7,
+                          reducedMotion: reducedMotion,
+                        ),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -1657,7 +1664,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                               Text(
                                 d.name,
                                 style: AppTextStyles.bodyMedium.copyWith(
-                                  color: AppColors.textLightPrimary,
+                                  color: tokens.textPrimary,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -1675,7 +1682,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                           Text(
                             '${d.ip} · Last seen ${PgFormatters.time24(d.lastHeartbeat)}',
                             style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.textLightMuted,
+                              color: tokens.textMuted,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1710,25 +1717,26 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
   }
 
-  Widget _buildActiveSessionsCard(List<TableSession> openSessions) {
+  Widget _buildActiveSessionsCard(
+    PgDesignTokens tokens,
+    List<TableSession> openSessions,
+  ) {
     return PgCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.qrCode,
                 size: 18,
-                color: AppColors.burntSaffron,
+                color: tokens.electricApricot,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   'Active Table Sessions',
-                  style: AppTextStyles.h2.copyWith(
-                    color: AppColors.textLightPrimary,
-                  ),
+                  style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
                 ),
               ),
               PgBadge(
@@ -1753,7 +1761,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: openSessions.length,
-              separatorBuilder: (_, _) => const Divider(height: AppSpacing.lg),
+              separatorBuilder: (_, _) => Divider(
+                height: AppSpacing.lg,
+                color: tokens.hairlineBorder,
+              ),
               itemBuilder: (context, index) {
                 final s = openSessions[index];
                 final (tone, label) = switch (s.status) {
@@ -1771,15 +1782,15 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       width: 44,
                       height: 44,
                       decoration: BoxDecoration(
-                        color: AppColors.subtleLightFill,
+                        color: tokens.surfaceLow,
                         borderRadius: AppRadius.controlBorder,
-                        border: Border.all(color: AppColors.borderLight),
+                        border: Border.all(color: tokens.hairlineBorder),
                       ),
                       alignment: Alignment.center,
                       child: Text(
                         s.tableCode,
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1792,7 +1803,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                           Text(
                             s.sessionId,
                             style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.textLightPrimary,
+                              color: tokens.textPrimary,
                               fontWeight: FontWeight.w600,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -1801,7 +1812,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                           Text(
                             '${s.kotIds.length} KOT(s) · ${PgFormatters.time(s.createdAt)}',
                             style: AppTextStyles.caption.copyWith(
-                              color: AppColors.textLightMuted,
+                              color: tokens.textMuted,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -1822,6 +1833,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   // --- JSON Backup & Restore Panel ---
 
   Widget _buildBackupPanel(
+    PgDesignTokens tokens,
     PlateGridState appState,
     LanUiState lanUi,
     PgBreakpoint breakpoint,
@@ -1837,18 +1849,16 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.databaseBackup,
                 size: 20,
-                color: AppColors.burntSaffron,
+                color: tokens.electricApricot,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   'JSON Backup & Restore',
-                  style: AppTextStyles.h2.copyWith(
-                    color: AppColors.textLightPrimary,
-                  ),
+                  style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
                 ),
               ),
             ],
@@ -1856,9 +1866,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           const SizedBox(height: AppSpacing.xs),
           Text(
             'All 9 collections stored atomically with SHA-256 checksums, optional HMAC passphrase protection, 25 MB safety cap, and 14 rolling snapshots.',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightSecondary,
-            ),
+            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
           ),
           const SizedBox(height: AppSpacing.md),
           Wrap(
@@ -1886,7 +1894,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             ],
           ),
           const SizedBox(height: AppSpacing.lg),
-          const Divider(),
+          Divider(color: tokens.hairlineBorder),
           const SizedBox(height: AppSpacing.lg),
           Wrap(
             spacing: AppSpacing.md,
@@ -1896,12 +1904,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               Text(
                 'Auto-Backup Schedule:',
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textLightPrimary,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
               for (final mins in AutoBackupScheduler.supportedIntervalsMinutes)
                 _buildScheduleChip(
+                  tokens,
                   label: AutoBackupScheduler.labelForInterval(mins),
                   selected: currentInterval == mins,
                   onTap: () => ctrl.setAutoBackupInterval(mins),
@@ -1922,9 +1931,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                 children: [
                   Text(
                     'Snapshot History',
-                    style: AppTextStyles.h3.copyWith(
-                      color: AppColors.textLightPrimary,
-                    ),
+                    style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
                   ),
                   PgBadge(
                     label: '${lanUi.snapshots.length} / 14',
@@ -1955,7 +1962,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
               itemCount: lanUi.snapshots.length,
-              separatorBuilder: (_, _) => const Divider(height: AppSpacing.md),
+              separatorBuilder: (_, _) => Divider(
+                height: AppSpacing.md,
+                color: tokens.hairlineBorder,
+              ),
               itemBuilder: (context, index) {
                 final snap = lanUi.snapshots[index];
                 final totalRecords = snap.counts.values.fold<int>(
@@ -1975,9 +1985,14 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       height: 40,
                       decoration: BoxDecoration(
                         color: isSafety
-                            ? AppColors.warmAmberSoft
-                            : AppColors.subtleLightFill,
+                            ? tokens.amberWarn.withValues(alpha: 0.16)
+                            : tokens.surfaceHigh,
                         borderRadius: AppRadius.controlBorder,
+                        border: Border.all(
+                          color: isSafety
+                              ? tokens.amberWarn.withValues(alpha: 0.4)
+                              : tokens.hairlineBorder,
+                        ),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
@@ -1986,8 +2001,8 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                             : LucideIcons.fileJson,
                         size: 18,
                         color: isSafety
-                            ? AppColors.burntSaffronPressed
-                            : AppColors.textLightSecondary,
+                            ? tokens.amberWarn
+                            : tokens.textSecondary,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -1998,7 +2013,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                           Text(
                             snap.filename,
                             style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.textLightPrimary,
+                              color: tokens.textPrimary,
                               fontWeight: FontWeight.w600,
                             ),
                             overflow: TextOverflow.ellipsis,
@@ -2018,13 +2033,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                               Text(
                                 PgFormatters.dateTime(snap.createdAt),
                                 style: AppTextStyles.caption.copyWith(
-                                  color: AppColors.textLightMuted,
+                                  color: tokens.textMuted,
                                 ),
                               ),
                               Text(
                                 '${LanNetworkUtils.formatBytes(snap.sizeBytes)} · $totalRecords records · sha256:$checksumShort',
                                 style: AppTextStyles.monoSmall.copyWith(
-                                  color: AppColors.textLightMuted,
+                                  color: tokens.textMuted,
                                   fontSize: 11,
                                 ),
                               ),
@@ -2040,10 +2055,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       child: IconButton(
                         tooltip: 'Share snapshot',
                         onPressed: () => ctrl.shareBackupSnapshot(snap),
-                        icon: const Icon(
+                        icon: Icon(
                           LucideIcons.share2,
                           size: 18,
-                          color: AppColors.textLightSecondary,
+                          color: tokens.textSecondary,
                         ),
                       ),
                     ),
@@ -2056,11 +2071,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     );
   }
 
-  Widget _buildScheduleChip({
+  Widget _buildScheduleChip(
+    PgDesignTokens tokens, {
     required String label,
     required bool selected,
     required VoidCallback onTap,
   }) {
+    final selectedFg = tokens.isDark ? AppColors.carbonInk : Colors.white;
     return InkWell(
       onTap: onTap,
       borderRadius: AppRadius.pillBorder,
@@ -2072,18 +2089,16 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? AppColors.obsidianSlate : AppColors.subtleLightFill,
+          color: selected ? tokens.electricApricot : tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
           ),
         ),
         child: Text(
           label,
           style: AppTextStyles.monoSmall.copyWith(
-            color: selected
-                ? AppColors.textDarkPrimary
-                : AppColors.textLightPrimary,
+            color: selected ? selectedFg : tokens.textSecondary,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -2119,21 +2134,20 @@ class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return AlertDialog(
       title: Row(
         children: [
-          const Icon(
+          Icon(
             LucideIcons.shieldCheck,
-            color: AppColors.deepTeal,
+            color: tokens.neonCyan,
             size: 20,
           ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               'Export Signed Backup',
-              style: AppTextStyles.h2.copyWith(
-                color: AppColors.textLightPrimary,
-              ),
+              style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
             ),
           ),
         ],
@@ -2147,13 +2161,14 @@ class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
             Text(
               'Optionally set an integrity passphrase (HMAC-SHA256) so restoring this backup requires the same passphrase. Leave blank to sign with the local server key.',
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
               ),
             ),
             const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _passCtrl,
               obscureText: _obscure,
+              style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
               decoration: InputDecoration(
                 labelText: 'Integrity Passphrase (Optional)',
                 suffixIcon: IconButton(
@@ -2213,6 +2228,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final labels = <String, String>{
       'accounts': 'Staff Accounts',
       'categories': 'Menu Categories',
@@ -2235,13 +2251,13 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppColors.warmAmberSoft,
+              color: tokens.amberWarn.withValues(alpha: 0.16),
               borderRadius: AppRadius.controlBorder,
             ),
             alignment: Alignment.center,
-            child: const Icon(
+            child: Icon(
               LucideIcons.databaseBackup,
-              color: AppColors.burntSaffronPressed,
+              color: tokens.amberWarn,
               size: 18,
             ),
           ),
@@ -2249,9 +2265,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
           Expanded(
             child: Text(
               'Confirm Backup Restore',
-              style: AppTextStyles.h2.copyWith(
-                color: AppColors.textLightPrimary,
-              ),
+              style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
             ),
           ),
         ],
@@ -2266,7 +2280,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
               Text(
                 widget.filename,
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.textLightPrimary,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -2276,7 +2290,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                     ? 'SHA-256 + HMAC (${widget.preview.hmacKind}) · $checksumShort...'
                     : 'Checksum verified · sha256:$checksumShort...',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.deepTeal,
+                  color: tokens.neonCyan,
                   fontSize: 11,
                 ),
               ),
@@ -2285,6 +2299,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                 TextField(
                   controller: _passCtrl,
                   obscureText: _obscure,
+                  style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
                   decoration: InputDecoration(
                     labelText: 'Backup Integrity Passphrase (Required)',
                     prefixIcon: const Icon(LucideIcons.keyRound, size: 18),
@@ -2303,26 +2318,26 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
               Container(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 decoration: BoxDecoration(
-                  color: AppColors.warmAmberSoft,
+                  color: tokens.amberWarn.withValues(alpha: 0.14),
                   borderRadius: AppRadius.controlBorder,
                   border: Border.all(
-                    color: AppColors.warmAmber.withValues(alpha: 0.4),
+                    color: tokens.amberWarn.withValues(alpha: 0.45),
                   ),
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Icon(
+                    Icon(
                       LucideIcons.shieldCheck,
                       size: 16,
-                      color: AppColors.burntSaffronPressed,
+                      color: tokens.amberWarn,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
                         'An automatic pre-restore safety snapshot will be saved first. All connected LAN devices will receive a FULL_RELOAD sync.',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.obsidianSlate,
+                          color: tokens.textPrimary,
                         ),
                       ),
                     ),
@@ -2333,7 +2348,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
               Container(
                 decoration: BoxDecoration(
                   borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: AppColors.borderLight),
+                  border: Border.all(color: tokens.hairlineBorder),
                 ),
                 child: Column(
                   children: [
@@ -2342,9 +2357,9 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                         horizontal: AppSpacing.md,
                         vertical: AppSpacing.sm,
                       ),
-                      decoration: const BoxDecoration(
-                        color: AppColors.subtleLightFill,
-                        borderRadius: BorderRadius.vertical(
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceLow,
+                        borderRadius: const BorderRadius.vertical(
                           top: Radius.circular(AppRadius.control - 1),
                         ),
                       ),
@@ -2354,7 +2369,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                             child: Text(
                               'COLLECTION',
                               style: AppTextStyles.label.copyWith(
-                                color: AppColors.textLightMuted,
+                                color: tokens.textMuted,
                               ),
                             ),
                           ),
@@ -2364,7 +2379,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                               'NOW',
                               textAlign: TextAlign.right,
                               style: AppTextStyles.label.copyWith(
-                                color: AppColors.textLightMuted,
+                                color: tokens.textMuted,
                               ),
                             ),
                           ),
@@ -2374,7 +2389,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                               'BACKUP',
                               textAlign: TextAlign.right,
                               style: AppTextStyles.label.copyWith(
-                                color: AppColors.textLightMuted,
+                                color: tokens.textMuted,
                               ),
                             ),
                           ),
@@ -2387,9 +2402,9 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                           horizontal: AppSpacing.md,
                           vertical: AppSpacing.sm,
                         ),
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           border: Border(
-                            top: BorderSide(color: AppColors.borderLight),
+                            top: BorderSide(color: tokens.hairlineBorder),
                           ),
                         ),
                         child: Row(
@@ -2398,7 +2413,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                               child: Text(
                                 entry.value,
                                 style: AppTextStyles.body.copyWith(
-                                  color: AppColors.textLightPrimary,
+                                  color: tokens.textPrimary,
                                 ),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -2409,7 +2424,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                                 '${widget.currentCounts[entry.key] ?? 0}',
                                 textAlign: TextAlign.right,
                                 style: AppTextStyles.monoSmall.copyWith(
-                                  color: AppColors.textLightSecondary,
+                                  color: tokens.textSecondary,
                                 ),
                               ),
                             ),
@@ -2419,7 +2434,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                                 '${widget.preview.counts[entry.key] ?? 0}',
                                 textAlign: TextAlign.right,
                                 style: AppTextStyles.monoSmall.copyWith(
-                                  color: AppColors.burntSaffron,
+                                  color: tokens.electricApricot,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -2488,85 +2503,83 @@ class _HostQrScannerDialogState extends State<HostQrScannerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return AlertDialog(
-      backgroundColor: AppColors.obsidianSlate,
+      backgroundColor: tokens.surfaceHigh,
       title: Text(
         'Scan Host Connect QR',
-        style: AppTextStyles.h2.copyWith(color: AppColors.textDarkPrimary),
+        style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
-        child: Theme(
-          data: PlateGridTheme.darkKds(),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              ClipRRect(
-                borderRadius: AppRadius.controlBorder,
-                child: SizedBox(
-                  height: 240,
-                  child: MobileScanner(
-                    controller: _scannerController,
-                    onDetect: (BarcodeCapture capture) {
-                      for (final code in capture.barcodes) {
-                        final raw = code.rawValue;
-                        if (raw != null && raw.isNotEmpty) {
-                          _acceptPayload(raw);
-                          return;
-                        }
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ClipRRect(
+              borderRadius: AppRadius.controlBorder,
+              child: SizedBox(
+                height: 240,
+                child: MobileScanner(
+                  controller: _scannerController,
+                  onDetect: (BarcodeCapture capture) {
+                    for (final code in capture.barcodes) {
+                      final raw = code.rawValue;
+                      if (raw != null && raw.isNotEmpty) {
+                        _acceptPayload(raw);
+                        return;
                       }
-                    },
-                    errorBuilder: (context, error) {
-                      return Container(
-                        color: AppColors.elevatedObsidian,
-                        padding: const EdgeInsets.all(AppSpacing.lg),
-                        alignment: Alignment.center,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              LucideIcons.cameraOff,
-                              size: 32,
-                              color: AppColors.textDarkSecondary,
+                    }
+                  },
+                  errorBuilder: (context, error) {
+                    return Container(
+                      color: tokens.surfaceDefault,
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      alignment: Alignment.center,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.cameraOff,
+                            size: 32,
+                            color: tokens.textSecondary,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            'Camera scanner unavailable on this device.',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: tokens.textPrimary,
                             ),
-                            const SizedBox(height: AppSpacing.md),
-                            Text(
-                              'Camera scanner unavailable on this device.',
-                              textAlign: TextAlign.center,
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                color: AppColors.textDarkPrimary,
-                              ),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Enter a private LAN IP or paste the PlateGrid QR payload below.',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.textSecondary,
                             ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              'Enter a private LAN IP or paste the PlateGrid QR payload below.',
-                              textAlign: TextAlign.center,
-                              style: AppTextStyles.caption.copyWith(
-                                color: AppColors.textDarkSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                controller: _pasteCtrl,
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.textDarkPrimary,
-                ),
-                decoration: const InputDecoration(
-                  labelText: 'Or paste Private LAN URL / QR JSON',
-                  hintText: 'http://192.168.1.10:8080',
-                ),
-                onSubmitted: _acceptPayload,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _pasteCtrl,
+              style: AppTextStyles.monoSmall.copyWith(
+                color: tokens.textPrimary,
               ),
-            ],
-          ),
+              decoration: const InputDecoration(
+                labelText: 'Or paste Private LAN URL / QR JSON',
+                hintText: 'http://192.168.1.10:8080',
+              ),
+              onSubmitted: _acceptPayload,
+            ),
+          ],
         ),
       ),
       actions: [

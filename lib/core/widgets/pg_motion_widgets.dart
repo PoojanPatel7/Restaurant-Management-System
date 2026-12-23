@@ -108,11 +108,9 @@ class _PgPressableState extends State<PgPressable>
         (widget.passThroughPointers ||
             widget.onTap != null ||
             widget.onLongPress != null);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final tintBase =
-        widget.hoverColor ??
-        (isDark ? AppColors.pureSurface : AppColors.obsidianSlate);
-    final hoverAlpha = isDark ? 0.055 : 0.035;
+    final tokens = context.pgTokens;
+    final tintBase = widget.hoverColor ?? tokens.textPrimary;
+    final hoverAlpha = tokens.isDark ? 0.055 : 0.035;
 
     Widget content = AnimatedBuilder(
       animation: _scaleCtrl,
@@ -382,13 +380,9 @@ class _PgShimmerSkeletonState extends State<PgShimmerSkeleton>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final baseColor = isDark
-        ? AppColors.subtleDarkFill
-        : AppColors.subtleLightFill;
-    final highlightColor = isDark
-        ? AppColors.borderDark
-        : AppColors.borderLight.withValues(alpha: 0.75);
+    final tokens = context.pgTokens;
+    final baseColor = tokens.surfaceHigh;
+    final highlightColor = tokens.focusBorder.withValues(alpha: 0.65);
 
     final ctrl = _ctrl;
     if (ctrl == null) {
@@ -439,16 +433,14 @@ class PgSkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
     return Container(
       height: height,
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.elevatedObsidian : AppColors.pureSurface,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -469,18 +461,16 @@ class PgSkeletonListTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.lg,
         vertical: AppSpacing.md,
       ),
       decoration: BoxDecoration(
-        color: isDark ? AppColors.elevatedObsidian : AppColors.pureSurface,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        ),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: const Row(
         children: [
@@ -512,7 +502,7 @@ class PgSkeletonListTile extends StatelessWidget {
 class PgAnimatedCheckmark extends StatefulWidget {
   const PgAnimatedCheckmark({
     super.key,
-    this.color = AppColors.deepTeal,
+    this.color = AppColors.neonCyan,
     this.size = 20,
     this.strokeWidth = 2.4,
     this.duration = PgMotion.medium,
@@ -697,10 +687,8 @@ Future<T?> showPgBottomSheet<T>({
   bool showDragHandle = true,
   Color? backgroundColor,
 }) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  final bg =
-      backgroundColor ??
-      (isDark ? AppColors.elevatedObsidian : AppColors.pureSurface);
+  final tokens = context.pgTokens;
+  final bg = backgroundColor ?? tokens.surfaceHigh;
 
   return showModalBottomSheet<T>(
     context: context,
@@ -708,9 +696,10 @@ Future<T?> showPgBottomSheet<T>({
     useSafeArea: useSafeArea,
     showDragHandle: showDragHandle,
     backgroundColor: bg,
-    barrierColor: Colors.black.withValues(alpha: 0.48),
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+    barrierColor: Colors.black.withValues(alpha: 0.62),
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      side: BorderSide(color: tokens.hairlineBorder),
     ),
     builder: builder,
   );

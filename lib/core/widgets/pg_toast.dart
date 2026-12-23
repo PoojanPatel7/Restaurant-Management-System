@@ -862,60 +862,56 @@ class _PgToastCardState extends State<_PgToastCard>
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
+    final isDark = tokens.isDark;
     final reduced = PgMotion.reduced(context);
 
-    final (Color accent, Color softBg, String semanticPrefix) =
+    // Theme 04 crisp Light Ash toast pill over dark Carbon Ink canvas
+    // (or dark slate pill in light mode) for unmistakable instant visibility.
+    final Color surfaceColor = tokens.toastSurface;
+    final Color titleColor = tokens.toastOnSurface;
+    final Color subColor = tokens.toastSubtleInk;
+    final bool lightPill = surfaceColor.computeLuminance() > 0.5;
+
+    final (Color accent, Color actionInk, Color softBg, String semanticPrefix) =
         switch (entry.variant) {
           PgToastVariant.success => (
-            isDark ? const Color(0xFF10B981) : AppColors.deepTeal,
-            isDark
-                ? AppColors.deepTeal.withValues(alpha: 0.22)
-                : AppColors.deepTealSoft,
+            tokens.neonCyan,
+            lightPill ? const Color(0xFF047864) : tokens.neonCyan,
+            tokens.neonCyan.withValues(alpha: lightPill ? 0.18 : 0.22),
             'Success',
           ),
           PgToastVariant.error => (
-            AppColors.crimson,
-            isDark
-                ? AppColors.crimson.withValues(alpha: 0.22)
-                : AppColors.crimsonSoft,
+            tokens.dangerRed,
+            lightPill ? const Color(0xFFC81E3E) : tokens.dangerRed,
+            tokens.dangerRed.withValues(alpha: lightPill ? 0.14 : 0.22),
             'Error',
           ),
           PgToastVariant.warning => (
-            AppColors.warmAmber,
-            isDark
-                ? AppColors.warmAmber.withValues(alpha: 0.22)
-                : AppColors.warmAmberSoft,
+            tokens.electricApricot,
+            lightPill ? AppColors.electricApricotPressed : tokens.electricApricot,
+            tokens.electricApricot.withValues(alpha: lightPill ? 0.15 : 0.22),
             'Warning',
           ),
           PgToastVariant.info => (
-            isDark ? const Color(0xFF818CF8) : const Color(0xFF4F46E5),
-            isDark
-                ? const Color(0xFF4F46E5).withValues(alpha: 0.24)
-                : const Color(0xFFEEF2FF),
+            tokens.cyberViolet,
+            lightPill ? AppColors.cyberVioletPressed : const Color(0xFFD6C2FF),
+            tokens.cyberViolet.withValues(alpha: lightPill ? 0.14 : 0.24),
             'Info',
           ),
           PgToastVariant.loading => (
-            AppColors.burntSaffron,
-            isDark
-                ? AppColors.burntSaffron.withValues(alpha: 0.22)
-                : AppColors.burntSaffronSoft,
+            tokens.electricApricot,
+            lightPill ? AppColors.electricApricotPressed : tokens.electricApricot,
+            tokens.electricApricot.withValues(alpha: lightPill ? 0.15 : 0.22),
             'Loading',
           ),
         };
 
-    final surfaceColor = isDark
-        ? AppColors.elevatedObsidian
-        : AppColors.pureSurface;
     final borderColor = entry.variant == PgToastVariant.error
-        ? accent.withValues(alpha: 0.45)
-        : (isDark ? AppColors.borderDark : AppColors.borderLight);
-    final titleColor = isDark
-        ? AppColors.textDarkPrimary
-        : AppColors.textLightPrimary;
-    final subColor = isDark
-        ? AppColors.textDarkSecondary
-        : AppColors.textLightSecondary;
+        ? accent.withValues(alpha: 0.55)
+        : (lightPill
+              ? const Color(0xFFCBD5E1)
+              : tokens.hairlineBorder);
 
     final dismissDirection = widget.isWide
         ? DismissDirection.horizontal
@@ -934,8 +930,8 @@ class _PgToastCardState extends State<_PgToastCard>
         border: Border.all(color: borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.36 : 0.10),
-            blurRadius: 18,
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
+            blurRadius: 20,
             offset: const Offset(0, 8),
           ),
         ],
@@ -957,7 +953,7 @@ class _PgToastCardState extends State<_PgToastCard>
                 children: [
                   _ToastLeadingIcon(
                     variant: entry.variant,
-                    accent: accent,
+                    accent: actionInk,
                     softBg: softBg,
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -973,7 +969,7 @@ class _PgToastCardState extends State<_PgToastCard>
                                 entry.title,
                                 style: AppTextStyles.bodyMedium.copyWith(
                                   color: titleColor,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w700,
                                 ),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -987,13 +983,13 @@ class _PgToastCardState extends State<_PgToastCard>
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: accent.withValues(alpha: 0.14),
+                                  color: softBg,
                                   borderRadius: AppRadius.pillBorder,
                                 ),
                                 child: Text(
                                   '×${entry.repeatCount}',
                                   style: AppTextStyles.monoSmall.copyWith(
-                                    color: accent,
+                                    color: actionInk,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -1029,12 +1025,12 @@ class _PgToastCardState extends State<_PgToastCard>
                         padding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.sm + 2,
                         ),
-                        foregroundColor: accent,
+                        foregroundColor: actionInk,
                       ),
                       child: Text(
                         entry.actionLabel!,
                         style: AppTextStyles.caption.copyWith(
-                          color: accent,
+                          color: actionInk,
                           fontWeight: FontWeight.w700,
                         ),
                       ),

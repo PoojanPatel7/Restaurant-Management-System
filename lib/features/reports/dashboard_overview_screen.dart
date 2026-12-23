@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -10,8 +12,13 @@ import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import 'reports_calculator.dart';
+import 'widgets/dashboard_audit_feed.dart';
+import 'widgets/dashboard_floor_minimap.dart';
+import 'widgets/dashboard_hero_banner.dart';
+import 'widgets/dashboard_hourly_sales_chart.dart';
+import 'widgets/dashboard_kpi_row.dart';
 
-/// Role-aware PlateGrid Local command center landing screen (`/dashboard`).
+/// Role-aware PlateGrid Local Command Center landing screen (`/dashboard`).
 class DashboardOverviewScreen extends ConsumerStatefulWidget {
   const DashboardOverviewScreen({super.key, this.onNavigate, this.clock});
 
@@ -27,46 +34,7 @@ class DashboardOverviewScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardOverviewScreenState
-    extends ConsumerState<DashboardOverviewScreen>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseCtrl;
-  bool _pulseActive = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1100),
-      lowerBound: 0.45,
-      upperBound: 1.0,
-    );
-  }
-
-  @override
-  void dispose() {
-    _pulseCtrl.dispose();
-    super.dispose();
-  }
-
-  void _syncPulseAnimation(bool shouldPulse) {
-    if (_pulseActive == shouldPulse) return;
-    _pulseActive = shouldPulse;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      if (_pulseActive) {
-        if (!_pulseCtrl.isAnimating) {
-          _pulseCtrl.repeat(reverse: true);
-        }
-      } else {
-        if (_pulseCtrl.isAnimating) {
-          _pulseCtrl.stop();
-        }
-        _pulseCtrl.value = 1.0;
-      }
-    });
-  }
-
+    extends ConsumerState<DashboardOverviewScreen> {
   void _go(String route) {
     final cb = widget.onNavigate;
     if (cb != null) {
@@ -78,17 +46,18 @@ class _DashboardOverviewScreenState
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final state = ref.watch(appDataProvider);
     final user = state.currentUser;
     final config = state.config;
     final currency = config.currencySymbol;
 
-    final today = ReportsCalculator.calculate(
+    final snapshot = ReportsCalculator.calculateDashboardSnapshot(
       bills: state.bills,
+      tables: state.tables,
+      sessions: state.sessions,
       kots: state.kots,
-      expenses: state.expenses,
       logs: state.logs,
-      preset: ReportDatePreset.today,
       now: widget.clock?.call(),
     );
 
@@ -98,432 +67,220 @@ class _DashboardOverviewScreenState
     final readyKots = state.kots
         .where((k) => k.status == KotStatus.ready)
         .toList();
-    final openKots = state.kots.where((k) => k.isActiveOnKds).toList();
-    final activeTables = state.tables
-        .where(
-          (t) =>
-              t.status == TableStatus.activeSession ||
-              t.status == TableStatus.draftCart ||
-              t.status == TableStatus.billPrinted,
-        )
-        .length;
+    final recentLogs = state.logs.take(6).toList();
 
-    _syncPulseAnimation(
-      draftSessions.isNotEmpty && PgMotion.shouldAnimateAmbient(context),
-    );
-
-    final recentLogs = state.logs.take(8).toList();
+    final canDirectBill = canAccessRoute(user, AppRoutes.directBill);
+    final canTables = canAccessRoute(user, AppRoutes.tables);
+    final canVerify = canAccessRoute(user, AppRoutes.waiterVerify);
+    final canKds = canAccessRoute(user, AppRoutes.kds);
+    final canQrStudio = canAccessRoute(user, AppRoutes.qrStudio);
+    final canLan = canAccessRoute(user, AppRoutes.lan);
+    final canReports = canAccessRoute(user, AppRoutes.reports);
     final canViewLogs = canAccessRoute(user, AppRoutes.logs);
 
-    final quickActions = <_QuickAction>[
-      if (canAccessRoute(user, AppRoutes.directBill))
-        _QuickAction(
+    final quickActions = <DashboardQuickAction>[
+      if (canDirectBill)
+        DashboardQuickAction(
           label: 'Direct Bill',
-          hint: 'F2',
+          subtitle: 'F2',
           icon: LucideIcons.receipt,
-          color: AppColors.burntSaffron,
+          color: tokens.electricApricot,
           route: AppRoutes.directBill,
         ),
-      if (canAccessRoute(user, AppRoutes.tables))
-        _QuickAction(
+      if (canTables)
+        DashboardQuickAction(
           label: 'Live Floor Plan',
-          hint: '${state.tables.length} tables',
+          subtitle: '${snapshot.activeTables}/${snapshot.totalTables} active',
           icon: LucideIcons.grid,
-          color: AppColors.deepTeal,
+          color: tokens.neonCyan,
           route: AppRoutes.tables,
         ),
-      if (canAccessRoute(user, AppRoutes.waiterVerify))
-        _QuickAction(
+      if (canVerify)
+        DashboardQuickAction(
           label: 'Verify Cart QR',
-          hint: '${draftSessions.length} waiting',
+          subtitle: snapshot.pendingQrDraftsCount > 0
+              ? '${snapshot.pendingQrDraftsCount} pending'
+              : 'Queue clear',
           icon: LucideIcons.scanLine,
-          color: AppColors.warmAmber,
+          color: snapshot.pendingQrDraftsCount > 0
+              ? tokens.electricApricot
+              : tokens.amberWarn,
           route: AppRoutes.waiterVerify,
+          needsAttention: snapshot.pendingQrDraftsCount > 0,
         ),
-      if (canAccessRoute(user, AppRoutes.kds))
-        _QuickAction(
+      if (canKds)
+        DashboardQuickAction(
           label: 'Kitchen KDS',
-          hint: '${openKots.length} open',
+          subtitle: '${snapshot.openKotsCount} active',
           icon: LucideIcons.chefHat,
-          color: AppColors.obsidianSlate,
+          color: tokens.electricApricot,
           route: AppRoutes.kds,
         ),
-      if (canAccessRoute(user, AppRoutes.qrStudio))
-        _QuickAction(
+      if (canQrStudio)
+        DashboardQuickAction(
           label: 'QR Studio',
-          hint: 'Print tents',
+          subtitle: 'Print tents',
           icon: LucideIcons.qrCode,
-          color: AppColors.deepTeal,
+          color: tokens.neonCyan,
           route: AppRoutes.qrStudio,
         ),
-      if (canAccessRoute(user, AppRoutes.lan))
-        _QuickAction(
+      if (canLan)
+        DashboardQuickAction(
           label: 'LAN & Backup',
-          hint: state.lanStatus.isOnline ? 'Live' : 'Setup',
+          subtitle: state.lanStatus.isOnline ? 'Active' : 'Setup',
           icon: LucideIcons.wifi,
-          color: AppColors.burntSaffron,
+          color: tokens.lanSyncColor,
           route: AppRoutes.lan,
         ),
-      if (canAccessRoute(user, AppRoutes.reports))
-        _QuickAction(
+      if (canReports)
+        DashboardQuickAction(
           label: 'Reports & P&L',
-          hint: PgFormatters.inrCompact(today.netSales, symbol: currency),
+          subtitle: PgFormatters.inrCompact(
+            snapshot.todayNetSales,
+            symbol: currency,
+          ),
           icon: LucideIcons.barChart3,
-          color: AppColors.obsidianSlate,
+          color: tokens.cyberViolet,
           route: AppRoutes.reports,
         ),
     ];
 
     return ColoredBox(
-      color: AppColors.warmIvory,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isCompact = constraints.maxWidth < 600;
-          final pad = isCompact ? AppSpacing.md : AppSpacing.xl;
+      color: tokens.canvas,
+      child: SingleChildScrollView(
+        child: PgContentContainer(
+          maxWidth: 1440,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final innerWidth = constraints.maxWidth;
+              final isCompact = innerWidth < PgBreakpoints.tabletMin;
+              final isWideSplit = innerWidth >= 1024;
 
-          return SingleChildScrollView(
-            padding: EdgeInsets.all(pad),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeroBanner(config, user, state.lanStatus, quickActions),
-                const SizedBox(height: AppSpacing.lg),
-                _buildLiveKpis(
-                  user: user,
-                  currency: currency,
-                  todayNetSales: today.netSales,
-                  todayBills: today.activeBillCount,
-                  activeTables: activeTables,
-                  totalTables: state.tables.length,
-                  draftCount: draftSessions.length,
-                  openKotCount: openKots.length,
-                  readyKotCount: readyKots.length,
-                  maxWidth: constraints.maxWidth,
-                  pad: pad,
-                ),
-                if (draftSessions.isNotEmpty || readyKots.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildLiveAlertStrip(draftSessions, readyKots, user),
-                ],
-                if (canViewLogs) ...[
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildRecentAuditFeed(recentLogs, user),
-                ],
-              ],
-            ),
-          );
-        },
-      ),
-    );
-  }
+              final hourlyChart = DashboardHourlySalesChart(
+                snapshot: snapshot,
+                currencySymbol: currency,
+                onOpenDirectBill:
+                    canDirectBill ? () => _go(AppRoutes.directBill) : null,
+              );
 
-  Widget _buildHeroBanner(
-    RestaurantConfig config,
-    UserAccount? user,
-    LanStatus lanStatus,
-    List<_QuickAction> actions,
-  ) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      decoration: BoxDecoration(
-        color: AppColors.obsidianSlate,
-        borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: AppColors.borderDark),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.md,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 620),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: AppColors.burntSaffron,
-                            borderRadius: AppRadius.controlBorder,
-                          ),
-                          alignment: Alignment.center,
-                          child: const Icon(
-                            LucideIcons.grid,
-                            size: 16,
-                            color: AppColors.pureSurface,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          'PLATEGRID LOCAL',
-                          style: AppTextStyles.label.copyWith(
-                            color: AppColors.burntSaffron,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Text(
-                      config.name,
-                      style: AppTextStyles.display.copyWith(
-                        color: AppColors.textDarkPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          'Signed in as ${user?.displayName ?? 'Guest'}',
-                          style: AppTextStyles.body.copyWith(
-                            color: AppColors.textDarkSecondary,
-                          ),
-                        ),
-                        if (user != null)
-                          PgBadge(
-                            label: user.role.label,
-                            tone: PgBadgeTone.brand,
-                          ),
-                      ],
+              final floorMiniMap = DashboardFloorMiniMap(
+                entries: snapshot.tableEntries,
+                onOpenFloorPlan: canTables ? () => _go(AppRoutes.tables) : null,
+                onSelectTable:
+                    canTables ? (_) => _go(AppRoutes.tables) : null,
+              );
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DashboardHeroBanner(
+                    config: config,
+                    user: user,
+                    lanStatus: state.lanStatus,
+                    snapshot: snapshot,
+                    actions: quickActions,
+                    onNavigate: _go,
+                    onLanTap: canLan ? () => _go(AppRoutes.lan) : null,
+                    isCompact: isCompact,
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  DashboardKpiRow(
+                    snapshot: snapshot,
+                    currencySymbol: currency,
+                    innerWidth: innerWidth,
+                    onTapSales:
+                        canReports ? () => _go(AppRoutes.reports) : null,
+                    onTapTables:
+                        canTables ? () => _go(AppRoutes.tables) : null,
+                    onTapDrafts:
+                        canVerify ? () => _go(AppRoutes.waiterVerify) : null,
+                    onTapKds: canKds ? () => _go(AppRoutes.kds) : null,
+                  ),
+                  if (draftSessions.isNotEmpty || readyKots.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    _buildLiveAlertStrip(
+                      tokens,
+                      draftSessions,
+                      readyKots,
+                      user,
+                      innerWidth: innerWidth,
                     ),
                   ],
-                ),
-              ),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 260),
-                child: Builder(
-                  builder: (_) {
-                    final isAdminOrManager =
-                        user != null &&
-                        (user.role == UserRole.admin ||
-                            user.role == UserRole.manager ||
-                            user.permissions.canManageLanAndBackups);
-                    final effectiveStatus = lanStatus.copyWith(
-                      hostAlias: config.hostAlias,
-                      maskHostIp: config.maskHostIpInUi,
-                    );
-                    final label = effectiveStatus.mode == AppMode.offline
-                        ? 'Local JSON only'
-                        : effectiveStatus.displayEndpoint(
-                            isAdminOrManager: isAdminOrManager,
-                          );
-                    return LanStatusPill(
-                      status: effectiveStatus,
-                      maskHostIp: !isAdminOrManager && config.maskHostIpInUi,
-                      endpointOverride: label,
-                      onTap: canAccessRoute(user, AppRoutes.lan)
-                          ? () => _go(AppRoutes.lan)
-                          : null,
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              for (final action in actions)
-                InkWell(
-                  onTap: () => _go(action.route),
-                  borderRadius: AppRadius.controlBorder,
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minHeight: AppSpacing.minTouchTarget,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.elevatedObsidian,
-                      borderRadius: AppRadius.controlBorder,
-                      border: Border.all(color: AppColors.borderDark),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                  const SizedBox(height: AppSpacing.lg),
+                  if (isWideSplit)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(action.icon, size: 17, color: AppColors.textDarkPrimary),
-                        const SizedBox(width: AppSpacing.sm),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              action.label,
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                color: AppColors.textDarkPrimary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              action.hint,
-                              style: AppTextStyles.monoSmall.copyWith(
-                                color: AppColors.textDarkSecondary,
-                                fontSize: 10,
-                              ),
-                            ),
-                          ],
-                        ),
+                        Expanded(flex: 65, child: hourlyChart),
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(flex: 35, child: floorMiniMap),
                       ],
+                    )
+                  else ...[
+                    hourlyChart,
+                    const SizedBox(height: AppSpacing.lg),
+                    floorMiniMap,
+                  ],
+                  if (canViewLogs) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    DashboardAuditFeed(
+                      logs: recentLogs,
+                      canViewAllLogs: canViewLogs,
+                      onViewAllLogs: () => _go(AppRoutes.logs),
                     ),
-                  ),
-                ),
-            ],
+                  ],
+                ],
+              );
+            },
           ),
-        ],
+        ),
       ),
-    );
-  }
-
-  Widget _buildLiveKpis({
-    required UserAccount? user,
-    required String currency,
-    required double todayNetSales,
-    required int todayBills,
-    required int activeTables,
-    required int totalTables,
-    required int draftCount,
-    required int openKotCount,
-    required int readyKotCount,
-    required double maxWidth,
-    required double pad,
-  }) {
-    final cols = maxWidth >= 1120 ? 4 : (maxWidth >= 600 ? 2 : 1);
-    final gap = AppSpacing.md;
-    final tileWidth = cols == 1
-        ? double.infinity
-        : (maxWidth - pad * 2 - gap * (cols - 1)) / cols;
-    final canVerify = canAccessRoute(user, AppRoutes.waiterVerify);
-    final canReports = canAccessRoute(user, AppRoutes.reports);
-    final canTables = canAccessRoute(user, AppRoutes.tables);
-    final canKds = canAccessRoute(user, AppRoutes.kds);
-
-    final draftTile = AnimatedBuilder(
-      animation: _pulseCtrl,
-      builder: (_, child) => Container(
-        decoration: draftCount > 0
-            ? BoxDecoration(
-                borderRadius: AppRadius.cardBorder,
-                border: Border.all(
-                  color: AppColors.warmAmber.withValues(
-                    alpha: _pulseCtrl.value,
-                  ),
-                  width: 1.5,
-                ),
-              )
-            : null,
-        child: child,
-      ),
-      child: PgStatTile(
-        label: 'Draft Carts Waiting',
-        value: '$draftCount',
-        numericValue: draftCount.toDouble(),
-        valueFormatter: (v) => v.round().toString(),
-        subtitle: draftCount > 0
-            ? (canVerify ? 'Tap to verify QR cart' : 'Awaiting waiter verify')
-            : 'No pending QR drafts',
-        icon: LucideIcons.qrCode,
-        accentColor: AppColors.warmAmber,
-        onTap: canVerify ? () => _go(AppRoutes.waiterVerify) : null,
-      ),
-    );
-
-    final tiles = <Widget>[
-      PgStatTile(
-        label: "Today's Net Sales",
-        value: PgFormatters.inr(todayNetSales, symbol: currency),
-        numericValue: todayNetSales,
-        valueFormatter: (v) => PgFormatters.inr(v, symbol: currency),
-        subtitle: '$todayBills settled bills today',
-        icon: LucideIcons.indianRupee,
-        accentColor: AppColors.deepTeal,
-        onTap: canReports ? () => _go(AppRoutes.reports) : null,
-      ),
-      PgStatTile(
-        label: 'Active Tables',
-        value: '$activeTables / $totalTables',
-        subtitle: '${totalTables - activeTables} free right now',
-        icon: LucideIcons.grid,
-        accentColor: AppColors.burntSaffron,
-        onTap: canTables ? () => _go(AppRoutes.tables) : null,
-      ),
-      draftTile,
-      PgStatTile(
-        label: 'Open KOTs',
-        value: '$openKotCount',
-        numericValue: openKotCount.toDouble(),
-        valueFormatter: (v) => v.round().toString(),
-        subtitle: readyKotCount > 0
-            ? '$readyKotCount ready to serve'
-            : 'Kitchen queue synced',
-        icon: LucideIcons.chefHat,
-        accentColor: readyKotCount > 0
-            ? AppColors.deepTeal
-            : AppColors.obsidianSlate,
-        onTap: canKds ? () => _go(AppRoutes.kds) : null,
-      ),
-    ];
-
-    if (cols == 1) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < tiles.length; i++) ...[
-            tiles[i],
-            if (i < tiles.length - 1) SizedBox(height: gap),
-          ],
-        ],
-      );
-    }
-
-    return Wrap(
-      spacing: gap,
-      runSpacing: gap,
-      children: [
-        for (final tile in tiles)
-          SizedBox(width: tileWidth.clamp(220, 600), child: tile),
-      ],
     );
   }
 
   Widget _buildLiveAlertStrip(
+    PgDesignTokens tokens,
     List<TableSession> draftSessions,
     List<KotOrder> readyKots,
-    UserAccount? user,
-  ) {
+    UserAccount? user, {
+    required double innerWidth,
+  }) {
     final canVerify = canAccessRoute(user, AppRoutes.waiterVerify);
     final canWaiter = canAccessRoute(user, AppRoutes.waiter);
+    final minCardWidth = math.min(260.0, innerWidth);
+    final maxCardWidth = innerWidth >= PgBreakpoints.tabletMin
+        ? 640.0
+        : innerWidth;
+
     return Wrap(
       spacing: AppSpacing.md,
       runSpacing: AppSpacing.md,
       children: [
         if (draftSessions.isNotEmpty)
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 260, maxWidth: 640),
+            constraints: BoxConstraints(
+              minWidth: minCardWidth,
+              maxWidth: maxCardWidth,
+            ),
             child: PgCard(
-              backgroundColor: AppColors.warmAmberSoft,
-              borderColor: AppColors.warmAmber,
+              backgroundColor: tokens.surfaceDefault,
+              borderColor: tokens.amberWarn.withValues(alpha: 0.72),
               onTap: canVerify ? () => _go(AppRoutes.waiterVerify) : null,
               child: Row(
                 children: [
-                  const Icon(
-                    LucideIcons.scanLine,
-                    size: 20,
-                    color: AppColors.burntSaffronPressed,
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: tokens.amberWarn.withValues(alpha: 0.16),
+                      borderRadius: AppRadius.controlBorder,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      LucideIcons.scanLine,
+                      size: 18,
+                      color: tokens.amberWarn,
+                    ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
@@ -533,23 +290,23 @@ class _DashboardOverviewScreenState
                         Text(
                           '${draftSessions.length} Customer Draft Cart${draftSessions.length == 1 ? '' : 's'} Waiting',
                           style: AppTextStyles.bodyMedium.copyWith(
-                            color: AppColors.obsidianSlate,
+                            color: tokens.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
                           'Tables: ${draftSessions.map((s) => s.tableCode).join(', ')}',
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: AppColors.burntSaffronPressed,
+                            color: tokens.amberWarn,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const Icon(
+                  Icon(
                     LucideIcons.chevronRight,
                     size: 18,
-                    color: AppColors.obsidianSlate,
+                    color: tokens.textSecondary,
                   ),
                 ],
               ),
@@ -557,17 +314,29 @@ class _DashboardOverviewScreenState
           ),
         if (readyKots.isNotEmpty)
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 260, maxWidth: 640),
+            constraints: BoxConstraints(
+              minWidth: minCardWidth,
+              maxWidth: maxCardWidth,
+            ),
             child: PgCard(
-              backgroundColor: AppColors.deepTealSoft,
-              borderColor: AppColors.deepTeal,
+              backgroundColor: tokens.surfaceDefault,
+              borderColor: tokens.neonCyan.withValues(alpha: 0.72),
               onTap: canWaiter ? () => _go(AppRoutes.waiter) : null,
               child: Row(
                 children: [
-                  const Icon(
-                    LucideIcons.bellRing,
-                    size: 20,
-                    color: AppColors.deepTeal,
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: tokens.neonCyan.withValues(alpha: 0.16),
+                      borderRadius: AppRadius.controlBorder,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      LucideIcons.bellRing,
+                      size: 18,
+                      color: tokens.neonCyan,
+                    ),
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
@@ -577,205 +346,29 @@ class _DashboardOverviewScreenState
                         Text(
                           '${readyKots.length} KOT${readyKots.length == 1 ? '' : 's'} Ready to Serve',
                           style: AppTextStyles.bodyMedium.copyWith(
-                            color: AppColors.deepTeal,
+                            color: tokens.neonCyan,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
                           readyKots.map((k) => k.kotNumber).take(4).join(' · '),
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: AppColors.obsidianSlate,
+                            color: tokens.textPrimary,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  const Icon(
+                  Icon(
                     LucideIcons.chevronRight,
                     size: 18,
-                    color: AppColors.deepTeal,
+                    color: tokens.neonCyan,
                   ),
                 ],
               ),
             ),
           ),
       ],
-    );
-  }
-
-  Widget _buildRecentAuditFeed(List<AuditLog> logs, UserAccount? user) {
-    final canViewLogs = canAccessRoute(user, AppRoutes.logs);
-
-    return PgCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            runSpacing: AppSpacing.sm,
-            spacing: AppSpacing.md,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    LucideIcons.scrollText,
-                    size: 18,
-                    color: AppColors.obsidianSlate,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Flexible(
-                    child: Text(
-                      'Recent Audit Activity',
-                      style: AppTextStyles.h3.copyWith(
-                        color: AppColors.textLightPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              if (canViewLogs)
-                PgButton(
-                  label: 'View All Logs',
-                  variant: PgButtonVariant.ghost,
-                  compact: true,
-                  trailingIcon: LucideIcons.arrowRight,
-                  onPressed: () => _go(AppRoutes.logs),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          if (logs.isEmpty)
-            const PgEmptyState(
-              icon: LucideIcons.activity,
-              title: 'No activity recorded yet',
-              message:
-                  'Sign-ins, orders, KOT bumps, bills, and backups appear live here.',
-            )
-          else
-            for (var i = 0; i < logs.length; i++) ...[
-              _AuditMiniRow(log: logs[i]),
-              if (i < logs.length - 1) const Divider(),
-            ],
-        ],
-      ),
-    );
-  }
-}
-
-class _QuickAction {
-  const _QuickAction({
-    required this.label,
-    required this.hint,
-    required this.icon,
-    required this.color,
-    required this.route,
-  });
-
-  final String label;
-  final String hint;
-  final IconData icon;
-  final Color color;
-  final String route;
-}
-
-class _AuditMiniRow extends StatelessWidget {
-  const _AuditMiniRow({required this.log});
-
-  final AuditLog log;
-
-  @override
-  Widget build(BuildContext context) {
-    final (Color pillBg, Color pillFg) = switch (log.severity) {
-      AuditSeverity.critical => (AppColors.crimsonSoft, AppColors.crimson),
-      AuditSeverity.warning => (
-        AppColors.warmAmberSoft,
-        AppColors.burntSaffronPressed,
-      ),
-      AuditSeverity.info => (AppColors.deepTealSoft, AppColors.deepTeal),
-    };
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(
-                color: switch (log.severity) {
-                  AuditSeverity.critical => AppColors.crimson,
-                  AuditSeverity.warning => AppColors.warmAmber,
-                  AuditSeverity.info => AppColors.deepTeal,
-                },
-                shape: BoxShape.circle,
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: pillBg,
-                        borderRadius: AppRadius.pillBorder,
-                      ),
-                      child: Text(
-                        log.action,
-                        style: AppTextStyles.monoSmall.copyWith(
-                          color: pillFg,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 11,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Text(
-                      log.userName,
-                      style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textLightMuted,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  log.message,
-                  style: AppTextStyles.body.copyWith(
-                    color: AppColors.textLightPrimary,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Text(
-            PgFormatters.time(log.timestamp),
-            style: AppTextStyles.monoSmall.copyWith(
-              color: AppColors.textLightMuted,
-              fontSize: 11,
-            ),
-          ),
-        ],
-      ),
     );
   }
 }

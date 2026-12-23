@@ -162,6 +162,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final allBills = ref.watch(billsProvider);
     final config = ref.watch(restaurantConfigProvider);
     final user = ref.watch(currentUserProvider);
@@ -174,9 +175,9 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
             user.permissions.canAccessReports);
 
     if (!canViewBills) {
-      return const ColoredBox(
-        color: AppColors.warmIvory,
-        child: PgEmptyState(
+      return ColoredBox(
+        color: tokens.canvas,
+        child: const PgEmptyState(
           icon: LucideIcons.shieldAlert,
           title: 'Bills Ledger Restricted',
           message:
@@ -213,195 +214,229 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
         child: Focus(
           autofocus: true,
           child: ColoredBox(
-            color: AppColors.warmIvory,
-            child: CustomScrollView(
-            slivers: [
-              // Filter & KPI Header.
-              SliverToBoxAdapter(
-                child: Container(
-                  decoration: const BoxDecoration(
-                    color: AppColors.pureSurface,
-                    border: Border(
-                      bottom: BorderSide(color: AppColors.borderLight),
-                    ),
-                  ),
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      LayoutBuilder(
-                        builder: (context, constraints) {
-                          final cols = constraints.maxWidth >= 900 ? 4 : 2;
-                          const gap = AppSpacing.md;
-                          final tileWidth =
-                              (constraints.maxWidth - gap * (cols - 1)) / cols;
-                          return Wrap(
-                            spacing: gap,
-                            runSpacing: gap,
+            color: tokens.canvas,
+            child: PgContentContainer(
+              maxWidth: 1440,
+              padding: EdgeInsets.zero,
+              child: LayoutBuilder(
+                builder: (context, viewportConstraints) {
+                  final pagePad = PgScreenMetrics.pagePaddingFor(
+                    viewportConstraints.maxWidth,
+                  );
+                  final gap = PgScreenMetrics.gridGapFor(
+                    viewportConstraints.maxWidth,
+                  );
+                  return CustomScrollView(
+                    slivers: [
+                      // Filter & KPI Header.
+                      SliverToBoxAdapter(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceLow,
+                            border: Border(
+                              bottom: BorderSide(color: tokens.hairlineBorder),
+                            ),
+                          ),
+                          padding: pagePad,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              SizedBox(
-                                width: tileWidth,
-                                child: PgStatTile(
-                                  label: 'Active Revenue',
-                                  value: PgFormatters.inr(totalSales),
-                                  icon: LucideIcons.indianRupee,
-                                  accentColor: AppColors.deepTeal,
-                                ),
+                              LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final cols = PgScreenMetrics.kpiColumnsFor(
+                                    constraints.maxWidth,
+                                  );
+                                  final tileWidth =
+                                      (constraints.maxWidth -
+                                          gap * (cols - 1)) /
+                                      cols;
+                                  return Wrap(
+                                    spacing: gap,
+                                    runSpacing: gap,
+                                    children: [
+                                      SizedBox(
+                                        width: tileWidth,
+                                        child: PgStatTile(
+                                          label: 'Active Revenue',
+                                          value: PgFormatters.inr(totalSales),
+                                          numericValue: totalSales,
+                                          valueFormatter: PgFormatters.inr,
+                                          icon: LucideIcons.indianRupee,
+                                          accentColor: tokens.neonCyan,
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: tileWidth,
+                                        child: PgStatTile(
+                                          label: 'Active Bills',
+                                          value: '${activeBills.length}',
+                                          icon: LucideIcons.receipt,
+                                          accentColor: tokens.electricApricot,
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: tileWidth,
+                                        child: PgStatTile(
+                                          label: 'GST Collected',
+                                          value: PgFormatters.inr(totalGst),
+                                          numericValue: totalGst,
+                                          valueFormatter: PgFormatters.inr,
+                                          icon: LucideIcons.landmark,
+                                          accentColor: tokens.cyberViolet,
+                                        ),
+                                      ),
+                                      SizedBox(
+                                        width: tileWidth,
+                                        child: PgStatTile(
+                                          label: 'Voided Bills',
+                                          value: '$voidedCount',
+                                          icon: LucideIcons.ban,
+                                          accentColor: tokens.dangerRed,
+                                        ),
+                                      ),
+                                    ],
+                                  );
+                                },
                               ),
-                              SizedBox(
-                                width: tileWidth,
-                                child: PgStatTile(
-                                  label: 'Active Bills',
-                                  value: '${activeBills.length}',
-                                  icon: LucideIcons.receipt,
-                                  accentColor: AppColors.burntSaffron,
-                                ),
+                              const SizedBox(height: AppSpacing.lg),
+                              PgSearchField(
+                                controller: _searchController,
+                                focusNode: _searchFocusNode,
+                                hintText:
+                                    'Search bill #, table, customer, phone... (F4)',
+                                onChanged: (v) =>
+                                    setState(() => _searchQuery = v),
                               ),
-                              SizedBox(
-                                width: tileWidth,
-                                child: PgStatTile(
-                                  label: 'GST Collected',
-                                  value: PgFormatters.inr(totalGst),
-                                  icon: LucideIcons.landmark,
-                                  accentColor: AppColors.obsidianSlate,
-                                ),
-                              ),
-                              SizedBox(
-                                width: tileWidth,
-                                child: PgStatTile(
-                                  label: 'Voided Bills',
-                                  value: '$voidedCount',
-                                  icon: LucideIcons.ban,
-                                  accentColor: AppColors.crimson,
+                              const SizedBox(height: AppSpacing.md),
+                              SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    for (final range
+                                        in _DateRangeFilter.values) ...[
+                                      _LedgerChip(
+                                        label: range.label,
+                                        selected: _dateFilter == range,
+                                        onTap: () => setState(
+                                          () => _dateFilter = range,
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                    ],
+                                    const _ChipDivider(),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    _LedgerChip(
+                                      label: 'All Types',
+                                      selected: _orderTypeFilter == null,
+                                      onTap: () => setState(
+                                        () => _orderTypeFilter = null,
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    for (final type in OrderType.values) ...[
+                                      _LedgerChip(
+                                        label: type.label,
+                                        selected: _orderTypeFilter == type,
+                                        onTap: () => setState(
+                                          () => _orderTypeFilter =
+                                              _orderTypeFilter == type
+                                                  ? null
+                                                  : type,
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                    ],
+                                    const _ChipDivider(),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    _LedgerChip(
+                                      label: 'All Modes',
+                                      selected: _paymentModeFilter == null,
+                                      onTap: () => setState(
+                                        () => _paymentModeFilter = null,
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    for (final mode in PaymentMode.values) ...[
+                                      _LedgerChip(
+                                        label: mode.label,
+                                        selected: _paymentModeFilter == mode,
+                                        onTap: () => setState(
+                                          () => _paymentModeFilter =
+                                              _paymentModeFilter == mode
+                                                  ? null
+                                                  : mode,
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpacing.sm),
+                                    ],
+                                    const _ChipDivider(),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    for (final tax in _GstFilter.values) ...[
+                                      _LedgerChip(
+                                        label: tax.label,
+                                        selected: _gstFilter == tax,
+                                        onTap: () =>
+                                            setState(() => _gstFilter = tax),
+                                      ),
+                                      if (tax != _GstFilter.values.last)
+                                        const SizedBox(width: AppSpacing.sm),
+                                    ],
+                                  ],
                                 ),
                               ),
                             ],
-                          );
-                        },
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      PgSearchField(
-                        controller: _searchController,
-                        focusNode: _searchFocusNode,
-                        hintText: 'Search bill #, table, customer, phone... (F4)',
-                        onChanged: (v) => setState(() => _searchQuery = v),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: [
-                            for (final range in _DateRangeFilter.values) ...[
-                              _LedgerChip(
-                                label: range.label,
-                                selected: _dateFilter == range,
-                                onTap: () => setState(() => _dateFilter = range),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                            ],
-                            const _ChipDivider(),
-                            const SizedBox(width: AppSpacing.sm),
-                            _LedgerChip(
-                              label: 'All Types',
-                              selected: _orderTypeFilter == null,
-                              onTap: () => setState(() => _orderTypeFilter = null),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            for (final type in OrderType.values) ...[
-                              _LedgerChip(
-                                label: type.label,
-                                selected: _orderTypeFilter == type,
-                                onTap: () => setState(
-                                  () => _orderTypeFilter =
-                                      _orderTypeFilter == type ? null : type,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                            ],
-                            const _ChipDivider(),
-                            const SizedBox(width: AppSpacing.sm),
-                            _LedgerChip(
-                              label: 'All Modes',
-                              selected: _paymentModeFilter == null,
-                              onTap: () =>
-                                  setState(() => _paymentModeFilter = null),
-                            ),
-                            const SizedBox(width: AppSpacing.sm),
-                            for (final mode in PaymentMode.values) ...[
-                              _LedgerChip(
-                                label: mode.label,
-                                selected: _paymentModeFilter == mode,
-                                onTap: () => setState(
-                                  () => _paymentModeFilter =
-                                      _paymentModeFilter == mode ? null : mode,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                            ],
-                            const _ChipDivider(),
-                            const SizedBox(width: AppSpacing.sm),
-                            for (final tax in _GstFilter.values) ...[
-                              _LedgerChip(
-                                label: tax.label,
-                                selected: _gstFilter == tax,
-                                onTap: () => setState(() => _gstFilter = tax),
-                              ),
-                              if (tax != _GstFilter.values.last)
-                                const SizedBox(width: AppSpacing.sm),
-                            ],
-                          ],
+                          ),
                         ),
                       ),
+                      if (filtered.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: PgEmptyState(
+                            icon: LucideIcons.receiptText,
+                            title: 'No bills match your filters',
+                            message:
+                                'Switch date range to "All" or reset filters to inspect older invoices.',
+                            actionLabel: 'Reset Filters',
+                            onAction: () => setState(() {
+                              _dateFilter = _DateRangeFilter.all;
+                              _orderTypeFilter = null;
+                              _paymentModeFilter = null;
+                              _gstFilter = _GstFilter.all;
+                              _searchController.clear();
+                              _searchQuery = '';
+                            }),
+                          ),
+                        )
+                      else
+                        SliverPadding(
+                          padding: pagePad,
+                          sliver: SliverList.separated(
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) =>
+                                SizedBox(height: gap),
+                            itemBuilder: (context, index) {
+                              final bill = filtered[index];
+                              return _BillLedgerCard(
+                                bill: bill,
+                                canVoid: canVoid,
+                                onReprint: () => showReceiptPreviewDialog(
+                                  context,
+                                  bill: bill,
+                                  config: config,
+                                ),
+                                onVoid: () => _handleVoidBill(bill),
+                              );
+                            },
+                          ),
+                        ),
                     ],
-                  ),
-                ),
+                  );
+                },
               ),
-              if (filtered.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: PgEmptyState(
-                    icon: LucideIcons.receiptText,
-                    title: 'No bills match your filters',
-                    message:
-                        'Switch date range to "All" or reset filters to inspect older invoices.',
-                    actionLabel: 'Reset Filters',
-                    onAction: () => setState(() {
-                      _dateFilter = _DateRangeFilter.all;
-                      _orderTypeFilter = null;
-                      _paymentModeFilter = null;
-                      _gstFilter = _GstFilter.all;
-                      _searchController.clear();
-                      _searchQuery = '';
-                    }),
-                  ),
-                )
-              else
-                SliverPadding(
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  sliver: SliverList.separated(
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: AppSpacing.md),
-                    itemBuilder: (context, index) {
-                      final bill = filtered[index];
-                      return _BillLedgerCard(
-                        bill: bill,
-                        canVoid: canVoid,
-                        onReprint: () => showReceiptPreviewDialog(
-                          context,
-                          bill: bill,
-                          config: config,
-                        ),
-                        onVoid: () => _handleVoidBill(bill),
-                      );
-                    },
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),
-    ),
     );
   }
 }
@@ -421,13 +456,14 @@ class _BillLedgerCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final itemCount = bill.items
         .where((i) => !i.isVoided)
         .fold<int>(0, (s, i) => s + i.qty);
 
     return PgCard(
       borderColor: bill.isVoided
-          ? AppColors.crimson.withValues(alpha: 0.45)
+          ? tokens.dangerRed.withValues(alpha: 0.45)
           : null,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -447,8 +483,8 @@ class _BillLedgerCard extends StatelessWidget {
                     bill.billNumber,
                     style: AppTextStyles.monoMedium.copyWith(
                       color: bill.isVoided
-                          ? AppColors.crimson
-                          : AppColors.obsidianSlate,
+                          ? tokens.dangerRed
+                          : tokens.textPrimary,
                       decoration: bill.isVoided
                           ? TextDecoration.lineThrough
                           : null,
@@ -483,9 +519,7 @@ class _BillLedgerCard extends StatelessWidget {
               Text(
                 PgFormatters.inr(bill.grandTotal),
                 style: AppTextStyles.monoLarge.copyWith(
-                  color: bill.isVoided
-                      ? AppColors.textLightMuted
-                      : AppColors.obsidianSlate,
+                  color: bill.isVoided ? tokens.textMuted : tokens.textPrimary,
                   decoration: bill.isVoided ? TextDecoration.lineThrough : null,
                 ),
               ),
@@ -499,19 +533,19 @@ class _BillLedgerCard extends StatelessWidget {
               Text(
                 PgFormatters.dateTime(bill.createdAt),
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.textLightMuted,
+                  color: tokens.textMuted,
                 ),
               ),
               Text(
                 '$itemCount item${itemCount == 1 ? '' : 's'}',
                 style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textLightSecondary,
+                  color: tokens.textSecondary,
                 ),
               ),
               Text(
                 'Cashier: ${bill.createdByName}',
                 style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textLightSecondary,
+                  color: tokens.textSecondary,
                 ),
               ),
               if (bill.customerName.trim().isNotEmpty)
@@ -519,21 +553,21 @@ class _BillLedgerCard extends StatelessWidget {
                   'Guest: ${bill.customerName}'
                   '${bill.customerPhone.isNotEmpty ? ' (${bill.customerPhone})' : ''}',
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textLightSecondary,
+                    color: tokens.textSecondary,
                   ),
                 ),
               if (bill.discountAmount > 0)
                 Text(
                   'Discount: -${PgFormatters.inr(bill.discountAmount)}',
                   style: AppTextStyles.monoSmall.copyWith(
-                    color: AppColors.deepTeal,
+                    color: tokens.neonCyan,
                   ),
                 ),
               if (bill.gstEnabled)
                 Text(
                   'Tax: ${PgFormatters.inr(bill.totalTax)}',
                   style: AppTextStyles.monoSmall.copyWith(
-                    color: AppColors.textLightMuted,
+                    color: tokens.textMuted,
                   ),
                 ),
             ],
@@ -546,12 +580,17 @@ class _BillLedgerCard extends StatelessWidget {
                 vertical: AppSpacing.xs + 2,
               ),
               decoration: BoxDecoration(
-                color: AppColors.crimsonSoft,
+                color: tokens.dangerRed.withValues(
+                  alpha: tokens.isDark ? 0.16 : 0.10,
+                ),
                 borderRadius: AppRadius.controlBorder,
+                border: Border.all(
+                  color: tokens.dangerRed.withValues(alpha: 0.35),
+                ),
               ),
               child: Text(
                 'Void Reason: ${bill.voidReason}',
-                style: AppTextStyles.caption.copyWith(color: AppColors.crimson),
+                style: AppTextStyles.caption.copyWith(color: tokens.dangerRed),
               ),
             ),
           ],
@@ -597,6 +636,8 @@ class _LedgerChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final colors = context.pgColors;
     return InkWell(
       borderRadius: AppRadius.pillBorder,
       onTap: onTap,
@@ -608,19 +649,17 @@ class _LedgerChip extends StatelessWidget {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? AppColors.obsidianSlate : AppColors.warmIvory,
+          color: selected ? tokens.electricApricot : tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
           ),
         ),
         child: Text(
           label,
           style: AppTextStyles.caption.copyWith(
-            color: selected
-                ? AppColors.textDarkPrimary
-                : AppColors.textLightSecondary,
-            fontWeight: FontWeight.w600,
+            color: selected ? colors.onPrimary : tokens.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -633,6 +672,10 @@ class _ChipDivider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(width: 1, height: 22, color: AppColors.borderLight);
+    return Container(
+      width: 1,
+      height: 22,
+      color: context.pgTokens.hairlineBorder,
+    );
   }
 }

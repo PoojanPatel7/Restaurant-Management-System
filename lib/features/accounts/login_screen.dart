@@ -475,6 +475,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       widget.onOpenLanSettings!();
       return;
     }
+    final tokens = context.pgTokens;
     final isRunningHost = status.mode == AppMode.host && status.isOnline;
     final isConnectedClient = status.mode == AppMode.client && status.isOnline;
     showDialog<void>(
@@ -485,7 +486,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             Icon(
               status.isOnline ? LucideIcons.wifi : LucideIcons.wifiOff,
               size: 20,
-              color: status.isOnline ? AppColors.deepTeal : AppColors.warmAmber,
+              color: status.isOnline ? tokens.neonCyan : tokens.amberWarn,
             ),
             const SizedBox(width: AppSpacing.sm),
             const Expanded(child: Text('Local Network Status')),
@@ -524,7 +525,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       ? 'Paired with the Counter PC over local Wi-Fi. Switch hosts or disconnect below.'
                       : 'Pairing a staff phone or tablet? Scan the Counter PC Connect QR or enter its local LAN IP.',
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textLightSecondary,
+                    color: tokens.textSecondary,
                   ),
                 ),
               ],
@@ -608,6 +609,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final lockoutRemaining = _remainingLockout(lockoutUntil);
     _syncLockoutTicker(lockoutUntil);
 
+    final tokens = context.pgTokens;
     // Clear selection if the selected account was disabled or deleted remotely.
     if (_selectedAccountId != null &&
         !activeAccounts.any((a) => a.id == _selectedAccountId)) {
@@ -615,59 +617,114 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
 
     return Scaffold(
-      backgroundColor: AppColors.warmIvory,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 780;
-          if (isWide) {
-            return Row(
-              children: [
-                SizedBox(
-                  width: constraints.maxWidth >= 1120 ? 440 : 340,
-                  child: _BrandPanel(
-                    config: config,
-                    lanStatus: lanStatus,
-                    activeStaffCount: activeAccounts.length,
-                    onLanTap: () => _handleLanPillTap(lanStatus),
-                  ),
-                ),
-                Expanded(
-                  child: _AuthWorkspace(
-                    maxWidth: 520,
-                    child: _buildAuthCard(
-                      activeAccounts,
-                      lanStatus,
-                      lockoutRemaining,
+      backgroundColor: tokens.canvas,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: RepaintBoundary(
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: -140,
+                      left: -120,
+                      width: 480,
+                      height: 480,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              tokens.electricApricot.withValues(alpha: 0.06),
+                              tokens.electricApricot.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ],
-            );
-          }
-
-          return SafeArea(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _CompactMobileBrandHeader(
-                    config: config,
-                    lanStatus: lanStatus,
-                    onLanTap: () => _handleLanPillTap(lanStatus),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    child: _buildAuthCard(
-                      activeAccounts,
-                      lanStatus,
-                      lockoutRemaining,
+                    Positioned(
+                      bottom: -160,
+                      right: -140,
+                      width: 520,
+                      height: 520,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: RadialGradient(
+                            colors: [
+                              tokens.neonCyan.withValues(alpha: 0.05),
+                              tokens.neonCyan.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          );
-        },
+          ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isWide = constraints.maxWidth >= 780;
+              if (isWide) {
+                final panelWidth = constraints.maxWidth >= PgBreakpoints.wideDesktopMin
+                    ? 460.0
+                    : (constraints.maxWidth >= 1120 ? 420.0 : 330.0);
+                return Row(
+                  children: [
+                    SizedBox(
+                      width: panelWidth,
+                      child: _BrandPanel(
+                        config: config,
+                        lanStatus: lanStatus,
+                        activeStaffCount: activeAccounts.length,
+                        onLanTap: () => _handleLanPillTap(lanStatus),
+                      ),
+                    ),
+                    Expanded(
+                      child: _AuthWorkspace(
+                        maxWidth: 520,
+                        child: _buildAuthCard(
+                          activeAccounts,
+                          lanStatus,
+                          lockoutRemaining,
+                          isCompact: false,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              }
+
+              final pagePad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
+              return SafeArea(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _CompactMobileBrandHeader(
+                        config: config,
+                        lanStatus: lanStatus,
+                        onLanTap: () => _handleLanPillTap(lanStatus),
+                      ),
+                      PgContentContainer(
+                        maxWidth: 540,
+                        padding: pagePad,
+                        child: _buildAuthCard(
+                          activeAccounts,
+                          lanStatus,
+                          lockoutRemaining,
+                          isCompact: constraints.maxWidth < 400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -675,11 +732,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   Widget _buildAuthCard(
     List<UserAccount> activeAccounts,
     LanStatus lanStatus,
-    Duration? lockoutRemaining,
-  ) {
+    Duration? lockoutRemaining, {
+    required bool isCompact,
+  }) {
+    final tokens = context.pgTokens;
     final isLockedOut = lockoutRemaining != null;
     return PgCard(
-      padding: const EdgeInsets.all(AppSpacing.xl),
+      padding: EdgeInsets.all(isCompact ? AppSpacing.lg : AppSpacing.xl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -693,7 +752,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     Text(
                       'Staff Sign In',
                       style: AppTextStyles.h1.copyWith(
-                        color: AppColors.textLightPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -702,7 +761,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           ? 'Authenticating securely via Local LAN Host.'
                           : 'Select your profile or enter credentials to open your station.',
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textLightSecondary,
+                        color: tokens.textSecondary,
                       ),
                     ),
                   ],
@@ -741,7 +800,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             _buildPasswordSection(isLockedOut: isLockedOut),
           if (!(lanStatus.mode == AppMode.host && lanStatus.isOnline)) ...[
             const SizedBox(height: AppSpacing.lg),
-            const Divider(color: AppColors.borderLight),
+            Divider(color: tokens.hairlineBorder),
             const SizedBox(height: AppSpacing.md),
             _buildCounterHostPairingSection(lanStatus),
           ],
@@ -751,6 +810,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Widget _buildCounterHostPairingSection(LanStatus lanStatus) {
+    final tokens = context.pgTokens;
     final isConnectedClient =
         lanStatus.mode == AppMode.client && lanStatus.isOnline;
     if (isConnectedClient) {
@@ -759,10 +819,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         key: const Key('login_host_connected_banner'),
         padding: const EdgeInsets.all(AppSpacing.md),
         decoration: BoxDecoration(
-          color: AppColors.deepTealSoft,
+          color: tokens.neonCyan.withValues(alpha: 0.12),
           borderRadius: AppRadius.controlBorder,
           border: Border.all(
-            color: AppColors.deepTeal.withValues(alpha: 0.45),
+            color: tokens.neonCyan.withValues(alpha: 0.45),
           ),
         ),
         child: Wrap(
@@ -774,10 +834,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
+                Icon(
                   LucideIcons.wifi,
                   size: 16,
-                  color: AppColors.deepTeal,
+                  color: tokens.neonCyan,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 ConstrainedBox(
@@ -795,7 +855,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       Text(
                         maskedEndpoint,
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.deepTeal,
+                          color: tokens.neonCyan,
                           fontSize: 11,
                         ),
                         maxLines: 1,
@@ -811,7 +871,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               onPressed: _isBusy ? null : _openConnectHostDialog,
               style: TextButton.styleFrom(
                 minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                foregroundColor: AppColors.deepTeal,
+                foregroundColor: tokens.neonCyan,
               ),
               icon: const Icon(LucideIcons.qrCode, size: 15),
               label: const Text('Switch Host'),
@@ -835,6 +895,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     List<UserAccount> activeAccounts, {
     required bool isLockedOut,
   }) {
+    final tokens = context.pgTokens;
     final selected = _selectedAccountId == null
         ? null
         : activeAccounts.where((a) => a.id == _selectedAccountId).firstOrNull;
@@ -853,7 +914,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               Text(
                 'Active Staff',
                 style: AppTextStyles.label.copyWith(
-                  color: AppColors.textLightSecondary,
+                  color: tokens.textSecondary,
                 ),
               ),
               if (selected != null)
@@ -861,7 +922,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   onPressed: () => _selectAccount(null),
                   style: TextButton.styleFrom(
                     minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                    foregroundColor: AppColors.burntSaffron,
+                    foregroundColor: tokens.electricApricot,
                   ),
                   child: const Text('Use Quick PIN'),
                 ),
@@ -928,6 +989,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Widget _buildPasswordSection({required bool isLockedOut}) {
+    final tokens = context.pgTokens;
     return Form(
       key: _passwordFormKey,
       child: Column(
@@ -944,7 +1006,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               if (_errorMessage != null) setState(() => _errorMessage = null);
             },
             style: AppTextStyles.body.copyWith(
-              color: AppColors.textLightPrimary,
+              color: tokens.textPrimary,
             ),
             decoration: const InputDecoration(
               labelText: 'Username',
@@ -964,7 +1026,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               if (_errorMessage != null) setState(() => _errorMessage = null);
             },
             style: AppTextStyles.body.copyWith(
-              color: AppColors.textLightPrimary,
+              color: tokens.textPrimary,
             ),
             decoration: InputDecoration(
               labelText: 'Password',
@@ -1019,8 +1081,12 @@ class _BrandPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: AppColors.obsidianSlate,
+    final tokens = context.pgTokens;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surfaceLow,
+        border: Border(right: BorderSide(color: tokens.hairlineBorder)),
+      ),
       child: SafeArea(
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -1049,14 +1115,19 @@ class _BrandPanel extends StatelessWidget {
                             Container(
                               width: 44,
                               height: 44,
-                              decoration: const BoxDecoration(
-                                color: AppColors.burntSaffron,
+                              decoration: BoxDecoration(
+                                color: tokens.electricApricot,
                                 borderRadius: AppRadius.controlBorder,
+                                boxShadow: tokens.glowShadow(
+                                  tokens.electricApricot,
+                                  intensity: 0.45,
+                                  reducedMotion: PgMotion.reduced(context),
+                                ),
                               ),
                               alignment: Alignment.center,
                               child: const Icon(
                                 LucideIcons.grid2x2,
-                                color: AppColors.pureSurface,
+                                color: AppColors.carbonInk,
                                 size: 22,
                               ),
                             ),
@@ -1068,13 +1139,13 @@ class _BrandPanel extends StatelessWidget {
                                   Text(
                                     'PlateGrid Local',
                                     style: AppTextStyles.h2.copyWith(
-                                      color: AppColors.textDarkPrimary,
+                                      color: tokens.textPrimary,
                                     ),
                                   ),
                                   Text(
                                     'LOCAL WI-FI POS HUB',
                                     style: AppTextStyles.label.copyWith(
-                                      color: AppColors.burntSaffron,
+                                      color: tokens.electricApricot,
                                     ),
                                   ),
                                 ],
@@ -1086,7 +1157,7 @@ class _BrandPanel extends StatelessWidget {
                         Text(
                           config.name,
                           style: AppTextStyles.display.copyWith(
-                            color: AppColors.textDarkPrimary,
+                            color: tokens.textPrimary,
                           ),
                         ),
                         if (config.address.trim().isNotEmpty) ...[
@@ -1094,7 +1165,7 @@ class _BrandPanel extends StatelessWidget {
                           Text(
                             config.address,
                             style: AppTextStyles.body.copyWith(
-                              color: AppColors.textDarkSecondary,
+                              color: tokens.textSecondary,
                             ),
                           ),
                         ],
@@ -1144,7 +1215,7 @@ class _BrandPanel extends StatelessWidget {
                                           isAdminOrManager: false,
                                         ),
                                   style: AppTextStyles.monoSmall.copyWith(
-                                    color: AppColors.textDarkSecondary,
+                                    color: tokens.textSecondary,
                                   ),
                                   overflow: TextOverflow.ellipsis,
                                 ),
@@ -1152,7 +1223,7 @@ class _BrandPanel extends StatelessWidget {
                               Text(
                                 PgFormatters.date(DateTime.now()),
                                 style: AppTextStyles.monoSmall.copyWith(
-                                  color: AppColors.textDarkSecondary,
+                                  color: tokens.textSecondary,
                                 ),
                               ),
                             ],
@@ -1184,32 +1255,36 @@ class _CompactMobileBrandHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final pillColor = lanStatus.isOnline
-        ? AppColors.deepTeal
+        ? tokens.neonCyan
         : (lanStatus.mode == AppMode.offline
-              ? AppColors.warmAmber
-              : AppColors.crimson);
+              ? tokens.amberWarn
+              : tokens.dangerRed);
 
-    return ColoredBox(
-      color: AppColors.obsidianSlate,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surfaceLow,
+        border: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
-          vertical: AppSpacing.lg,
+          vertical: AppSpacing.md,
         ),
         child: Row(
           children: [
             Container(
               width: 40,
               height: 40,
-              decoration: const BoxDecoration(
-                color: AppColors.burntSaffron,
+              decoration: BoxDecoration(
+                color: tokens.electricApricot,
                 borderRadius: AppRadius.controlBorder,
               ),
               alignment: Alignment.center,
               child: const Icon(
                 LucideIcons.grid2x2,
-                color: AppColors.pureSurface,
+                color: AppColors.carbonInk,
                 size: 20,
               ),
             ),
@@ -1221,7 +1296,7 @@ class _CompactMobileBrandHeader extends StatelessWidget {
                   Text(
                     config.name,
                     style: AppTextStyles.h3.copyWith(
-                      color: AppColors.textDarkPrimary,
+                      color: tokens.textPrimary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -1229,7 +1304,7 @@ class _CompactMobileBrandHeader extends StatelessWidget {
                   Text(
                     'PlateGrid Local',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],
@@ -1243,7 +1318,7 @@ class _CompactMobileBrandHeader extends StatelessWidget {
                 constraints: const BoxConstraints(
                   minHeight: AppSpacing.minTouchTarget,
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                 alignment: Alignment.center,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -1251,7 +1326,7 @@ class _CompactMobileBrandHeader extends StatelessWidget {
                     vertical: AppSpacing.xs,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.elevatedObsidian,
+                    color: tokens.surfaceDefault,
                     borderRadius: AppRadius.pillBorder,
                     border: Border.all(color: pillColor.withValues(alpha: 0.6)),
                   ),
@@ -1270,7 +1345,7 @@ class _CompactMobileBrandHeader extends StatelessWidget {
                       Text(
                         lanStatus.isOnline ? 'LAN' : 'OFF',
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.textDarkPrimary,
+                          color: tokens.textPrimary,
                           fontSize: 11,
                         ),
                       ),
@@ -1294,25 +1369,26 @@ class _HighlightLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Row(
       children: [
         Container(
           width: 32,
           height: 32,
           decoration: BoxDecoration(
-            color: AppColors.elevatedObsidian,
+            color: tokens.surfaceDefault,
             borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: AppColors.borderDark),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           alignment: Alignment.center,
-          child: Icon(icon, size: 16, color: AppColors.burntSaffron),
+          child: Icon(icon, size: 16, color: tokens.electricApricot),
         ),
         const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Text(
             text,
             style: AppTextStyles.body.copyWith(
-              color: AppColors.textDarkSecondary,
+              color: tokens.textSecondary,
             ),
           ),
         ),
@@ -1349,12 +1425,13 @@ class _ModeSwitcher extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xs),
       decoration: BoxDecoration(
-        color: AppColors.subtleLightFill,
+        color: tokens.surfaceLowest,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.borderLight),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Row(
         children: [
@@ -1399,8 +1476,9 @@ class _ModeTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Material(
-      color: active ? AppColors.burntSaffron : Colors.transparent,
+      color: active ? tokens.electricApricot : Colors.transparent,
       borderRadius: AppRadius.controlBorder,
       child: InkWell(
         borderRadius: AppRadius.controlBorder,
@@ -1416,9 +1494,7 @@ class _ModeTab extends StatelessWidget {
               Icon(
                 icon,
                 size: 16,
-                color: active
-                    ? AppColors.pureSurface
-                    : AppColors.textLightSecondary,
+                color: active ? AppColors.carbonInk : tokens.textSecondary,
               ),
               const SizedBox(width: AppSpacing.sm),
               Flexible(
@@ -1426,10 +1502,8 @@ class _ModeTab extends StatelessWidget {
                   label,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: active
-                        ? AppColors.pureSurface
-                        : AppColors.textLightSecondary,
+                    fontWeight: FontWeight.w700,
+                    color: active ? AppColors.carbonInk : tokens.textSecondary,
                   ),
                 ),
               ),
@@ -1449,8 +1523,9 @@ class _QuickMatchChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Material(
-      color: isSelected ? AppColors.obsidianSlate : AppColors.pureSurface,
+      color: isSelected ? tokens.electricApricot : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
       child: InkWell(
         onTap: onTap,
@@ -1464,8 +1539,8 @@ class _QuickMatchChip extends StatelessWidget {
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
               color: isSelected
-                  ? AppColors.obsidianSlate
-                  : AppColors.borderLight,
+                  ? tokens.electricApricot
+                  : tokens.hairlineBorder,
               width: isSelected ? 1.5 : 1,
             ),
           ),
@@ -1475,18 +1550,16 @@ class _QuickMatchChip extends StatelessWidget {
               Icon(
                 LucideIcons.hash,
                 size: 14,
-                color: isSelected
-                    ? AppColors.burntSaffron
-                    : AppColors.textLightMuted,
+                color: isSelected ? AppColors.carbonInk : tokens.textMuted,
               ),
               const SizedBox(width: AppSpacing.xs + 2),
               Text(
                 'Any Staff PIN',
                 style: AppTextStyles.caption.copyWith(
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                   color: isSelected
-                      ? AppColors.textDarkPrimary
-                      : AppColors.textLightSecondary,
+                      ? AppColors.carbonInk
+                      : tokens.textSecondary,
                 ),
               ),
             ],
@@ -1510,7 +1583,9 @@ class _StaffAvatarChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final roleColor = staffRoleColor(account.role);
+    final tokens = context.pgTokens;
+    final roleColor = staffRoleColor(account.role, tokens);
+    final roleInk = staffRoleInkColor(account.role);
     return PgPressable(
       passThroughPointers: true,
       borderRadius: AppRadius.pillBorder,
@@ -1536,65 +1611,65 @@ class _StaffAvatarChip extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               color: isSelected
-                  ? AppColors.burntSaffronSoft
-                  : AppColors.pureSurface,
+                  ? tokens.electricApricot.withValues(alpha: 0.16)
+                  : tokens.surfaceDefault,
               borderRadius: AppRadius.pillBorder,
               border: Border.all(
                 color: isSelected
-                    ? AppColors.burntSaffron
-                    : AppColors.borderLight,
+                    ? tokens.electricApricot
+                    : tokens.hairlineBorder,
                 width: isSelected ? 1.5 : 1,
               ),
             ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: roleColor,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  staffInitials(account.displayName),
-                  style: AppTextStyles.label.copyWith(
-                    color: AppColors.pureSurface,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: roleColor,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    staffInitials(account.displayName),
+                    style: AppTextStyles.label.copyWith(
+                      color: roleInk,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Flexible(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      account.displayName,
-                      style: AppTextStyles.caption.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textLightPrimary,
+                const SizedBox(width: AppSpacing.sm),
+                Flexible(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        account.displayName,
+                        style: AppTextStyles.caption.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      shortRoleLabel(account.role),
-                      style: AppTextStyles.label.copyWith(
-                        fontSize: 10,
-                        color: roleColor,
+                      Text(
+                        shortRoleLabel(account.role),
+                        style: AppTextStyles.label.copyWith(
+                          fontSize: 10,
+                          color: roleColor,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -1613,6 +1688,7 @@ class _PinDisplayBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final slotCount = pinLength > 4 ? pinLength : 4;
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -1620,10 +1696,10 @@ class _PinDisplayBox extends StatelessWidget {
         vertical: AppSpacing.md,
       ),
       decoration: BoxDecoration(
-        color: AppColors.subtleLightFill,
+        color: tokens.surfaceLowest,
         borderRadius: AppRadius.controlBorder,
         border: Border.all(
-          color: hasError ? AppColors.crimson : AppColors.borderLight,
+          color: hasError ? tokens.dangerRed : tokens.hairlineBorder,
           width: hasError ? 1.5 : 1,
         ),
       ),
@@ -1632,7 +1708,7 @@ class _PinDisplayBox extends StatelessWidget {
           Text(
             subtitle,
             style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightSecondary,
+              color: tokens.textSecondary,
             ),
             textAlign: TextAlign.center,
           ),
@@ -1655,14 +1731,21 @@ class _PinDisplayBox extends StatelessWidget {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: filled
-                        ? AppColors.burntSaffron
-                        : AppColors.pureSurface,
+                        ? tokens.electricApricot
+                        : tokens.surfaceHigh,
                     border: Border.all(
                       color: filled
-                          ? AppColors.burntSaffron
-                          : AppColors.textLightMuted.withValues(alpha: 0.45),
+                          ? tokens.electricApricot
+                          : tokens.focusBorder,
                       width: 1.5,
                     ),
+                    boxShadow: filled
+                        ? tokens.glowShadow(
+                            tokens.electricApricot,
+                            intensity: 0.45,
+                            reducedMotion: PgMotion.reduced(context),
+                          )
+                        : null,
                   ),
                 ),
               );
@@ -1672,7 +1755,7 @@ class _PinDisplayBox extends StatelessWidget {
           Text(
             '$pinLength digits entered',
             style: AppTextStyles.monoSmall.copyWith(
-              color: AppColors.textLightMuted,
+              color: tokens.textMuted,
               fontSize: 11,
             ),
           ),
@@ -1697,97 +1780,170 @@ class _PinKeypad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget keyButton(String label, {VoidCallback? onTap, Widget? child}) {
-      return Expanded(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xs),
-          child: PgPressable(
-            enabled: !disabled && onTap != null,
-            passThroughPointers: true,
-            pressedScale: 0.94,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final keyHeight = constraints.maxWidth < 320 ? 50.0 : 56.0;
+        Widget keyButton(
+          String label, {
+          VoidCallback? onTap,
+          Widget? child,
+          bool isDanger = false,
+        }) {
+          return Expanded(
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xs),
+              child: _PinKeyTile(
+                keyName: label,
+                height: keyHeight,
+                disabled: disabled,
+                isDanger: isDanger,
+                onTap: onTap,
+                label: label,
+                child: child,
+              ),
+            ),
+          );
+        }
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                keyButton('1', onTap: () => onDigit('1')),
+                keyButton('2', onTap: () => onDigit('2')),
+                keyButton('3', onTap: () => onDigit('3')),
+              ],
+            ),
+            Row(
+              children: [
+                keyButton('4', onTap: () => onDigit('4')),
+                keyButton('5', onTap: () => onDigit('5')),
+                keyButton('6', onTap: () => onDigit('6')),
+              ],
+            ),
+            Row(
+              children: [
+                keyButton('7', onTap: () => onDigit('7')),
+                keyButton('8', onTap: () => onDigit('8')),
+                keyButton('9', onTap: () => onDigit('9')),
+              ],
+            ),
+            Row(
+              children: [
+                keyButton(
+                  'clear',
+                  onTap: onClear,
+                  isDanger: true,
+                  child: const Text('C'),
+                ),
+                keyButton('0', onTap: () => onDigit('0')),
+                keyButton(
+                  'backspace',
+                  onTap: onBackspace,
+                  child: const Icon(LucideIcons.delete, size: 20),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PinKeyTile extends StatefulWidget {
+  const _PinKeyTile({
+    required this.keyName,
+    required this.height,
+    required this.disabled,
+    required this.isDanger,
+    required this.onTap,
+    required this.label,
+    this.child,
+  });
+
+  final String keyName;
+  final double height;
+  final bool disabled;
+  final bool isDanger;
+  final VoidCallback? onTap;
+  final String label;
+  final Widget? child;
+
+  @override
+  State<_PinKeyTile> createState() => _PinKeyTileState();
+}
+
+class _PinKeyTileState extends State<_PinKeyTile> {
+  bool _pressed = false;
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final active = _pressed && !widget.disabled;
+    final bg = active
+        ? tokens.electricApricot
+        : (_hovered && !widget.disabled
+              ? tokens.surfaceHigh
+              : tokens.surfaceDefault);
+    final border = active
+        ? tokens.electricApricot
+        : (_hovered && !widget.disabled
+              ? tokens.focusBorder
+              : tokens.hairlineBorder);
+    final fg = active
+        ? AppColors.carbonInk
+        : (widget.disabled
+              ? tokens.textMuted
+              : (widget.isDanger ? tokens.dangerRed : tokens.textPrimary));
+
+    return MouseRegion(
+      onEnter: widget.disabled ? null : (_) => setState(() => _hovered = true),
+      onExit: widget.disabled ? null : (_) => setState(() => _hovered = false),
+      child: PgPressable(
+        enabled: !widget.disabled && widget.onTap != null,
+        passThroughPointers: true,
+        enableHoverTint: false,
+        pressedScale: 0.94,
+        borderRadius: AppRadius.controlBorder,
+        child: Material(
+          color: bg,
+          borderRadius: AppRadius.controlBorder,
+          child: InkWell(
+            key: Key('pin_key_${widget.keyName}'),
             borderRadius: AppRadius.controlBorder,
-            child: Material(
-              color: AppColors.pureSurface,
-              borderRadius: AppRadius.controlBorder,
-              child: InkWell(
-                key: Key('pin_key_$label'),
+            highlightColor: tokens.electricApricot,
+            splashColor: tokens.electricApricot.withValues(alpha: 0.24),
+            onHighlightChanged: (v) {
+              if (_pressed != v && mounted) setState(() => _pressed = v);
+            },
+            onTap: widget.disabled ? null : widget.onTap,
+            child: Container(
+              height: widget.height,
+              decoration: BoxDecoration(
                 borderRadius: AppRadius.controlBorder,
-                onTap: disabled ? null : onTap,
-                child: Container(
-                  height: 56,
-                  decoration: BoxDecoration(
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(color: AppColors.borderLight),
+                border: Border.all(color: border),
+              ),
+              alignment: Alignment.center,
+              child: IconTheme(
+                data: IconThemeData(
+                  color: active ? AppColors.carbonInk : tokens.textSecondary,
+                ),
+                child: DefaultTextStyle(
+                  style: AppTextStyles.monoMedium.copyWith(
+                    fontSize: widget.child != null ? 18 : 20,
+                    color: fg,
+                    fontWeight: FontWeight.w700,
                   ),
-                  alignment: Alignment.center,
-                  child:
-                      child ??
-                      Text(
-                        label,
-                        style: AppTextStyles.monoMedium.copyWith(
-                          fontSize: 20,
-                          color: disabled
-                              ? AppColors.textLightMuted
-                              : AppColors.textLightPrimary,
-                        ),
-                      ),
+                  child: widget.child ?? Text(widget.label),
                 ),
               ),
             ),
           ),
         ),
-      );
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            keyButton('1', onTap: () => onDigit('1')),
-            keyButton('2', onTap: () => onDigit('2')),
-            keyButton('3', onTap: () => onDigit('3')),
-          ],
-        ),
-        Row(
-          children: [
-            keyButton('4', onTap: () => onDigit('4')),
-            keyButton('5', onTap: () => onDigit('5')),
-            keyButton('6', onTap: () => onDigit('6')),
-          ],
-        ),
-        Row(
-          children: [
-            keyButton('7', onTap: () => onDigit('7')),
-            keyButton('8', onTap: () => onDigit('8')),
-            keyButton('9', onTap: () => onDigit('9')),
-          ],
-        ),
-        Row(
-          children: [
-            keyButton(
-              'clear',
-              onTap: onClear,
-              child: Text(
-                'C',
-                style: AppTextStyles.monoMedium.copyWith(
-                  color: AppColors.crimson,
-                ),
-              ),
-            ),
-            keyButton('0', onTap: () => onDigit('0')),
-            keyButton(
-              'backspace',
-              onTap: onBackspace,
-              child: const Icon(
-                LucideIcons.delete,
-                size: 20,
-                color: AppColors.textLightSecondary,
-              ),
-            ),
-          ],
-        ),
-      ],
+      ),
     );
   }
 }
@@ -1870,18 +2026,19 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final dialogWidth = screenWidth < 500 ? screenWidth - 32 : 460.0;
+    final dialogWidth = screenWidth < 500 ? screenWidth - 24 : 460.0;
 
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: screenWidth < 400 ? AppSpacing.md : AppSpacing.lg,
         vertical: AppSpacing.xl,
       ),
-      backgroundColor: AppColors.pureSurface,
-      shape: const RoundedRectangleBorder(
+      backgroundColor: tokens.surfaceHigh,
+      shape: RoundedRectangleBorder(
         borderRadius: AppRadius.cardBorder,
-        side: BorderSide(color: AppColors.borderLight),
+        side: BorderSide(color: tokens.hairlineBorder),
       ),
       child: SizedBox(
         width: dialogWidth,
@@ -1893,15 +2050,18 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Obsidian Slate Header
+              // Header
               Container(
                 padding: const EdgeInsets.symmetric(
                   horizontal: AppSpacing.xl,
                   vertical: AppSpacing.lg,
                 ),
-                decoration: const BoxDecoration(
-                  color: AppColors.obsidianSlate,
-                  borderRadius: BorderRadius.vertical(
+                decoration: BoxDecoration(
+                  color: tokens.surfaceLow,
+                  border: Border(
+                    bottom: BorderSide(color: tokens.hairlineBorder),
+                  ),
+                  borderRadius: const BorderRadius.vertical(
                     top: Radius.circular(AppRadius.card),
                   ),
                 ),
@@ -1910,15 +2070,15 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                     Container(
                       width: 38,
                       height: 38,
-                      decoration: const BoxDecoration(
-                        color: AppColors.deepTeal,
+                      decoration: BoxDecoration(
+                        color: tokens.neonCyan,
                         borderRadius: AppRadius.controlBorder,
                       ),
                       alignment: Alignment.center,
                       child: const Icon(
                         LucideIcons.wifi,
                         size: 18,
-                        color: AppColors.pureSurface,
+                        color: AppColors.carbonInk,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -1929,13 +2089,13 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                           Text(
                             'Connect to Counter Host',
                             style: AppTextStyles.h2.copyWith(
-                              color: AppColors.textDarkPrimary,
+                              color: tokens.textPrimary,
                             ),
                           ),
                           Text(
                             'Pair this terminal over local Wi-Fi before sign-in',
                             style: AppTextStyles.caption.copyWith(
-                              color: AppColors.textDarkSecondary,
+                              color: tokens.textSecondary,
                             ),
                           ),
                         ],
@@ -1950,10 +2110,10 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                       onPressed: _isConnecting
                           ? null
                           : () => Navigator.of(context).pop(false),
-                      icon: const Icon(
+                      icon: Icon(
                         LucideIcons.x,
                         size: 18,
-                        color: AppColors.textDarkSecondary,
+                        color: tokens.textSecondary,
                       ),
                     ),
                   ],
@@ -1986,14 +2146,14 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                         Text(
                           'Ask an Admin or Manager to open LAN & Backups on the Counter PC and show the Staff Connect QR.',
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textLightSecondary,
+                            color: tokens.textSecondary,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         Row(
                           children: [
-                            const Expanded(
-                              child: Divider(color: AppColors.borderLight),
+                            Expanded(
+                              child: Divider(color: tokens.hairlineBorder),
                             ),
                             Padding(
                               padding: const EdgeInsets.symmetric(
@@ -2002,12 +2162,12 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                               child: Text(
                                 'OR ENTER LOCAL LAN IP',
                                 style: AppTextStyles.label.copyWith(
-                                  color: AppColors.textLightMuted,
+                                  color: tokens.textMuted,
                                 ),
                               ),
                             ),
-                            const Expanded(
-                              child: Divider(color: AppColors.borderLight),
+                            Expanded(
+                              child: Divider(color: tokens.hairlineBorder),
                             ),
                           ],
                         ),
@@ -2020,7 +2180,7 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                               enabled: !_isConnecting,
                               autocorrect: false,
                               style: AppTextStyles.mono.copyWith(
-                                color: AppColors.textLightPrimary,
+                                color: tokens.textPrimary,
                               ),
                               decoration: const InputDecoration(
                                 labelText: 'LAN IP or .local Alias',
@@ -2039,7 +2199,7 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                                 LengthLimitingTextInputFormatter(5),
                               ],
                               style: AppTextStyles.mono.copyWith(
-                                color: AppColors.textLightPrimary,
+                                color: tokens.textPrimary,
                               ),
                               decoration: const InputDecoration(
                                 labelText: 'Port',
@@ -2072,7 +2232,7 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                         Text(
                           'Private LAN IPs (192.168.x.x, 10.x.x.x, 172.16–31.x.x), localhost, or *.local aliases only.',
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textLightMuted,
+                            color: tokens.textMuted,
                           ),
                         ),
                       ],
@@ -2087,12 +2247,12 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                   horizontal: AppSpacing.xl,
                   vertical: AppSpacing.lg,
                 ),
-                decoration: const BoxDecoration(
-                  color: AppColors.warmIvory,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceLow,
                   border: Border(
-                    top: BorderSide(color: AppColors.borderLight),
+                    top: BorderSide(color: tokens.hairlineBorder),
                   ),
-                  borderRadius: BorderRadius.vertical(
+                  borderRadius: const BorderRadius.vertical(
                     bottom: Radius.circular(AppRadius.card),
                   ),
                 ),
@@ -2134,21 +2294,22 @@ class _LockoutBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Container(
       key: const Key('login_lockout_banner'),
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.warmAmberSoft,
+        color: tokens.amberWarn.withValues(alpha: 0.14),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.warmAmber.withValues(alpha: 0.65)),
+        border: Border.all(color: tokens.amberWarn.withValues(alpha: 0.65)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             LucideIcons.shieldAlert,
             size: 18,
-            color: AppColors.burntSaffronPressed,
+            color: tokens.amberWarn,
           ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
@@ -2158,7 +2319,7 @@ class _LockoutBanner extends StatelessWidget {
                 Text(
                   'Sign-in temporarily locked',
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.burntSaffronPressed,
+                    color: tokens.amberWarn,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -2166,7 +2327,7 @@ class _LockoutBanner extends StatelessWidget {
                 Text(
                   'Too many failed attempts. Please wait ${secondsRemaining}s before trying again.',
                   style: AppTextStyles.monoSmall.copyWith(
-                    color: AppColors.obsidianSlate,
+                    color: tokens.textPrimary,
                     fontSize: 11,
                   ),
                 ),
@@ -2186,27 +2347,28 @@ class _ErrorBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.crimsonSoft,
+        color: tokens.dangerRed.withValues(alpha: 0.14),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.crimson.withValues(alpha: 0.45)),
+        border: Border.all(color: tokens.dangerRed.withValues(alpha: 0.45)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(
+          Icon(
             LucideIcons.circleAlert,
             size: 18,
-            color: AppColors.crimson,
+            color: tokens.dangerRed,
           ),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               message,
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.crimson,
+                color: tokens.dangerRed,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -2230,13 +2392,14 @@ class _InfoRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Text(
           label,
           style: AppTextStyles.caption.copyWith(
-            color: AppColors.textLightSecondary,
+            color: tokens.textSecondary,
           ),
         ),
         const SizedBox(width: AppSpacing.md),
@@ -2244,7 +2407,7 @@ class _InfoRow extends StatelessWidget {
           child: Text(
             value,
             style: (mono ? AppTextStyles.monoSmall : AppTextStyles.bodyMedium)
-                .copyWith(color: AppColors.textLightPrimary),
+                .copyWith(color: tokens.textPrimary),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -2253,14 +2416,23 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-/// Shared role badge color helper adhering strictly to [AppColors].
-Color staffRoleColor(UserRole role) {
+/// Shared role badge color helper adhering strictly to Theme 04 tokens.
+Color staffRoleColor(UserRole role, [PgDesignTokens? tokens]) {
+  final t = tokens ?? PgDesignTokens.dark;
   return switch (role) {
-    UserRole.admin => AppColors.burntSaffron,
-    UserRole.manager => AppColors.deepTeal,
-    UserRole.cashier => AppColors.warmAmber,
-    UserRole.waiter => AppColors.textLightSecondary,
-    UserRole.kitchen => AppColors.obsidianSlate,
+    UserRole.admin => t.electricApricot,
+    UserRole.manager => t.neonCyan,
+    UserRole.cashier => t.amberWarn,
+    UserRole.waiter => t.textSecondary,
+    UserRole.kitchen => t.cyberViolet,
+  };
+}
+
+/// High-contrast foreground ink for badges/avatars using [staffRoleColor].
+Color staffRoleInkColor(UserRole role) {
+  return switch (role) {
+    UserRole.kitchen => const Color(0xFFFFFFFF),
+    _ => AppColors.carbonInk,
   };
 }
 
@@ -2271,7 +2443,7 @@ PgBadgeTone staffRoleBadgeTone(UserRole role) {
     UserRole.manager => PgBadgeTone.success,
     UserRole.cashier => PgBadgeTone.warning,
     UserRole.waiter => PgBadgeTone.neutral,
-    UserRole.kitchen => PgBadgeTone.neutral,
+    UserRole.kitchen => PgBadgeTone.rush,
   };
 }
 

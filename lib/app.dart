@@ -92,9 +92,9 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
       child: MaterialApp.router(
         title: 'PlateGrid Local',
         debugShowCheckedModeBanner: false,
-        theme: PlateGridTheme.light(),
-        darkTheme: PlateGridTheme.darkKds(),
-        themeMode: ThemeMode.light,
+        theme: PlateGridTheme.dark(),
+        darkTheme: PlateGridTheme.dark(),
+        themeMode: ThemeMode.dark,
         routerConfig: router,
         builder: (context, child) {
           return PgToastScope(

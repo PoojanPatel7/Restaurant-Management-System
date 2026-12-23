@@ -194,27 +194,43 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final tables = ref.watch(tablesProvider);
     final zones = _zoneChips(tables);
     final media = MediaQuery.sizeOf(context);
     final isPhone = PgBreakpoints.ofWidth(media.width) == PgBreakpoint.phone;
-    final maxWidth = (media.width - 32).clamp(280.0, 560.0);
+    final maxWidth = (media.width - (isPhone ? 24 : 32)).clamp(280.0, 560.0);
     final maxHeight = (media.height * 0.88).clamp(360.0, 740.0);
+    final bodyPad = isPhone ? AppSpacing.lg : AppSpacing.xl;
 
     return Dialog(
-      insetPadding: const EdgeInsets.all(AppSpacing.lg),
+      insetPadding: EdgeInsets.all(isPhone ? AppSpacing.md : AppSpacing.lg),
+      backgroundColor: tokens.surfaceHigh,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadius.cardBorder,
+        side: BorderSide(color: tokens.hairlineBorder),
+      ),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.xl,
+            Container(
+              padding: EdgeInsets.fromLTRB(
+                bodyPad,
                 AppSpacing.lg,
                 AppSpacing.md,
                 AppSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                color: tokens.surfaceLow,
+                border: Border(
+                  bottom: BorderSide(color: tokens.hairlineBorder),
+                ),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(AppRadius.card),
+                ),
               ),
               child: Row(
                 children: [
@@ -222,14 +238,14 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: AppColors.burntSaffronSoft,
+                      color: tokens.electricApricot.withValues(alpha: 0.16),
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       _isEditing ? LucideIcons.pencil : LucideIcons.layoutGrid,
                       size: 18,
-                      color: AppColors.burntSaffron,
+                      color: tokens.electricApricot,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -237,7 +253,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                     child: Text(
                       _isEditing ? 'Edit Table ${widget.existing!.code}' : 'Add New Table',
                       style: AppTextStyles.h2.copyWith(
-                        color: AppColors.textLightPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ),
@@ -246,7 +262,11 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                     onPressed: _isSaving
                         ? null
                         : () => Navigator.of(context).pop(null),
-                    icon: const Icon(LucideIcons.x, size: 18),
+                    icon: Icon(
+                      LucideIcons.x,
+                      size: 18,
+                      color: tokens.textSecondary,
+                    ),
                     constraints: const BoxConstraints(
                       minWidth: AppSpacing.minTouchTarget,
                       minHeight: AppSpacing.minTouchTarget,
@@ -255,10 +275,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                 ],
               ),
             ),
-            const Divider(),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(AppSpacing.xl),
+                padding: EdgeInsets.all(bodyPad),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -321,21 +340,21 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: selected
-                                    ? AppColors.obsidianSlate
-                                    : AppColors.warmIvory,
+                                    ? tokens.electricApricot
+                                    : tokens.surfaceDefault,
                                 borderRadius: AppRadius.pillBorder,
                                 border: Border.all(
                                   color: selected
-                                      ? AppColors.obsidianSlate
-                                      : AppColors.borderLight,
+                                      ? tokens.electricApricot
+                                      : tokens.hairlineBorder,
                                 ),
                               ),
                               child: Text(
                                 zone,
                                 style: AppTextStyles.caption.copyWith(
                                   color: selected
-                                      ? AppColors.pureSurface
-                                      : AppColors.textLightPrimary,
+                                      ? AppColors.carbonInk
+                                      : tokens.textPrimary,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -364,11 +383,19 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                 ),
               ),
             ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.xl,
+            Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: bodyPad,
                 vertical: AppSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                color: tokens.surfaceLow,
+                border: Border(
+                  top: BorderSide(color: tokens.hairlineBorder),
+                ),
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(AppRadius.card),
+                ),
               ),
               child: Wrap(
                 alignment: WrapAlignment.end,

@@ -1207,10 +1207,12 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isWide = screenWidth >= 640;
 
     return Dialog(
+      backgroundColor: tokens.surfaceHigh,
       insetPadding: EdgeInsets.symmetric(
         horizontal: isWide ? AppSpacing.xl : AppSpacing.sm,
         vertical: AppSpacing.lg,
@@ -1233,14 +1235,19 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: AppColors.burntSaffronSoft,
+                      color: tokens.electricApricot.withValues(
+                        alpha: tokens.isDark ? 0.18 : 0.12,
+                      ),
                       borderRadius: AppRadius.controlBorder,
+                      border: Border.all(
+                        color: tokens.electricApricot.withValues(alpha: 0.4),
+                      ),
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(
+                    child: Icon(
                       LucideIcons.printer,
                       size: 18,
-                      color: AppColors.burntSaffron,
+                      color: tokens.electricApricot,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -1253,13 +1260,13 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                               ? 'Interim Bill Preview'
                               : 'Receipt Preview',
                           style: AppTextStyles.h2.copyWith(
-                            color: AppColors.textLightPrimary,
+                            color: tokens.textPrimary,
                           ),
                         ),
                         Text(
                           widget.bill.billNumber,
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: AppColors.textLightSecondary,
+                            color: tokens.textSecondary,
                           ),
                         ),
                       ],
@@ -1272,7 +1279,11 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                       minHeight: AppSpacing.minTouchTarget,
                     ),
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(LucideIcons.x, size: 20),
+                    icon: Icon(
+                      LucideIcons.x,
+                      size: 20,
+                      color: tokens.textSecondary,
+                    ),
                   ),
                 ],
               ),
@@ -1302,13 +1313,15 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                         ),
                         decoration: BoxDecoration(
                           color: _paperSize == size
-                              ? AppColors.burntSaffronSoft
-                              : AppColors.pureSurface,
+                              ? tokens.electricApricot.withValues(
+                                  alpha: tokens.isDark ? 0.18 : 0.12,
+                                )
+                              : tokens.surfaceDefault,
                           borderRadius: AppRadius.pillBorder,
                           border: Border.all(
                             color: _paperSize == size
-                                ? AppColors.burntSaffron
-                                : AppColors.borderLight,
+                                ? tokens.electricApricot
+                                : tokens.hairlineBorder,
                             width: _paperSize == size ? 1.5 : 1,
                           ),
                         ),
@@ -1323,8 +1336,8 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                                   : 'A4 Tax Invoice',
                               style: AppTextStyles.caption.copyWith(
                                 color: _paperSize == size
-                                    ? AppColors.burntSaffronPressed
-                                    : AppColors.textLightSecondary,
+                                    ? tokens.electricApricot
+                                    : tokens.textSecondary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -1350,17 +1363,24 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                     vertical: AppSpacing.sm,
                   ),
                   decoration: BoxDecoration(
-                    color: _statusIsError
-                        ? AppColors.crimsonSoft
-                        : AppColors.deepTealSoft,
+                    color: (_statusIsError
+                            ? tokens.dangerRed
+                            : tokens.neonCyan)
+                        .withValues(alpha: tokens.isDark ? 0.16 : 0.12),
                     borderRadius: AppRadius.controlBorder,
+                    border: Border.all(
+                      color: (_statusIsError
+                              ? tokens.dangerRed
+                              : tokens.neonCyan)
+                          .withValues(alpha: 0.4),
+                    ),
                   ),
                   child: Text(
                     _statusMessage!,
                     style: AppTextStyles.caption.copyWith(
                       color: _statusIsError
-                          ? AppColors.crimson
-                          : AppColors.deepTeal,
+                          ? tokens.dangerRed
+                          : tokens.neonCyan,
                     ),
                   ),
                 ),
@@ -1368,7 +1388,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
             Flexible(
               child: Container(
                 width: double.infinity,
-                color: AppColors.warmIvory,
+                color: tokens.canvas,
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.lg),
                   child: Center(
@@ -1433,6 +1453,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final maxWidth = switch (paperSize) {
       PrinterPaperSize.mm58 => 260.0,
       PrinterPaperSize.mm80 => 340.0,
@@ -1451,9 +1472,9 @@ class _ReceiptPaperPreview extends StatelessWidget {
         paperSize == PrinterPaperSize.a4 ? AppSpacing.xl : AppSpacing.lg,
       ),
       decoration: BoxDecoration(
-        color: AppColors.pureSurface,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: AppColors.borderLight),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1466,14 +1487,16 @@ class _ReceiptPaperPreview extends StatelessWidget {
                 vertical: AppSpacing.xs + 2,
               ),
               decoration: BoxDecoration(
-                color: AppColors.crimsonSoft,
+                color: tokens.dangerRed.withValues(
+                  alpha: tokens.isDark ? 0.16 : 0.10,
+                ),
                 borderRadius: AppRadius.controlBorder,
-                border: Border.all(color: AppColors.crimson),
+                border: Border.all(color: tokens.dangerRed),
               ),
               child: Text(
                 'VOIDED BILL${bill.voidReason.isNotEmpty ? ' • ${bill.voidReason}' : ''}',
                 textAlign: TextAlign.center,
-                style: AppTextStyles.label.copyWith(color: AppColors.crimson),
+                style: AppTextStyles.label.copyWith(color: tokens.dangerRed),
               ),
             ),
           ],
@@ -1485,7 +1508,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
             style: (paperSize == PrinterPaperSize.a4
                     ? AppTextStyles.h2
                     : AppTextStyles.h3)
-                .copyWith(color: AppColors.textLightPrimary),
+                .copyWith(color: tokens.textPrimary),
           ),
           if (config.address.trim().isNotEmpty) ...[
             const SizedBox(height: 2),
@@ -1495,7 +1518,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                   ? TextAlign.left
                   : TextAlign.center,
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
               ),
             ),
           ],
@@ -1506,7 +1529,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                   ? TextAlign.left
                   : TextAlign.center,
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textLightMuted,
+                color: tokens.textMuted,
               ),
             ),
           if (bill.gstEnabled && config.gstin.trim().isNotEmpty)
@@ -1516,7 +1539,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                   ? TextAlign.left
                   : TextAlign.center,
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textLightPrimary,
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -1532,19 +1555,30 @@ class _ReceiptPaperPreview extends StatelessWidget {
             ),
           ),
           const SizedBox(height: AppSpacing.md),
-          _previewMeta('Bill #', bill.billNumber, mono: true),
-          _previewMeta('Date', PgFormatters.dateTime(bill.createdAt), mono: true),
+          _previewMeta(context, 'Bill #', bill.billNumber, mono: true),
           _previewMeta(
+            context,
+            'Date',
+            PgFormatters.dateTime(bill.createdAt),
+            mono: true,
+          ),
+          _previewMeta(
+            context,
             'Type',
             bill.tableCode != null && bill.tableCode!.isNotEmpty
                 ? '${bill.orderType.label} (${bill.tableCode})'
                 : bill.orderType.label,
           ),
-          _previewMeta('Cashier', bill.createdByName),
+          _previewMeta(context, 'Cashier', bill.createdByName),
           if (bill.customerName.trim().isNotEmpty)
-            _previewMeta('Customer', bill.customerName),
+            _previewMeta(context, 'Customer', bill.customerName),
           if (bill.customerPhone.trim().isNotEmpty)
-            _previewMeta('Phone', bill.customerPhone, mono: true),
+            _previewMeta(
+              context,
+              'Phone',
+              bill.customerPhone,
+              mono: true,
+            ),
           const SizedBox(height: AppSpacing.sm),
           const Divider(),
           const SizedBox(height: AppSpacing.sm),
@@ -1559,7 +1593,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                       Text(
                         '${item.qty}× ${item.name}',
                         style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                         ),
                       ),
                       if (item.variantName != null &&
@@ -1567,23 +1601,26 @@ class _ReceiptPaperPreview extends StatelessWidget {
                         Text(
                           item.variantName!,
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textLightMuted,
+                            color: tokens.textMuted,
                           ),
                         ),
                       if (item.addOns.isNotEmpty)
                         Text(
                           item.addOns
-                              .map((a) => '+${a.name} (${PgFormatters.inr(a.price, trimZeroDecimals: true)})')
+                              .map(
+                                (a) =>
+                                    '+${a.name} (${PgFormatters.inr(a.price, trimZeroDecimals: true)})',
+                              )
                               .join(', '),
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textLightMuted,
+                            color: tokens.textMuted,
                           ),
                         ),
                       if (bill.gstEnabled)
                         Text(
                           '@ ${PgFormatters.inr(item.effectiveUnitPrice)} • GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%',
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: AppColors.textLightMuted,
+                            color: tokens.textMuted,
                             fontSize: 11,
                           ),
                         ),
@@ -1593,8 +1630,9 @@ class _ReceiptPaperPreview extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Text(
                   PgFormatters.inr(item.lineSubtotal),
+                  textAlign: TextAlign.right,
                   style: AppTextStyles.mono.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ],
@@ -1603,25 +1641,26 @@ class _ReceiptPaperPreview extends StatelessWidget {
           ],
           const Divider(),
           const SizedBox(height: AppSpacing.sm),
-          _previewMoneyRow('Subtotal', bill.subtotal),
+          _previewMoneyRow(context, 'Subtotal', bill.subtotal),
           if (bill.discountAmount > 0)
             _previewMoneyRow(
+              context,
               bill.discountType == DiscountType.percent
                   ? 'Discount (${bill.discountValue.toStringAsFixed(bill.discountValue % 1 == 0 ? 0 : 1)}%)'
                   : 'Discount',
               -bill.discountAmount,
-              color: AppColors.deepTeal,
+              color: tokens.neonCyan,
             ),
           if (bill.gstEnabled) ...[
-            _previewMoneyRow('CGST', bill.cgstAmount),
-            _previewMoneyRow('SGST', bill.sgstAmount),
+            _previewMoneyRow(context, 'CGST', bill.cgstAmount),
+            _previewMoneyRow(context, 'SGST', bill.sgstAmount),
           ] else
             Align(
               alignment: Alignment.centerRight,
               child: Text(
                 'Without GST (Tax-Exempt)',
                 style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textLightMuted,
+                  color: tokens.textMuted,
                 ),
               ),
             ),
@@ -1632,8 +1671,11 @@ class _ReceiptPaperPreview extends StatelessWidget {
               vertical: AppSpacing.sm + 2,
             ),
             decoration: BoxDecoration(
-              color: AppColors.obsidianSlate,
+              color: tokens.surfaceLow,
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: tokens.electricApricot.withValues(alpha: 0.45),
+              ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1644,7 +1686,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.electricApricot,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
                     ),
@@ -1658,7 +1700,8 @@ class _ReceiptPaperPreview extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.monoMedium.copyWith(
-                      color: AppColors.textDarkPrimary,
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -1667,18 +1710,23 @@ class _ReceiptPaperPreview extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.md),
           if (!isInterim) ...[
-            _previewMeta('Payment', bill.paymentMode.label),
+            _previewMeta(context, 'Payment', bill.paymentMode.label),
             if (bill.paymentMode == PaymentMode.cash) ...[
-              _previewMoneyRow('Cash Tendered', bill.cashReceived),
+              _previewMoneyRow(context, 'Cash Tendered', bill.cashReceived),
               _previewMoneyRow(
+                context,
                 'Change Due',
                 bill.changeDue,
-                color: AppColors.deepTeal,
+                color: tokens.neonCyan,
               ),
             ] else if (bill.paymentMode == PaymentMode.split) ...[
               for (final entry in bill.paymentBreakdown.entries)
                 if (entry.value > 0)
-                  _previewMoneyRow(entry.key.toUpperCase(), entry.value),
+                  _previewMoneyRow(
+                    context,
+                    entry.key.toUpperCase(),
+                    entry.value,
+                  ),
             ],
           ],
           if (bill.notes.trim().isNotEmpty) ...[
@@ -1686,7 +1734,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
             Text(
               'Notes: ${bill.notes.trim()}',
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
               ),
             ),
           ],
@@ -1699,7 +1747,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                 : 'Thank you for dining with us!',
             textAlign: TextAlign.center,
             style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightSecondary,
+              color: tokens.textSecondary,
             ),
           ),
           const SizedBox(height: 2),
@@ -1707,7 +1755,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
             'Powered by PlateGrid Local',
             textAlign: TextAlign.center,
             style: AppTextStyles.monoSmall.copyWith(
-              color: AppColors.textLightMuted,
+              color: tokens.textMuted,
               fontSize: 10,
             ),
           ),
@@ -1716,7 +1764,13 @@ class _ReceiptPaperPreview extends StatelessWidget {
     );
   }
 
-  Widget _previewMeta(String label, String value, {bool mono = false}) {
+  Widget _previewMeta(
+    BuildContext context,
+    String label,
+    String value, {
+    bool mono = false,
+  }) {
+    final tokens = context.pgTokens;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -1725,7 +1779,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
           Text(
             label,
             style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightMuted,
+              color: tokens.textMuted,
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -1735,7 +1789,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
               textAlign: TextAlign.right,
               overflow: TextOverflow.ellipsis,
               style: (mono ? AppTextStyles.monoSmall : AppTextStyles.caption)
-                  .copyWith(color: AppColors.textLightPrimary),
+                  .copyWith(color: tokens.textPrimary),
             ),
           ),
         ],
@@ -1743,7 +1797,13 @@ class _ReceiptPaperPreview extends StatelessWidget {
     );
   }
 
-  Widget _previewMoneyRow(String label, double amount, {Color? color}) {
+  Widget _previewMoneyRow(
+    BuildContext context,
+    String label,
+    double amount, {
+    Color? color,
+  }) {
+    final tokens = context.pgTokens;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -1755,7 +1815,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
-                color: color ?? AppColors.textLightSecondary,
+                color: color ?? tokens.textSecondary,
               ),
             ),
           ),
@@ -1763,7 +1823,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
           Text(
             PgFormatters.inr(amount),
             style: AppTextStyles.monoSmall.copyWith(
-              color: color ?? AppColors.textLightPrimary,
+              color: color ?? tokens.textPrimary,
             ),
           ),
         ],

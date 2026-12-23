@@ -35,7 +35,9 @@ class PgButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
+    final colors = context.pgColors;
+    final reducedMotion = PgMotion.reduced(context);
     final effectiveOnPressed = (isLoading || isSuccess) ? null : onPressed;
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
@@ -46,37 +48,31 @@ class PgButton extends StatelessWidget {
 
     switch (variant) {
       case PgButtonVariant.primary:
-        bg = AppColors.burntSaffron;
-        pressedBg = AppColors.burntSaffronPressed;
-        fg = AppColors.pureSurface;
+        bg = tokens.electricApricot;
+        pressedBg = AppColors.electricApricotPressed;
+        fg = AppColors.carbonInk;
       case PgButtonVariant.secondary:
-        bg = AppColors.deepTeal;
-        pressedBg = AppColors.obsidianSlate;
-        fg = AppColors.pureSurface;
+        bg = tokens.neonCyan;
+        pressedBg = AppColors.neonCyanPressed;
+        fg = AppColors.carbonInk;
       case PgButtonVariant.danger:
-        bg = AppColors.crimson;
-        pressedBg = AppColors.obsidianSlate;
-        fg = AppColors.pureSurface;
+        bg = tokens.dangerRed;
+        pressedBg = const Color(0xFFD62445);
+        fg = const Color(0xFFFFFFFF);
       case PgButtonVariant.outline:
-        bg = isDark ? AppColors.elevatedObsidian : AppColors.pureSurface;
-        pressedBg = isDark
-            ? AppColors.subtleDarkFill
-            : AppColors.subtleLightFill;
-        fg = isDark ? AppColors.textDarkPrimary : AppColors.textLightPrimary;
-        side = BorderSide(
-          color: isDark ? AppColors.borderDark : AppColors.borderLight,
-        );
+        bg = tokens.surfaceDefault;
+        pressedBg = tokens.surfaceHigh;
+        fg = tokens.textPrimary;
+        side = BorderSide(color: tokens.hairlineBorder);
       case PgButtonVariant.ghost:
         bg = Colors.transparent;
-        pressedBg = isDark
-            ? AppColors.subtleDarkFill
-            : AppColors.subtleLightFill;
-        fg = isDark ? AppColors.textDarkPrimary : AppColors.textLightSecondary;
+        pressedBg = tokens.surfaceHigh;
+        fg = tokens.textSecondary;
     }
 
     if (isSuccess && variant != PgButtonVariant.secondary) {
-      bg = AppColors.deepTeal;
-      fg = AppColors.pureSurface;
+      bg = tokens.neonCyan;
+      fg = AppColors.carbonInk;
       side = BorderSide.none;
     }
 
@@ -99,8 +95,8 @@ class PgButton extends StatelessWidget {
           side: focused
               ? BorderSide(
                   color: variant == PgButtonVariant.primary
-                      ? AppColors.obsidianSlate
-                      : AppColors.burntSaffron,
+                      ? colors.onSurface
+                      : tokens.electricApricot,
                   width: 2,
                 )
               : side,
@@ -108,30 +104,33 @@ class PgButton extends StatelessWidget {
       }),
       overlayColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.hovered)) {
-          return fg.withValues(alpha: 0.08);
+          return fg.withValues(alpha: 0.09);
         }
         if (states.contains(WidgetState.focused)) {
-          return fg.withValues(alpha: 0.12);
+          return fg.withValues(alpha: 0.14);
         }
         return null;
       }),
       backgroundColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled) && !isLoading && !isSuccess) {
-          return isDark ? AppColors.borderDark : AppColors.borderLight;
+          return tokens.surfaceHighest;
         }
         if (states.contains(WidgetState.pressed)) return pressedBg;
         return bg;
       }),
       foregroundColor: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.disabled) && !isLoading && !isSuccess) {
-          return isDark
-              ? AppColors.textDarkSecondary
-              : AppColors.textLightMuted;
+          return tokens.textMuted;
         }
         return fg;
       }),
+      shadowColor: WidgetStatePropertyAll(
+        variant == PgButtonVariant.primary && !reducedMotion
+            ? tokens.electricApricot.withValues(alpha: 0.32)
+            : Colors.transparent,
+      ),
       textStyle: WidgetStatePropertyAll(
-        AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
+        AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w700),
       ),
     );
 

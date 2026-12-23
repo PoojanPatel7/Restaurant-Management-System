@@ -86,6 +86,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
   }
 
   Future<void> _pickDate() async {
+    final tokens = context.pgTokens;
     final now = (widget.initialDate ?? DateTime.now()).toLocal();
     final picked = await showDatePicker(
       context: context,
@@ -94,7 +95,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
       lastDate: DateTime(now.year + 1),
       builder: (context, child) {
         return Theme(
-          data: PlateGridTheme.light(),
+          data: tokens.isDark ? PlateGridTheme.dark() : PlateGridTheme.light(),
           child: child ?? const SizedBox.shrink(),
         );
       },
@@ -136,6 +137,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final isEdit = widget.existing != null;
     final modes = <PaymentMode>[
       PaymentMode.cash,
@@ -144,6 +146,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
     ];
 
     return Dialog(
+      backgroundColor: tokens.surfaceHigh,
       insetPadding: const EdgeInsets.all(AppSpacing.lg),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 500),
@@ -161,14 +164,17 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: AppColors.burntSaffronSoft,
+                        color: tokens.electricApricot.withValues(alpha: 0.16),
                         borderRadius: AppRadius.controlBorder,
+                        border: Border.all(
+                          color: tokens.electricApricot.withValues(alpha: 0.45),
+                        ),
                       ),
                       alignment: Alignment.center,
-                      child: const Icon(
+                      child: Icon(
                         LucideIcons.wallet,
                         size: 18,
-                        color: AppColors.burntSaffron,
+                        color: tokens.electricApricot,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -176,7 +182,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                       child: Text(
                         isEdit ? 'Edit Daily Expense' : 'Add Daily Expense',
                         style: AppTextStyles.h2.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                         ),
                       ),
                     ),
@@ -187,13 +193,18 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                         minHeight: AppSpacing.minTouchTarget,
                       ),
                       onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(LucideIcons.x, size: 18),
+                      icon: Icon(
+                        LucideIcons.x,
+                        size: 18,
+                        color: tokens.textSecondary,
+                      ),
                     ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.xl),
                 TextFormField(
                   controller: _titleCtrl,
+                  style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
                   decoration: const InputDecoration(
                     labelText: 'Expense Title',
                     hintText: 'e.g., Fresh Paneer & Milk Supply',
@@ -204,6 +215,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
                   controller: _categoryCtrl,
+                  style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
                   decoration: const InputDecoration(
                     labelText: 'Category',
                     hintText: 'Ingredients, Utilities, Staff Wages...',
@@ -223,9 +235,11 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                         selected:
                             _categoryCtrl.text.trim().toLowerCase() ==
                             cat.toLowerCase(),
-                        selectedBg: AppColors.burntSaffronSoft,
-                        selectedFg: AppColors.burntSaffronPressed,
-                        selectedBorder: AppColors.burntSaffron,
+                        selectedBg: tokens.electricApricot.withValues(
+                          alpha: 0.18,
+                        ),
+                        selectedFg: tokens.electricApricot,
+                        selectedBorder: tokens.electricApricot,
                         onTap: () {
                           setState(() => _categoryCtrl.text = cat);
                         },
@@ -237,7 +251,9 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                   builder: (context, constraints) {
                     final amountField = TextFormField(
                       controller: _amountCtrl,
-                      style: AppTextStyles.mono,
+                      style: AppTextStyles.mono.copyWith(
+                        color: tokens.textPrimary,
+                      ),
                       keyboardType: const TextInputType.numberWithOptions(
                         decimal: true,
                       ),
@@ -262,14 +278,18 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                       onTap: _pickDate,
                       borderRadius: AppRadius.controlBorder,
                       child: InputDecorator(
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'Date',
-                          suffixIcon: Icon(LucideIcons.calendar, size: 16),
+                          suffixIcon: Icon(
+                            LucideIcons.calendar,
+                            size: 16,
+                            color: tokens.textSecondary,
+                          ),
                         ),
                         child: Text(
                           PgFormatters.date(_selectedDate),
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: AppColors.textLightPrimary,
+                            color: tokens.textPrimary,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -300,7 +320,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                 Text(
                   'Payment Mode',
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textLightSecondary,
+                    color: tokens.textSecondary,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xs + 2),
@@ -312,9 +332,9 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                       _ExpenseChoicePill(
                         label: mode.label,
                         selected: _paymentMode == mode,
-                        selectedBg: AppColors.deepTealSoft,
-                        selectedFg: AppColors.deepTeal,
-                        selectedBorder: AppColors.deepTeal,
+                        selectedBg: tokens.neonCyan.withValues(alpha: 0.16),
+                        selectedFg: tokens.neonCyan,
+                        selectedBorder: tokens.neonCyan,
                         onTap: () => setState(() => _paymentMode = mode),
                       ),
                   ],
@@ -323,30 +343,46 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                 TextFormField(
                   controller: _notesCtrl,
                   maxLines: 2,
+                  style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
                   decoration: const InputDecoration(
                     labelText: 'Notes (Optional)',
                     hintText: 'Vendor bill ref, cash drawer slip note...',
                   ),
                 ),
                 const SizedBox(height: AppSpacing.xl),
-                Row(
-                  children: [
-                    Expanded(
-                      child: PgButton(
-                        label: 'Cancel',
-                        variant: PgButtonVariant.outline,
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: PgButton(
-                        label: isEdit ? 'Save Changes' : 'Add Expense',
-                        icon: isEdit ? LucideIcons.check : LucideIcons.plus,
-                        onPressed: _save,
-                      ),
-                    ),
-                  ],
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final stackButtons = constraints.maxWidth < 300;
+                    final cancelBtn = PgButton(
+                      label: 'Cancel',
+                      variant: PgButtonVariant.outline,
+                      expand: stackButtons,
+                      onPressed: () => Navigator.of(context).pop(),
+                    );
+                    final saveBtn = PgButton(
+                      label: isEdit ? 'Save Changes' : 'Add Expense',
+                      icon: isEdit ? LucideIcons.check : LucideIcons.plus,
+                      expand: stackButtons,
+                      onPressed: _save,
+                    );
+                    if (stackButtons) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          saveBtn,
+                          const SizedBox(height: AppSpacing.sm),
+                          cancelBtn,
+                        ],
+                      );
+                    }
+                    return Row(
+                      children: [
+                        Expanded(child: cancelBtn),
+                        const SizedBox(width: AppSpacing.md),
+                        Expanded(child: saveBtn),
+                      ],
+                    );
+                  },
                 ),
               ],
             ),
@@ -376,8 +412,9 @@ class _ExpenseChoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Material(
-      color: selected ? selectedBg : AppColors.pureSurface,
+      color: selected ? selectedBg : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
       child: InkWell(
         onTap: onTap,
@@ -393,7 +430,7 @@ class _ExpenseChoicePill extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? selectedBorder : AppColors.borderLight,
+              color: selected ? selectedBorder : tokens.hairlineBorder,
             ),
           ),
           child: Row(
@@ -402,7 +439,7 @@ class _ExpenseChoicePill extends StatelessWidget {
               Text(
                 label,
                 style: AppTextStyles.caption.copyWith(
-                  color: selected ? selectedFg : AppColors.textLightSecondary,
+                  color: selected ? selectedFg : tokens.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),

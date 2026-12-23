@@ -322,6 +322,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final categories = _sorted(ref.watch(menuCategoriesProvider));
     final items = ref.watch(menuItemsProvider);
     final currentUser = ref.watch(currentUserProvider);
@@ -337,6 +338,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     }
 
     final media = MediaQuery.sizeOf(context);
+    final isPhone = PgBreakpoints.ofWidth(media.width) == PgBreakpoint.phone;
     final maxDialogWidth = (media.width - 32).clamp(280.0, 560.0);
     final maxDialogHeight = (media.height * 0.82).clamp(320.0, 640.0);
 
@@ -348,7 +350,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           maxHeight: maxDialogHeight,
         ),
         child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.xl),
+          padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -359,14 +361,14 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: AppColors.burntSaffronSoft,
+                      color: tokens.electricApricot.withValues(alpha: 0.16),
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
-                    child: const Icon(
+                    child: Icon(
                       LucideIcons.layers,
                       size: 18,
-                      color: AppColors.burntSaffron,
+                      color: tokens.electricApricot,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -377,13 +379,13 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                         Text(
                           'Manage Categories',
                           style: AppTextStyles.h2.copyWith(
-                            color: AppColors.textLightPrimary,
+                            color: tokens.textPrimary,
                           ),
                         ),
                         Text(
                           '${categories.length} categories configured',
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textLightMuted,
+                            color: tokens.textMuted,
                           ),
                         ),
                       ],
@@ -405,25 +407,25 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: AppColors.warmAmberSoft,
+                    color: tokens.amberWarn.withValues(alpha: 0.14),
                     borderRadius: AppRadius.controlBorder,
                     border: Border.all(
-                      color: AppColors.warmAmber.withValues(alpha: 0.4),
+                      color: tokens.amberWarn.withValues(alpha: 0.4),
                     ),
                   ),
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         LucideIcons.lock,
                         size: 16,
-                        color: AppColors.burntSaffronPressed,
+                        color: tokens.amberWarn,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Text(
                           'Read-only mode. Menu edit permission is required to modify categories.',
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.obsidianSlate,
+                            color: tokens.textPrimary,
                           ),
                         ),
                       ),
@@ -490,12 +492,12 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                               vertical: AppSpacing.sm,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.warmIvory,
+                              color: tokens.surfaceDefault,
                               borderRadius: AppRadius.controlBorder,
                               border: Border.all(
                                 color: isEditing
-                                    ? AppColors.burntSaffron
-                                    : AppColors.borderLight,
+                                    ? tokens.electricApricot
+                                    : tokens.hairlineBorder,
                               ),
                             ),
                             child: isEditing
@@ -528,10 +530,10 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                         onPressed: _isBusy
                                             ? null
                                             : () => _saveEdit(cat, categories),
-                                        icon: const Icon(
+                                        icon: Icon(
                                           LucideIcons.check,
                                           size: 18,
-                                          color: AppColors.deepTeal,
+                                          color: tokens.neonCyan,
                                         ),
                                         constraints: const BoxConstraints(
                                           minWidth: AppSpacing.minTouchTarget,
@@ -541,10 +543,10 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                       IconButton(
                                         tooltip: 'Cancel rename',
                                         onPressed: _cancelEdit,
-                                        icon: const Icon(
+                                        icon: Icon(
                                           LucideIcons.x,
                                           size: 18,
-                                          color: AppColors.textLightMuted,
+                                          color: tokens.textMuted,
                                         ),
                                         constraints: const BoxConstraints(
                                           minWidth: AppSpacing.minTouchTarget,
@@ -563,10 +565,10 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                             width: 28,
                                             height: 28,
                                             decoration: BoxDecoration(
-                                              color: AppColors.pureSurface,
+                                              color: tokens.surfaceHigh,
                                               borderRadius: AppRadius.pillBorder,
                                               border: Border.all(
-                                                color: AppColors.borderLight,
+                                                color: tokens.hairlineBorder,
                                               ),
                                             ),
                                             alignment: Alignment.center,
@@ -574,8 +576,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                               '${index + 1}',
                                               style: AppTextStyles.monoSmall
                                                   .copyWith(
-                                                    color: AppColors
-                                                        .textLightSecondary,
+                                                    color: tokens.textSecondary,
                                                   ),
                                             ),
                                           ),
@@ -590,10 +591,8 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                   style: AppTextStyles.bodyMedium
                                                       .copyWith(
                                                         color: cat.isActive
-                                                            ? AppColors
-                                                                  .textLightPrimary
-                                                            : AppColors
-                                                                  .textLightMuted,
+                                                            ? tokens.textPrimary
+                                                            : tokens.textMuted,
                                                         fontWeight:
                                                             FontWeight.w600,
                                                       ),
@@ -612,8 +611,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                       style: AppTextStyles
                                                           .monoSmall
                                                           .copyWith(
-                                                            color: AppColors
-                                                                .textLightMuted,
+                                                            color: tokens.textMuted,
                                                           ),
                                                     ),
                                                     if (!cat.isActive)
@@ -692,8 +690,8 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                   : LucideIcons.eyeOff,
                                               size: 16,
                                               color: cat.isActive
-                                                  ? AppColors.deepTeal
-                                                  : AppColors.textLightMuted,
+                                                  ? tokens.neonCyan
+                                                  : tokens.textMuted,
                                             ),
                                             constraints: const BoxConstraints(
                                               minWidth:
@@ -727,10 +725,10 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                     categories,
                                                     items,
                                                   ),
-                                            icon: const Icon(
+                                            icon: Icon(
                                               LucideIcons.trash2,
                                               size: 16,
-                                              color: AppColors.crimson,
+                                              color: tokens.dangerRed,
                                             ),
                                             constraints: const BoxConstraints(
                                               minWidth:
@@ -816,6 +814,7 @@ class _ReassignDeleteDialogState extends State<_ReassignDeleteDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return AlertDialog(
       title: Row(
         children: [
@@ -823,21 +822,21 @@ class _ReassignDeleteDialogState extends State<_ReassignDeleteDialog> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: AppColors.warmAmberSoft,
+              color: tokens.amberWarn.withValues(alpha: 0.16),
               borderRadius: AppRadius.controlBorder,
             ),
             alignment: Alignment.center,
-            child: const Icon(
+            child: Icon(
               LucideIcons.alertTriangle,
               size: 18,
-              color: AppColors.warmAmber,
+              color: tokens.amberWarn,
             ),
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Text(
               'Reassign Items First',
-              style: AppTextStyles.h2.copyWith(color: AppColors.textLightPrimary),
+              style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
             ),
           ),
         ],
@@ -851,7 +850,7 @@ class _ReassignDeleteDialogState extends State<_ReassignDeleteDialog> {
             Text(
               '"${widget.category.name}" has ${widget.linkedItemCount} linked item(s). Choose a category to move them into before deleting.',
               style: AppTextStyles.body.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
               ),
             ),
             const SizedBox(height: AppSpacing.lg),

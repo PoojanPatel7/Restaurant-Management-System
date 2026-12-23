@@ -26,7 +26,7 @@ class PgEmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
     return Center(
       child: PgFadeSlideIn(
         animate: animate,
@@ -40,32 +40,22 @@ class PgEmptyState extends StatelessWidget {
                 width: 60,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: isDark
-                      ? AppColors.subtleDarkFill
-                      : AppColors.subtleLightFill,
+                  color: tokens.surfaceHigh,
                   borderRadius: AppRadius.cardBorder,
-                  border: Border.all(
-                    color: isDark ? AppColors.borderDark : AppColors.borderLight,
-                  ),
+                  border: Border.all(color: tokens.hairlineBorder),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
                   icon,
                   size: 26,
-                  color: isDark
-                      ? AppColors.textDarkSecondary
-                      : AppColors.textLightMuted,
+                  color: tokens.textSecondary,
                 ),
               ),
               const SizedBox(height: AppSpacing.lg),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: AppTextStyles.h3.copyWith(
-                  color: isDark
-                      ? AppColors.textDarkPrimary
-                      : AppColors.textLightPrimary,
-                ),
+                style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
               ),
               if (message != null && message!.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.sm),
@@ -75,9 +65,7 @@ class PgEmptyState extends StatelessWidget {
                     message!,
                     textAlign: TextAlign.center,
                     style: AppTextStyles.body.copyWith(
-                      color: isDark
-                          ? AppColors.textDarkSecondary
-                          : AppColors.textLightMuted,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),

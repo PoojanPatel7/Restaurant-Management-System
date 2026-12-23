@@ -367,4 +367,63 @@ void main() {
       },
     );
   });
+
+  group('Theme 04 Neon Apricot & Carbon Ink & Responsive Metrics', () {
+    testWidgets('PlateGridTheme.dark resolves PgDesignTokens and M3 colors', (
+      tester,
+    ) async {
+      late PgDesignTokens tokens;
+      late ColorScheme scheme;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PlateGridTheme.dark(),
+          home: Builder(
+            builder: (context) {
+              tokens = context.pgTokens;
+              scheme = context.pgColors;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+
+      expect(tokens.isDark, isTrue);
+      expect(tokens.canvas, const Color(0xFF0A0F18));
+      expect(tokens.electricApricot, const Color(0xFFFF5E25));
+      expect(tokens.neonCyan, const Color(0xFF00D8B4));
+      expect(tokens.cyberViolet, const Color(0xFF7D38FF));
+      expect(tokens.toastSurface, const Color(0xFFF1F5F9));
+      expect(scheme.surface, const Color(0xFF0A0F18));
+      expect(scheme.primary, const Color(0xFFFF5E25));
+      expect(scheme.secondary, const Color(0xFF00D8B4));
+      expect(scheme.tertiary, const Color(0xFF7D38FF));
+      expect(
+        tokens.glowShadow(tokens.electricApricot, reducedMotion: true),
+        isEmpty,
+      );
+      expect(tokens.glowShadow(tokens.electricApricot), hasLength(2));
+    });
+
+    test('PgBreakpoints and PgScreenMetrics scale from phone to wide PC', () {
+      expect(PgBreakpoints.tierOfWidth(360), PgScreenTier.phone);
+      expect(PgBreakpoints.tierOfWidth(768), PgScreenTier.tablet);
+      expect(PgBreakpoints.tierOfWidth(1280), PgScreenTier.laptop);
+      expect(PgBreakpoints.tierOfWidth(1920), PgScreenTier.wideDesktop);
+
+      expect(PgScreenMetrics.kpiColumnsFor(320), 1);
+      expect(PgScreenMetrics.kpiColumnsFor(390), 2);
+      expect(PgScreenMetrics.kpiColumnsFor(820), 3);
+      expect(PgScreenMetrics.kpiColumnsFor(1440), 4);
+
+      expect(
+        PgScreenMetrics.columnsFor(340, minTileWidth: 260, maxCols: 5),
+        1,
+      );
+      expect(
+        PgScreenMetrics.columnsFor(1400, minTileWidth: 260, maxCols: 5),
+        5,
+      );
+    });
+  });
 }

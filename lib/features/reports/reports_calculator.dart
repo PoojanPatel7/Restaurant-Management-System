@@ -177,6 +177,116 @@ class GstSplitSummary {
   final double nonGstGrandTotal;
 }
 
+/// Ordered hourly revenue & order-count bucket for dashboard sparklines & area charts.
+class DashboardHourlyBucket {
+  const DashboardHourlyBucket({
+    required this.hour,
+    required this.shortLabel,
+    required this.axisLabel,
+    this.totalSales = 0,
+    this.digitalSales = 0,
+    this.billCount = 0,
+  });
+
+  final int hour;
+  final String shortLabel;
+  final String axisLabel;
+  final double totalSales;
+  final double digitalSales;
+  final int billCount;
+}
+
+/// Live per-table summary used by the dashboard floor plan mini-map.
+class DashboardTableEntry {
+  const DashboardTableEntry({
+    required this.table,
+    required this.effectiveStatus,
+    this.session,
+    this.linkedKots = const [],
+    this.total = 0,
+    this.itemCount = 0,
+    this.isOverdue = false,
+    this.elapsed = Duration.zero,
+  });
+
+  final TableModel table;
+  final TableStatus effectiveStatus;
+  final TableSession? session;
+  final List<KotOrder> linkedKots;
+  final double total;
+  final int itemCount;
+  final bool isOverdue;
+  final Duration elapsed;
+}
+
+/// Live Command Center operational snapshot derived strictly from real models.
+class DashboardSnapshot {
+  const DashboardSnapshot({
+    required this.asOf,
+    required this.todayNetSales,
+    required this.yesterdayNetSales,
+    required this.salesDeltaPercent,
+    required this.todaySettledBillsCount,
+    required this.averageTicketValue,
+    required this.cashSalesToday,
+    required this.digitalSalesToday,
+    required this.hourlyBuckets,
+    required this.peakHourLabel,
+    required this.peakHourIndex,
+    required this.totalTables,
+    required this.activeTables,
+    required this.vacantTables,
+    required this.draftTables,
+    required this.diningTables,
+    required this.billingTables,
+    required this.occupancyRatio,
+    required this.tableEntries,
+    required this.pendingQrDraftsCount,
+    required this.avgQrWaitMinutes,
+    required this.openKotsCount,
+    required this.prepCount,
+    required this.readyCount,
+    required this.overdueCount,
+    required this.avgPrepMinutes,
+    required this.shiftName,
+    required this.shiftStartedAt,
+    required this.shiftDuration,
+  });
+
+  final DateTime asOf;
+  final double todayNetSales;
+  final double yesterdayNetSales;
+  final double? salesDeltaPercent;
+  final int todaySettledBillsCount;
+  final double averageTicketValue;
+  final double cashSalesToday;
+  final double digitalSalesToday;
+  final List<DashboardHourlyBucket> hourlyBuckets;
+  final String peakHourLabel;
+  final int? peakHourIndex;
+  final int totalTables;
+  final int activeTables;
+  final int vacantTables;
+  final int draftTables;
+  final int diningTables;
+  final int billingTables;
+  final double occupancyRatio;
+  final List<DashboardTableEntry> tableEntries;
+  final int pendingQrDraftsCount;
+  final double? avgQrWaitMinutes;
+  final int openKotsCount;
+  final int prepCount;
+  final int readyCount;
+  final int overdueCount;
+  final double avgPrepMinutes;
+  final String shiftName;
+  final DateTime shiftStartedAt;
+  final Duration shiftDuration;
+
+  double get occupancyPercent =>
+      PgFormatters.roundMoney(occupancyRatio * 100.0);
+}
+
 /// Complete offline financial & operational report snapshot.
 class ReportSummary {
   const ReportSummary({
@@ -873,6 +983,367 @@ abstract final class ReportsCalculator {
           PgFormatters.roundMoney(card),
         );
     }
+  }
+
+  /// KDS overdue duration matching `kds_ticket_card.dart`.
+  static const Duration kdsOverdueThreshold = Duration(minutes: 18);
+
+  /// Returns a human-readable service shift label for local [hour] (`0..23`).
+  static String shiftNameForHour(int hour) {
+    if (hour >= 5 && hour < 12) return 'Breakfast Shift';
+    if (hour >= 12 && hour < 16) return 'Lunch Shift';
+    if (hour >= 16 && hour < 19) return 'Evening Shift';
+    return 'Dinner Shift';
+  }
+
+  static String _formatHourShort(int hour) {
+    final h = hour % 24;
+    if (h == 0) return '12 AM';
+    if (h < 12) return '$h AM';
+    if (h == 12) return '12 PM';
+    return '${h - 12} PM';
+  }
+
+  static String _formatHourAxis(int hour) {
+    final h = hour % 24;
+    if (h == 0) return '12:00 AM';
+    if (h < 12) return '$h:00 AM';
+    if (h == 12) return '12:00 PM';
+    return '${h - 12}:00 PM';
+  }
+
+  /// Computes a live Command Center [DashboardSnapshot] from current app state.
+  static DashboardSnapshot calculateDashboardSnapshot({
+    required List<BillModel> bills,
+    required List<TableModel> tables,
+    required List<TableSession> sessions,
+    required List<KotOrder> kots,
+    List<AuditLog> logs = const [],
+    DateTime? now,
+    Duration overdueThreshold = kdsOverdueThreshold,
+  }) {
+    final refNow = (now ?? DateTime.now()).toLocal();
+    final todaySummary = calculate(
+      bills: bills,
+      kots: kots,
+      logs: logs,
+      preset: ReportDatePreset.today,
+      now: refNow,
+    );
+    final yesterdaySummary = calculate(
+      bills: bills,
+      preset: ReportDatePreset.yesterday,
+      now: refNow,
+    );
+
+    final todayNetSales = todaySummary.netSales;
+    final yesterdayNetSales = yesterdaySummary.netSales;
+    final double? salesDeltaPercent = yesterdayNetSales > 0
+        ? PgFormatters.roundMoney(
+            ((todayNetSales - yesterdayNetSales) / yesterdayNetSales) * 100.0,
+          )
+        : null;
+
+    final todaySettledBillsCount = todaySummary.activeBillCount;
+    final averageTicketValue = todaySettledBillsCount == 0
+        ? 0.0
+        : todaySummary.aov;
+    final cashSalesToday = todaySummary.paymentBreakdown.cash;
+    final digitalSalesToday = PgFormatters.roundMoney(
+      todaySummary.paymentBreakdown.upi + todaySummary.paymentBreakdown.card,
+    );
+
+    // Hourly buckets across today's business window (minimum 6 buckets).
+    final activeTodayBills = todaySummary.billsInRange
+        .where((b) => !b.isVoided)
+        .toList();
+    final salesByHour = <int, double>{};
+    final digitalByHour = <int, double>{};
+    final billsByHour = <int, int>{};
+    int? earliestBillHour;
+    int? latestBillHour;
+
+    for (final bill in activeTodayBills) {
+      final h = bill.createdAt.toLocal().hour;
+      earliestBillHour = earliestBillHour == null
+          ? h
+          : (h < earliestBillHour ? h : earliestBillHour);
+      latestBillHour = latestBillHour == null
+          ? h
+          : (h > latestBillHour ? h : latestBillHour);
+      final (_, upi, card) = _tenderBucketsForBill(bill);
+      salesByHour[h] = PgFormatters.roundMoney(
+        (salesByHour[h] ?? 0) + bill.grandTotal,
+      );
+      digitalByHour[h] = PgFormatters.roundMoney(
+        (digitalByHour[h] ?? 0) + upi + card,
+      );
+      billsByHour[h] = (billsByHour[h] ?? 0) + 1;
+    }
+
+    int endHour = latestBillHour != null && latestBillHour > refNow.hour
+        ? latestBillHour
+        : refNow.hour;
+    int startHour = earliestBillHour != null && earliestBillHour < 8
+        ? earliestBillHour
+        : 8;
+    if (endHour < startHour) {
+      // Early morning (< 8 AM) with no daytime bills yet: track up to current hour.
+      startHour = (endHour - 5).clamp(0, 23);
+    }
+    if (endHour - startHour + 1 < 6) {
+      startHour = (endHour - 5).clamp(0, startHour);
+      if (endHour - startHour + 1 < 6) {
+        endHour = (startHour + 5).clamp(0, 23);
+      }
+    }
+
+    final hourlyBuckets = <DashboardHourlyBucket>[
+      for (var h = startHour; h <= endHour; h++)
+        DashboardHourlyBucket(
+          hour: h,
+          shortLabel: _formatHourShort(h),
+          axisLabel: _formatHourAxis(h),
+          totalSales: salesByHour[h] ?? 0.0,
+          digitalSales: digitalByHour[h] ?? 0.0,
+          billCount: billsByHour[h] ?? 0,
+        ),
+    ];
+
+    int? peakHourIndex;
+    String peakHourLabel = '—';
+    if (activeTodayBills.isNotEmpty) {
+      var bestIdx = 0;
+      for (var i = 1; i < hourlyBuckets.length; i++) {
+        final cand = hourlyBuckets[i];
+        final best = hourlyBuckets[bestIdx];
+        if (cand.totalSales > best.totalSales ||
+            (cand.totalSales == best.totalSales &&
+                cand.billCount > best.billCount)) {
+          bestIdx = i;
+        }
+      }
+      if (hourlyBuckets[bestIdx].totalSales > 0 ||
+          hourlyBuckets[bestIdx].billCount > 0) {
+        peakHourIndex = bestIdx;
+        peakHourLabel = hourlyBuckets[bestIdx].axisLabel;
+      }
+    }
+
+    // Live table occupancy & mini-map entries.
+    final tableEntries = <DashboardTableEntry>[];
+    var vacantTables = 0;
+    var draftTables = 0;
+    var diningTables = 0;
+    var billingTables = 0;
+
+    for (final table in tables) {
+      TableSession? session;
+      if (table.currentSessionId != null &&
+          table.currentSessionId!.isNotEmpty) {
+        session = sessions
+            .where((s) => s.sessionId == table.currentSessionId)
+            .firstOrNull;
+      }
+      session ??= sessions
+          .where((s) => s.tableId == table.id && s.isOpen)
+          .firstOrNull;
+
+      final linkedKots = kots.where((k) {
+        if (k.status == KotStatus.voided) return false;
+        if (session != null && k.sessionId == session.sessionId) return true;
+        if (session == null &&
+            k.tableId == table.id &&
+            table.status != TableStatus.free) {
+          return true;
+        }
+        return false;
+      }).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+      var subtotal = 0.0;
+      var tax = 0.0;
+      var itemCount = 0;
+      if (linkedKots.isNotEmpty) {
+        for (final kot in linkedKots) {
+          for (final line in kot.items) {
+            if (line.isVoided) continue;
+            subtotal += line.lineSubtotal;
+            tax += line.lineTax;
+            itemCount += line.qty;
+          }
+        }
+      } else if (session != null && session.draftItems.isNotEmpty) {
+        for (final line in session.draftItems) {
+          if (line.isVoided) continue;
+          subtotal += line.lineSubtotal;
+          tax += line.lineTax;
+          itemCount += line.qty;
+        }
+      }
+
+      var effectiveStatus = table.status;
+      if (effectiveStatus == TableStatus.free &&
+          session != null &&
+          session.isOpen) {
+        effectiveStatus = switch (session.status) {
+          SessionStatus.draftQr => TableStatus.draftCart,
+          SessionStatus.waiterVerified => TableStatus.activeSession,
+          SessionStatus.billing => TableStatus.billPrinted,
+          SessionStatus.closed => TableStatus.free,
+        };
+      }
+
+      final startedAt = session != null
+          ? (session.verifiedAt ?? session.createdAt)
+          : (linkedKots.isNotEmpty ? linkedKots.first.createdAt : null);
+      final rawElapsed = startedAt == null
+          ? Duration.zero
+          : refNow.difference(startedAt);
+      final elapsed = rawElapsed.isNegative ? Duration.zero : rawElapsed;
+
+      final isOverdue = linkedKots.any(
+        (k) =>
+            k.isActiveOnKds &&
+            refNow.difference(k.createdAt) > overdueThreshold,
+      );
+
+      switch (effectiveStatus) {
+        case TableStatus.free:
+          vacantTables += 1;
+        case TableStatus.draftCart:
+          draftTables += 1;
+        case TableStatus.activeSession:
+          diningTables += 1;
+        case TableStatus.billPrinted:
+          billingTables += 1;
+      }
+
+      tableEntries.add(
+        DashboardTableEntry(
+          table: table,
+          effectiveStatus: effectiveStatus,
+          session: session,
+          linkedKots: linkedKots,
+          total: PgFormatters.roundMoney(subtotal + tax),
+          itemCount: itemCount,
+          isOverdue: isOverdue,
+          elapsed: elapsed,
+        ),
+      );
+    }
+
+    final totalTables = tables.length;
+    final activeTables = totalTables - vacantTables;
+    final occupancyRatio = totalTables == 0
+        ? 0.0
+        : (activeTables / totalTables).clamp(0.0, 1.0);
+
+    // QR drafts waiting & wait time.
+    final draftSessions = sessions
+        .where((s) => s.status == SessionStatus.draftQr)
+        .toList();
+    double? avgQrWaitMinutes;
+    if (draftSessions.isNotEmpty) {
+      final totalSeconds = draftSessions.fold<int>(0, (sum, s) {
+        final diff = refNow.difference(s.createdAt).inSeconds;
+        return sum + (diff > 0 ? diff : 0);
+      });
+      avgQrWaitMinutes = PgFormatters.roundMoney(
+        (totalSeconds / draftSessions.length) / 60.0,
+      );
+    }
+
+    // Live KDS breakdown.
+    final openKots = kots.where((k) => k.isActiveOnKds).toList();
+    var prepCount = 0;
+    var readyCount = 0;
+    var overdueCount = 0;
+    var totalPrepSeconds = 0;
+
+    for (final kot in openKots) {
+      if (kot.status == KotStatus.ready) {
+        readyCount += 1;
+      } else {
+        prepCount += 1;
+      }
+      final diff = refNow.difference(kot.createdAt);
+      if (diff > overdueThreshold) {
+        overdueCount += 1;
+      }
+      if (!diff.isNegative) {
+        totalPrepSeconds += diff.inSeconds;
+      }
+    }
+    final avgPrepMinutes = openKots.isEmpty
+        ? 0.0
+        : PgFormatters.roundMoney((totalPrepSeconds / openKots.length) / 60.0);
+
+    // Shift context from earliest today activity (bill / open session / login log).
+    final todayRange = ReportDateRange.resolve(
+      ReportDatePreset.today,
+      now: refNow,
+    );
+    DateTime? earliestShiftEvent;
+    void considerTimestamp(DateTime dt) {
+      final local = dt.toLocal();
+      if (!todayRange.contains(local) || local.isAfter(refNow)) return;
+      if (earliestShiftEvent == null || local.isBefore(earliestShiftEvent!)) {
+        earliestShiftEvent = local;
+      }
+    }
+
+    for (final bill in activeTodayBills) {
+      considerTimestamp(bill.createdAt);
+    }
+    for (final session in sessions) {
+      considerTimestamp(session.createdAt);
+    }
+    for (final kot in kots) {
+      considerTimestamp(kot.createdAt);
+    }
+    for (final log in logs) {
+      if (log.category == AuditCategory.auth) {
+        considerTimestamp(log.timestamp);
+      }
+    }
+
+    final shiftStartedAt = earliestShiftEvent ?? refNow;
+    final rawShiftDuration = refNow.difference(shiftStartedAt);
+    final shiftDuration =
+        rawShiftDuration.isNegative ? Duration.zero : rawShiftDuration;
+
+    return DashboardSnapshot(
+      asOf: refNow,
+      todayNetSales: todayNetSales,
+      yesterdayNetSales: yesterdayNetSales,
+      salesDeltaPercent: salesDeltaPercent,
+      todaySettledBillsCount: todaySettledBillsCount,
+      averageTicketValue: averageTicketValue,
+      cashSalesToday: cashSalesToday,
+      digitalSalesToday: digitalSalesToday,
+      hourlyBuckets: hourlyBuckets,
+      peakHourLabel: peakHourLabel,
+      peakHourIndex: peakHourIndex,
+      totalTables: totalTables,
+      activeTables: activeTables,
+      vacantTables: vacantTables,
+      draftTables: draftTables,
+      diningTables: diningTables,
+      billingTables: billingTables,
+      occupancyRatio: occupancyRatio,
+      tableEntries: tableEntries,
+      pendingQrDraftsCount: draftSessions.length,
+      avgQrWaitMinutes: avgQrWaitMinutes,
+      openKotsCount: openKots.length,
+      prepCount: prepCount,
+      readyCount: readyCount,
+      overdueCount: overdueCount,
+      avgPrepMinutes: avgPrepMinutes,
+      shiftName: shiftNameForHour(refNow.hour),
+      shiftStartedAt: shiftStartedAt,
+      shiftDuration: shiftDuration,
+    );
   }
 }
 

@@ -51,6 +51,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   Future<void> _selectCustomRange() async {
+    final tokens = context.pgTokens;
     final now = (widget.clock?.call() ?? DateTime.now()).toLocal();
     final initial = _customRange ??
         DateTimeRange(
@@ -64,7 +65,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       initialDateRange: initial,
       builder: (context, child) {
         return Theme(
-          data: PlateGridTheme.light(),
+          data: tokens.isDark ? PlateGridTheme.dark() : PlateGridTheme.light(),
           child: child ?? const SizedBox.shrink(),
         );
       },
@@ -221,18 +222,19 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final user = ref.watch(currentUserProvider);
     if (!_canAccessReports(user)) {
       return ColoredBox(
-        color: AppColors.warmIvory,
+        color: tokens.canvas,
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
-              child: const PgCard(
-                borderColor: AppColors.crimson,
-                child: PgEmptyState(
+              child: PgCard(
+                borderColor: tokens.dangerRed,
+                child: const PgEmptyState(
                   icon: LucideIcons.shieldAlert,
                   title: 'Reports Access Restricted',
                   message:
@@ -265,92 +267,101 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final currency = config.currencySymbol;
 
     return ColoredBox(
-      color: AppColors.warmIvory,
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= 980;
-          final isCompact = constraints.maxWidth < 600;
-          final pad = isCompact ? AppSpacing.md : AppSpacing.xl;
+      color: tokens.canvas,
+      child: SingleChildScrollView(
+        child: PgContentContainer(
+          maxWidth: 1440,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final innerWidth = constraints.maxWidth;
+              final isWide = innerWidth >= 960;
 
-          return SingleChildScrollView(
-            padding: EdgeInsets.all(pad),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _buildHeader(summary, config),
-                const SizedBox(height: AppSpacing.lg),
-                _buildKpiGrid(summary, currency, constraints.maxWidth),
-                const SizedBox(height: AppSpacing.lg),
-                if (isWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: ChannelSplitChart(
-                          channels: summary.channels,
-                          currencySymbol: currency,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.lg),
-                      Expanded(
-                        child: PaymentDistributionChart(
-                          breakdown: summary.paymentBreakdown,
-                          currencySymbol: currency,
-                        ),
-                      ),
-                    ],
-                  )
-                else ...[
-                  ChannelSplitChart(
-                    channels: summary.channels,
-                    currencySymbol: currency,
-                  ),
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(tokens, summary, config),
                   const SizedBox(height: AppSpacing.lg),
-                  PaymentDistributionChart(
-                    breakdown: summary.paymentBreakdown,
-                    currencySymbol: currency,
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.lg),
-                if (isWide)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 6,
-                        child: TopDishesChart(
-                          dishes: summary.topDishes,
-                          currencySymbol: currency,
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.lg),
-                      Expanded(
-                        flex: 5,
-                        child: _buildCashDrawerCard(summary, currency),
-                      ),
-                    ],
-                  )
-                else ...[
-                  _buildCashDrawerCard(summary, currency),
+                  _buildKpiGrid(tokens, summary, currency, innerWidth),
                   const SizedBox(height: AppSpacing.lg),
-                  TopDishesChart(
-                    dishes: summary.topDishes,
-                    currencySymbol: currency,
-                  ),
+                  if (isWide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: ChannelSplitChart(
+                            channels: summary.channels,
+                            currencySymbol: currency,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(
+                          child: PaymentDistributionChart(
+                            breakdown: summary.paymentBreakdown,
+                            currencySymbol: currency,
+                          ),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    ChannelSplitChart(
+                      channels: summary.channels,
+                      currencySymbol: currency,
+                    ),
+                    const SizedBox(height: AppSpacing.lg),
+                    PaymentDistributionChart(
+                      breakdown: summary.paymentBreakdown,
+                      currencySymbol: currency,
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  if (isWide)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          flex: 6,
+                          child: TopDishesChart(
+                            dishes: summary.topDishes,
+                            currencySymbol: currency,
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(
+                          flex: 5,
+                          child: _buildCashDrawerCard(
+                            tokens,
+                            summary,
+                            currency,
+                          ),
+                        ),
+                      ],
+                    )
+                  else ...[
+                    _buildCashDrawerCard(tokens, summary, currency),
+                    const SizedBox(height: AppSpacing.lg),
+                    TopDishesChart(
+                      dishes: summary.topDishes,
+                      currencySymbol: currency,
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  _buildCaExportCard(tokens, summary, config),
+                  const SizedBox(height: AppSpacing.lg),
+                  _buildExpensesCard(tokens, summary, currency),
                 ],
-                const SizedBox(height: AppSpacing.lg),
-                _buildCaExportCard(summary, config),
-                const SizedBox(height: AppSpacing.lg),
-                _buildExpensesCard(summary, currency),
-              ],
-            ),
-          );
-        },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildHeader(ReportSummary summary, RestaurantConfig config) {
+  Widget _buildHeader(
+    PgDesignTokens tokens,
+    ReportSummary summary,
+    RestaurantConfig config,
+  ) {
     return PgCard(
       padding: const EdgeInsets.all(AppSpacing.lg),
       child: Column(
@@ -368,14 +379,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   Text(
                     'Local Analytics & P&L',
                     style: AppTextStyles.h1.copyWith(
-                      color: AppColors.textLightPrimary,
+                      color: tokens.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     '${config.name} · ${summary.range.displayLabel} · 100% offline',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textLightSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],
@@ -417,18 +428,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   Widget _buildKpiGrid(
+    PgDesignTokens tokens,
     ReportSummary summary,
     String currency,
-    double maxWidth,
+    double innerWidth,
   ) {
-    final cols = maxWidth >= 1180
+    final cols = innerWidth >= PgBreakpoints.desktopMin
         ? 4
-        : (maxWidth >= 640 ? 2 : 1);
-    final gap = AppSpacing.md;
+        : (innerWidth >= 520 ? 2 : 1);
+    final gap = PgScreenMetrics.gridGapFor(innerWidth);
     final tileWidth = cols == 1
-        ? double.infinity
-        : (maxWidth - (maxWidth < 600 ? AppSpacing.md * 2 : AppSpacing.xl * 2) - gap * (cols - 1)) /
-            cols;
+        ? innerWidth
+        : (innerWidth - gap * (cols - 1)) / cols;
 
     final tiles = <Widget>[
       PgStatTile(
@@ -437,7 +448,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         subtitle:
             '${summary.totalBillCount} bills (${summary.voidedBillCount} voided)',
         icon: LucideIcons.indianRupee,
-        accentColor: AppColors.obsidianSlate,
+        accentColor: tokens.electricApricot,
       ),
       PgStatTile(
         label: 'Net Sales',
@@ -445,7 +456,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         subtitle:
             'Excl. ${PgFormatters.inr(summary.voidedAmount, symbol: currency)} voided',
         icon: LucideIcons.trendingUp,
-        accentColor: AppColors.deepTeal,
+        accentColor: tokens.neonCyan,
       ),
       PgStatTile(
         label: 'Table vs Direct Bills',
@@ -454,21 +465,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         subtitle:
             '${PgFormatters.inrCompact(summary.channels.tableTotal, symbol: currency)} dine-in · ${PgFormatters.inrCompact(summary.channels.directAndTakeawayTotal, symbol: currency)} direct',
         icon: LucideIcons.receipt,
-        accentColor: AppColors.burntSaffron,
+        accentColor: tokens.electricApricot,
       ),
       PgStatTile(
         label: 'Average Order Value',
         value: PgFormatters.inr(summary.aov, symbol: currency),
         subtitle: '${summary.activeBillCount} settled bills',
         icon: LucideIcons.barChart3,
-        accentColor: AppColors.warmAmber,
+        accentColor: tokens.cyberViolet,
       ),
       PgStatTile(
         label: 'Total Discounts',
         value: PgFormatters.inr(summary.totalDiscounts, symbol: currency),
         subtitle: 'Applied across active bills',
         icon: LucideIcons.percent,
-        accentColor: AppColors.warmAmber,
+        accentColor: tokens.amberWarn,
       ),
       PgStatTile(
         label: 'GST Collected',
@@ -476,14 +487,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         subtitle:
             'CGST ${PgFormatters.inrCompact(summary.totalCgst, symbol: currency)} · SGST ${PgFormatters.inrCompact(summary.totalSgst, symbol: currency)}',
         icon: LucideIcons.fileText,
-        accentColor: AppColors.deepTeal,
+        accentColor: tokens.neonCyan,
       ),
       PgStatTile(
         label: 'Daily Expenses',
         value: PgFormatters.inr(summary.totalExpenses, symbol: currency),
         subtitle: '${summary.expenseCount} recorded entries',
         icon: LucideIcons.wallet,
-        accentColor: AppColors.crimson,
+        accentColor: tokens.dangerRed,
       ),
       PgStatTile(
         label: 'Net Profit (P&L)',
@@ -493,8 +504,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             ? LucideIcons.checkCircle2
             : LucideIcons.alertTriangle,
         accentColor: summary.netProfit >= 0
-            ? AppColors.deepTeal
-            : AppColors.crimson,
+            ? tokens.neonCyan
+            : tokens.dangerRed,
       ),
     ];
 
@@ -516,14 +527,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       children: [
         for (final tile in tiles)
           SizedBox(
-            width: tileWidth.clamp(220, 600),
+            width: tileWidth.clamp(220.0, 600.0),
             child: tile,
           ),
       ],
     );
   }
 
-  Widget _buildCashDrawerCard(ReportSummary summary, String currency) {
+  Widget _buildCashDrawerCard(
+    PgDesignTokens tokens,
+    ReportSummary summary,
+    String currency,
+  ) {
     final p = summary.paymentBreakdown;
     return PgCard(
       child: Column(
@@ -531,17 +546,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 LucideIcons.calculator,
                 size: 18,
-                color: AppColors.obsidianSlate,
+                color: tokens.electricApricot,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   'Cash Drawer Reconciliation',
                   style: AppTextStyles.h3.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ),
@@ -550,7 +565,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           const SizedBox(height: AppSpacing.md),
           TextField(
             controller: _openingFloatCtrl,
-            style: AppTextStyles.mono,
+            style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
@@ -570,35 +585,36 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           _ReconRow(
             label: 'Cash Sales (incl. split cash)',
             amount: PgFormatters.inr(p.cash, symbol: currency),
-            color: AppColors.deepTeal,
+            color: tokens.neonCyan,
           ),
           const SizedBox(height: AppSpacing.sm),
           _ReconRow(
             label: 'UPI Collections',
             amount: PgFormatters.inr(p.upi, symbol: currency),
-            color: AppColors.textLightSecondary,
+            color: tokens.textSecondary,
           ),
           const SizedBox(height: AppSpacing.sm),
           _ReconRow(
             label: 'Card Collections',
             amount: PgFormatters.inr(p.card, symbol: currency),
-            color: AppColors.textLightSecondary,
+            color: tokens.textSecondary,
           ),
           const SizedBox(height: AppSpacing.sm),
           _ReconRow(
             label: 'Cash Expenses Out',
             amount: '-${PgFormatters.inr(p.cashExpenses, symbol: currency)}',
-            color: AppColors.crimson,
+            color: tokens.dangerRed,
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: Divider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Divider(color: tokens.hairlineBorder),
           ),
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.obsidianSlate,
+              color: tokens.surfaceLow,
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(color: tokens.neonCyan.withValues(alpha: 0.4)),
             ),
             child: Row(
               children: [
@@ -609,14 +625,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                       Text(
                         'Expected Cash in Drawer',
                         style: AppTextStyles.bodyMedium.copyWith(
-                          color: AppColors.textDarkPrimary,
+                          color: tokens.textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       Text(
                         'Float + Cash Sales − Cash Expenses',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textDarkSecondary,
+                          color: tokens.textSecondary,
                         ),
                       ),
                     ],
@@ -626,7 +642,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 Text(
                   PgFormatters.inr(p.expectedCashInDrawer, symbol: currency),
                   style: AppTextStyles.monoMedium.copyWith(
-                    color: AppColors.textDarkPrimary,
+                    color: tokens.neonCyan,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -638,7 +654,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _buildCaExportCard(ReportSummary summary, RestaurantConfig config) {
+  Widget _buildCaExportCard(
+    PgDesignTokens tokens,
+    ReportSummary summary,
+    RestaurantConfig config,
+  ) {
     final g = summary.gstSplit;
     final currency = config.currencySymbol;
     final stamp = PgFormatters.fileTimestamp(DateTime.now());
@@ -656,17 +676,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     LucideIcons.fileSpreadsheet,
                     size: 18,
-                    color: AppColors.deepTeal,
+                    color: tokens.neonCyan,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Flexible(
                     child: Text(
                       'GST vs Non-GST CA Export',
                       style: AppTextStyles.h3.copyWith(
-                        color: AppColors.textLightPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ),
@@ -683,7 +703,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           const SizedBox(height: AppSpacing.md),
           LayoutBuilder(
             builder: (context, constraints) {
-              final twoCol = constraints.maxWidth >= 600;
+              final twoCol = constraints.maxWidth >= PgBreakpoints.tabletMin;
               final gstBox = _TaxSplitBox(
                 title: 'GST Bills',
                 billCount: g.gstBillCount,
@@ -692,7 +712,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 taxLine:
                     'CGST ${PgFormatters.inr(g.gstCgst, symbol: currency)} · SGST ${PgFormatters.inr(g.gstSgst, symbol: currency)}',
                 total: PgFormatters.inr(g.gstGrandTotal, symbol: currency),
-                accent: AppColors.deepTeal,
+                accent: tokens.neonCyan,
+                isGst: true,
               );
               final nonGstBox = _TaxSplitBox(
                 title: 'Non-GST Bills',
@@ -701,7 +722,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 discount: PgFormatters.inr(g.nonGstDiscount, symbol: currency),
                 taxLine: 'GST Exempt / Not Charged',
                 total: PgFormatters.inr(g.nonGstGrandTotal, symbol: currency),
-                accent: AppColors.textLightSecondary,
+                accent: tokens.textSecondary,
+                isGst: false,
               );
               if (!twoCol) {
                 return Column(
@@ -778,7 +800,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Widget _buildExpensesCard(ReportSummary summary, String currency) {
+  Widget _buildExpensesCard(
+    PgDesignTokens tokens,
+    ReportSummary summary,
+    String currency,
+  ) {
     return PgCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -795,13 +821,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                   Text(
                     'Daily Expenses',
                     style: AppTextStyles.h3.copyWith(
-                      color: AppColors.textLightPrimary,
+                      color: tokens.textPrimary,
                     ),
                   ),
                   Text(
                     'Total ${PgFormatters.inr(summary.totalExpenses, symbol: currency)} across ${summary.expenseCount} entries · Live P&L impact',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textLightSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],
@@ -846,7 +872,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     _upsertExpense(existing: summary.expensesInRange[i]),
                 onDelete: () => _deleteExpense(summary.expensesInRange[i]),
               ),
-              if (i < summary.expensesInRange.length - 1) const Divider(),
+              if (i < summary.expensesInRange.length - 1)
+                Divider(color: tokens.hairlineBorder),
             ],
         ],
       ),
@@ -867,14 +894,13 @@ class _ReconRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Row(
       children: [
         Expanded(
           child: Text(
             label,
-            style: AppTextStyles.body.copyWith(
-              color: AppColors.textLightSecondary,
-            ),
+            style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
           ),
         ),
         Text(
@@ -898,6 +924,7 @@ class _TaxSplitBox extends StatelessWidget {
     required this.taxLine,
     required this.total,
     required this.accent,
+    required this.isGst,
   });
 
   final String title;
@@ -907,15 +934,17 @@ class _TaxSplitBox extends StatelessWidget {
   final String taxLine;
   final String total;
   final Color accent;
+  final bool isGst;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.warmIvory,
+        color: tokens.surfaceLow,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.borderLight),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -926,7 +955,7 @@ class _TaxSplitBox extends StatelessWidget {
                 child: Text(
                   title,
                   style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w700,
                   ),
                   maxLines: 1,
@@ -936,9 +965,7 @@ class _TaxSplitBox extends StatelessWidget {
               const SizedBox(width: AppSpacing.xs),
               PgBadge(
                 label: '$billCount bills',
-                tone: accent == AppColors.deepTeal
-                    ? PgBadgeTone.success
-                    : PgBadgeTone.neutral,
+                tone: isGst ? PgBadgeTone.success : PgBadgeTone.neutral,
                 monospace: true,
               ),
             ],
@@ -951,15 +978,11 @@ class _TaxSplitBox extends StatelessWidget {
           const SizedBox(height: AppSpacing.xs),
           Text(
             'Subtotal $subtotal · Discount $discount',
-            style: AppTextStyles.caption.copyWith(
-              color: AppColors.textLightSecondary,
-            ),
+            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
           ),
           Text(
             taxLine,
-            style: AppTextStyles.monoSmall.copyWith(
-              color: AppColors.textLightMuted,
-            ),
+            style: AppTextStyles.monoSmall.copyWith(color: tokens.textMuted),
           ),
         ],
       ),
@@ -982,6 +1005,7 @@ class _ExpenseRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Wrap(
@@ -998,7 +1022,7 @@ class _ExpenseRow extends StatelessWidget {
                 Text(
                   item.title,
                   style: AppTextStyles.bodyMedium.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1018,7 +1042,7 @@ class _ExpenseRow extends StatelessWidget {
                     Text(
                       PgFormatters.date(item.date),
                       style: AppTextStyles.monoSmall.copyWith(
-                        color: AppColors.textLightMuted,
+                        color: tokens.textMuted,
                       ),
                     ),
                   ],
@@ -1028,7 +1052,7 @@ class _ExpenseRow extends StatelessWidget {
                   Text(
                     item.notes,
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textLightSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],
@@ -1041,7 +1065,7 @@ class _ExpenseRow extends StatelessWidget {
               Text(
                 PgFormatters.inr(item.amount, symbol: currencySymbol),
                 style: AppTextStyles.monoMedium.copyWith(
-                  color: AppColors.crimson,
+                  color: tokens.dangerRed,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1053,10 +1077,10 @@ class _ExpenseRow extends StatelessWidget {
                   minHeight: AppSpacing.minTouchTarget,
                 ),
                 onPressed: onEdit,
-                icon: const Icon(
+                icon: Icon(
                   LucideIcons.pencil,
                   size: 18,
-                  color: AppColors.textLightSecondary,
+                  color: tokens.textSecondary,
                 ),
               ),
               IconButton(
@@ -1066,10 +1090,10 @@ class _ExpenseRow extends StatelessWidget {
                   minHeight: AppSpacing.minTouchTarget,
                 ),
                 onPressed: onDelete,
-                icon: const Icon(
+                icon: Icon(
                   LucideIcons.trash2,
                   size: 18,
-                  color: AppColors.crimson,
+                  color: tokens.dangerRed,
                 ),
               ),
             ],
@@ -1095,8 +1119,10 @@ class _ReportPresetPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final selectedFg = tokens.isDark ? AppColors.carbonInk : Colors.white;
     return Material(
-      color: selected ? AppColors.obsidianSlate : AppColors.subtleLightFill,
+      color: selected ? tokens.electricApricot : tokens.surfaceHigh,
       borderRadius: AppRadius.pillBorder,
       child: InkWell(
         onTap: onTap,
@@ -1112,7 +1138,7 @@ class _ReportPresetPill extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+              color: selected ? tokens.electricApricot : tokens.hairlineBorder,
             ),
           ),
           child: Row(
@@ -1122,18 +1148,14 @@ class _ReportPresetPill extends StatelessWidget {
                 Icon(
                   icon,
                   size: 14,
-                  color: selected
-                      ? AppColors.textDarkPrimary
-                      : AppColors.textLightPrimary,
+                  color: selected ? selectedFg : tokens.textPrimary,
                 ),
                 const SizedBox(width: AppSpacing.xs),
               ],
               Text(
                 label,
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: selected
-                      ? AppColors.textDarkPrimary
-                      : AppColors.textLightPrimary,
+                  color: selected ? selectedFg : tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),

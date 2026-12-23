@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/plategrid_theme.dart';
 
-enum PgBadgeTone { neutral, brand, success, warning, danger }
+enum PgBadgeTone { neutral, brand, success, warning, danger, rush }
 
 /// Pill status badge (`999px` radius) with optional leading indicator dot.
 class PgBadge extends StatelessWidget {
@@ -25,42 +25,39 @@ class PgBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
     final (Color bg, Color fg, Color border) = switch (tone) {
       PgBadgeTone.brand => (
-        isDark
-            ? AppColors.burntSaffron.withValues(alpha: 0.2)
-            : AppColors.burntSaffronSoft,
-        AppColors.burntSaffron,
-        AppColors.burntSaffron.withValues(alpha: 0.35),
+        tokens.electricApricot.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
+        tokens.electricApricot,
+        tokens.electricApricot.withValues(alpha: 0.42),
       ),
       PgBadgeTone.success => (
-        isDark
-            ? AppColors.deepTeal.withValues(alpha: 0.22)
-            : AppColors.deepTealSoft,
-        AppColors.deepTeal,
-        AppColors.deepTeal.withValues(alpha: 0.35),
+        tokens.neonCyan.withValues(alpha: tokens.isDark ? 0.16 : 0.12),
+        tokens.neonCyan,
+        tokens.neonCyan.withValues(alpha: 0.40),
       ),
       PgBadgeTone.warning => (
-        isDark
-            ? AppColors.warmAmber.withValues(alpha: 0.22)
-            : AppColors.warmAmberSoft,
-        isDark ? AppColors.warmAmber : AppColors.burntSaffronPressed,
-        AppColors.warmAmber.withValues(alpha: 0.4),
+        tokens.amberWarn.withValues(alpha: tokens.isDark ? 0.18 : 0.14),
+        tokens.amberWarn,
+        tokens.amberWarn.withValues(alpha: 0.42),
       ),
       PgBadgeTone.danger => (
-        isDark
-            ? AppColors.crimson.withValues(alpha: 0.22)
-            : AppColors.crimsonSoft,
-        AppColors.crimson,
-        AppColors.crimson.withValues(alpha: 0.35),
+        tokens.dangerRed.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
+        tokens.dangerRed,
+        tokens.dangerRed.withValues(alpha: 0.42),
+      ),
+      PgBadgeTone.rush => (
+        tokens.cyberViolet.withValues(alpha: tokens.isDark ? 0.24 : 0.12),
+        tokens.isDark ? const Color(0xFFD6C2FF) : tokens.cyberViolet,
+        tokens.cyberViolet.withValues(alpha: 0.55),
       ),
       PgBadgeTone.neutral => (
-        isDark ? AppColors.subtleDarkFill : AppColors.subtleLightFill,
-        isDark ? AppColors.textDarkSecondary : AppColors.textLightSecondary,
-        isDark ? AppColors.borderDark : AppColors.borderLight,
+        tokens.surfaceHigh,
+        tokens.textSecondary,
+        tokens.hairlineBorder,
       ),
     };
 

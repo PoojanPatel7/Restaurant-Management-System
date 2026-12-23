@@ -16,10 +16,11 @@ class PgVegIndicator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final color = switch (dietaryType) {
-      DietaryType.veg => AppColors.deepTeal,
-      DietaryType.nonVeg => AppColors.crimson,
-      DietaryType.egg => AppColors.warmAmber,
+      DietaryType.veg => tokens.neonCyan,
+      DietaryType.nonVeg => tokens.dangerRed,
+      DietaryType.egg => tokens.amberWarn,
     };
 
     return Semantics(

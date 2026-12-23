@@ -77,7 +77,7 @@ class _PgSearchFieldState extends State<PgSearchField> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
     final isWide = MediaQuery.sizeOf(context).width >= 720;
     final hasText = _controller.text.isNotEmpty;
     final showBadge =
@@ -109,21 +109,15 @@ class _PgSearchFieldState extends State<PgSearchField> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
-              color: isDark
-                  ? AppColors.subtleDarkFill
-                  : AppColors.subtleLightFill,
+              color: tokens.surfaceHigh,
               borderRadius: BorderRadius.circular(6),
-              border: Border.all(
-                color: isDark ? AppColors.borderDark : AppColors.borderLight,
-              ),
+              border: Border.all(color: tokens.hairlineBorder),
             ),
             child: Text(
               widget.shortcutHint!,
               style: AppTextStyles.monoSmall.copyWith(
                 fontSize: 10,
-                color: isDark
-                    ? AppColors.textDarkSecondary
-                    : AppColors.textLightMuted,
+                color: tokens.textSecondary,
               ),
             ),
           ),
@@ -142,8 +136,8 @@ class _PgSearchFieldState extends State<PgSearchField> {
         boxShadow: _hasFocus
             ? [
                 BoxShadow(
-                  color: AppColors.burntSaffron.withValues(alpha: 0.14),
-                  blurRadius: 8,
+                  color: tokens.electricApricot.withValues(alpha: 0.16),
+                  blurRadius: 10,
                   spreadRadius: 1,
                 ),
               ]
@@ -154,21 +148,13 @@ class _PgSearchFieldState extends State<PgSearchField> {
         focusNode: _focusNode,
         onChanged: widget.onChanged,
         onSubmitted: widget.onSubmitted,
-        style: AppTextStyles.body.copyWith(
-          color: isDark
-              ? AppColors.textDarkPrimary
-              : AppColors.textLightPrimary,
-        ),
+        style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
         decoration: InputDecoration(
           hintText: widget.hintText,
           prefixIcon: Icon(
             LucideIcons.search,
             size: 18,
-            color: _hasFocus
-                ? AppColors.burntSaffron
-                : (isDark
-                      ? AppColors.textDarkSecondary
-                      : AppColors.textLightMuted),
+            color: _hasFocus ? tokens.electricApricot : tokens.textMuted,
           ),
           suffixIcon: AnimatedSwitcher(
             duration: animDuration,

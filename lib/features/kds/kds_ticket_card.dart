@@ -12,8 +12,8 @@ enum KdsTimerSeverity { normal, warning, overdue }
 
 /// Returns the timer urgency bucket:
 /// - `< 10 min` -> [KdsTimerSeverity.normal] (`#94A3B8`)
-/// - `10–18 min` -> [KdsTimerSeverity.warning] (`#D97706`)
-/// - `> 18 min` -> [KdsTimerSeverity.overdue] (`#DC2626`)
+/// - `10–18 min` -> [KdsTimerSeverity.warning] (`#FFB020`)
+/// - `> 18 min` -> [KdsTimerSeverity.overdue] (`#FF3B5C`)
 KdsTimerSeverity kdsTimerSeverityFor(Duration elapsed) {
   if (elapsed > const Duration(minutes: 18)) {
     return KdsTimerSeverity.overdue;
@@ -24,7 +24,7 @@ KdsTimerSeverity kdsTimerSeverityFor(Duration elapsed) {
   return KdsTimerSeverity.normal;
 }
 
-/// Returns the canonical PlateGrid Dark Obsidian color for a timer severity.
+/// Returns the canonical Theme 04 color for a timer severity.
 Color kdsTimerColorFor(KdsTimerSeverity severity) {
   return switch (severity) {
     KdsTimerSeverity.normal => AppColors.textDarkSecondary,
@@ -33,20 +33,21 @@ Color kdsTimerColorFor(KdsTimerSeverity severity) {
   };
 }
 
-/// Returns the canonical PlateGrid accent color for a [KotStatus] column.
-Color kdsStatusAccentFor(KotStatus status) {
+/// Returns the canonical Theme 04 accent color for a [KotStatus] column.
+Color kdsStatusAccentFor(KotStatus status, {PgDesignTokens? tokens}) {
+  final t = tokens ?? PgDesignTokens.dark;
   return switch (status) {
-    KotStatus.newOrder => AppColors.burntSaffron,
-    KotStatus.preparing => AppColors.warmAmber,
-    KotStatus.ready => AppColors.deepTeal,
-    KotStatus.served => AppColors.textDarkSecondary,
-    KotStatus.voided => AppColors.crimson,
+    KotStatus.newOrder => t.neonCyan,
+    KotStatus.preparing => t.electricApricot,
+    KotStatus.ready => t.neonCyan,
+    KotStatus.served => t.textSecondary,
+    KotStatus.voided => t.dangerRed,
   };
 }
 
-/// Elevated Obsidian KDS ticket card with live elapsed timer, source badge,
-/// strike-off item rows (`48dp` targets), and workflow action footer.
-class KdsTicketCard extends StatelessWidget {
+/// Carbon Ink KDS ticket card with `3px` status strip, `RepaintBoundary`-isolated
+/// per-second elapsed timer, Cyber Violet rush/overdue glow, and `48dp` item rows.
+class KdsTicketCard extends StatefulWidget {
   const KdsTicketCard({
     super.key,
     required this.kot,
@@ -66,7 +67,17 @@ class KdsTicketCard extends StatelessWidget {
   final VoidCallback? onVoidKot;
   final bool canVoid;
 
+  @override
+  State<KdsTicketCard> createState() => _KdsTicketCardState();
+}
+
+class _KdsTicketCardState extends State<KdsTicketCard> {
+  late KdsTimerSeverity _severity;
+
+  DateTime get _currentTime => widget.nowListenable?.value ?? widget.now;
+
   Duration _elapsedAt(DateTime currentTime) {
+    final kot = widget.kot;
     final end = kot.status == KotStatus.served || kot.status == KotStatus.voided
         ? (kot.servedAt ?? kot.updatedAt)
         : currentTime;
@@ -74,14 +85,51 @@ class KdsTicketCard extends StatelessWidget {
     return raw.isNegative ? Duration.zero : raw;
   }
 
-  Widget _buildCardBody(BuildContext context, DateTime currentTime) {
+  KdsTimerSeverity _computeSeverity(DateTime currentTime) {
+    if (!widget.kot.isActiveOnKds) return KdsTimerSeverity.normal;
+    return kdsTimerSeverityFor(_elapsedAt(currentTime));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _severity = _computeSeverity(_currentTime);
+    widget.nowListenable?.addListener(_onTick);
+  }
+
+  @override
+  void didUpdateWidget(covariant KdsTicketCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.nowListenable != widget.nowListenable) {
+      oldWidget.nowListenable?.removeListener(_onTick);
+      widget.nowListenable?.addListener(_onTick);
+    }
+    _severity = _computeSeverity(_currentTime);
+  }
+
+  @override
+  void dispose() {
+    widget.nowListenable?.removeListener(_onTick);
+    super.dispose();
+  }
+
+  void _onTick() {
+    final nextSeverity = _computeSeverity(_currentTime);
+    if (nextSeverity != _severity && mounted) {
+      setState(() => _severity = nextSeverity);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reducedMotion = PgMotion.reduced(context);
+    final kot = widget.kot;
     final isActive = kot.isActiveOnKds;
-    final elapsed = _elapsedAt(currentTime);
-    final severity = isActive
-        ? kdsTimerSeverityFor(elapsed)
-        : KdsTimerSeverity.normal;
-    final timerColor = kdsTimerColorFor(severity);
-    final statusAccent = kdsStatusAccentFor(kot.status);
+    final severity = _severity;
+    final statusAccent = kdsStatusAccentFor(kot.status, tokens: tokens);
+    final isOverdue = isActive && severity == KdsTimerSeverity.overdue;
+    final stripColor = isOverdue ? tokens.cyberViolet : statusAccent;
 
     final activeItems = kot.items.where((i) => !i.isVoided).toList();
     final doneCount = activeItems.where((i) => i.isDone).length;
@@ -89,13 +137,15 @@ class KdsTicketCard extends StatelessWidget {
     final progress = totalActive == 0 ? 0.0 : doneCount / totalActive;
 
     final borderColor = switch (severity) {
-      KdsTimerSeverity.overdue => AppColors.crimson.withValues(alpha: 0.78),
-      KdsTimerSeverity.warning => AppColors.warmAmber.withValues(alpha: 0.58),
+      KdsTimerSeverity.overdue => tokens.cyberViolet,
+      KdsTimerSeverity.warning => tokens.amberWarn.withValues(alpha: 0.65),
       KdsTimerSeverity.normal =>
         kot.source == KotSource.customerSelfOrder &&
                 kot.status == KotStatus.newOrder
-            ? AppColors.burntSaffron.withValues(alpha: 0.6)
-            : AppColors.borderDark,
+            ? tokens.electricApricot.withValues(alpha: 0.62)
+            : (kot.status == KotStatus.ready
+                  ? tokens.neonCyan.withValues(alpha: 0.45)
+                  : tokens.hairlineBorder),
     };
 
     return AnimatedContainer(
@@ -103,12 +153,19 @@ class KdsTicketCard extends StatelessWidget {
       duration: PgMotion.duration(context, PgMotion.medium),
       curve: PgMotion.standardEasing,
       decoration: BoxDecoration(
-        color: AppColors.elevatedObsidian,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
         border: Border.all(
           color: borderColor,
-          width: severity == KdsTimerSeverity.overdue ? 1.5 : 1,
+          width: isOverdue ? 1.5 : 1,
         ),
+        boxShadow: isOverdue
+            ? tokens.glowShadow(
+                tokens.statusRushGlow,
+                intensity: 0.85,
+                reducedMotion: reducedMotion,
+              )
+            : null,
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.card - 1),
@@ -116,11 +173,11 @@ class KdsTicketCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Top status accent strip
+            // Top 3px status accent strip
             AnimatedContainer(
               duration: PgMotion.duration(context, PgMotion.fast),
-              height: 4,
-              color: statusAccent,
+              height: 3,
+              color: stripColor,
             ),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.md),
@@ -128,16 +185,15 @@ class KdsTicketCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  RepaintBoundary(
-                    child: _buildHeader(elapsed, severity, timerColor),
-                  ),
+                  _buildHeader(context, tokens, reducedMotion),
                   const SizedBox(height: AppSpacing.sm),
-                  _buildSourceBadges(),
+                  _buildSourceBadges(tokens),
                   const SizedBox(height: AppSpacing.xs),
-                  _buildMetaRow(),
+                  _buildMetaRow(tokens),
                   if (isActive && totalActive > 0) ...[
                     const SizedBox(height: AppSpacing.sm),
                     _buildProgressStrip(
+                      tokens,
                       doneCount,
                       totalActive,
                       progress,
@@ -145,23 +201,23 @@ class KdsTicketCard extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: AppSpacing.sm),
-                  const Divider(color: AppColors.borderDark, height: 1),
+                  Divider(color: tokens.hairlineBorder, height: 1),
                   const SizedBox(height: AppSpacing.xs),
                   ...List.generate(
                     kot.items.length,
                     (index) => _KdsItemRow(
                       item: kot.items[index],
                       interactive: isActive && !kot.items[index].isVoided,
-                      onTap: () => onToggleItemDone(index),
+                      onTap: () => widget.onToggleItemDone(index),
                     ),
                   ),
                   if (kot.notes.trim().isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.sm),
-                    _buildNoteBanner(kot.notes.trim()),
+                    _buildNoteBanner(tokens, kot.notes.trim()),
                   ],
                   if (isActive || kot.status == KotStatus.served) ...[
                     const SizedBox(height: AppSpacing.md),
-                    _buildFooter(),
+                    _buildFooter(tokens),
                   ],
                 ],
               ),
@@ -172,26 +228,13 @@ class KdsTicketCard extends StatelessWidget {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final listenable = nowListenable;
-    if (listenable == null) {
-      return _buildCardBody(context, now);
-    }
-    return ValueListenableBuilder<DateTime>(
-      valueListenable: listenable,
-      builder: (context, currentTime, _) => _buildCardBody(context, currentTime),
-    );
-  }
-
   Widget _buildHeader(
-    Duration elapsed,
-    KdsTimerSeverity severity,
-    Color timerColor,
+    BuildContext context,
+    PgDesignTokens tokens,
+    bool reducedMotion,
   ) {
-    final showWarningIcon =
-        severity == KdsTimerSeverity.warning ||
-        severity == KdsTimerSeverity.overdue;
+    final kot = widget.kot;
+    final listenable = widget.nowListenable;
 
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
@@ -202,79 +245,111 @@ class KdsTicketCard extends StatelessWidget {
         Text(
           kot.kotNumber,
           style: AppTextStyles.monoMedium.copyWith(
-            color: AppColors.textDarkPrimary,
+            color: tokens.textPrimary,
             fontWeight: FontWeight.w700,
           ),
         ),
-        Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: AppSpacing.xs,
-          runSpacing: AppSpacing.xs,
-          children: [
-            Container(
-              key: ValueKey('kds_timer_${kot.id}'),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.xs,
-              ),
-              decoration: BoxDecoration(
-                color: severity == KdsTimerSeverity.normal
-                    ? AppColors.subtleDarkFill
-                    : timerColor.withValues(alpha: 0.18),
-                borderRadius: AppRadius.pillBorder,
-                border: Border.all(
-                  color: severity == KdsTimerSeverity.normal
-                      ? AppColors.borderDark
-                      : timerColor.withValues(alpha: 0.55),
+        RepaintBoundary(
+          child: listenable == null
+              ? _buildTimerBadges(tokens, reducedMotion, widget.now)
+              : ValueListenableBuilder<DateTime>(
+                  valueListenable: listenable,
+                  builder: (context, currentTime, _) =>
+                      _buildTimerBadges(tokens, reducedMotion, currentTime),
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    showWarningIcon
-                        ? LucideIcons.alertTriangle
-                        : LucideIcons.clock,
-                    size: 13,
-                    color: timerColor,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    PgFormatters.elapsed(elapsed),
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: timerColor,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (severity == KdsTimerSeverity.overdue)
-              Container(
-                key: ValueKey('kds_overdue_${kot.id}'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: AppColors.crimson,
-                  borderRadius: AppRadius.pillBorder,
-                ),
-                child: Text(
-                  'OVERDUE',
-                  style: AppTextStyles.label.copyWith(
-                    color: AppColors.textDarkPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-          ],
         ),
       ],
     );
   }
 
-  Widget _buildSourceBadges() {
+  Widget _buildTimerBadges(
+    PgDesignTokens tokens,
+    bool reducedMotion,
+    DateTime currentTime,
+  ) {
+    final kot = widget.kot;
+    final elapsed = _elapsedAt(currentTime);
+    final severity = kot.isActiveOnKds
+        ? kdsTimerSeverityFor(elapsed)
+        : KdsTimerSeverity.normal;
+    final timerColor = kdsTimerColorFor(severity);
+    final showWarningIcon =
+        severity == KdsTimerSeverity.warning ||
+        severity == KdsTimerSeverity.overdue;
+
+    return Wrap(
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      children: [
+        Container(
+          key: ValueKey('kds_timer_${kot.id}'),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.xs,
+          ),
+          decoration: BoxDecoration(
+            color: severity == KdsTimerSeverity.normal
+                ? tokens.surfaceHigh
+                : timerColor.withValues(alpha: 0.16),
+            borderRadius: AppRadius.pillBorder,
+            border: Border.all(
+              color: severity == KdsTimerSeverity.normal
+                  ? tokens.hairlineBorder
+                  : timerColor.withValues(alpha: 0.55),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                showWarningIcon
+                    ? LucideIcons.alertTriangle
+                    : LucideIcons.clock,
+                size: 13,
+                color: timerColor,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                PgFormatters.elapsed(elapsed),
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: timerColor,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (severity == KdsTimerSeverity.overdue)
+          Container(
+            key: ValueKey('kds_overdue_${kot.id}'),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: tokens.cyberViolet,
+              borderRadius: AppRadius.pillBorder,
+              boxShadow: tokens.glowShadow(
+                tokens.statusRushGlow,
+                intensity: 0.55,
+                reducedMotion: reducedMotion,
+              ),
+            ),
+            child: Text(
+              'OVERDUE',
+              style: AppTextStyles.label.copyWith(
+                color: tokens.statusRushInk,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildSourceBadges(PgDesignTokens tokens) {
+    final kot = widget.kot;
     final tableLabel = kot.tableCode ?? kot.tableId;
     return Wrap(
       spacing: AppSpacing.xs + 2,
@@ -284,23 +359,23 @@ class KdsTicketCard extends StatelessWidget {
           KotSource.customerSelfOrder => _SourcePill(
             label: 'Customer Self-Order',
             icon: LucideIcons.qrCode,
-            background: AppColors.burntSaffron.withValues(alpha: 0.22),
-            foreground: AppColors.warmAmber,
-            border: AppColors.burntSaffron.withValues(alpha: 0.65),
+            background: tokens.electricApricot.withValues(alpha: 0.18),
+            foreground: tokens.electricApricot,
+            border: tokens.electricApricot.withValues(alpha: 0.55),
           ),
-          KotSource.takeawayDirectBill => const _SourcePill(
+          KotSource.takeawayDirectBill => _SourcePill(
             label: 'Takeaway Direct Bill',
             icon: LucideIcons.shoppingBag,
-            background: AppColors.subtleDarkFill,
-            foreground: AppColors.textDarkPrimary,
-            border: AppColors.borderDark,
+            background: tokens.surfaceHigh,
+            foreground: tokens.textPrimary,
+            border: tokens.hairlineBorder,
           ),
           KotSource.table => _SourcePill(
             label: 'Table ${tableLabel ?? "-"}',
             icon: LucideIcons.utensils,
-            background: AppColors.subtleDarkFill,
-            foreground: AppColors.textDarkPrimary,
-            border: AppColors.borderDark,
+            background: tokens.surfaceHigh,
+            foreground: tokens.textPrimary,
+            border: tokens.hairlineBorder,
             monospace: true,
           ),
         },
@@ -310,16 +385,17 @@ class KdsTicketCard extends StatelessWidget {
           _SourcePill(
             label: 'Table $tableLabel',
             icon: LucideIcons.mapPin,
-            background: AppColors.subtleDarkFill,
-            foreground: AppColors.textDarkPrimary,
-            border: AppColors.borderDark,
+            background: tokens.surfaceHigh,
+            foreground: tokens.textPrimary,
+            border: tokens.hairlineBorder,
             monospace: true,
           ),
       ],
     );
   }
 
-  Widget _buildMetaRow() {
+  Widget _buildMetaRow(PgDesignTokens tokens) {
+    final kot = widget.kot;
     return Wrap(
       spacing: AppSpacing.sm,
       runSpacing: AppSpacing.xs,
@@ -327,27 +403,24 @@ class KdsTicketCard extends StatelessWidget {
       children: [
         Text(
           'By ${kot.createdByName}',
-          style: AppTextStyles.caption.copyWith(
-            color: AppColors.textDarkSecondary,
-          ),
+          style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
         ),
         Text(
           PgFormatters.time24(kot.createdAt),
-          style: AppTextStyles.monoSmall.copyWith(
-            color: AppColors.textDarkSecondary,
-          ),
+          style: AppTextStyles.monoSmall.copyWith(color: tokens.textSecondary),
         ),
       ],
     );
   }
 
   Widget _buildProgressStrip(
+    PgDesignTokens tokens,
     int doneCount,
     int totalActive,
     double progress,
     Color accent,
   ) {
-    final fillColor = doneCount == totalActive ? AppColors.deepTeal : accent;
+    final fillColor = doneCount == totalActive ? tokens.neonCyan : accent;
     return Row(
       children: [
         Expanded(
@@ -356,7 +429,7 @@ class KdsTicketCard extends StatelessWidget {
             child: LinearProgressIndicator(
               value: progress,
               minHeight: 5,
-              backgroundColor: AppColors.subtleDarkFill,
+              backgroundColor: tokens.surfaceHigh,
               valueColor: AlwaysStoppedAnimation<Color>(fillColor),
             ),
           ),
@@ -366,8 +439,8 @@ class KdsTicketCard extends StatelessWidget {
           '$doneCount/$totalActive',
           style: AppTextStyles.monoSmall.copyWith(
             color: doneCount == totalActive
-                ? AppColors.deepTeal
-                : AppColors.textDarkSecondary,
+                ? tokens.neonCyan
+                : tokens.textSecondary,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -375,26 +448,26 @@ class KdsTicketCard extends StatelessWidget {
     );
   }
 
-  Widget _buildNoteBanner(String note) {
+  Widget _buildNoteBanner(PgDesignTokens tokens, String note) {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm + 2,
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: AppColors.warmAmber.withValues(alpha: 0.14),
+        color: tokens.amberWarn.withValues(alpha: 0.14),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.warmAmber.withValues(alpha: 0.45)),
+        border: Border.all(color: tokens.amberWarn.withValues(alpha: 0.45)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
             child: Icon(
               LucideIcons.messageSquare,
               size: 14,
-              color: AppColors.warmAmber,
+              color: tokens.amberWarn,
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -402,7 +475,7 @@ class KdsTicketCard extends StatelessWidget {
             child: Text(
               note,
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.warmAmber,
+                color: tokens.amberWarn,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -412,9 +485,10 @@ class KdsTicketCard extends StatelessWidget {
     );
   }
 
-  Widget _buildFooter() {
+  Widget _buildFooter(PgDesignTokens tokens) {
+    final kot = widget.kot;
     final showVoid =
-        canVoid && onVoidKot != null && kot.isActiveOnKds;
+        widget.canVoid && widget.onVoidKot != null && kot.isActiveOnKds;
 
     if (kot.status == KotStatus.served) {
       return PgButton(
@@ -423,7 +497,7 @@ class KdsTicketCard extends StatelessWidget {
         variant: PgButtonVariant.outline,
         expand: true,
         compact: true,
-        onPressed: () => onChangeStatus(KotStatus.ready),
+        onPressed: () => widget.onChangeStatus(KotStatus.ready),
       );
     }
 
@@ -435,7 +509,7 @@ class KdsTicketCard extends StatelessWidget {
         variant: PgButtonVariant.primary,
         expand: true,
         compact: true,
-        onPressed: () => onChangeStatus(KotStatus.preparing),
+        onPressed: () => widget.onChangeStatus(KotStatus.preparing),
       ),
       KotStatus.preparing => PgButton(
         key: ValueKey('kds_action_${kot.id}'),
@@ -444,7 +518,7 @@ class KdsTicketCard extends StatelessWidget {
         variant: PgButtonVariant.secondary,
         expand: true,
         compact: true,
-        onPressed: () => onChangeStatus(KotStatus.ready),
+        onPressed: () => widget.onChangeStatus(KotStatus.ready),
       ),
       KotStatus.ready => PgButton(
         key: ValueKey('kds_action_${kot.id}'),
@@ -453,7 +527,7 @@ class KdsTicketCard extends StatelessWidget {
         variant: PgButtonVariant.secondary,
         expand: true,
         compact: true,
-        onPressed: () => onChangeStatus(KotStatus.served),
+        onPressed: () => widget.onChangeStatus(KotStatus.served),
       ),
       _ => const SizedBox.shrink(),
     };
@@ -470,16 +544,16 @@ class KdsTicketCard extends StatelessWidget {
               key: ValueKey('kds_bump_back_${kot.id}'),
               icon: LucideIcons.undo2,
               tooltip: 'Bump back to Preparing',
-              color: AppColors.warmAmber,
-              onPressed: () => onChangeStatus(KotStatus.preparing),
+              color: tokens.amberWarn,
+              onPressed: () => widget.onChangeStatus(KotStatus.preparing),
             ),
           if (showVoid)
             _FooterIconButton(
               key: ValueKey('kds_void_${kot.id}'),
               icon: LucideIcons.ban,
               tooltip: 'Void KOT',
-              color: AppColors.crimson,
-              onPressed: onVoidKot!,
+              color: tokens.dangerRed,
+              onPressed: widget.onVoidKot!,
             ),
         ];
 
@@ -626,10 +700,9 @@ class _KdsItemRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final struck = item.isDone || item.isVoided;
-    final textColor = struck
-        ? AppColors.textDarkSecondary
-        : AppColors.textDarkPrimary;
+    final textColor = struck ? tokens.textSecondary : tokens.textPrimary;
 
     final rowContent = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
@@ -649,32 +722,30 @@ class _KdsItemRow extends StatelessWidget {
                 height: 22,
                 decoration: BoxDecoration(
                   color: item.isVoided
-                      ? AppColors.crimson.withValues(alpha: 0.2)
-                      : (item.isDone
-                            ? AppColors.deepTeal
-                            : Colors.transparent),
+                      ? tokens.dangerRed.withValues(alpha: 0.2)
+                      : (item.isDone ? tokens.neonCyan : Colors.transparent),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
                     color: item.isVoided
-                        ? AppColors.crimson
+                        ? tokens.dangerRed
                         : (item.isDone
-                              ? AppColors.deepTeal
-                              : AppColors.textDarkSecondary),
+                              ? tokens.neonCyan
+                              : tokens.textSecondary),
                     width: 1.5,
                   ),
                 ),
                 alignment: Alignment.center,
                 child: item.isVoided
-                    ? const Icon(
+                    ? Icon(
                         LucideIcons.x,
                         size: 13,
-                        color: AppColors.crimson,
+                        color: tokens.dangerRed,
                       )
                     : (item.isDone
                           ? const Icon(
                               LucideIcons.check,
                               size: 14,
-                              color: AppColors.textDarkPrimary,
+                              color: AppColors.carbonInk,
                             )
                           : null),
               ),
@@ -688,12 +759,10 @@ class _KdsItemRow extends StatelessWidget {
             Text(
               '${item.qty}x',
               style: AppTextStyles.mono.copyWith(
-                color: struck
-                    ? AppColors.textDarkSecondary
-                    : AppColors.burntSaffron,
+                color: struck ? tokens.textSecondary : tokens.electricApricot,
                 fontWeight: FontWeight.w700,
                 decoration: struck ? TextDecoration.lineThrough : null,
-                decorationColor: AppColors.textDarkSecondary,
+                decorationColor: tokens.textSecondary,
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
@@ -708,7 +777,7 @@ class _KdsItemRow extends StatelessWidget {
                       color: textColor,
                       fontWeight: FontWeight.w600,
                       decoration: struck ? TextDecoration.lineThrough : null,
-                      decorationColor: AppColors.textDarkSecondary,
+                      decorationColor: tokens.textSecondary,
                     ),
                   ),
                   if (item.variantName != null &&
@@ -716,14 +785,14 @@ class _KdsItemRow extends StatelessWidget {
                     Text(
                       item.variantName!.trim(),
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textDarkSecondary,
+                        color: tokens.textSecondary,
                       ),
                     ),
                   if (item.addOns.isNotEmpty)
                     Text(
                       '+ ${item.addOns.map((a) => a.name).join(', ')}',
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textDarkSecondary,
+                        color: tokens.textSecondary,
                       ),
                     ),
                   if (item.notes.trim().isNotEmpty) ...[
@@ -734,13 +803,13 @@ class _KdsItemRow extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.warmAmber.withValues(alpha: 0.16),
+                        color: tokens.amberWarn.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         item.notes.trim(),
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.warmAmber,
+                          color: tokens.amberWarn,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -751,7 +820,7 @@ class _KdsItemRow extends StatelessWidget {
                     Text(
                       'Voided: ${item.voidReason.trim()}',
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.crimson,
+                        color: tokens.dangerRed,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

@@ -19,25 +19,26 @@ class ChannelSplitChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final total = channels.grandTotal;
     final segments = <_ChartSegment>[
       _ChartSegment(
         label: 'Dine-In Table',
         count: channels.tableCount,
         amount: channels.tableTotal,
-        color: AppColors.burntSaffron,
+        color: tokens.chartOrders,
       ),
       _ChartSegment(
         label: 'Direct Counter',
         count: channels.directCounterCount,
         amount: channels.directCounterTotal,
-        color: AppColors.deepTeal,
+        color: tokens.chartRevenue,
       ),
       _ChartSegment(
         label: 'Takeaway',
         count: channels.takeawayCount,
         amount: channels.takeawayTotal,
-        color: AppColors.warmAmber,
+        color: tokens.chartCategory,
       ),
     ];
 
@@ -46,66 +47,74 @@ class ChannelSplitChart extends StatelessWidget {
         beginOffset: const Offset(0, 10),
         child: PgCard(
           child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                LucideIcons.layers,
-                size: 18,
-                color: AppColors.burntSaffron,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'Sales Channel Split',
-                  style: AppTextStyles.h3.copyWith(
-                    color: AppColors.textLightPrimary,
+              Row(
+                children: [
+                  Icon(
+                    LucideIcons.layers,
+                    size: 18,
+                    color: tokens.chartOrders,
                   ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Sales Channel Split',
+                      style: AppTextStyles.h3.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    PgFormatters.inr(total, symbol: currencySymbol),
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: tokens.textSecondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Divider(color: tokens.hairlineBorder, height: 1),
+              const SizedBox(height: AppSpacing.lg),
+              Container(
+                height: 16,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceLowest,
+                  borderRadius: AppRadius.pillBorder,
+                  border: Border.all(color: tokens.hairlineBorder),
+                ),
+                child: ClipRRect(
+                  borderRadius: AppRadius.pillBorder,
+                  child: total <= 0
+                      ? ColoredBox(color: tokens.surfaceHigh)
+                      : Row(
+                          children: [
+                            for (final seg in segments)
+                              if (seg.amount > 0)
+                                Expanded(
+                                  flex: ((seg.amount / total) * 1000)
+                                      .round()
+                                      .clamp(1, 1000),
+                                  child: ColoredBox(color: seg.color),
+                                ),
+                          ],
+                        ),
                 ),
               ),
-              Text(
-                PgFormatters.inr(total, symbol: currencySymbol),
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.textLightSecondary,
+              const SizedBox(height: AppSpacing.lg),
+              for (final seg in segments) ...[
+                _LegendBarRow(
+                  label: seg.label,
+                  meta: '${seg.count} bills',
+                  amount: PgFormatters.inr(seg.amount, symbol: currencySymbol),
+                  ratio: total <= 0 ? 0 : seg.amount / total,
+                  color: seg.color,
                 ),
-              ),
+                if (seg != segments.last) const SizedBox(height: AppSpacing.md),
+              ],
             ],
           ),
-          const SizedBox(height: AppSpacing.lg),
-          ClipRRect(
-            borderRadius: AppRadius.pillBorder,
-            child: SizedBox(
-              height: 16,
-              child: total <= 0
-                  ? const ColoredBox(color: AppColors.subtleLightFill)
-                  : Row(
-                      children: [
-                        for (final seg in segments)
-                          if (seg.amount > 0)
-                            Expanded(
-                              flex: ((seg.amount / total) * 1000)
-                                  .round()
-                                  .clamp(1, 1000),
-                              child: ColoredBox(color: seg.color),
-                            ),
-                      ],
-                    ),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          for (final seg in segments) ...[
-            _LegendBarRow(
-              label: seg.label,
-              meta: '${seg.count} bills',
-              amount: PgFormatters.inr(seg.amount, symbol: currencySymbol),
-              ratio: total <= 0 ? 0 : seg.amount / total,
-              color: seg.color,
-            ),
-            if (seg != segments.last) const SizedBox(height: AppSpacing.md),
-          ],
-        ],
-      ),
         ),
       ),
     );
@@ -125,25 +134,26 @@ class PaymentDistributionChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final total = breakdown.totalCollected;
     final items = <_ChartSegment>[
       _ChartSegment(
         label: 'Cash',
         count: breakdown.cashBillCount,
         amount: breakdown.cash,
-        color: AppColors.deepTeal,
+        color: tokens.chartRevenue,
       ),
       _ChartSegment(
         label: 'UPI',
         count: breakdown.upiBillCount,
         amount: breakdown.upi,
-        color: AppColors.burntSaffron,
+        color: tokens.chartOrders,
       ),
       _ChartSegment(
         label: 'Card',
         count: breakdown.cardBillCount,
         amount: breakdown.card,
-        color: AppColors.obsidianSlate,
+        color: tokens.chartCategory,
       ),
     ];
 
@@ -152,56 +162,60 @@ class PaymentDistributionChart extends StatelessWidget {
         beginOffset: const Offset(0, 10),
         child: PgCard(
           child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                LucideIcons.wallet,
-                size: 18,
-                color: AppColors.deepTeal,
+              Row(
+                children: [
+                  Icon(
+                    LucideIcons.wallet,
+                    size: 18,
+                    color: tokens.chartRevenue,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Payment Mode Distribution',
+                      style: AppTextStyles.h3.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (breakdown.splitBillCount > 0)
+                    PgBadge(
+                      label: '${breakdown.splitBillCount} split',
+                      tone: PgBadgeTone.warning,
+                      monospace: true,
+                    ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'Payment Mode Distribution',
-                  style: AppTextStyles.h3.copyWith(
-                    color: AppColors.textLightPrimary,
+              const SizedBox(height: AppSpacing.md),
+              Divider(color: tokens.hairlineBorder, height: 1),
+              const SizedBox(height: AppSpacing.lg),
+              for (final item in items) ...[
+                _LegendBarRow(
+                  label: item.label,
+                  meta: item.count == 1
+                      ? '1 direct bill'
+                      : '${item.count} direct',
+                  amount: PgFormatters.inr(item.amount, symbol: currencySymbol),
+                  ratio: total <= 0 ? 0 : item.amount / total,
+                  color: item.color,
+                ),
+                if (item != items.last) const SizedBox(height: AppSpacing.md),
+              ],
+              if (breakdown.splitBillCount > 0) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Split bills are decomposed into their actual Cash, UPI, and Card tender amounts.',
+                  style: AppTextStyles.caption.copyWith(
+                    color: tokens.textSecondary,
                   ),
                 ),
-              ),
-              if (breakdown.splitBillCount > 0)
-                PgBadge(
-                  label: '${breakdown.splitBillCount} split',
-                  tone: PgBadgeTone.warning,
-                  monospace: true,
-                ),
+              ],
             ],
           ),
-          const SizedBox(height: AppSpacing.lg),
-          for (final item in items) ...[
-            _LegendBarRow(
-              label: item.label,
-              meta: item.count == 1 ? '1 direct bill' : '${item.count} direct',
-              amount: PgFormatters.inr(item.amount, symbol: currencySymbol),
-              ratio: total <= 0 ? 0 : item.amount / total,
-              color: item.color,
-            ),
-            if (item != items.last) const SizedBox(height: AppSpacing.md),
-          ],
-          if (breakdown.splitBillCount > 0) ...[
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'Split bills are decomposed into their actual Cash, UPI, and Card tender amounts.',
-              style: AppTextStyles.caption.copyWith(
-                color: AppColors.textLightMuted,
-              ),
-            ),
-          ],
-        ],
+        ),
       ),
-    ),
-    ),
     );
   }
 }
@@ -219,6 +233,7 @@ class TopDishesChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final maxRevenue = dishes.isEmpty
         ? 1.0
         : dishes.map((d) => d.revenue).reduce((a, b) => a > b ? a : b);
@@ -228,55 +243,57 @@ class TopDishesChart extends StatelessWidget {
         beginOffset: const Offset(0, 10),
         child: PgCard(
           child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Icon(
-                LucideIcons.flame,
-                size: 18,
-                color: AppColors.burntSaffron,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'Top 10 Dishes',
-                  style: AppTextStyles.h3.copyWith(
-                    color: AppColors.textLightPrimary,
+              Row(
+                children: [
+                  Icon(
+                    LucideIcons.flame,
+                    size: 18,
+                    color: tokens.chartOrders,
                   ),
-                ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Top 10 Dishes',
+                      style: AppTextStyles.h3.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+                  PgBadge(
+                    label: '${dishes.length} ranked',
+                    monospace: true,
+                  ),
+                ],
               ),
-              PgBadge(
-                label: '${dishes.length} ranked',
-                monospace: true,
-              ),
+              const SizedBox(height: AppSpacing.md),
+              Divider(color: tokens.hairlineBorder, height: 1),
+              const SizedBox(height: AppSpacing.lg),
+              if (dishes.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+                  child: PgEmptyState(
+                    icon: LucideIcons.utensils,
+                    title: 'No dish sales in range',
+                    message:
+                        'Settle a table or direct bill to see best-selling dishes here.',
+                  ),
+                )
+              else
+                for (var i = 0; i < dishes.length; i++) ...[
+                  _DishRankRow(
+                    rank: i + 1,
+                    dish: dishes[i],
+                    barRatio: maxRevenue <= 0 ? 0 : dishes[i].revenue / maxRevenue,
+                    currencySymbol: currencySymbol,
+                  ),
+                  if (i < dishes.length - 1) const SizedBox(height: AppSpacing.md),
+                ],
             ],
           ),
-          const SizedBox(height: AppSpacing.lg),
-          if (dishes.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: PgEmptyState(
-                icon: LucideIcons.utensils,
-                title: 'No dish sales in range',
-                message:
-                    'Settle a table or direct bill to see best-selling dishes here.',
-              ),
-            )
-          else
-            for (var i = 0; i < dishes.length; i++) ...[
-              _DishRankRow(
-                rank: i + 1,
-                dish: dishes[i],
-                barRatio: maxRevenue <= 0 ? 0 : dishes[i].revenue / maxRevenue,
-                currencySymbol: currencySymbol,
-              ),
-              if (i < dishes.length - 1) const SizedBox(height: AppSpacing.md),
-            ],
-        ],
+        ),
       ),
-    ),
-    ),
     );
   }
 }
@@ -312,6 +329,7 @@ class _LegendBarRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final pct = (ratio.clamp(0, 1) * 100).toStringAsFixed(1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -328,7 +346,7 @@ class _LegendBarRow extends StatelessWidget {
               child: Text(
                 label,
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textLightPrimary,
+                  color: tokens.textPrimary,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -337,14 +355,14 @@ class _LegendBarRow extends StatelessWidget {
             Text(
               '$pct%',
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textLightMuted,
+                color: tokens.textSecondary,
               ),
             ),
             const SizedBox(width: AppSpacing.md),
             Text(
               amount,
               style: AppTextStyles.mono.copyWith(
-                color: AppColors.textLightPrimary,
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -354,29 +372,34 @@ class _LegendBarRow extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: ClipRRect(
-                borderRadius: AppRadius.pillBorder,
-                child: SizedBox(
-                  height: 8,
+              child: Container(
+                height: 8,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceLowest,
+                  borderRadius: AppRadius.pillBorder,
+                  border: Border.all(color: tokens.hairlineBorder),
+                ),
+                child: ClipRRect(
+                  borderRadius: AppRadius.pillBorder,
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      const ColoredBox(color: AppColors.subtleLightFill),
-                        TweenAnimationBuilder<double>(
-                          tween: Tween<double>(
-                            begin: 0.0,
-                            end: ratio.clamp(0.0, 1.0),
-                          ),
-                          duration: PgMotion.duration(context, PgMotion.medium),
-                          curve: PgMotion.emphasizedDecelerate,
-                          builder: (context, animatedRatio, _) {
-                            return FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: animatedRatio,
-                              child: ColoredBox(color: color),
-                            );
-                          },
+                      ColoredBox(color: tokens.surfaceHigh),
+                      TweenAnimationBuilder<double>(
+                        tween: Tween<double>(
+                          begin: 0.0,
+                          end: ratio.clamp(0.0, 1.0),
                         ),
+                        duration: PgMotion.duration(context, PgMotion.medium),
+                        curve: PgMotion.emphasizedDecelerate,
+                        builder: (context, animatedRatio, _) {
+                          return FractionallySizedBox(
+                            alignment: Alignment.centerLeft,
+                            widthFactor: animatedRatio,
+                            child: ColoredBox(color: color),
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -386,7 +409,7 @@ class _LegendBarRow extends StatelessWidget {
             Text(
               meta,
               style: AppTextStyles.caption.copyWith(
-                color: AppColors.textLightMuted,
+                color: tokens.textSecondary,
               ),
             ),
           ],
@@ -411,11 +434,12 @@ class _DishRankRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final barColor = switch (rank) {
-      1 => AppColors.burntSaffron,
-      2 => AppColors.deepTeal,
-      3 => AppColors.warmAmber,
-      _ => AppColors.obsidianSlate,
+      1 => tokens.chartOrders,
+      2 => tokens.chartRevenue,
+      3 => tokens.chartCategory,
+      _ => tokens.textSecondary,
     };
 
     return Column(
@@ -428,15 +452,20 @@ class _DishRankRow extends StatelessWidget {
               height: 24,
               decoration: BoxDecoration(
                 color: rank <= 3
-                    ? barColor.withValues(alpha: 0.14)
-                    : AppColors.subtleLightFill,
+                    ? barColor.withValues(alpha: 0.16)
+                    : tokens.surfaceHigh,
                 borderRadius: AppRadius.pillBorder,
+                border: Border.all(
+                  color: rank <= 3
+                      ? barColor.withValues(alpha: 0.45)
+                      : tokens.hairlineBorder,
+                ),
               ),
               alignment: Alignment.center,
               child: Text(
                 '$rank',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: rank <= 3 ? barColor : AppColors.textLightSecondary,
+                  color: rank <= 3 ? barColor : tokens.textSecondary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -446,23 +475,24 @@ class _DishRankRow extends StatelessWidget {
               child: Text(
                 dish.name,
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textLightPrimary,
+                  color: tokens.textPrimary,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
             ),
+            const SizedBox(width: AppSpacing.sm),
             Text(
               '${dish.qty} sold',
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textLightMuted,
+                color: tokens.textSecondary,
               ),
             ),
             const SizedBox(width: AppSpacing.md),
             Text(
               PgFormatters.inr(dish.revenue, symbol: currencySymbol),
               style: AppTextStyles.mono.copyWith(
-                color: AppColors.textLightPrimary,
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -474,14 +504,19 @@ class _DishRankRow extends StatelessWidget {
           child: Row(
             children: [
               Expanded(
-                child: ClipRRect(
-                  borderRadius: AppRadius.pillBorder,
-                  child: SizedBox(
-                    height: 6,
+                child: Container(
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceLowest,
+                    borderRadius: AppRadius.pillBorder,
+                    border: Border.all(color: tokens.hairlineBorder),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: AppRadius.pillBorder,
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        const ColoredBox(color: AppColors.subtleLightFill),
+                        ColoredBox(color: tokens.surfaceHigh),
                         TweenAnimationBuilder<double>(
                           tween: Tween<double>(
                             begin: 0.0,
@@ -506,7 +541,7 @@ class _DishRankRow extends StatelessWidget {
               Text(
                 '${dish.sharePercent.toStringAsFixed(1)}%',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.textLightMuted,
+                  color: tokens.textSecondary,
                   fontSize: 11,
                 ),
               ),

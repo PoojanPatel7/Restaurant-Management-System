@@ -5,7 +5,7 @@
 ; deleted during upgrades or uninstalls so restaurant records stay safe.
 
 #define MyAppName "PlateGrid Local"
-#define MyAppVersion "1.0.0"
+#define MyAppVersion "1.1.0"
 #define MyAppPublisher "PlateGrid"
 #define MyAppExeName "plategrid_local.exe"
 #define MyReleaseDir "..\build\windows\x64\runner\Release"

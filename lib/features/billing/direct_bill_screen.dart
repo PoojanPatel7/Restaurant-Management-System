@@ -351,13 +351,15 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
   }
 
   void _openMobileBillSheet() {
+    final tokens = context.pgTokens;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: AppColors.pureSurface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+      backgroundColor: tokens.surfaceLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: tokens.hairlineBorder),
       ),
       builder: (sheetCtx) {
         return Padding(
@@ -451,10 +453,12 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
 
     _ensureGstDefault(config);
 
+    final tokens = context.pgTokens;
+
     if (user == null || !user.permissions.canMakeDirectBill) {
-      return const ColoredBox(
-        color: AppColors.warmIvory,
-        child: PgEmptyState(
+      return ColoredBox(
+        color: tokens.canvas,
+        child: const PgEmptyState(
           icon: LucideIcons.shieldAlert,
           title: 'Direct Billing Restricted',
           message:
@@ -492,37 +496,48 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
         child: Focus(
           autofocus: true,
           child: ColoredBox(
-            color: AppColors.warmIvory,
+            color: tokens.canvas,
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final isWide = constraints.maxWidth >= PgBreakpoints.tabletMin;
                 if (isWide) {
-                  final panelWidth = constraints.maxWidth >= 1100 ? 400.0 : 356.0;
-                  return Row(
-                    children: [
-                      Expanded(
-                        child: _buildMenuBrowser(
-                          categories: categories,
-                          items: filteredItems,
-                        ),
-                      ),
-                      Container(
-                        width: panelWidth,
-                        decoration: const BoxDecoration(
-                          color: AppColors.pureSurface,
-                          border: Border(
-                            left: BorderSide(color: AppColors.borderLight),
+                  final tier = PgBreakpoints.tierOfWidth(constraints.maxWidth);
+                  final panelWidth = switch (tier) {
+                    PgScreenTier.wideDesktop ||
+                    PgScreenTier.laptop =>
+                      (constraints.maxWidth * 0.32).clamp(360.0, 440.0),
+                    _ => (constraints.maxWidth * 0.38).clamp(340.0, 380.0),
+                  };
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1680),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: _buildMenuBrowser(
+                              categories: categories,
+                              items: filteredItems,
+                            ),
                           ),
-                        ),
-                        child: _buildBillPanel(
-                          user: user,
-                          config: config,
-                          computation: computation,
-                          mutate: (fn) => setState(fn),
-                          onGenerate: _generateAndPrintBill,
-                        ),
+                          Container(
+                            width: panelWidth,
+                            decoration: BoxDecoration(
+                              color: tokens.surfaceLow,
+                              border: Border(
+                                left: BorderSide(color: tokens.hairlineBorder),
+                              ),
+                            ),
+                            child: _buildBillPanel(
+                              user: user,
+                              config: config,
+                              computation: computation,
+                              mutate: (fn) => setState(fn),
+                              onGenerate: _generateAndPrintBill,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   );
                 }
 
@@ -552,6 +567,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     required List<MenuItem> items,
     bool compact = false,
   }) {
+    final tokens = context.pgTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -599,7 +615,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     _FilterChipPill(
                       label: 'Veg',
                       selected: _dietaryFilter == DietaryType.veg,
-                      accentColor: AppColors.deepTeal,
+                      accentColor: tokens.neonCyan,
                       onTap: () => setState(
                         () => _dietaryFilter = _dietaryFilter == DietaryType.veg
                             ? null
@@ -610,7 +626,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     _FilterChipPill(
                       label: 'Non-Veg',
                       selected: _dietaryFilter == DietaryType.nonVeg,
-                      accentColor: AppColors.crimson,
+                      accentColor: tokens.dangerRed,
                       onTap: () => setState(
                         () => _dietaryFilter =
                             _dietaryFilter == DietaryType.nonVeg
@@ -622,7 +638,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     _FilterChipPill(
                       label: 'Egg',
                       selected: _dietaryFilter == DietaryType.egg,
-                      accentColor: AppColors.warmAmber,
+                      accentColor: tokens.amberWarn,
                       onTap: () => setState(
                         () => _dietaryFilter = _dietaryFilter == DietaryType.egg
                             ? null
@@ -633,7 +649,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     Container(
                       width: 1,
                       height: 24,
-                      color: AppColors.borderLight,
+                      color: tokens.hairlineBorder,
                     ),
                     const SizedBox(width: AppSpacing.lg),
                     _FilterChipPill(
@@ -676,23 +692,39 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
               : LayoutBuilder(
                   builder: (context, gridConstraints) {
                     final w = gridConstraints.maxWidth;
-                    final crossAxisCount = w >= 920
-                        ? 4
-                        : w >= 660
-                        ? 3
-                        : w >= 420
-                        ? 2
-                        : 2;
                     final horizontalPad = compact
                         ? AppSpacing.md
                         : AppSpacing.lg;
+                    final gap = PgScreenMetrics.gridGapFor(w);
+                    final innerWidth = (w - (horizontalPad * 2)).clamp(
+                      120.0,
+                      double.infinity,
+                    );
+                    final int crossAxisCount;
+                    final double mainAxisExtent;
+                    if (w < PgBreakpoints.compactPhoneMax) {
+                      crossAxisCount = w < 330 ? 1 : 2;
+                      mainAxisExtent = crossAxisCount == 1 ? 132 : 156;
+                    } else if (w < PgBreakpoints.tabletMin) {
+                      crossAxisCount = 2;
+                      mainAxisExtent = 152;
+                    } else {
+                      crossAxisCount = PgScreenMetrics.columnsFor(
+                        innerWidth,
+                        minTileWidth: 190,
+                        minCols: 2,
+                        maxCols: 5,
+                        spacing: gap,
+                      );
+                      mainAxisExtent = 152;
+                    }
                     return GridView.builder(
                       padding: EdgeInsets.all(horizontalPad),
                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: AppSpacing.md,
-                        mainAxisSpacing: AppSpacing.md,
-                        mainAxisExtent: 146,
+                        crossAxisSpacing: gap,
+                        mainAxisSpacing: gap,
+                        mainAxisExtent: mainAxisExtent,
                       ),
                       itemCount: items.length,
                       itemBuilder: (context, index) {
@@ -713,6 +745,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
   }
 
   Widget _buildPhoneBottomBar(BillComputation computation) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -720,9 +753,9 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
         AppSpacing.lg,
         AppSpacing.md,
       ),
-      decoration: const BoxDecoration(
-        color: AppColors.obsidianSlate,
-        border: Border(top: BorderSide(color: AppColors.borderDark)),
+      decoration: BoxDecoration(
+        color: tokens.surfaceLow,
+        border: Border(top: BorderSide(color: tokens.hairlineBorder)),
       ),
       child: SafeArea(
         top: false,
@@ -736,7 +769,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                   Text(
                     '${computation.itemCount} ${computation.itemCount == 1 ? 'item' : 'items'} • ${_orderType == OrderType.takeaway ? 'Takeaway' : 'Counter'}',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -745,7 +778,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     value: computation.grandTotal,
                     formatter: (v) => PgFormatters.inr(v),
                     style: AppTextStyles.monoMedium.copyWith(
-                      color: AppColors.textDarkPrimary,
+                      color: tokens.textPrimary,
                     ),
                   ),
                 ],
@@ -772,6 +805,8 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     ScrollController? scrollController,
     VoidCallback? onCloseSheet,
   }) {
+    final tokens = context.pgTokens;
+    final reducedMotion = PgMotion.reduced(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -792,13 +827,13 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     Text(
                       'Direct Bill',
                       style: AppTextStyles.h3.copyWith(
-                        color: AppColors.textLightPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                     Text(
                       '${computation.itemCount} items selected',
                       style: AppTextStyles.monoSmall.copyWith(
-                        color: AppColors.textLightMuted,
+                        color: tokens.textMuted,
                       ),
                     ),
                   ],
@@ -810,7 +845,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                   icon: const Icon(LucideIcons.trash2, size: 15),
                   label: const Text('Clear'),
                   style: TextButton.styleFrom(
-                    foregroundColor: AppColors.crimson,
+                    foregroundColor: tokens.dangerRed,
                     minimumSize: const Size(0, AppSpacing.minTouchTarget),
                   ),
                 ),
@@ -822,7 +857,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     minHeight: AppSpacing.minTouchTarget,
                   ),
                   onPressed: onCloseSheet,
-                  icon: const Icon(LucideIcons.x, size: 20),
+                  icon: Icon(LucideIcons.x, size: 20, color: tokens.textSecondary),
                 ),
             ],
           ),
@@ -872,7 +907,9 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                         required isFocused,
                         maxLength,
                       }) => null,
-                      style: AppTextStyles.caption,
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textPrimary,
+                      ),
                       decoration: const InputDecoration(
                         labelText: 'Customer (opt)',
                         isDense: true,
@@ -900,7 +937,9 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                           RegExp(r'[0-9+\-\s()]'),
                         ),
                       ],
-                      style: AppTextStyles.monoSmall,
+                      style: AppTextStyles.monoSmall.copyWith(
+                        color: tokens.textPrimary,
+                      ),
                       decoration: const InputDecoration(
                         labelText: 'Phone (opt)',
                         isDense: true,
@@ -923,22 +962,22 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     horizontal: AppSpacing.lg,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.warmIvory,
+                    color: tokens.surfaceDefault,
                     borderRadius: AppRadius.cardBorder,
-                    border: Border.all(color: AppColors.borderLight),
+                    border: Border.all(color: tokens.hairlineBorder),
                   ),
                   child: Column(
                     children: [
-                      const Icon(
+                      Icon(
                         LucideIcons.shoppingCart,
                         size: 24,
-                        color: AppColors.textLightMuted,
+                        color: tokens.textMuted,
                       ),
                       const SizedBox(height: AppSpacing.sm),
                       Text(
                         'Tap menu items to add to bill',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightMuted,
+                          color: tokens.textMuted,
                         ),
                       ),
                     ],
@@ -1028,20 +1067,23 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                   ),
                   decoration: BoxDecoration(
                     color: _sendTakeawayKot
-                        ? AppColors.burntSaffronSoft
-                        : AppColors.warmIvory,
+                        ? tokens.electricApricot.withValues(
+                            alpha: tokens.isDark ? 0.16 : 0.12,
+                          )
+                        : tokens.surfaceDefault,
                     borderRadius: AppRadius.controlBorder,
                     border: Border.all(
                       color: _sendTakeawayKot
-                          ? AppColors.burntSaffron
-                          : AppColors.borderLight,
+                          ? tokens.electricApricot
+                          : tokens.hairlineBorder,
                     ),
                   ),
                   child: Row(
                     children: [
                       Checkbox(
                         value: _sendTakeawayKot,
-                        activeColor: AppColors.burntSaffron,
+                        activeColor: tokens.electricApricot,
+                        checkColor: context.pgColors.onPrimary,
                         onChanged: (v) =>
                             mutate(() => _sendTakeawayKot = v ?? false),
                       ),
@@ -1050,15 +1092,15 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                         child: Text(
                           'Send Takeaway KOT to Kitchen',
                           style: AppTextStyles.caption.copyWith(
-                            color: AppColors.textLightPrimary,
+                            color: tokens.textPrimary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
-                      const Icon(
+                      Icon(
                         LucideIcons.chefHat,
                         size: 16,
-                        color: AppColors.burntSaffron,
+                        color: tokens.electricApricot,
                       ),
                     ],
                   ),
@@ -1069,9 +1111,9 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
         ),
         Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
-          decoration: const BoxDecoration(
-            color: AppColors.pureSurface,
-            border: Border(top: BorderSide(color: AppColors.borderLight)),
+          decoration: BoxDecoration(
+            color: tokens.surfaceLow,
+            border: Border(top: BorderSide(color: tokens.hairlineBorder)),
           ),
           child: SafeArea(
             top: false,
@@ -1081,28 +1123,52 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      'Grand Total',
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: AppColors.textLightSecondary,
+                    Flexible(
+                      child: Text(
+                        'Grand Total',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: tokens.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                    PgAnimatedNumber(
-                      value: computation.grandTotal,
-                      formatter: (v) => PgFormatters.inr(v),
-                      style: AppTextStyles.monoLarge.copyWith(
-                        color: AppColors.obsidianSlate,
+                    const SizedBox(width: AppSpacing.sm),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: PgAnimatedNumber(
+                          value: computation.grandTotal,
+                          formatter: (v) => PgFormatters.inr(v),
+                          style: AppTextStyles.monoLarge.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
                       ),
                     ),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.md),
-                PgButton(
-                  label: 'Generate & Print Bill',
-                  icon: LucideIcons.printer,
-                  expand: true,
-                  isLoading: _isGenerating,
-                  onPressed: computation.canFinalize ? onGenerate : null,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadius.controlBorder,
+                    boxShadow: computation.canFinalize && !_isGenerating
+                        ? tokens.glowShadow(
+                            tokens.electricApricot,
+                            intensity: 0.45,
+                            reducedMotion: reducedMotion,
+                          )
+                        : const [],
+                  ),
+                  child: PgButton(
+                    label: 'Generate & Print Bill',
+                    icon: LucideIcons.printer,
+                    expand: true,
+                    isLoading: _isGenerating,
+                    onPressed: computation.canFinalize ? onGenerate : null,
+                  ),
                 ),
               ],
             ),
@@ -1157,6 +1223,7 @@ class BillingOrderControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final pctLabel = (maxDiscountPercent - maxDiscountPercent.truncateToDouble())
                 .abs() <
             0.005
@@ -1170,9 +1237,9 @@ class BillingOrderControls extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(AppSpacing.xs),
           decoration: BoxDecoration(
-            color: AppColors.warmIvory,
+            color: tokens.surfaceDefault,
             borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: AppColors.borderLight),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           child: Row(
             children: [
@@ -1202,9 +1269,9 @@ class BillingOrderControls extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: AppColors.warmIvory,
+            color: tokens.surfaceDefault,
             borderRadius: AppRadius.cardBorder,
-            border: Border.all(color: AppColors.borderLight),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1218,7 +1285,7 @@ class BillingOrderControls extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textLightPrimary,
+                        color: tokens.textPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -1234,8 +1301,8 @@ class BillingOrderControls extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style: AppTextStyles.monoSmall.copyWith(
                         color: canApplyDiscount
-                            ? AppColors.textLightMuted
-                            : AppColors.crimson,
+                            ? tokens.textMuted
+                            : tokens.dangerRed,
                         fontSize: 11,
                       ),
                     ),
@@ -1272,7 +1339,7 @@ class BillingOrderControls extends StatelessWidget {
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
                   ],
-                  style: AppTextStyles.mono,
+                  style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
                   onChanged: (raw) =>
                       onDiscountValueChanged(double.tryParse(raw.trim()) ?? 0),
                   decoration: InputDecoration(
@@ -1298,10 +1365,17 @@ class BillingOrderControls extends StatelessWidget {
                     vertical: AppSpacing.xs + 2,
                   ),
                   decoration: BoxDecoration(
-                    color: canApplyDiscount
-                        ? AppColors.warmAmberSoft
-                        : AppColors.crimsonSoft,
+                    color: (canApplyDiscount
+                            ? tokens.amberWarn
+                            : tokens.dangerRed)
+                        .withValues(alpha: tokens.isDark ? 0.16 : 0.12),
                     borderRadius: AppRadius.controlBorder,
+                    border: Border.all(
+                      color: (canApplyDiscount
+                              ? tokens.amberWarn
+                              : tokens.dangerRed)
+                          .withValues(alpha: 0.4),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -1309,8 +1383,8 @@ class BillingOrderControls extends StatelessWidget {
                         LucideIcons.alertTriangle,
                         size: 14,
                         color: canApplyDiscount
-                            ? AppColors.warmAmber
-                            : AppColors.crimson,
+                            ? tokens.amberWarn
+                            : tokens.dangerRed,
                       ),
                       const SizedBox(width: AppSpacing.xs + 2),
                       Expanded(
@@ -1318,8 +1392,9 @@ class BillingOrderControls extends StatelessWidget {
                           computation.discountValidationMessage!,
                           style: AppTextStyles.caption.copyWith(
                             color: canApplyDiscount
-                                ? AppColors.burntSaffronPressed
-                                : AppColors.crimson,
+                                ? tokens.amberWarn
+                                : tokens.dangerRed,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -1336,9 +1411,9 @@ class BillingOrderControls extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: AppColors.warmIvory,
+            color: tokens.surfaceDefault,
             borderRadius: AppRadius.cardBorder,
-            border: Border.all(color: AppColors.borderLight),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           child: Column(
             children: [
@@ -1347,7 +1422,7 @@ class BillingOrderControls extends StatelessWidget {
                 _MoneyLine(
                   'Discount',
                   -computation.discountAmount,
-                  color: AppColors.deepTeal,
+                  color: tokens.neonCyan,
                 ),
               if (gstEnabled) ...[
                 if (computation.discountAmount > 0)
@@ -1363,13 +1438,13 @@ class BillingOrderControls extends StatelessWidget {
                       Text(
                         'GST',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightMuted,
+                          color: tokens.textMuted,
                         ),
                       ),
                       Text(
                         '₹0.00 (Exempt)',
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.textLightMuted,
+                          color: tokens.textMuted,
                         ),
                       ),
                     ],
@@ -1382,18 +1457,30 @@ class BillingOrderControls extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    'Total Payable',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: AppColors.textLightPrimary,
-                      fontWeight: FontWeight.w700,
+                  Flexible(
+                    child: Text(
+                      'Total Payable',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                  PgAnimatedNumber(
-                    value: computation.grandTotal,
-                    formatter: (v) => PgFormatters.inr(v),
-                    style: AppTextStyles.monoMedium.copyWith(
-                      color: AppColors.obsidianSlate,
+                  const SizedBox(width: AppSpacing.sm),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: PgAnimatedNumber(
+                        value: computation.grandTotal,
+                        formatter: (v) => PgFormatters.inr(v),
+                        style: AppTextStyles.monoMedium.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1407,7 +1494,7 @@ class BillingOrderControls extends StatelessWidget {
         Text(
           'Payment Mode',
           style: AppTextStyles.caption.copyWith(
-            color: AppColors.textLightPrimary,
+            color: tokens.textPrimary,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -1437,7 +1524,7 @@ class BillingOrderControls extends StatelessWidget {
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
             ],
-            style: AppTextStyles.mono,
+            style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
             onChanged: (raw) =>
                 onCashTenderedChanged(double.tryParse(raw.trim()) ?? 0),
             decoration: const InputDecoration(
@@ -1477,10 +1564,17 @@ class BillingOrderControls extends StatelessWidget {
               vertical: AppSpacing.sm + 2,
             ),
             decoration: BoxDecoration(
-              color: computation.cashShortfall > 0
-                  ? AppColors.crimsonSoft
-                  : AppColors.deepTealSoft,
+              color: (computation.cashShortfall > 0
+                      ? tokens.dangerRed
+                      : tokens.neonCyan)
+                  .withValues(alpha: tokens.isDark ? 0.16 : 0.12),
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: (computation.cashShortfall > 0
+                        ? tokens.dangerRed
+                        : tokens.neonCyan)
+                    .withValues(alpha: 0.4),
+              ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1489,8 +1583,8 @@ class BillingOrderControls extends StatelessWidget {
                   computation.cashShortfall > 0 ? 'Shortfall' : 'Change Due',
                   style: AppTextStyles.caption.copyWith(
                     color: computation.cashShortfall > 0
-                        ? AppColors.crimson
-                        : AppColors.deepTeal,
+                        ? tokens.dangerRed
+                        : tokens.neonCyan,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -1502,8 +1596,8 @@ class BillingOrderControls extends StatelessWidget {
                   ),
                   style: AppTextStyles.monoMedium.copyWith(
                     color: computation.cashShortfall > 0
-                        ? AppColors.crimson
-                        : AppColors.deepTeal,
+                        ? tokens.dangerRed
+                        : tokens.neonCyan,
                   ),
                 ),
               ],
@@ -1521,7 +1615,9 @@ class BillingOrderControls extends StatelessWidget {
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
                   ],
-                  style: AppTextStyles.monoSmall,
+                  style: AppTextStyles.monoSmall.copyWith(
+                    color: tokens.textPrimary,
+                  ),
                   onChanged: (raw) => onSplitChanged(
                     cash: double.tryParse(raw.trim()) ?? 0,
                   ),
@@ -1546,7 +1642,9 @@ class BillingOrderControls extends StatelessWidget {
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
                   ],
-                  style: AppTextStyles.monoSmall,
+                  style: AppTextStyles.monoSmall.copyWith(
+                    color: tokens.textPrimary,
+                  ),
                   onChanged: (raw) => onSplitChanged(
                     upi: double.tryParse(raw.trim()) ?? 0,
                   ),
@@ -1571,7 +1669,9 @@ class BillingOrderControls extends StatelessWidget {
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
                   ],
-                  style: AppTextStyles.monoSmall,
+                  style: AppTextStyles.monoSmall.copyWith(
+                    color: tokens.textPrimary,
+                  ),
                   onChanged: (raw) => onSplitChanged(
                     card: double.tryParse(raw.trim()) ?? 0,
                   ),
@@ -1595,10 +1695,17 @@ class BillingOrderControls extends StatelessWidget {
               vertical: AppSpacing.sm,
             ),
             decoration: BoxDecoration(
-              color: computation.isSplitValid
-                  ? AppColors.deepTealSoft
-                  : AppColors.warmAmberSoft,
+              color: (computation.isSplitValid
+                      ? tokens.neonCyan
+                      : tokens.amberWarn)
+                  .withValues(alpha: tokens.isDark ? 0.16 : 0.12),
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: (computation.isSplitValid
+                        ? tokens.neonCyan
+                        : tokens.amberWarn)
+                    .withValues(alpha: 0.4),
+              ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1611,8 +1718,8 @@ class BillingOrderControls extends StatelessWidget {
                               'Adjust split amounts'),
                     style: AppTextStyles.caption.copyWith(
                       color: computation.isSplitValid
-                          ? AppColors.deepTeal
-                          : AppColors.burntSaffronPressed,
+                          ? tokens.neonCyan
+                          : tokens.amberWarn,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1621,8 +1728,8 @@ class BillingOrderControls extends StatelessWidget {
                   PgFormatters.inr(computation.splitSum),
                   style: AppTextStyles.monoSmall.copyWith(
                     color: computation.isSplitValid
-                        ? AppColors.deepTeal
-                        : AppColors.burntSaffronPressed,
+                        ? tokens.neonCyan
+                        : tokens.amberWarn,
                   ),
                 ),
               ],
@@ -1632,8 +1739,11 @@ class BillingOrderControls extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.deepTealSoft,
+              color: tokens.neonCyan.withValues(
+                alpha: tokens.isDark ? 0.16 : 0.12,
+              ),
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(color: tokens.neonCyan.withValues(alpha: 0.4)),
             ),
             child: Row(
               children: [
@@ -1642,14 +1752,14 @@ class BillingOrderControls extends StatelessWidget {
                       ? LucideIcons.smartphone
                       : LucideIcons.creditCard,
                   size: 18,
-                  color: AppColors.deepTeal,
+                  color: tokens.neonCyan,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
                     'Collect ${PgFormatters.inr(computation.grandTotal)} via ${paymentMode.label}',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.deepTeal,
+                      color: tokens.neonCyan,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1668,14 +1778,16 @@ Future<OrderLineItem?> showMenuItemOptionsSheet(
   BuildContext context, {
   required MenuItem item,
 }) {
+  final tokens = context.pgTokens;
   return showModalBottomSheet<OrderLineItem>(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 640),
-    backgroundColor: AppColors.pureSurface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+    backgroundColor: tokens.surfaceHigh,
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      side: BorderSide(color: tokens.hairlineBorder),
     ),
     builder: (_) => _MenuItemOptionsSheet(item: item),
   );
@@ -1724,6 +1836,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Padding(
       padding: EdgeInsets.only(
         bottom: MediaQuery.viewInsetsOf(context).bottom,
@@ -1742,7 +1855,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                   child: Text(
                     widget.item.name,
                     style: AppTextStyles.h2.copyWith(
-                      color: AppColors.textLightPrimary,
+                      color: tokens.textPrimary,
                     ),
                   ),
                 ),
@@ -1753,7 +1866,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                     minHeight: AppSpacing.minTouchTarget,
                   ),
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(LucideIcons.x, size: 20),
+                  icon: Icon(LucideIcons.x, size: 20, color: tokens.textSecondary),
                 ),
               ],
             ),
@@ -1762,7 +1875,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
               Text(
                 widget.item.description,
                 style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textLightMuted,
+                  color: tokens.textMuted,
                 ),
               ),
             ],
@@ -1771,6 +1884,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
               Text(
                 'Choose Variant',
                 style: AppTextStyles.bodyMedium.copyWith(
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1790,13 +1904,15 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                       ),
                       decoration: BoxDecoration(
                         color: _selectedVariant?.name == variant.name
-                            ? AppColors.burntSaffronSoft
-                            : AppColors.warmIvory,
+                            ? tokens.electricApricot.withValues(
+                                alpha: tokens.isDark ? 0.16 : 0.12,
+                              )
+                            : tokens.surfaceDefault,
                         borderRadius: AppRadius.controlBorder,
                         border: Border.all(
                           color: _selectedVariant?.name == variant.name
-                              ? AppColors.burntSaffron
-                              : AppColors.borderLight,
+                              ? tokens.electricApricot
+                              : tokens.hairlineBorder,
                         ),
                       ),
                       child: Row(
@@ -1807,14 +1923,23 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                                 : LucideIcons.circle,
                             size: 18,
                             color: _selectedVariant?.name == variant.name
-                                ? AppColors.burntSaffron
-                                : AppColors.textLightMuted,
+                                ? tokens.electricApricot
+                                : tokens.textMuted,
                           ),
                           const SizedBox(width: AppSpacing.sm),
-                          Expanded(child: Text(variant.name)),
+                          Expanded(
+                            child: Text(
+                              variant.name,
+                              style: AppTextStyles.body.copyWith(
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                          ),
                           Text(
                             PgFormatters.inr(variant.price),
-                            style: AppTextStyles.monoSmall,
+                            style: AppTextStyles.monoSmall.copyWith(
+                              color: tokens.textPrimary,
+                            ),
                           ),
                         ],
                       ),
@@ -1827,6 +1952,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
               Text(
                 'Add-ons',
                 style: AppTextStyles.bodyMedium.copyWith(
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1835,11 +1961,17 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  activeColor: AppColors.burntSaffron,
-                  title: Text(addOn.name),
+                  activeColor: tokens.electricApricot,
+                  checkColor: context.pgColors.onPrimary,
+                  title: Text(
+                    addOn.name,
+                    style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
+                  ),
                   secondary: Text(
                     '+${PgFormatters.inr(addOn.price, trimZeroDecimals: true)}',
-                    style: AppTextStyles.monoSmall,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: tokens.textSecondary,
+                    ),
                   ),
                   value: _selectedAddOnNames.contains(addOn.name),
                   onChanged: (checked) => setState(() {
@@ -1854,6 +1986,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
             const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _notesController,
+              style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
               decoration: const InputDecoration(
                 labelText: 'Special Note (optional)',
                 hintText: 'e.g. Less spicy, no onion',
@@ -1864,9 +1997,9 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
               children: [
                 Container(
                   decoration: BoxDecoration(
-                    color: AppColors.warmIvory,
+                    color: tokens.surfaceDefault,
                     borderRadius: AppRadius.controlBorder,
-                    border: Border.all(color: AppColors.borderLight),
+                    border: Border.all(color: tokens.hairlineBorder),
                   ),
                   child: Row(
                     children: [
@@ -1878,7 +2011,12 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                         onPressed: _qty > 1 ? () => setState(() => _qty--) : null,
                         icon: const Icon(LucideIcons.minus, size: 16),
                       ),
-                      Text('$_qty', style: AppTextStyles.monoMedium),
+                      Text(
+                        '$_qty',
+                        style: AppTextStyles.monoMedium.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
                       IconButton(
                         constraints: const BoxConstraints(
                           minWidth: AppSpacing.minTouchTarget,
@@ -1934,6 +2072,8 @@ class _MenuQuickTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final colors = context.pgColors;
     final disabled = !item.isAvailable;
     final hasOptions = item.variants.isNotEmpty || item.addOns.isNotEmpty;
 
@@ -1967,13 +2107,14 @@ class _MenuQuickTile extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.burntSaffron,
+                        color: tokens.electricApricot,
                         borderRadius: AppRadius.pillBorder,
                       ),
                       child: Text(
                         '×$qtyInCart',
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.pureSurface,
+                          color: colors.onPrimary,
+                          fontWeight: FontWeight.w700,
                           fontSize: 11,
                         ),
                       ),
@@ -1990,7 +2131,7 @@ class _MenuQuickTile extends StatelessWidget {
               child: Text(
                 item.name,
                 style: AppTextStyles.bodyMedium.copyWith(
-                  color: AppColors.textLightPrimary,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
                 maxLines: 2,
@@ -2007,7 +2148,8 @@ class _MenuQuickTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.monoMedium.copyWith(
-                      color: AppColors.obsidianSlate,
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
@@ -2019,7 +2161,7 @@ class _MenuQuickTile extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.right,
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: AppColors.textLightMuted,
+                      color: tokens.textMuted,
                       fontSize: 10,
                     ),
                   ),
@@ -2050,12 +2192,13 @@ class _CartLineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.sm + 2),
       decoration: BoxDecoration(
-        color: AppColors.pureSurface,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.borderLight),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2068,7 +2211,7 @@ class _CartLineRow extends StatelessWidget {
                 child: Text(
                   item.name,
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w600,
                   ),
                   maxLines: 2,
@@ -2082,10 +2225,10 @@ class _CartLineRow extends StatelessWidget {
                 ),
                 tooltip: 'Remove item',
                 onPressed: onRemove,
-                icon: const Icon(
+                icon: Icon(
                   LucideIcons.x,
                   size: 16,
-                  color: AppColors.textLightMuted,
+                  color: tokens.textMuted,
                 ),
               ),
             ],
@@ -2096,7 +2239,7 @@ class _CartLineRow extends StatelessWidget {
               child: Text(
                 item.variantName!,
                 style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textLightMuted,
+                  color: tokens.textMuted,
                   fontSize: 11,
                 ),
               ),
@@ -2107,7 +2250,7 @@ class _CartLineRow extends StatelessWidget {
               child: Text(
                 item.addOns.map((a) => '+${a.name}').join(', '),
                 style: AppTextStyles.caption.copyWith(
-                  color: AppColors.textLightMuted,
+                  color: tokens.textMuted,
                   fontSize: 11,
                 ),
               ),
@@ -2117,9 +2260,9 @@ class _CartLineRow extends StatelessWidget {
             children: [
               Container(
                 decoration: BoxDecoration(
-                  color: AppColors.warmIvory,
+                  color: tokens.surfaceHigh,
                   borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: AppColors.borderLight),
+                  border: Border.all(color: tokens.hairlineBorder),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -2127,10 +2270,14 @@ class _CartLineRow extends StatelessWidget {
                     InkWell(
                       onTap: onDecrement,
                       borderRadius: AppRadius.controlBorder,
-                      child: const SizedBox(
+                      child: SizedBox(
                         width: AppSpacing.minTouchTarget,
                         height: AppSpacing.minTouchTarget,
-                        child: Icon(LucideIcons.minus, size: 15),
+                        child: Icon(
+                          LucideIcons.minus,
+                          size: 15,
+                          color: tokens.textPrimary,
+                        ),
                       ),
                     ),
                     Padding(
@@ -2140,7 +2287,7 @@ class _CartLineRow extends StatelessWidget {
                       child: Text(
                         '${item.qty}',
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -2148,10 +2295,14 @@ class _CartLineRow extends StatelessWidget {
                     InkWell(
                       onTap: onIncrement,
                       borderRadius: AppRadius.controlBorder,
-                      child: const SizedBox(
+                      child: SizedBox(
                         width: AppSpacing.minTouchTarget,
                         height: AppSpacing.minTouchTarget,
-                        child: Icon(LucideIcons.plus, size: 15),
+                        child: Icon(
+                          LucideIcons.plus,
+                          size: 15,
+                          color: tokens.textPrimary,
+                        ),
                       ),
                     ),
                   ],
@@ -2165,7 +2316,7 @@ class _CartLineRow extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: AppColors.textLightMuted,
+                      color: tokens.textMuted,
                       fontSize: 10,
                     ),
                   ),
@@ -2173,8 +2324,9 @@ class _CartLineRow extends StatelessWidget {
               const Spacer(),
               Text(
                 PgFormatters.inr(item.lineSubtotal),
+                textAlign: TextAlign.right,
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.obsidianSlate,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -2184,6 +2336,12 @@ class _CartLineRow extends StatelessWidget {
       ),
     );
   }
+}
+
+Color _contrastInkFor(Color bg) {
+  return bg.computeLuminance() > 0.179
+      ? AppColors.carbonInk
+      : const Color(0xFFFFFFFF);
 }
 
 class _FilterChipPill extends StatelessWidget {
@@ -2201,7 +2359,9 @@ class _FilterChipPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = accentColor ?? AppColors.obsidianSlate;
+    final tokens = context.pgTokens;
+    final active = accentColor ?? tokens.electricApricot;
+    final selectedInk = _contrastInkFor(active);
     return InkWell(
       borderRadius: AppRadius.pillBorder,
       onTap: onTap,
@@ -2213,16 +2373,14 @@ class _FilterChipPill extends StatelessWidget {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? active : AppColors.pureSurface,
+          color: selected ? active : tokens.surfaceDefault,
           borderRadius: AppRadius.pillBorder,
-          border: Border.all(color: selected ? active : AppColors.borderLight),
+          border: Border.all(color: selected ? active : tokens.hairlineBorder),
         ),
         child: Text(
           label,
           style: AppTextStyles.caption.copyWith(
-            color: selected
-                ? AppColors.pureSurface
-                : AppColors.textLightSecondary,
+            color: selected ? selectedInk : tokens.textSecondary,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -2246,6 +2404,8 @@ class _SegmentedChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final selectedBg = tokens.surfaceHighest;
     return InkWell(
       borderRadius: AppRadius.controlBorder,
       onTap: onTap,
@@ -2253,10 +2413,10 @@ class _SegmentedChoice extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
         decoration: BoxDecoration(
-          color: selected ? AppColors.obsidianSlate : AppColors.pureSurface,
+          color: selected ? selectedBg : tokens.surfaceLow,
           borderRadius: AppRadius.controlBorder,
           border: Border.all(
-            color: selected ? AppColors.obsidianSlate : AppColors.borderLight,
+            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
           ),
         ),
         child: Row(
@@ -2265,9 +2425,7 @@ class _SegmentedChoice extends StatelessWidget {
             Icon(
               icon,
               size: 15,
-              color: selected
-                  ? AppColors.textDarkPrimary
-                  : AppColors.textLightSecondary,
+              color: selected ? tokens.electricApricot : tokens.textSecondary,
             ),
             const SizedBox(width: AppSpacing.xs + 2),
             Flexible(
@@ -2276,9 +2434,7 @@ class _SegmentedChoice extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: AppTextStyles.caption.copyWith(
-                  color: selected
-                      ? AppColors.textDarkPrimary
-                      : AppColors.textLightPrimary,
+                  color: selected ? tokens.textPrimary : tokens.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -2303,6 +2459,8 @@ class _PaymentModeChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final selectedInk = context.pgColors.onPrimary;
     final icon = switch (mode) {
       PaymentMode.cash => LucideIcons.banknote,
       PaymentMode.upi => LucideIcons.smartphone,
@@ -2317,10 +2475,10 @@ class _PaymentModeChip extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
         decoration: BoxDecoration(
-          color: selected ? AppColors.burntSaffron : AppColors.pureSurface,
+          color: selected ? tokens.electricApricot : tokens.surfaceDefault,
           borderRadius: AppRadius.controlBorder,
           border: Border.all(
-            color: selected ? AppColors.burntSaffron : AppColors.borderLight,
+            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
           ),
         ),
         child: Column(
@@ -2329,9 +2487,7 @@ class _PaymentModeChip extends StatelessWidget {
             Icon(
               icon,
               size: 15,
-              color: selected
-                  ? AppColors.pureSurface
-                  : AppColors.textLightSecondary,
+              color: selected ? selectedInk : tokens.textSecondary,
             ),
             const SizedBox(height: 2),
             Text(
@@ -2339,10 +2495,9 @@ class _PaymentModeChip extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.label.copyWith(
-                color: selected
-                    ? AppColors.pureSurface
-                    : AppColors.textLightPrimary,
+                color: selected ? selectedInk : tokens.textPrimary,
                 fontSize: 10,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ],
@@ -2367,6 +2522,7 @@ class _DiscountTypePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Opacity(
       opacity: enabled ? 1 : 0.45,
       child: InkWell(
@@ -2384,20 +2540,20 @@ class _DiscountTypePill extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected
-                ? AppColors.burntSaffronSoft
-                : AppColors.pureSurface,
+                ? tokens.electricApricot.withValues(
+                    alpha: tokens.isDark ? 0.18 : 0.12,
+                  )
+                : tokens.surfaceHigh,
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? AppColors.burntSaffron : AppColors.borderLight,
+              color: selected ? tokens.electricApricot : tokens.hairlineBorder,
               width: selected ? 1.5 : 1,
             ),
           ),
           child: Text(
             label,
             style: AppTextStyles.caption.copyWith(
-              color: selected
-                  ? AppColors.burntSaffronPressed
-                  : AppColors.textLightSecondary,
+              color: selected ? tokens.electricApricot : tokens.textSecondary,
               fontWeight: FontWeight.w600,
             ),
           ),
@@ -2415,6 +2571,7 @@ class _QuickTenderButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return InkWell(
       borderRadius: AppRadius.pillBorder,
       onTap: onTap,
@@ -2429,14 +2586,14 @@ class _QuickTenderButton extends StatelessWidget {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: AppColors.pureSurface,
+          color: tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
-          border: Border.all(color: AppColors.borderLight),
+          border: Border.all(color: tokens.hairlineBorder),
         ),
         child: Text(
           label,
           style: AppTextStyles.monoSmall.copyWith(
-            color: AppColors.textLightPrimary,
+            color: tokens.textPrimary,
             fontSize: 12,
           ),
         ),
@@ -2454,6 +2611,7 @@ class _MoneyLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
@@ -2465,7 +2623,7 @@ class _MoneyLine extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
-                color: color ?? AppColors.textLightSecondary,
+                color: color ?? tokens.textSecondary,
               ),
             ),
           ),
@@ -2474,7 +2632,7 @@ class _MoneyLine extends StatelessWidget {
             value: amount,
             formatter: (v) => PgFormatters.inr(v),
             style: AppTextStyles.monoSmall.copyWith(
-              color: color ?? AppColors.textLightPrimary,
+              color: color ?? tokens.textPrimary,
             ),
           ),
         ],

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -34,10 +35,11 @@ enum KdsSourceFilter {
   }
 }
 
-/// PlateGrid Dark Obsidian Kitchen Display System (KDS).
+/// PlateGrid Theme 04 Kitchen Display System (KDS).
 ///
 /// Renders 3 side-by-side workflow columns (`NEW`, `PREPARING`, `READY`) on
-/// Tablet/PC (`>= 600px`) and a segmented 3-tab view on Phone (`< 600px`).
+/// Tablet/Laptop/PC (`>= 600px`) capped at `1540px` max outer width so columns
+/// never exceed ~500px, and a segmented 3-tab view on Phone (`< 600px`).
 class KdsScreen extends ConsumerStatefulWidget {
   const KdsScreen({super.key, this.chime, this.clock});
 
@@ -238,14 +240,19 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     if (!_canAccessKds(currentUser)) {
       return Theme(
         data: PlateGridTheme.darkKds(),
-        child: const Scaffold(
-          backgroundColor: AppColors.obsidianSlate,
-          body: PgEmptyState(
-            icon: LucideIcons.shieldAlert,
-            title: 'Kitchen Display Restricted',
-            message:
-                'Only Kitchen Staff, Managers, and Admins can operate the Kitchen Display System.',
-          ),
+        child: Builder(
+          builder: (themedContext) {
+            final tokens = themedContext.pgTokens;
+            return Scaffold(
+              backgroundColor: tokens.canvas,
+              body: const PgEmptyState(
+                icon: LucideIcons.shieldAlert,
+                title: 'Kitchen Display Restricted',
+                message:
+                    'Only Kitchen Staff, Managers, and Admins can operate the Kitchen Display System.',
+              ),
+            );
+          },
         ),
       );
     }
@@ -274,123 +281,139 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     return Theme(
       data: PlateGridTheme.darkKds(),
       child: Builder(
-        builder: (themedContext) => Scaffold(
-          key: _scaffoldKey,
-          backgroundColor: AppColors.obsidianSlate,
-          endDrawer: _KdsHistoryDrawer(
-            historyKots: historyKots,
-            now: _nowNotifier.value,
-            onRecallToReady: (kot) => _changeStatus(kot, KotStatus.ready),
-          ),
-          body: SafeArea(
-            child: Column(
-              children: [
-                _KdsTopBar(
-                  newCount: newKots.length,
-                  preparingCount: preparingKots.length,
-                  readyCount: readyKots.length,
-                  historyCount: historyKots.length,
-                  sourceFilter: _sourceFilter,
-                  onSourceFilterChanged: (filter) =>
-                      setState(() => _sourceFilter = filter),
-                  chime: chime,
-                  lanStatus: lanStatus,
-                  nowListenable: _nowNotifier,
-                  onOpenHistory: () =>
-                      _scaffoldKey.currentState?.openEndDrawer(),
-                ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final isCompact =
-                          constraints.maxWidth < PgBreakpoints.tabletMin;
-                      if (isCompact) {
-                        return _buildPhoneBody(
+        builder: (themedContext) {
+          final tokens = themedContext.pgTokens;
+          return Scaffold(
+            key: _scaffoldKey,
+            backgroundColor: tokens.canvas,
+            endDrawer: _KdsHistoryDrawer(
+              historyKots: historyKots,
+              now: _nowNotifier.value,
+              onRecallToReady: (kot) => _changeStatus(kot, KotStatus.ready),
+            ),
+            body: SafeArea(
+              child: Column(
+                children: [
+                  _KdsTopBar(
+                    newCount: newKots.length,
+                    preparingCount: preparingKots.length,
+                    readyCount: readyKots.length,
+                    historyCount: historyKots.length,
+                    sourceFilter: _sourceFilter,
+                    onSourceFilterChanged: (filter) =>
+                        setState(() => _sourceFilter = filter),
+                    chime: chime,
+                    lanStatus: lanStatus,
+                    nowListenable: _nowNotifier,
+                    onOpenHistory: () =>
+                        _scaffoldKey.currentState?.openEndDrawer(),
+                  ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final isCompact =
+                            constraints.maxWidth < PgBreakpoints.tabletMin;
+                        if (isCompact) {
+                          return _buildPhoneBody(
+                            themedContext,
+                            tokens: tokens,
+                            newKots: newKots,
+                            preparingKots: preparingKots,
+                            readyKots: readyKots,
+                            canVoid: canVoid,
+                          );
+                        }
+                        return _buildColumnsBody(
                           themedContext,
+                          availableWidth: constraints.maxWidth,
                           newKots: newKots,
                           preparingKots: preparingKots,
                           readyKots: readyKots,
                           canVoid: canVoid,
                         );
-                      }
-                      return _buildColumnsBody(
-                        themedContext,
-                        newKots: newKots,
-                        preparingKots: preparingKots,
-                        readyKots: readyKots,
-                        canVoid: canVoid,
-                      );
-                    },
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
 
   Widget _buildColumnsBody(
     BuildContext dialogContext, {
+    required double availableWidth,
     required List<KotOrder> newKots,
     required List<KotOrder> preparingKots,
     required List<KotOrder> readyKots,
     required bool canVoid,
   }) {
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: _KdsColumn(
-              title: 'NEW',
-              status: KotStatus.newOrder,
-              kots: newKots,
-              nowListenable: _nowNotifier,
-              canVoid: canVoid,
-              emptyMessage: 'No new tickets waiting.',
-              onToggleItemDone: _toggleItemDone,
-              onChangeStatus: _changeStatus,
-              onVoidKot: (kot) => _voidKot(dialogContext, kot),
-            ),
+    final outerPad = availableWidth < 760 ? AppSpacing.sm : AppSpacing.md;
+    final colGap = availableWidth < 760 ? AppSpacing.sm : AppSpacing.md;
+
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1540),
+        child: Padding(
+          padding: EdgeInsets.all(outerPad),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _KdsColumn(
+                  title: 'NEW',
+                  status: KotStatus.newOrder,
+                  kots: newKots,
+                  nowListenable: _nowNotifier,
+                  canVoid: canVoid,
+                  emptyMessage: 'No new tickets waiting.',
+                  onToggleItemDone: _toggleItemDone,
+                  onChangeStatus: _changeStatus,
+                  onVoidKot: (kot) => _voidKot(dialogContext, kot),
+                ),
+              ),
+              SizedBox(width: colGap),
+              Expanded(
+                child: _KdsColumn(
+                  title: 'PREPARING',
+                  status: KotStatus.preparing,
+                  kots: preparingKots,
+                  nowListenable: _nowNotifier,
+                  canVoid: canVoid,
+                  emptyMessage: 'Nothing currently on the flame.',
+                  onToggleItemDone: _toggleItemDone,
+                  onChangeStatus: _changeStatus,
+                  onVoidKot: (kot) => _voidKot(dialogContext, kot),
+                ),
+              ),
+              SizedBox(width: colGap),
+              Expanded(
+                child: _KdsColumn(
+                  title: 'READY',
+                  status: KotStatus.ready,
+                  kots: readyKots,
+                  nowListenable: _nowNotifier,
+                  canVoid: canVoid,
+                  emptyMessage: 'No tickets waiting for pickup.',
+                  onToggleItemDone: _toggleItemDone,
+                  onChangeStatus: _changeStatus,
+                  onVoidKot: (kot) => _voidKot(dialogContext, kot),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: _KdsColumn(
-              title: 'PREPARING',
-              status: KotStatus.preparing,
-              kots: preparingKots,
-              nowListenable: _nowNotifier,
-              canVoid: canVoid,
-              emptyMessage: 'Nothing currently on the flame.',
-              onToggleItemDone: _toggleItemDone,
-              onChangeStatus: _changeStatus,
-              onVoidKot: (kot) => _voidKot(dialogContext, kot),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: _KdsColumn(
-              title: 'READY',
-              status: KotStatus.ready,
-              kots: readyKots,
-              nowListenable: _nowNotifier,
-              canVoid: canVoid,
-              emptyMessage: 'No tickets waiting for pickup.',
-              onToggleItemDone: _toggleItemDone,
-              onChangeStatus: _changeStatus,
-              onVoidKot: (kot) => _voidKot(dialogContext, kot),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 
   Widget _buildPhoneBody(
     BuildContext dialogContext, {
+    required PgDesignTokens tokens,
     required List<KotOrder> newKots,
     required List<KotOrder> preparingKots,
     required List<KotOrder> readyKots,
@@ -415,9 +438,9 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           child: Container(
             padding: const EdgeInsets.all(AppSpacing.xs),
             decoration: BoxDecoration(
-              color: AppColors.elevatedObsidian,
+              color: tokens.surfaceDefault,
               borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: AppColors.borderDark),
+              border: Border.all(color: tokens.hairlineBorder),
             ),
             child: Row(
               children: [
@@ -425,7 +448,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                   key: const ValueKey('kds_tab_new'),
                   label: 'NEW',
                   count: newKots.length,
-                  accent: AppColors.burntSaffron,
+                  accent: kdsStatusAccentFor(KotStatus.newOrder, tokens: tokens),
                   selected: _mobileTab == KotStatus.newOrder,
                   onTap: () => setState(() => _mobileTab = KotStatus.newOrder),
                 ),
@@ -434,7 +457,10 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                   key: const ValueKey('kds_tab_preparing'),
                   label: 'PREP',
                   count: preparingKots.length,
-                  accent: AppColors.warmAmber,
+                  accent: kdsStatusAccentFor(
+                    KotStatus.preparing,
+                    tokens: tokens,
+                  ),
                   selected: _mobileTab == KotStatus.preparing,
                   onTap: () => setState(() => _mobileTab = KotStatus.preparing),
                 ),
@@ -443,7 +469,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                   key: const ValueKey('kds_tab_ready'),
                   label: 'READY',
                   count: readyKots.length,
-                  accent: AppColors.deepTeal,
+                  accent: kdsStatusAccentFor(KotStatus.ready, tokens: tokens),
                   selected: _mobileTab == KotStatus.ready,
                   onTap: () => setState(() => _mobileTab = KotStatus.ready),
                 ),
@@ -520,218 +546,251 @@ class _KdsTopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reducedMotion = PgMotion.reduced(context);
     final lanDotColor = lanStatus.isOnline
-        ? AppColors.deepTeal
+        ? tokens.lanSyncColor
         : (lanStatus.mode == AppMode.offline
-              ? AppColors.warmAmber
-              : AppColors.crimson);
+              ? tokens.amberWarn
+              : tokens.dangerRed);
     final lanLabel = lanStatus.isOnline
         ? 'LAN Online'
         : (lanStatus.mode == AppMode.offline ? 'Standalone' : 'LAN Offline');
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.sm + 2,
-        AppSpacing.md,
-        AppSpacing.sm + 2,
+      decoration: BoxDecoration(
+        color: tokens.surfaceLow,
+        border: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
       ),
-      decoration: const BoxDecoration(
-        color: AppColors.elevatedObsidian,
-        border: Border(bottom: BorderSide(color: AppColors.borderDark)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.burntSaffron.withValues(alpha: 0.2),
-                      borderRadius: AppRadius.controlBorder,
-                      border: Border.all(
-                        color: AppColors.burntSaffron.withValues(alpha: 0.5),
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: const Icon(
-                      LucideIcons.chefHat,
-                      size: 18,
-                      color: AppColors.burntSaffron,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm + 2),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1540),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.sm + 2,
+              AppSpacing.md,
+              AppSpacing.sm + 2,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          'Kitchen Display',
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.h2.copyWith(
-                            color: AppColors.textDarkPrimary,
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: tokens.electricApricot.withValues(
+                              alpha: 0.16,
+                            ),
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(
+                              color: tokens.electricApricot.withValues(
+                                alpha: 0.48,
+                              ),
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            LucideIcons.chefHat,
+                            size: 18,
+                            color: tokens.electricApricot,
                           ),
                         ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: lanDotColor,
-                                shape: BoxShape.circle,
+                        const SizedBox(width: AppSpacing.sm + 2),
+                        Flexible(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Kitchen Display',
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.h2.copyWith(
+                                  color: tokens.textPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(width: AppSpacing.xs + 2),
-                            Text(
-                              lanLabel,
-                              style: AppTextStyles.caption.copyWith(
-                                color: AppColors.textDarkSecondary,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    decoration: BoxDecoration(
+                                      color: lanDotColor,
+                                      shape: BoxShape.circle,
+                                      boxShadow: lanStatus.isOnline
+                                          ? tokens.glowShadow(
+                                              lanDotColor,
+                                              intensity: 0.65,
+                                              reducedMotion: reducedMotion,
+                                            )
+                                          : null,
+                                    ),
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs + 2),
+                                  Text(
+                                    lanLabel,
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ],
-              ),
-              Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: AppSpacing.xs + 2,
-                runSpacing: AppSpacing.xs,
-                children: [
-                  _CountPill(
-                    label: 'NEW',
-                    count: newCount,
-                    color: AppColors.burntSaffron,
-                  ),
-                  _CountPill(
-                    label: 'PREP',
-                    count: preparingCount,
-                    color: AppColors.warmAmber,
-                  ),
-                  _CountPill(
-                    label: 'READY',
-                    count: readyCount,
-                    color: AppColors.deepTeal,
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm + 2,
-                      vertical: AppSpacing.xs + 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.obsidianSlate,
-                      borderRadius: AppRadius.controlBorder,
-                      border: Border.all(color: AppColors.borderDark),
-                    ),
-                    child: RepaintBoundary(
-                      child: ValueListenableBuilder<DateTime>(
-                        valueListenable: nowListenable,
-                        builder: (context, currentNow, _) {
-                          return Text(
-                            PgFormatters.time24(currentNow),
-                            style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.textDarkPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                  ListenableBuilder(
-                    listenable: chime,
-                    builder: (context, _) => Tooltip(
-                      message: chime.isMuted ? 'Unmute chime' : 'Mute chime',
-                      child: _TopBarIconButton(
-                        key: const ValueKey('kds_mute_toggle'),
-                        icon: chime.isMuted
-                            ? LucideIcons.volumeX
-                            : LucideIcons.volume2,
-                        color: chime.isMuted
-                            ? AppColors.warmAmber
-                            : AppColors.deepTeal,
-                        onPressed: chime.toggleMute,
-                      ),
-                    ),
-                  ),
-                  Tooltip(
-                    message: 'Served & voided history ($historyCount)',
-                    child: Stack(
-                      clipBehavior: Clip.none,
+                    Wrap(
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: AppSpacing.xs + 2,
+                      runSpacing: AppSpacing.xs,
                       children: [
-                        _TopBarIconButton(
-                          key: const ValueKey('kds_history_toggle'),
-                          icon: LucideIcons.history,
-                          color: AppColors.textDarkPrimary,
-                          onPressed: onOpenHistory,
+                        _CountPill(
+                          label: 'NEW',
+                          count: newCount,
+                          color: kdsStatusAccentFor(
+                            KotStatus.newOrder,
+                            tokens: tokens,
+                          ),
                         ),
-                        if (historyCount > 0)
-                          Positioned(
-                            right: 4,
-                            top: 4,
-                            child: IgnorePointer(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 1,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.burntSaffron,
-                                  borderRadius: AppRadius.pillBorder,
-                                ),
-                                child: Text(
-                                  historyCount > 99 ? '99+' : '$historyCount',
+                        _CountPill(
+                          label: 'PREP',
+                          count: preparingCount,
+                          color: kdsStatusAccentFor(
+                            KotStatus.preparing,
+                            tokens: tokens,
+                          ),
+                        ),
+                        _CountPill(
+                          label: 'READY',
+                          count: readyCount,
+                          color: kdsStatusAccentFor(
+                            KotStatus.ready,
+                            tokens: tokens,
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm + 2,
+                            vertical: AppSpacing.xs + 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceLowest,
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(color: tokens.hairlineBorder),
+                          ),
+                          child: RepaintBoundary(
+                            child: ValueListenableBuilder<DateTime>(
+                              valueListenable: nowListenable,
+                              builder: (context, currentNow, _) {
+                                return Text(
+                                  PgFormatters.time24(currentNow),
                                   style: AppTextStyles.monoSmall.copyWith(
-                                    fontSize: 9,
-                                    color: AppColors.textDarkPrimary,
+                                    color: tokens.textPrimary,
                                     fontWeight: FontWeight.w700,
                                   ),
-                                ),
-                              ),
+                                );
+                              },
                             ),
                           ),
+                        ),
+                        ListenableBuilder(
+                          listenable: chime,
+                          builder: (context, _) => Tooltip(
+                            message: chime.isMuted
+                                ? 'Unmute chime'
+                                : 'Mute chime',
+                            child: _TopBarIconButton(
+                              key: const ValueKey('kds_mute_toggle'),
+                              icon: chime.isMuted
+                                  ? LucideIcons.volumeX
+                                  : LucideIcons.volume2,
+                              color: chime.isMuted
+                                  ? tokens.amberWarn
+                                  : tokens.neonCyan,
+                              onPressed: chime.toggleMute,
+                            ),
+                          ),
+                        ),
+                        Tooltip(
+                          message: 'Served & voided history ($historyCount)',
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              _TopBarIconButton(
+                                key: const ValueKey('kds_history_toggle'),
+                                icon: LucideIcons.history,
+                                color: tokens.textPrimary,
+                                onPressed: onOpenHistory,
+                              ),
+                              if (historyCount > 0)
+                                Positioned(
+                                  right: 4,
+                                  top: 4,
+                                  child: IgnorePointer(
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: tokens.electricApricot,
+                                        borderRadius: AppRadius.pillBorder,
+                                      ),
+                                      child: Text(
+                                        historyCount > 99
+                                            ? '99+'
+                                            : '$historyCount',
+                                        style: AppTextStyles.monoSmall.copyWith(
+                                          fontSize: 9,
+                                          color: AppColors.carbonInk,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (final filter in KdsSourceFilter.values) ...[
+                        _SourceFilterChip(
+                          key: ValueKey('kds_filter_${filter.name}'),
+                          label: filter.label,
+                          selected: sourceFilter == filter,
+                          highlightAccent:
+                              filter == KdsSourceFilter.customerSelfOrder,
+                          onTap: () => onSourceFilterChanged(filter),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                      ],
+                    ],
                   ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (final filter in KdsSourceFilter.values) ...[
-                  _SourceFilterChip(
-                    key: ValueKey('kds_filter_${filter.name}'),
-                    label: filter.label,
-                    selected: sourceFilter == filter,
-                    highlightAccent:
-                        filter == KdsSourceFilter.customerSelfOrder,
-                    onTap: () => onSourceFilterChanged(filter),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                ],
+                ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -751,8 +810,9 @@ class _TopBarIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Material(
-      color: AppColors.obsidianSlate,
+      color: tokens.surfaceDefault,
       borderRadius: AppRadius.controlBorder,
       child: InkWell(
         onTap: onPressed,
@@ -762,7 +822,7 @@ class _TopBarIconButton extends StatelessWidget {
           height: AppSpacing.minTouchTarget,
           decoration: BoxDecoration(
             borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: AppColors.borderDark),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           alignment: Alignment.center,
           child: Icon(icon, size: 18, color: color),
@@ -785,15 +845,16 @@ class _CountPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
         vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
+        color: color.withValues(alpha: 0.14),
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: color.withValues(alpha: 0.5)),
+        border: Border.all(color: color.withValues(alpha: 0.45)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -814,7 +875,7 @@ class _CountPill extends StatelessWidget {
           Text(
             '$count',
             style: AppTextStyles.monoSmall.copyWith(
-              color: AppColors.textDarkPrimary,
+              color: tokens.textPrimary,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -840,13 +901,14 @@ class _SourceFilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final activeColor = highlightAccent
-        ? AppColors.warmAmber
-        : AppColors.burntSaffron;
+        ? tokens.electricApricot
+        : tokens.neonCyan;
     return Material(
       color: selected
-          ? activeColor.withValues(alpha: 0.22)
-          : AppColors.obsidianSlate,
+          ? activeColor.withValues(alpha: 0.18)
+          : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
       child: InkWell(
         onTap: onTap,
@@ -862,7 +924,7 @@ class _SourceFilterChip extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? activeColor : AppColors.borderDark,
+              color: selected ? activeColor : tokens.hairlineBorder,
               width: selected ? 1.5 : 1,
             ),
           ),
@@ -870,7 +932,7 @@ class _SourceFilterChip extends StatelessWidget {
           child: Text(
             label,
             style: AppTextStyles.caption.copyWith(
-              color: selected ? activeColor : AppColors.textDarkSecondary,
+              color: selected ? activeColor : tokens.textSecondary,
               fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
@@ -905,12 +967,13 @@ class _KdsColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = kdsStatusAccentFor(status);
+    final tokens = context.pgTokens;
+    final accent = kdsStatusAccentFor(status, tokens: tokens);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: AppColors.subtleDarkFill.withValues(alpha: 0.55),
+        color: tokens.surfaceLow,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: AppColors.borderDark),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.card - 1),
@@ -923,9 +986,11 @@ class _KdsColumn extends StatelessWidget {
                 horizontal: AppSpacing.md,
                 vertical: AppSpacing.sm + 2,
               ),
-              decoration: const BoxDecoration(
-                color: AppColors.elevatedObsidian,
-                border: Border(bottom: BorderSide(color: AppColors.borderDark)),
+              decoration: BoxDecoration(
+                color: tokens.surfaceDefault,
+                border: Border(
+                  bottom: BorderSide(color: tokens.hairlineBorder),
+                ),
               ),
               child: Row(
                 children: [
@@ -943,7 +1008,7 @@ class _KdsColumn extends StatelessWidget {
                       title,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.h3.copyWith(
-                        color: AppColors.textDarkPrimary,
+                        color: tokens.textPrimary,
                         letterSpacing: 0.6,
                       ),
                     ),
@@ -954,7 +1019,7 @@ class _KdsColumn extends StatelessWidget {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.2),
+                      color: accent.withValues(alpha: 0.18),
                       borderRadius: AppRadius.pillBorder,
                     ),
                     child: Text(
@@ -1030,10 +1095,11 @@ class _MobileSegmentTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Expanded(
       child: Material(
         color: selected
-            ? accent.withValues(alpha: 0.2)
+            ? accent.withValues(alpha: 0.16)
             : Colors.transparent,
         borderRadius: AppRadius.controlBorder,
         child: InkWell(
@@ -1057,7 +1123,7 @@ class _MobileSegmentTab extends StatelessWidget {
                     label,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.label.copyWith(
-                      color: selected ? accent : AppColors.textDarkSecondary,
+                      color: selected ? accent : tokens.textSecondary,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1069,9 +1135,7 @@ class _MobileSegmentTab extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: selected
-                        ? accent
-                        : AppColors.subtleDarkFill,
+                    color: selected ? accent : tokens.surfaceHigh,
                     borderRadius: AppRadius.pillBorder,
                   ),
                   child: Text(
@@ -1079,8 +1143,8 @@ class _MobileSegmentTab extends StatelessWidget {
                     style: AppTextStyles.monoSmall.copyWith(
                       fontSize: 10,
                       color: selected
-                          ? AppColors.textDarkPrimary
-                          : AppColors.textDarkSecondary,
+                          ? AppColors.carbonInk
+                          : tokens.textSecondary,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1107,32 +1171,39 @@ class _KdsHistoryDrawer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final drawerWidth = math.min(
+      340.0,
+      MediaQuery.sizeOf(context).width * 0.88,
+    );
     return Drawer(
-      backgroundColor: AppColors.obsidianSlate,
-      width: 340,
+      backgroundColor: tokens.canvas,
+      width: drawerWidth,
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
               padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: const BoxDecoration(
-                color: AppColors.elevatedObsidian,
-                border: Border(bottom: BorderSide(color: AppColors.borderDark)),
+              decoration: BoxDecoration(
+                color: tokens.surfaceLow,
+                border: Border(
+                  bottom: BorderSide(color: tokens.hairlineBorder),
+                ),
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     LucideIcons.history,
                     size: 18,
-                    color: AppColors.burntSaffron,
+                    color: tokens.electricApricot,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
                       'Served & Voided History',
                       style: AppTextStyles.h3.copyWith(
-                        color: AppColors.textDarkPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ),
@@ -1143,9 +1214,9 @@ class _KdsHistoryDrawer extends StatelessWidget {
                       minHeight: AppSpacing.minTouchTarget,
                     ),
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(
+                    icon: Icon(
                       LucideIcons.x,
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],

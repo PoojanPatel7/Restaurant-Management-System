@@ -36,20 +36,21 @@ class _PgCardState extends State<PgCard> {
 
   @override
   Widget build(BuildContext context) {
-    final dark = widget.isDark ?? Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
+    final dark = widget.isDark ?? tokens.isDark;
     final bg =
         widget.backgroundColor ??
-        (dark ? AppColors.elevatedObsidian : AppColors.pureSurface);
+        (dark ? tokens.surfaceDefault : AppColors.lightSurface);
     final baseBorder =
         widget.borderColor ??
         (widget.isSelected
-            ? AppColors.burntSaffron
-            : (dark ? AppColors.borderDark : AppColors.borderLight));
+            ? tokens.electricApricot
+            : (dark ? tokens.hairlineBorder : AppColors.lightHairline));
     final interactive = widget.onTap != null;
     final effectiveBorder = (_hovered && interactive && !widget.isSelected)
         ? (dark
-              ? AppColors.textDarkSecondary.withValues(alpha: 0.45)
-              : AppColors.textLightMuted.withValues(alpha: 0.45))
+              ? tokens.focusBorder
+              : AppColors.lightInkMuted.withValues(alpha: 0.55))
         : baseBorder;
 
     final card = AnimatedContainer(
@@ -62,13 +63,23 @@ class _PgCardState extends State<PgCard> {
           color: effectiveBorder,
           width: widget.isSelected ? 1.5 : 1,
         ),
-        boxShadow: (_hovered && interactive && !dark)
+        boxShadow: (_hovered && interactive)
             ? [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.045),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
+                if (dark)
+                  BoxShadow(
+                    color: (widget.isSelected
+                            ? tokens.electricApricot
+                            : tokens.focusBorder)
+                        .withValues(alpha: 0.14),
+                    blurRadius: 14,
+                    offset: const Offset(0, 4),
+                  )
+                else
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.05),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
               ]
             : null,
       ),

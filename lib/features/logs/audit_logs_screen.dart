@@ -201,6 +201,7 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen>
 
   Future<void> _selectDatePreset(AuditDatePreset preset) async {
     if (preset == AuditDatePreset.custom) {
+      final tokens = context.pgTokens;
       final now = DateTime.now();
       final picked = await showDateRangePicker(
         context: context,
@@ -214,7 +215,7 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen>
             ),
         builder: (context, child) {
           return Theme(
-            data: PlateGridTheme.light(),
+            data: tokens.isDark ? PlateGridTheme.dark() : PlateGridTheme.light(),
             child: child ?? const SizedBox.shrink(),
           );
         },
@@ -428,6 +429,7 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final currentUser = ref.watch(currentUserProvider);
     final canViewLogs =
         currentUser != null &&
@@ -437,15 +439,15 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen>
 
     if (!canViewLogs) {
       return ColoredBox(
-        color: AppColors.warmIvory,
+        color: tokens.canvas,
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
-              child: const PgCard(
-                borderColor: AppColors.crimson,
-                child: PgEmptyState(
+              child: PgCard(
+                borderColor: tokens.dangerRed,
+                child: const PgEmptyState(
                   icon: LucideIcons.shieldAlert,
                   title: 'Audit Logs Restricted',
                   message:
@@ -485,402 +487,410 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen>
     final remainingCount = filtered.length - visibleLogs.length;
 
     return ColoredBox(
-      color: AppColors.warmIvory,
+      color: tokens.canvas,
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Header
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final compact = constraints.maxWidth < 680;
-                final titleGroup = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        Text(
-                          'System Audit Logs',
-                          style: AppTextStyles.h1.copyWith(
-                            color: AppColors.textLightPrimary,
-                          ),
-                        ),
-                        _LivePulsePill(animation: _pulseCtrl),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      'Immutable compliance stream across auth, orders, billing, sessions, and LAN events.',
-                      style: AppTextStyles.body.copyWith(
-                        color: AppColors.textLightSecondary,
-                      ),
-                    ),
-                  ],
-                );
-                final exportButtons = Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    PgButton(
-                      key: const Key('logs_export_csv_btn'),
-                      label: 'Export CSV',
-                      icon: LucideIcons.fileSpreadsheet,
-                      variant: PgButtonVariant.outline,
-                      compact: true,
-                      isLoading: _isExporting,
-                      onPressed: () => _exportLogs(filtered, asCsv: true),
-                    ),
-                    PgButton(
-                      key: const Key('logs_export_json_btn'),
-                      label: 'Export JSON',
-                      icon: LucideIcons.download,
-                      variant: PgButtonVariant.primary,
-                      compact: true,
-                      isLoading: _isExporting,
-                      onPressed: () => _exportLogs(filtered, asCsv: false),
-                    ),
-                  ],
-                );
-                if (compact) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      titleGroup,
-                      const SizedBox(height: AppSpacing.md),
-                      exportButtons,
-                    ],
-                  );
-                }
-                return Row(
-                  children: [
-                    Expanded(child: titleGroup),
-                    const SizedBox(width: AppSpacing.md),
-                    exportButtons,
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.xl),
+        child: PgContentContainer(
+          maxWidth: 1440,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final innerWidth = constraints.maxWidth;
+              final compactHeader = innerWidth < 680;
+              final kpiCols = innerWidth >= 900 ? 4 : (innerWidth >= 340 ? 2 : 1);
+              final kpiGap = PgScreenMetrics.gridGapFor(innerWidth);
+              final kpiTileWidth = kpiCols == 1
+                  ? innerWidth
+                  : (innerWidth - kpiGap * (kpiCols - 1)) / kpiCols;
 
-            // KPI Strip
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final cols = constraints.maxWidth >= 900 ? 4 : 2;
-                final gap = AppSpacing.md;
-                final tileWidth =
-                    (constraints.maxWidth - gap * (cols - 1)) / cols;
-                return Wrap(
-                  spacing: gap,
-                  runSpacing: gap,
-                  children: [
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Total Events',
-                        value: '${filtered.length}',
-                        subtitle: _hasActiveFilters
-                            ? 'of ${allLogs.length} total'
-                            : 'Stored in logs.json',
-                        icon: LucideIcons.scrollText,
-                        accentColor: AppColors.obsidianSlate,
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Info',
-                        value: '$infoCount',
-                        subtitle: 'Standard operations',
-                        icon: LucideIcons.info,
-                        accentColor: AppColors.deepTeal,
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Warnings',
-                        value: '$warningCount',
-                        subtitle: 'Auth fails & changes',
-                        icon: LucideIcons.triangleAlert,
-                        accentColor: AppColors.warmAmber,
-                      ),
-                    ),
-                    SizedBox(
-                      width: tileWidth,
-                      child: PgStatTile(
-                        label: 'Critical',
-                        value: '$criticalCount',
-                        subtitle: 'Voids, restores & kicks',
-                        icon: LucideIcons.shieldAlert,
-                        accentColor: AppColors.crimson,
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Filters Card
-            PgCard(
-              child: Column(
+              return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final wide = constraints.maxWidth >= 760;
-                      final search = PgSearchField(
-                        key: const Key('logs_search_field'),
-                        controller: _searchCtrl,
-                        focusNode: _searchFocusNode,
-                        hintText:
-                            'Search action, message, user, device, or metadata... (F4)',
-                        onChanged: (v) => setState(() {
-                          _searchQuery = v;
-                          _visibleLimit = _pageSize;
-                        }),
-                      );
-                      final userDropdown = DropdownButtonFormField<String>(
-                        key: const Key('logs_user_filter'),
-                        initialValue: activeUserValue,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Staff User',
-                          prefixIcon: Icon(LucideIcons.user, size: 18),
-                          contentPadding: EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                            vertical: AppSpacing.sm + 2,
+                  // Header
+                  _buildHeader(
+                    tokens,
+                    compactHeader: compactHeader,
+                    filtered: filtered,
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+
+                  // KPI Strip
+                  Wrap(
+                    spacing: kpiGap,
+                    runSpacing: kpiGap,
+                    children: [
+                      SizedBox(
+                        width: kpiTileWidth,
+                        child: PgStatTile(
+                          label: 'Total Events',
+                          value: '${filtered.length}',
+                          subtitle: _hasActiveFilters
+                              ? 'of ${allLogs.length} total'
+                              : 'Stored in logs.json',
+                          icon: LucideIcons.scrollText,
+                          accentColor: tokens.electricApricot,
+                        ),
+                      ),
+                      SizedBox(
+                        width: kpiTileWidth,
+                        child: PgStatTile(
+                          label: 'Info',
+                          value: '$infoCount',
+                          subtitle: 'Standard operations',
+                          icon: LucideIcons.info,
+                          accentColor: tokens.neonCyan,
+                        ),
+                      ),
+                      SizedBox(
+                        width: kpiTileWidth,
+                        child: PgStatTile(
+                          label: 'Warnings',
+                          value: '$warningCount',
+                          subtitle: 'Auth fails & changes',
+                          icon: LucideIcons.triangleAlert,
+                          accentColor: tokens.amberWarn,
+                        ),
+                      ),
+                      SizedBox(
+                        width: kpiTileWidth,
+                        child: PgStatTile(
+                          label: 'Critical',
+                          value: '$criticalCount',
+                          subtitle: 'Voids, restores & kicks',
+                          icon: LucideIcons.shieldAlert,
+                          accentColor: tokens.dangerRed,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+
+                  // Filters Card
+                  PgCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _buildSearchAndUserRow(
+                          innerWidth: innerWidth,
+                          userOptions: userOptions,
+                          activeUserValue: activeUserValue,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+
+                        // Date range row
+                        Text(
+                          'Date Range',
+                          style: AppTextStyles.label.copyWith(
+                            color: tokens.textMuted,
                           ),
                         ),
-                        items: [
-                          const DropdownMenuItem<String>(
-                            value: null,
-                            child: Text('All Users'),
+                        const SizedBox(height: AppSpacing.xs + 2),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            for (final preset in AuditDatePreset.values)
+                              _LogFilterPill(
+                                pillKey: Key('logs_date_${preset.name}'),
+                                label:
+                                    preset == AuditDatePreset.custom &&
+                                        _customRange != null
+                                    ? '${PgFormatters.dateShort(_customRange!.start)} – ${PgFormatters.dateShort(_customRange!.end)}'
+                                    : preset.label,
+                                icon: preset == AuditDatePreset.custom
+                                    ? LucideIcons.calendar
+                                    : null,
+                                selected: _datePreset == preset,
+                                onTap: () => _selectDatePreset(preset),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+
+                        // Severity row
+                        Text(
+                          'Severity',
+                          style: AppTextStyles.label.copyWith(
+                            color: tokens.textMuted,
                           ),
-                          for (final opt in userOptions)
-                            DropdownMenuItem<String>(
-                              value: opt.id,
-                              child: Text(
-                                opt.label,
-                                overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: AppSpacing.xs + 2),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            _LogFilterPill(
+                              pillKey: const Key('logs_severity_all'),
+                              label: 'All',
+                              selected: _severityFilter == null,
+                              onTap: () => setState(() {
+                                _severityFilter = null;
+                                _visibleLimit = _pageSize;
+                              }),
+                            ),
+                            for (final sev in AuditSeverity.values)
+                              _LogFilterPill(
+                                pillKey: Key('logs_severity_${sev.wireValue}'),
+                                label: sev.label,
+                                selected: _severityFilter == sev,
+                                accentColor: _severityColor(tokens, sev),
+                                onTap: () => setState(() {
+                                  _severityFilter = _severityFilter == sev
+                                      ? null
+                                      : sev;
+                                  _visibleLimit = _pageSize;
+                                }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+
+                        // Category row
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              'Category',
+                              style: AppTextStyles.label.copyWith(
+                                color: tokens.textMuted,
                               ),
                             ),
-                        ],
-                        onChanged: (v) => setState(() {
-                          _userIdFilter = v;
-                          _visibleLimit = _pageSize;
-                        }),
-                      );
-                      if (!wide) {
-                        return Column(
-                          children: [
-                            search,
-                            const SizedBox(height: AppSpacing.md),
-                            userDropdown,
+                            if (_hasActiveFilters)
+                              TextButton.icon(
+                                key: const Key('logs_clear_filters_btn'),
+                                onPressed: _clearFilters,
+                                icon: const Icon(LucideIcons.rotateCcw, size: 14),
+                                label: const Text('Clear Filters'),
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(
+                                    0,
+                                    AppSpacing.minTouchTarget,
+                                  ),
+                                  foregroundColor: tokens.electricApricot,
+                                ),
+                              ),
                           ],
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(flex: 3, child: search),
-                          const SizedBox(width: AppSpacing.md),
-                          Expanded(flex: 2, child: userDropdown),
-                        ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // Date range row
-                  Text(
-                    'Date Range',
-                    style: AppTextStyles.label.copyWith(
-                      color: AppColors.textLightMuted,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs + 2),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      for (final preset in AuditDatePreset.values)
-                        _LogFilterPill(
-                          pillKey: Key('logs_date_${preset.name}'),
-                          label:
-                              preset == AuditDatePreset.custom &&
-                                  _customRange != null
-                              ? '${PgFormatters.dateShort(_customRange!.start)} – ${PgFormatters.dateShort(_customRange!.end)}'
-                              : preset.label,
-                          icon: preset == AuditDatePreset.custom
-                              ? LucideIcons.calendar
-                              : null,
-                          selected: _datePreset == preset,
-                          onTap: () => _selectDatePreset(preset),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // Severity row
-                  Text(
-                    'Severity',
-                    style: AppTextStyles.label.copyWith(
-                      color: AppColors.textLightMuted,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs + 2),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      _LogFilterPill(
-                        pillKey: const Key('logs_severity_all'),
-                        label: 'All',
-                        selected: _severityFilter == null,
-                        onTap: () => setState(() {
-                          _severityFilter = null;
-                          _visibleLimit = _pageSize;
-                        }),
-                      ),
-                      for (final sev in AuditSeverity.values)
-                        _LogFilterPill(
-                          pillKey: Key('logs_severity_${sev.wireValue}'),
-                          label: sev.label,
-                          selected: _severityFilter == sev,
-                          accentColor: _severityColor(sev),
-                          onTap: () => setState(() {
-                            _severityFilter = _severityFilter == sev
-                                ? null
-                                : sev;
-                            _visibleLimit = _pageSize;
-                          }),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-
-                  // Category row
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Category',
-                        style: AppTextStyles.label.copyWith(
-                          color: AppColors.textLightMuted,
-                        ),
-                      ),
-                      if (_hasActiveFilters)
-                        TextButton.icon(
-                          key: const Key('logs_clear_filters_btn'),
-                          onPressed: _clearFilters,
-                          icon: const Icon(LucideIcons.rotateCcw, size: 14),
-                          label: const Text('Clear Filters'),
-                          style: TextButton.styleFrom(
-                            minimumSize: const Size(
-                              0,
-                              AppSpacing.minTouchTarget,
+                        const SizedBox(height: AppSpacing.xs + 2),
+                        Wrap(
+                          spacing: AppSpacing.sm,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            _LogFilterPill(
+                              pillKey: const Key('logs_category_all'),
+                              label: 'All Categories',
+                              selected: _categoryFilter == null,
+                              onTap: () => setState(() {
+                                _categoryFilter = null;
+                                _visibleLimit = _pageSize;
+                              }),
                             ),
-                            foregroundColor: AppColors.burntSaffron,
-                          ),
+                            for (final cat in AuditCategory.values)
+                              _LogFilterPill(
+                                pillKey: Key('logs_category_${cat.wireValue}'),
+                                label: cat.label,
+                                selected: _categoryFilter == cat,
+                                accentColor: tokens.cyberViolet,
+                                onTap: () => setState(() {
+                                  _categoryFilter = _categoryFilter == cat
+                                      ? null
+                                      : cat;
+                                  _visibleLimit = _pageSize;
+                                }),
+                              ),
+                          ],
                         ),
-                    ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: AppSpacing.xs + 2),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      _LogFilterPill(
-                        pillKey: const Key('logs_category_all'),
-                        label: 'All Categories',
-                        selected: _categoryFilter == null,
-                        onTap: () => setState(() {
-                          _categoryFilter = null;
-                          _visibleLimit = _pageSize;
-                        }),
-                      ),
-                      for (final cat in AuditCategory.values)
-                        _LogFilterPill(
-                          pillKey: Key('logs_category_${cat.wireValue}'),
-                          label: cat.label,
-                          selected: _categoryFilter == cat,
-                          accentColor: AppColors.obsidianSlate,
-                          onTap: () => setState(() {
-                            _categoryFilter = _categoryFilter == cat
-                                ? null
-                                : cat;
-                            _visibleLimit = _pageSize;
-                          }),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
+                  const SizedBox(height: AppSpacing.lg),
 
-            // Log Entries List / Table
-            if (visibleLogs.isEmpty)
-              PgCard(
-                child: PgEmptyState(
-                  icon: LucideIcons.scrollText,
-                  title: 'No audit logs match these filters',
-                  message: _hasActiveFilters
-                      ? 'Adjust or clear your filters to see more system events.'
-                      : 'Events recorded across POS, KDS, and LAN actions appear here live.',
-                  actionLabel: _hasActiveFilters ? 'Clear Filters' : null,
-                  onAction: _hasActiveFilters ? _clearFilters : null,
-                ),
-              )
-            else
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final isDesktopTable = constraints.maxWidth >= 960;
-                  if (isDesktopTable) {
-                    return _DesktopLogTable(
+                  // Log Entries List / Table (`>= 1024px` table, `< 1024px` card list)
+                  if (visibleLogs.isEmpty)
+                    PgCard(
+                      child: PgEmptyState(
+                        icon: LucideIcons.scrollText,
+                        title: 'No audit logs match these filters',
+                        message: _hasActiveFilters
+                            ? 'Adjust or clear your filters to see more system events.'
+                            : 'Events recorded across POS, KDS, and LAN actions appear here live.',
+                        actionLabel: _hasActiveFilters ? 'Clear Filters' : null,
+                        onAction: _hasActiveFilters ? _clearFilters : null,
+                      ),
+                    )
+                  else if (innerWidth >= PgBreakpoints.desktopMin)
+                    _DesktopLogTable(
                       logs: visibleLogs,
                       expandedIds: _expandedLogIds,
                       onToggleExpand: _toggleExpanded,
                       onCopyJson: _copyLogJson,
-                    );
-                  }
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final entry in visibleLogs) ...[
-                        _CompactLogCard(
-                          entry: entry,
-                          expanded: _expandedLogIds.contains(entry.id),
-                          onToggleExpand: () => _toggleExpanded(entry.id),
-                          onCopyJson: () => _copyLogJson(entry),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
+                    )
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (final entry in visibleLogs) ...[
+                          _CompactLogCard(
+                            entry: entry,
+                            expanded: _expandedLogIds.contains(entry.id),
+                            onToggleExpand: () => _toggleExpanded(entry.id),
+                            onCopyJson: () => _copyLogJson(entry),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                        ],
                       ],
-                    ],
-                  );
-                },
-              ),
+                    ),
 
-            if (remainingCount > 0) ...[
-              const SizedBox(height: AppSpacing.lg),
-              Center(
-                child: PgButton(
-                  label: 'Load More ($remainingCount remaining)',
-                  variant: PgButtonVariant.outline,
-                  icon: LucideIcons.chevronDown,
-                  onPressed: () =>
-                      setState(() => _visibleLimit += _pageSize),
-                ),
-              ),
-            ],
-          ],
+                  if (remainingCount > 0) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    Center(
+                      child: PgButton(
+                        label: 'Load More ($remainingCount remaining)',
+                        variant: PgButtonVariant.outline,
+                        icon: LucideIcons.chevronDown,
+                        onPressed: () =>
+                            setState(() => _visibleLimit += _pageSize),
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
         ),
       ),
+    );
+  }
+
+  Widget _buildHeader(
+    PgDesignTokens tokens, {
+    required bool compactHeader,
+    required List<AuditLog> filtered,
+  }) {
+    final titleGroup = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          children: [
+            Text(
+              'System Audit Logs',
+              style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
+            ),
+            _LivePulsePill(animation: _pulseCtrl),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Immutable compliance stream across auth, orders, billing, sessions, and LAN events.',
+          style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
+        ),
+      ],
+    );
+    final exportButtons = Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: [
+        PgButton(
+          key: const Key('logs_export_csv_btn'),
+          label: 'Export CSV',
+          icon: LucideIcons.fileSpreadsheet,
+          variant: PgButtonVariant.outline,
+          compact: true,
+          isLoading: _isExporting,
+          onPressed: () => _exportLogs(filtered, asCsv: true),
+        ),
+        PgButton(
+          key: const Key('logs_export_json_btn'),
+          label: 'Export JSON',
+          icon: LucideIcons.download,
+          variant: PgButtonVariant.primary,
+          compact: true,
+          isLoading: _isExporting,
+          onPressed: () => _exportLogs(filtered, asCsv: false),
+        ),
+      ],
+    );
+
+    if (compactHeader) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          titleGroup,
+          const SizedBox(height: AppSpacing.md),
+          exportButtons,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(child: titleGroup),
+        const SizedBox(width: AppSpacing.md),
+        exportButtons,
+      ],
+    );
+  }
+
+  Widget _buildSearchAndUserRow({
+    required double innerWidth,
+    required List<_UserFilterOption> userOptions,
+    required String? activeUserValue,
+  }) {
+    final wide = innerWidth >= 720;
+    final search = PgSearchField(
+      key: const Key('logs_search_field'),
+      controller: _searchCtrl,
+      focusNode: _searchFocusNode,
+      hintText: 'Search action, message, user, device, or metadata... (F4)',
+      onChanged: (v) => setState(() {
+        _searchQuery = v;
+        _visibleLimit = _pageSize;
+      }),
+    );
+    final userDropdown = DropdownButtonFormField<String>(
+      key: const Key('logs_user_filter'),
+      initialValue: activeUserValue,
+      isExpanded: true,
+      decoration: const InputDecoration(
+        labelText: 'Staff User',
+        prefixIcon: Icon(LucideIcons.user, size: 18),
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm + 2,
+        ),
+      ),
+      items: [
+        const DropdownMenuItem<String>(
+          value: null,
+          child: Text('All Users'),
+        ),
+        for (final opt in userOptions)
+          DropdownMenuItem<String>(
+            value: opt.id,
+            child: Text(opt.label, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) => setState(() {
+        _userIdFilter = v;
+        _visibleLimit = _pageSize;
+      }),
+    );
+    if (!wide) {
+      return Column(
+        children: [
+          search,
+          const SizedBox(height: AppSpacing.md),
+          userDropdown,
+        ],
+      );
+    }
+    return Row(
+      children: [
+        Expanded(flex: 3, child: search),
+        const SizedBox(width: AppSpacing.md),
+        Expanded(flex: 2, child: userDropdown),
+      ],
     );
   }
 }
@@ -892,6 +902,7 @@ class _LivePulsePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return AnimatedBuilder(
       animation: animation,
       builder: (context, child) {
@@ -903,10 +914,10 @@ class _LivePulsePill extends StatelessWidget {
             vertical: AppSpacing.xs,
           ),
           decoration: BoxDecoration(
-            color: AppColors.deepTealSoft,
+            color: tokens.neonCyan.withValues(alpha: 0.14),
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: AppColors.deepTeal.withValues(alpha: 0.45),
+              color: tokens.neonCyan.withValues(alpha: 0.45),
             ),
           ),
           child: Row(
@@ -917,8 +928,8 @@ class _LivePulsePill extends StatelessWidget {
                 child: Container(
                   width: 8,
                   height: 8,
-                  decoration: const BoxDecoration(
-                    color: AppColors.deepTeal,
+                  decoration: BoxDecoration(
+                    color: tokens.neonCyan,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -927,7 +938,7 @@ class _LivePulsePill extends StatelessWidget {
               Text(
                 'LIVE',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.deepTeal,
+                  color: tokens.neonCyan,
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                 ),
@@ -955,6 +966,7 @@ class _DesktopLogTable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return PgCard(
       padding: EdgeInsets.zero,
       child: Column(
@@ -966,68 +978,72 @@ class _DesktopLogTable extends StatelessWidget {
               horizontal: AppSpacing.lg,
               vertical: AppSpacing.md,
             ),
-            decoration: const BoxDecoration(
-              color: AppColors.obsidianSlate,
-              borderRadius: BorderRadius.vertical(
-                top: Radius.circular(AppRadius.card),
+            decoration: BoxDecoration(
+              color: tokens.surfaceLow,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(AppRadius.card - 1),
+              ),
+              border: Border(
+                bottom: BorderSide(color: tokens.hairlineBorder),
               ),
             ),
             child: Row(
               children: [
                 SizedBox(
-                  width: 152,
+                  width: 108,
                   child: Text(
                     'TIMESTAMP',
                     style: AppTextStyles.label.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: AppSpacing.md),
                 SizedBox(
-                  width: 136,
+                  width: 118,
                   child: Text(
                     'SEVERITY',
                     style: AppTextStyles.label.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                SizedBox(
-                  width: 168,
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  flex: 2,
                   child: Text(
                     'CATEGORY',
                     style: AppTextStyles.label.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
+                  flex: 5,
                   child: Text(
                     'ACTION & MESSAGE',
                     style: AppTextStyles.label.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                SizedBox(
-                  width: 170,
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  flex: 2,
                   child: Text(
                     'ACTOR / DEVICE',
                     style: AppTextStyles.label.copyWith(
-                      color: AppColors.textDarkSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),
-                const SizedBox(width: 32),
+                const SizedBox(width: 28),
               ],
             ),
           ),
           for (var i = 0; i < logs.length; i++) ...[
-            if (i > 0) const Divider(color: AppColors.borderLight),
+            if (i > 0) Divider(color: tokens.hairlineBorder, height: 1),
             _DesktopLogRow(
               entry: logs[i],
               expanded: expandedIds.contains(logs[i].id),
@@ -1056,6 +1072,7 @@ class _DesktopLogRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -1071,29 +1088,29 @@ class _DesktopLogRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 SizedBox(
-                  width: 152,
+                  width: 108,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         PgFormatters.dateShort(entry.timestamp),
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.textLightMuted,
+                          color: tokens.textMuted,
                         ),
                       ),
                       Text(
                         PgFormatters.time24(entry.timestamp),
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: AppSpacing.md),
                 SizedBox(
-                  width: 136,
+                  width: 118,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: PgBadge(
@@ -1103,9 +1120,9 @@ class _DesktopLogRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                SizedBox(
-                  width: 168,
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  flex: 2,
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: PgBadge(
@@ -1114,15 +1131,16 @@ class _DesktopLogRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: AppSpacing.md),
                 Expanded(
+                  flex: 5,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         entry.action,
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.burntSaffron,
+                          color: tokens.electricApricot,
                           fontWeight: FontWeight.w700,
                         ),
                         maxLines: 1,
@@ -1132,7 +1150,7 @@ class _DesktopLogRow extends StatelessWidget {
                       Text(
                         entry.message,
                         style: AppTextStyles.body.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                         ),
                         maxLines: expanded ? null : 2,
                         overflow: expanded ? null : TextOverflow.ellipsis,
@@ -1140,16 +1158,16 @@ class _DesktopLogRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                SizedBox(
-                  width: 170,
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  flex: 2,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
                         entry.userName,
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightPrimary,
+                          color: tokens.textPrimary,
                           fontWeight: FontWeight.w600,
                         ),
                         maxLines: 1,
@@ -1158,7 +1176,7 @@ class _DesktopLogRow extends StatelessWidget {
                       Text(
                         '${entry.userRole} · ${entry.deviceId}',
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: AppColors.textLightMuted,
+                          color: tokens.textMuted,
                           fontSize: 11,
                         ),
                         maxLines: 1,
@@ -1168,13 +1186,13 @@ class _DesktopLogRow extends StatelessWidget {
                   ),
                 ),
                 SizedBox(
-                  width: 32,
+                  width: 28,
                   child: Icon(
                     expanded
                         ? LucideIcons.chevronUp
                         : LucideIcons.chevronDown,
                     size: 18,
-                    color: AppColors.textLightMuted,
+                    color: tokens.textMuted,
                   ),
                 ),
               ],
@@ -1214,7 +1232,8 @@ class _CompactLogCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = _severityColor(entry.severity);
+    final tokens = context.pgTokens;
+    final accent = _severityColor(tokens, entry.severity);
     return PgCard(
       padding: EdgeInsets.zero,
       borderColor: expanded ? accent.withValues(alpha: 0.55) : null,
@@ -1251,7 +1270,7 @@ class _CompactLogCard extends StatelessWidget {
                         ? LucideIcons.chevronUp
                         : LucideIcons.chevronDown,
                     size: 16,
-                    color: AppColors.textLightMuted,
+                    color: tokens.textMuted,
                   ),
                 ],
               ),
@@ -1259,16 +1278,14 @@ class _CompactLogCard extends StatelessWidget {
               Text(
                 entry.action,
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.burntSaffron,
+                  color: tokens.electricApricot,
                   fontWeight: FontWeight.w700,
                 ),
               ),
               const SizedBox(height: AppSpacing.xs),
               Text(
                 entry.message,
-                style: AppTextStyles.body.copyWith(
-                  color: AppColors.textLightPrimary,
-                ),
+                style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
               ),
               const SizedBox(height: AppSpacing.sm),
               Wrap(
@@ -1278,14 +1295,14 @@ class _CompactLogCard extends StatelessWidget {
                   Text(
                     PgFormatters.dateTime(entry.timestamp),
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: AppColors.textLightMuted,
+                      color: tokens.textMuted,
                       fontSize: 11,
                     ),
                   ),
                   Text(
                     '${entry.userName} (${entry.userRole})',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.textLightSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ],
@@ -1316,6 +1333,7 @@ class _ExpandedMetadataPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final safeMeta = AuditLogExporter.redactMetadata(entry.metadata);
     final prettyMeta = safeMeta.isEmpty
         ? '{}'
@@ -1324,9 +1342,9 @@ class _ExpandedMetadataPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.obsidianSlate,
+        color: tokens.surfaceLow,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.borderDark),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1355,7 +1373,7 @@ class _ExpandedMetadataPanel extends StatelessWidget {
                 onPressed: onCopyJson,
                 style: TextButton.styleFrom(
                   minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  foregroundColor: AppColors.textDarkPrimary,
+                  foregroundColor: tokens.neonCyan,
                 ),
                 icon: const Icon(LucideIcons.copy, size: 14),
                 label: const Text('Copy JSON'),
@@ -1365,22 +1383,20 @@ class _ExpandedMetadataPanel extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           Text(
             'METADATA',
-            style: AppTextStyles.label.copyWith(
-              color: AppColors.textDarkSecondary,
-            ),
+            style: AppTextStyles.label.copyWith(color: tokens.textSecondary),
           ),
           const SizedBox(height: AppSpacing.xs),
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.elevatedObsidian,
+              color: tokens.surfaceLowest,
               borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: AppColors.borderDark),
+              border: Border.all(color: tokens.hairlineBorder),
             ),
             child: SelectableText(
               prettyMeta,
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textDarkPrimary,
+                color: tokens.textPrimary,
                 height: 1.45,
               ),
             ),
@@ -1399,15 +1415,16 @@ class _DetailChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm,
         vertical: AppSpacing.xs,
       ),
       decoration: BoxDecoration(
-        color: AppColors.elevatedObsidian,
+        color: tokens.surfaceHigh,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: AppColors.borderDark),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Text.rich(
         TextSpan(
@@ -1415,14 +1432,14 @@ class _DetailChip extends StatelessWidget {
             TextSpan(
               text: '$label: ',
               style: AppTextStyles.label.copyWith(
-                color: AppColors.textDarkSecondary,
+                color: tokens.textSecondary,
                 fontSize: 10,
               ),
             ),
             TextSpan(
               text: value,
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textDarkPrimary,
+                color: tokens.textPrimary,
                 fontSize: 11,
               ),
             ),
@@ -1441,7 +1458,7 @@ class _LogFilterPill extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.icon,
-    this.accentColor = AppColors.burntSaffron,
+    this.accentColor,
   });
 
   final Key? pillKey;
@@ -1449,12 +1466,17 @@ class _LogFilterPill extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final IconData? icon;
-  final Color accentColor;
+  final Color? accentColor;
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final activeColor = accentColor ?? tokens.electricApricot;
+    final selectedFg = activeColor.computeLuminance() > 0.35
+        ? AppColors.carbonInk
+        : Colors.white;
     return Material(
-      color: selected ? accentColor : AppColors.pureSurface,
+      color: selected ? activeColor : tokens.surfaceHigh,
       borderRadius: AppRadius.pillBorder,
       child: InkWell(
         key: pillKey,
@@ -1471,7 +1493,7 @@ class _LogFilterPill extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? accentColor : AppColors.borderLight,
+              color: selected ? activeColor : tokens.hairlineBorder,
             ),
           ),
           child: Row(
@@ -1481,18 +1503,14 @@ class _LogFilterPill extends StatelessWidget {
                 Icon(
                   icon,
                   size: 13,
-                  color: selected
-                      ? AppColors.pureSurface
-                      : AppColors.textLightSecondary,
+                  color: selected ? selectedFg : tokens.textSecondary,
                 ),
                 const SizedBox(width: AppSpacing.xs),
               ],
               Text(
                 label,
                 style: AppTextStyles.caption.copyWith(
-                  color: selected
-                      ? AppColors.pureSurface
-                      : AppColors.textLightSecondary,
+                  color: selected ? selectedFg : tokens.textSecondary,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -1510,11 +1528,11 @@ class _UserFilterOption {
   final String label;
 }
 
-Color _severityColor(AuditSeverity severity) {
+Color _severityColor(PgDesignTokens tokens, AuditSeverity severity) {
   return switch (severity) {
-    AuditSeverity.info => AppColors.deepTeal,
-    AuditSeverity.warning => AppColors.warmAmber,
-    AuditSeverity.critical => AppColors.crimson,
+    AuditSeverity.info => tokens.neonCyan,
+    AuditSeverity.warning => tokens.amberWarn,
+    AuditSeverity.critical => tokens.dangerRed,
   };
 }
 

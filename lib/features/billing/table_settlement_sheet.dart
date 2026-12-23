@@ -28,16 +28,18 @@ Future<BillModel?> showTableSettlementSheet(
   required String tableId,
   VoidCallback? onSettled,
 }) {
+  final tokens = context.pgTokens;
   final width = MediaQuery.sizeOf(context).width;
   if (width >= 720) {
     return showDialog<BillModel>(
       context: context,
       barrierDismissible: false,
       builder: (_) => Dialog(
+        backgroundColor: tokens.surfaceLow,
         insetPadding: const EdgeInsets.all(AppSpacing.xl),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 960, maxHeight: 840),
+          constraints: const BoxConstraints(maxWidth: 1020, maxHeight: 860),
           child: TableSettlementSheet(tableId: tableId, onSettled: onSettled),
         ),
       ),
@@ -48,9 +50,10 @@ Future<BillModel?> showTableSettlementSheet(
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    backgroundColor: AppColors.pureSurface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(AppRadius.card)),
+    backgroundColor: tokens.surfaceLow,
+    shape: RoundedRectangleBorder(
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      side: BorderSide(color: tokens.hairlineBorder),
     ),
     builder: (sheetCtx) => Padding(
       padding: EdgeInsets.only(
@@ -527,6 +530,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     final canPrintInterim = user != null && user.role != UserRole.kitchen;
     final canClose = user?.permissions.canCloseSession ?? false;
 
+    final tokens = context.pgTokens;
+
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.keyP, control: true):
@@ -546,7 +551,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         child: Focus(
           autofocus: true,
           child: ColoredBox(
-            color: AppColors.pureSurface,
+            color: tokens.surfaceLow,
             child: Column(
               children: [
                 _buildHeader(table, session, kotEntries.length),
@@ -590,7 +595,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                               Expanded(flex: 6, child: kotListPane),
                               Container(
                                 width: 1,
-                                color: AppColors.borderLight,
+                                color: tokens.hairlineBorder,
                               ),
                               Expanded(flex: 5, child: controlsPane),
                             ],
@@ -649,6 +654,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     TableSession? session,
     int kotCount,
   ) {
+    final tokens = context.pgTokens;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.lg,
@@ -662,14 +668,19 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: AppColors.obsidianSlate,
+              color: tokens.electricApricot.withValues(
+                alpha: tokens.isDark ? 0.16 : 0.12,
+              ),
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: tokens.electricApricot.withValues(alpha: 0.45),
+              ),
             ),
             alignment: Alignment.center,
             child: Text(
               table?.code ?? '—',
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textDarkPrimary,
+                color: tokens.electricApricot,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -686,7 +697,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.h2.copyWith(
-                    color: AppColors.textLightPrimary,
+                    color: tokens.textPrimary,
                   ),
                 ),
                 Wrap(
@@ -698,7 +709,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                       Text(
                         table.zone,
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightMuted,
+                          color: tokens.textMuted,
                         ),
                       ),
                     if (session != null)
@@ -724,7 +735,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
               minHeight: AppSpacing.minTouchTarget,
             ),
             onPressed: _isBusy ? null : () => Navigator.of(context).maybePop(),
-            icon: const Icon(LucideIcons.x, size: 20),
+            icon: Icon(LucideIcons.x, size: 20, color: tokens.textSecondary),
           ),
         ],
       ),
@@ -757,6 +768,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     required TableSession session,
     required int voidedCount,
   }) {
+    final tokens = context.pgTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -769,13 +781,13 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             Text(
               'Merged KOT Breakdown',
               style: AppTextStyles.h3.copyWith(
-                color: AppColors.textLightPrimary,
+                color: tokens.textPrimary,
               ),
             ),
             Text(
               'Session ${session.sessionId.length > 8 ? session.sessionId.substring(0, 8) : session.sessionId}',
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textLightMuted,
+                color: tokens.textMuted,
                 fontSize: 11,
               ),
             ),
@@ -785,7 +797,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
           const SizedBox(height: AppSpacing.xs),
           Text(
             '$voidedCount voided line item${voidedCount == 1 ? '' : 's'} automatically excluded from total.',
-            style: AppTextStyles.caption.copyWith(color: AppColors.crimson),
+            style: AppTextStyles.caption.copyWith(color: tokens.dangerRed),
           ),
         ],
         const SizedBox(height: AppSpacing.md),
@@ -800,25 +812,28 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             margin: const EdgeInsets.only(bottom: AppSpacing.md),
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.warmAmberSoft,
+              color: tokens.amberWarn.withValues(
+                alpha: tokens.isDark ? 0.16 : 0.12,
+              ),
               borderRadius: AppRadius.controlBorder,
               border: Border.all(
-                color: AppColors.warmAmber.withValues(alpha: 0.4),
+                color: tokens.amberWarn.withValues(alpha: 0.42),
               ),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   LucideIcons.alertTriangle,
                   size: 16,
-                  color: AppColors.warmAmber,
+                  color: tokens.amberWarn,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
                     'Showing unverified draft cart items (no KOT fired yet).',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.burntSaffronPressed,
+                      color: tokens.amberWarn,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
@@ -875,6 +890,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     required BillComputation computation,
     required bool canClose,
   }) {
+    final tokens = context.pgTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -883,22 +899,27 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             margin: const EdgeInsets.only(bottom: AppSpacing.md),
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: AppColors.crimsonSoft,
+              color: tokens.dangerRed.withValues(
+                alpha: tokens.isDark ? 0.16 : 0.10,
+              ),
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: tokens.dangerRed.withValues(alpha: 0.4),
+              ),
             ),
             child: Row(
               children: [
-                const Icon(
+                Icon(
                   LucideIcons.shieldAlert,
                   size: 16,
-                  color: AppColors.crimson,
+                  color: tokens.dangerRed,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
                     'Your role can print an interim bill, but settling requires "Close Session" permission.',
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.crimson,
+                      color: tokens.dangerRed,
                     ),
                   ),
                 ),
@@ -918,7 +939,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                   required isFocused,
                   maxLength,
                 }) => null,
-                style: AppTextStyles.caption,
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textPrimary,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'Customer Name (opt)',
                   isDense: true,
@@ -940,7 +963,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 inputFormatters: [
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
                 ],
-                style: AppTextStyles.monoSmall,
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: tokens.textPrimary,
+                ),
                 decoration: const InputDecoration(
                   labelText: 'Phone (opt)',
                   isDense: true,
@@ -998,9 +1023,13 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     required bool canPrintInterim,
     required bool canClose,
   }) {
+    final tokens = context.pgTokens;
+    final reducedMotion = PgMotion.reduced(context);
+    final canSettle = canClose && computation.canFinalize;
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
-      color: AppColors.warmIvory,
+      color: tokens.surfaceLow,
       child: SafeArea(
         top: false,
         child: Wrap(
@@ -1016,14 +1045,14 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 Text(
                   '${computation.itemCount} items • ${computation.gstEnabled ? 'With GST' : 'Without GST'}',
                   style: AppTextStyles.caption.copyWith(
-                    color: AppColors.textLightSecondary,
+                    color: tokens.textSecondary,
                   ),
                 ),
                 PgAnimatedNumber(
                   value: computation.grandTotal,
                   formatter: (v) => PgFormatters.inr(v),
                   style: AppTextStyles.monoLarge.copyWith(
-                    color: AppColors.obsidianSlate,
+                    color: tokens.textPrimary,
                   ),
                 ),
               ],
@@ -1048,19 +1077,31 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                           config: config,
                         ),
                 ),
-                PgButton(
-                  label: 'Settle Bill & Free Table',
-                  icon: LucideIcons.checkCircle2,
-                  isLoading: _isBusy,
-                  onPressed: (canClose && computation.canFinalize)
-                      ? () => _settleBillAndFreeTable(
-                          table: table,
-                          session: session,
-                          computation: computation,
-                          user: user,
-                          config: config,
-                        )
-                      : null,
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: AppRadius.controlBorder,
+                    boxShadow: canSettle && !_isBusy
+                        ? tokens.glowShadow(
+                            tokens.electricApricot,
+                            intensity: 0.45,
+                            reducedMotion: reducedMotion,
+                          )
+                        : const [],
+                  ),
+                  child: PgButton(
+                    label: 'Settle Bill & Free Table',
+                    icon: LucideIcons.checkCircle2,
+                    isLoading: _isBusy,
+                    onPressed: canSettle
+                        ? () => _settleBillAndFreeTable(
+                            table: table,
+                            session: session,
+                            computation: computation,
+                            user: user,
+                            config: config,
+                          )
+                        : null,
+                  ),
                 ),
               ],
             ),
@@ -1088,6 +1129,7 @@ class _KotGroupCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final subtotal = PgFormatters.roundMoney(
       items
           .where((i) => !i.isVoided)
@@ -1097,9 +1139,9 @@ class _KotGroupCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: AppColors.warmIvory,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: AppColors.borderLight),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1118,7 +1160,7 @@ class _KotGroupCard extends StatelessWidget {
                   Text(
                     title,
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: AppColors.obsidianSlate,
+                      color: tokens.textPrimary,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1128,7 +1170,7 @@ class _KotGroupCard extends StatelessWidget {
               Text(
                 PgFormatters.time(timestamp),
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: AppColors.textLightMuted,
+                  color: tokens.textMuted,
                   fontSize: 11,
                 ),
               ),
@@ -1161,7 +1203,7 @@ class _KotGroupCard extends StatelessWidget {
                           Text(
                             '${item.qty}× ${item.name}',
                             style: AppTextStyles.bodyMedium.copyWith(
-                              color: AppColors.textLightPrimary,
+                              color: tokens.textPrimary,
                               decoration: item.isVoided
                                   ? TextDecoration.lineThrough
                                   : null,
@@ -1172,7 +1214,7 @@ class _KotGroupCard extends StatelessWidget {
                             Text(
                               item.variantName!,
                               style: AppTextStyles.caption.copyWith(
-                                color: AppColors.textLightMuted,
+                                color: tokens.textMuted,
                                 fontSize: 11,
                               ),
                             ),
@@ -1180,7 +1222,7 @@ class _KotGroupCard extends StatelessWidget {
                             Text(
                               item.addOns.map((a) => '+${a.name}').join(', '),
                               style: AppTextStyles.caption.copyWith(
-                                color: AppColors.textLightMuted,
+                                color: tokens.textMuted,
                                 fontSize: 11,
                               ),
                             ),
@@ -1188,7 +1230,7 @@ class _KotGroupCard extends StatelessWidget {
                             Text(
                               'Voided: ${item.voidReason}',
                               style: AppTextStyles.caption.copyWith(
-                                color: AppColors.crimson,
+                                color: tokens.dangerRed,
                                 fontSize: 11,
                               ),
                             ),
@@ -1200,10 +1242,11 @@ class _KotGroupCard extends StatelessWidget {
                       item.isVoided
                           ? 'VOID'
                           : PgFormatters.inr(item.lineSubtotal),
+                      textAlign: TextAlign.right,
                       style: AppTextStyles.monoSmall.copyWith(
                         color: item.isVoided
-                            ? AppColors.crimson
-                            : AppColors.textLightPrimary,
+                            ? tokens.dangerRed
+                            : tokens.textPrimary,
                       ),
                     ),
                   ],
@@ -1217,7 +1260,7 @@ class _KotGroupCard extends StatelessWidget {
             child: Text(
               'KOT Subtotal: ${PgFormatters.inr(subtotal)}',
               style: AppTextStyles.monoSmall.copyWith(
-                color: AppColors.textLightSecondary,
+                color: tokens.textSecondary,
                 fontWeight: FontWeight.w600,
               ),
             ),

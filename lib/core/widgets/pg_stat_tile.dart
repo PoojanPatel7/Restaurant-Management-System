@@ -16,7 +16,7 @@ class PgStatTile extends StatelessWidget {
     required this.value,
     this.subtitle,
     this.icon,
-    this.accentColor = AppColors.burntSaffron,
+    this.accentColor,
     this.onTap,
     this.isDark,
     this.numericValue,
@@ -29,7 +29,7 @@ class PgStatTile extends StatelessWidget {
   final String value;
   final String? subtitle;
   final IconData? icon;
-  final Color accentColor;
+  final Color? accentColor;
   final VoidCallback? onTap;
   final bool? isDark;
   final double? numericValue;
@@ -39,93 +39,110 @@ class PgStatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = isDark ?? Theme.of(context).brightness == Brightness.dark;
-    final labelColor = dark
-        ? AppColors.textDarkSecondary
-        : AppColors.textLightSecondary;
-    final valueColor = dark
-        ? AppColors.textDarkPrimary
-        : AppColors.textLightPrimary;
-    final valueStyle = AppTextStyles.monoLarge.copyWith(color: valueColor);
+    final tokens = context.pgTokens;
+    final dark = isDark ?? tokens.isDark;
+    final effectiveAccent = accentColor ?? tokens.electricApricot;
+    final labelColor = tokens.textSecondary;
+    final valueColor = tokens.textPrimary;
 
-    final Widget valueWidget =
-        (numericValue != null && valueFormatter != null)
-        ? PgAnimatedNumber(
-            value: numericValue!,
-            formatter: valueFormatter!,
-            style: valueStyle,
-          )
-        : Text(
-            value,
-            style: valueStyle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxWidth.isFinite && constraints.maxWidth < 190;
+        final valueStyle = AppTextStyles.monoLarge.copyWith(
+          color: valueColor,
+          fontSize: compact ? 20 : 24,
+        );
 
-    return PgCard(
-      onTap: onTap,
-      isDark: dark,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+        final Widget valueWidget =
+            (numericValue != null && valueFormatter != null)
+            ? PgAnimatedNumber(
+                value: numericValue!,
+                formatter: valueFormatter!,
+                style: valueStyle,
+              )
+            : Text(
+                value,
+                style: valueStyle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              );
+
+        return PgCard(
+          onTap: onTap,
+          isDark: dark,
+          padding: EdgeInsets.all(compact ? AppSpacing.md : AppSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: AppTextStyles.caption.copyWith(color: labelColor),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              if (icon != null)
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: accentColor.withValues(alpha: dark ? 0.2 : 0.12),
-                    borderRadius: AppRadius.controlBorder,
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(icon, size: 17, color: accentColor),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          valueWidget,
-          if ((subtitle != null && subtitle!.isNotEmpty) ||
-              (trendLabel != null && trendLabel!.isNotEmpty)) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Row(
-              children: [
-                if (subtitle != null && subtitle!.isNotEmpty)
+              Row(
+                children: [
                   Expanded(
                     child: Text(
-                      subtitle!,
-                      style: AppTextStyles.caption.copyWith(
-                        color: dark
-                            ? AppColors.textDarkSecondary
-                            : AppColors.textLightMuted,
-                      ),
+                      label,
+                      style: AppTextStyles.caption.copyWith(color: labelColor),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  )
-                else
-                  const Spacer(),
-                if (trendLabel != null && trendLabel!.isNotEmpty)
-                  _TrendPill(
-                    label: trendLabel!,
-                    positive: trendPositive ?? true,
-                    isDark: dark,
                   ),
+                  if (icon != null)
+                    Container(
+                      width: compact ? 30 : 34,
+                      height: compact ? 30 : 34,
+                      decoration: BoxDecoration(
+                        color: effectiveAccent.withValues(
+                          alpha: dark ? 0.18 : 0.12,
+                        ),
+                        borderRadius: AppRadius.controlBorder,
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        icon,
+                        size: compact ? 15 : 17,
+                        color: effectiveAccent,
+                      ),
+                    ),
+                ],
+              ),
+              SizedBox(height: compact ? AppSpacing.sm : AppSpacing.md),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: valueWidget,
+              ),
+              if ((subtitle != null && subtitle!.isNotEmpty) ||
+                  (trendLabel != null && trendLabel!.isNotEmpty)) ...[
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  children: [
+                    if (subtitle != null && subtitle!.isNotEmpty)
+                      Expanded(
+                        child: Text(
+                          subtitle!,
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.textMuted,
+                            fontSize: compact ? 11 : 12,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      )
+                    else
+                      const Spacer(),
+                    if (trendLabel != null && trendLabel!.isNotEmpty)
+                      _TrendPill(
+                        label: trendLabel!,
+                        positive: trendPositive ?? true,
+                        isDark: dark,
+                      ),
+                  ],
+                ),
               ],
-            ),
-          ],
-        ],
-      ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -143,10 +160,9 @@ class _TrendPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = positive ? AppColors.deepTeal : AppColors.crimson;
-    final bg = positive
-        ? (isDark ? AppColors.deepTeal.withValues(alpha: 0.2) : AppColors.deepTealSoft)
-        : (isDark ? AppColors.crimson.withValues(alpha: 0.2) : AppColors.crimsonSoft);
+    final tokens = context.pgTokens;
+    final color = positive ? tokens.neonCyan : tokens.dangerRed;
+    final bg = color.withValues(alpha: isDark ? 0.18 : 0.12);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(

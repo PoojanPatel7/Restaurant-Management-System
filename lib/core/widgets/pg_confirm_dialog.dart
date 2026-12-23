@@ -98,10 +98,10 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
     final accent = widget.isDestructive
-        ? AppColors.crimson
-        : AppColors.burntSaffron;
+        ? tokens.dangerRed
+        : tokens.electricApricot;
 
     return AlertDialog(
       title: Row(
@@ -110,9 +110,9 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.14),
+              color: accent.withValues(alpha: 0.16),
               borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: accent.withValues(alpha: 0.25)),
+              border: Border.all(color: accent.withValues(alpha: 0.35)),
             ),
             alignment: Alignment.center,
             child: Icon(
@@ -127,11 +127,7 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
           Expanded(
             child: Text(
               widget.title,
-              style: AppTextStyles.h2.copyWith(
-                color: isDark
-                    ? AppColors.textDarkPrimary
-                    : AppColors.textLightPrimary,
-              ),
+              style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
             ),
           ),
         ],
@@ -140,11 +136,7 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
         constraints: const BoxConstraints(maxWidth: 420),
         child: Text(
           widget.message,
-          style: AppTextStyles.body.copyWith(
-            color: isDark
-                ? AppColors.textDarkSecondary
-                : AppColors.textLightSecondary,
-          ),
+          style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
         ),
       ),
       actionsPadding: const EdgeInsets.fromLTRB(
@@ -214,10 +206,10 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tokens = context.pgTokens;
     final accent = widget.isDestructive
-        ? AppColors.crimson
-        : AppColors.burntSaffron;
+        ? tokens.dangerRed
+        : tokens.electricApricot;
 
     return AlertDialog(
       title: Row(
@@ -226,9 +218,9 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
             width: 38,
             height: 38,
             decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.14),
+              color: accent.withValues(alpha: 0.16),
               borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: accent.withValues(alpha: 0.25)),
+              border: Border.all(color: accent.withValues(alpha: 0.35)),
             ),
             alignment: Alignment.center,
             child: Icon(
@@ -243,11 +235,7 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
           Expanded(
             child: Text(
               widget.title,
-              style: AppTextStyles.h2.copyWith(
-                color: isDark
-                    ? AppColors.textDarkPrimary
-                    : AppColors.textLightPrimary,
-              ),
+              style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
             ),
           ),
         ],
@@ -260,11 +248,7 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
           children: [
             Text(
               widget.message,
-              style: AppTextStyles.body.copyWith(
-                color: isDark
-                    ? AppColors.textDarkSecondary
-                    : AppColors.textLightSecondary,
-              ),
+              style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
             ),
             const SizedBox(height: AppSpacing.lg),
             TextField(

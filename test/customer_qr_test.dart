@@ -615,10 +615,20 @@ void main() {
         expect(find.text(uiExtraDish.name), findsOneWidget);
 
         // Confirm & Start Table Session (uses real async JSON file writes)
-        await tester.runAsync(() async {
-          await tester.tap(find.text('Confirm & Start Table Session'));
-          await Future<void>.delayed(const Duration(milliseconds: 250));
-        });
+        await tester.tap(find.text('Confirm & Start Table Session'));
+        await tester.pump();
+        for (var i = 0; i < 80; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump();
+          if (find
+              .text('Table Session Verified & Active')
+              .evaluate()
+              .isNotEmpty) {
+            break;
+          }
+        }
         await tester.pumpAndSettle();
 
         // Success card shown

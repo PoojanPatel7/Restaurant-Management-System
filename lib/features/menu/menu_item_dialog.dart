@@ -344,6 +344,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final categories = _sortedCategories(ref.watch(menuCategoriesProvider));
     final currencySymbol = ref.watch(restaurantConfigProvider).currencySymbol;
     final media = MediaQuery.sizeOf(context);
@@ -374,14 +375,14 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: AppColors.burntSaffronSoft,
+                      color: tokens.electricApricot.withValues(alpha: 0.16),
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       _isEditing ? LucideIcons.pencil : LucideIcons.utensilsCrossed,
                       size: 18,
-                      color: AppColors.burntSaffron,
+                      color: tokens.electricApricot,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -389,7 +390,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                     child: Text(
                       _isEditing ? 'Edit Menu Item' : 'Add Menu Item',
                       style: AppTextStyles.h2.copyWith(
-                        color: AppColors.textLightPrimary,
+                        color: tokens.textPrimary,
                       ),
                     ),
                   ),
@@ -412,7 +413,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
             // Scrollable form body
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.all(AppSpacing.xl),
+                padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
                 child: Form(
                   key: _formKey,
                   child: Column(
@@ -474,7 +475,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                       Text(
                         'GST Rate (%)',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightSecondary,
+                          color: tokens.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -523,7 +524,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                       Text(
                         'Dietary Type',
                         style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textLightSecondary,
+                          color: tokens.textSecondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -546,13 +547,13 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                               ),
                               decoration: BoxDecoration(
                                 color: selected
-                                    ? AppColors.obsidianSlate
-                                    : AppColors.pureSurface,
+                                    ? tokens.electricApricot.withValues(alpha: 0.16)
+                                    : tokens.surfaceDefault,
                                 borderRadius: AppRadius.pillBorder,
                                 border: Border.all(
                                   color: selected
-                                      ? AppColors.obsidianSlate
-                                      : AppColors.borderLight,
+                                      ? tokens.electricApricot
+                                      : tokens.hairlineBorder,
                                 ),
                               ),
                               child: Row(
@@ -564,8 +565,8 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                                     type.label,
                                     style: AppTextStyles.bodyMedium.copyWith(
                                       color: selected
-                                          ? AppColors.pureSurface
-                                          : AppColors.textLightPrimary,
+                                          ? tokens.electricApricot
+                                          : tokens.textPrimary,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -579,10 +580,10 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
 
                       // Toggles
                       Material(
-                        color: AppColors.warmIvory,
+                        color: tokens.surfaceDefault,
                         shape: RoundedRectangleBorder(
                           borderRadius: AppRadius.controlBorder,
-                          side: const BorderSide(color: AppColors.borderLight),
+                          side: BorderSide(color: tokens.hairlineBorder),
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: Padding(
@@ -594,17 +595,18 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                             children: [
                               SwitchListTile.adaptive(
                                 contentPadding: EdgeInsets.zero,
-                                activeThumbColor: AppColors.deepTeal,
+                                activeThumbColor: tokens.neonCyan,
                                 title: Text(
                                   'Available (In Stock)',
                                   style: AppTextStyles.bodyMedium.copyWith(
                                     fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
                                   ),
                                 ),
                                 subtitle: Text(
                                   'Syncs immediately to Waiter POS and Customer QR menu.',
                                   style: AppTextStyles.caption.copyWith(
-                                    color: AppColors.textLightMuted,
+                                    color: tokens.textMuted,
                                   ),
                                 ),
                                 value: _isAvailable,
@@ -614,17 +616,18 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                               const Divider(),
                               SwitchListTile.adaptive(
                                 contentPadding: EdgeInsets.zero,
-                                activeThumbColor: AppColors.burntSaffron,
+                                activeThumbColor: tokens.electricApricot,
                                 title: Text(
                                   'Mark as Best Seller',
                                   style: AppTextStyles.bodyMedium.copyWith(
                                     fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
                                   ),
                                 ),
                                 subtitle: Text(
                                   'Highlights dish badge on customer QR menu cards.',
                                   style: AppTextStyles.caption.copyWith(
-                                    color: AppColors.textLightMuted,
+                                    color: tokens.textMuted,
                                   ),
                                 ),
                                 value: _isBestSeller,
@@ -673,25 +676,25 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                         Container(
                           padding: const EdgeInsets.all(AppSpacing.md),
                           decoration: BoxDecoration(
-                            color: AppColors.crimsonSoft,
+                            color: tokens.dangerRed.withValues(alpha: 0.14),
                             borderRadius: AppRadius.controlBorder,
                             border: Border.all(
-                              color: AppColors.crimson.withValues(alpha: 0.35),
+                              color: tokens.dangerRed.withValues(alpha: 0.4),
                             ),
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 LucideIcons.alertCircle,
                                 size: 16,
-                                color: AppColors.crimson,
+                                color: tokens.dangerRed,
                               ),
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(
                                 child: Text(
                                   _optionsError!,
                                   style: AppTextStyles.caption.copyWith(
-                                    color: AppColors.crimson,
+                                    color: tokens.dangerRed,
                                   ),
                                 ),
                               ),
@@ -832,12 +835,13 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     required VoidCallback onAdd,
     required ValueChanged<int> onRemove,
   }) {
+    final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: AppColors.warmIvory,
+        color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: AppColors.borderLight),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -854,7 +858,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                   Text(
                     title,
                     style: AppTextStyles.h3.copyWith(
-                      color: AppColors.textLightPrimary,
+                      color: tokens.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -863,7 +867,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                     child: Text(
                       subtitle,
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.textLightMuted,
+                        color: tokens.textMuted,
                       ),
                     ),
                   ),
@@ -914,10 +918,10 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                         IconButton(
                           tooltip: 'Remove row',
                           onPressed: () => onRemove(i),
-                          icon: const Icon(
+                          icon: Icon(
                             LucideIcons.trash2,
                             size: 16,
-                            color: AppColors.crimson,
+                            color: tokens.dangerRed,
                           ),
                           constraints: const BoxConstraints(
                             minWidth: AppSpacing.minTouchTarget,
@@ -963,10 +967,10 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                     IconButton(
                       tooltip: 'Remove row',
                       onPressed: () => onRemove(i),
-                      icon: const Icon(
+                      icon: Icon(
                         LucideIcons.trash2,
                         size: 16,
-                        color: AppColors.crimson,
+                        color: tokens.dangerRed,
                       ),
                       constraints: const BoxConstraints(
                         minWidth: AppSpacing.minTouchTarget,
@@ -999,6 +1003,7 @@ class _ChoicePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return InkWell(
       borderRadius: AppRadius.pillBorder,
       onTap: onTap,
@@ -1010,20 +1015,18 @@ class _ChoicePill extends StatelessWidget {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? AppColors.burntSaffron : AppColors.pureSurface,
+          color: selected ? tokens.electricApricot : tokens.surfaceDefault,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? AppColors.burntSaffron : AppColors.borderLight,
+            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
           ),
         ),
         child: Text(
           label,
           style: (monospace ? AppTextStyles.mono : AppTextStyles.bodyMedium)
               .copyWith(
-                color: selected
-                    ? AppColors.pureSurface
-                    : AppColors.textLightPrimary,
-                fontWeight: FontWeight.w600,
+                color: selected ? AppColors.carbonInk : tokens.textPrimary,
+                fontWeight: FontWeight.w700,
               ),
         ),
       ),
