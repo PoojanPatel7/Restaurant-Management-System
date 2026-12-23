@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -14,19 +13,27 @@ import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../lan_server/lan_server.dart';
+import 'widgets/login_backdrop.dart';
+import 'widgets/login_password_form.dart';
+import 'widgets/login_pin_pad.dart';
+import 'widgets/login_staff_selector.dart';
+import 'widgets/login_terminal_panel.dart';
+
+export 'widgets/login_staff_selector.dart'
+    show
+        shortRoleLabel,
+        staffInitials,
+        staffRoleBadgeTone,
+        staffRoleColor,
+        staffRoleInkColor;
 
 enum _AuthMode { pin, password }
 
-/// Dual-mode staff sign-in screen for PlateGrid Local.
+/// Executive split-screen POS authentication & shift-change console.
 ///
-/// Supports:
-/// - **Quick Staff PIN Mode** (selected staff chip OR PIN-only quick match)
-///   with tactile keypad (`>=56x56dp` buttons) and physical keyboard input.
-/// - **Username & Password Mode** with validated credentials form.
-///
-/// Automatically authenticates against the embedded local store in Host/Offline
-/// mode, or forwards auth to the Host REST server via [lanClientServiceProvider]
-/// when running in LAN Client mode.
+/// Preserves all PlateGrid authentication flows (Quick Staff PIN, PIN auto-match,
+/// Username/Password, LAN Client pairing & REST auth, brute-force lockout timer,
+/// masked LAN endpoints, audit logging, and Light/Dark theme switching).
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({
     super.key,
@@ -35,11 +42,10 @@ class LoginScreen extends ConsumerStatefulWidget {
   });
 
   /// Optional callback invoked after sign-in succeeds.
-  /// Defaults to `context.go(defaultRouteForRole(user.role))`.
+  /// Defaults to `context.go(defaultRouteForUser(user))`.
   final ValueChanged<UserAccount>? onLoginSuccess;
 
-  /// Optional callback when tapping the live LAN Status Pill.
-  /// When null, displays a compact read-only LAN status modal.
+  /// Optional callback when tapping the LAN Status / Settings control.
   final VoidCallback? onOpenLanSettings;
 
   @override
@@ -70,7 +76,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     super.initState();
     _errorShakeCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: const Duration(milliseconds: 300),
     );
   }
 
@@ -91,13 +97,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   Future<void> _completeSignInWithFeedback(UserAccount user) async {
+    PgToast.success(
+      context,
+      'Welcome back, ${user.displayName}',
+      subtitle: '${shortRoleLabel(user.role)} • Terminal Unlocked',
+      dedupeKey: 'auth_welcome_${user.id}',
+    );
     if (!PgMotion.reduced(context) && !PgMotion.isTestEnvironment) {
       setState(() {
         _isBusy = false;
         _isUnlockSuccess = true;
       });
       HapticFeedback.mediumImpact();
-      await Future<void>.delayed(const Duration(milliseconds: 180));
+      await Future<void>.delayed(const Duration(milliseconds: 160));
       if (!mounted) return;
     } else {
       setState(() => _isBusy = false);
@@ -148,9 +160,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
-  void _selectAccount(UserAccount? account) {
+  void _selectAccountId(String? accountId) {
     setState(() {
-      _selectedAccountId = account?.id;
+      _selectedAccountId = accountId;
       _pin = '';
       _errorMessage = null;
     });
@@ -187,8 +199,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     });
   }
 
+  bool get _hasEditableFocus {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    if (focusContext.widget is EditableText) return true;
+    return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
   KeyEventResult _handlePinKeyEvent(FocusNode node, KeyEvent event) {
-    if (_authMode != _AuthMode.pin || event is! KeyDownEvent) {
+    final isTopRoute = ModalRoute.of(context)?.isCurrent ?? true;
+    if (_authMode != _AuthMode.pin ||
+        !isTopRoute ||
+        _hasEditableFocus ||
+        event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
     final key = event.logicalKey;
@@ -257,11 +280,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (_isBusy) return;
     final lockout = _remainingLockout(ref.read(authLockoutUntilProvider));
     if (lockout != null) {
+      final secs = lockout.inSeconds.clamp(1, 3600);
       setState(() {
         _pin = '';
-        _errorMessage =
-            'Too many failed attempts. Try again in ${lockout.inSeconds.clamp(1, 3600)}s.';
+        _errorMessage = 'Too many failed attempts. Try again in ${secs}s.';
       });
+      PgToast.warning(
+        context,
+        'Terminal Temporarily Locked',
+        subtitle: 'Try again in ${secs}s',
+        dedupeKey: 'auth_lockout',
+      );
       return;
     }
     final validationError = PgValidators.pin(_pin);
@@ -311,7 +340,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       }
     } else {
       final repo = ref.read(appDataProvider.notifier);
-      // AppDataRepository logs LOGIN_PIN / LOGIN_QUICK_PIN / LOGIN_FAILED directly.
       authed = selected != null
           ? await repo.loginWithPin(username: selected.username, pin: _pin)
           : await repo.loginByPinOnly(_pin);
@@ -324,14 +352,30 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ref.read(appDataProvider.notifier).setCurrentUser(null);
       }
       final nextLockout = _remainingLockout(ref.read(authLockoutUntilProvider));
+      final lockoutSecs = nextLockout?.inSeconds.clamp(1, 3600);
       setState(() {
         _isBusy = false;
         _pin = '';
-        _errorMessage = nextLockout != null
-            ? 'Too many failed attempts. Try again in ${nextLockout.inSeconds.clamp(1, 3600)}s.'
+        _errorMessage = lockoutSecs != null
+            ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
             : (clientNetworkError ??
                   'Invalid credentials or account unavailable.');
       });
+      if (lockoutSecs != null) {
+        PgToast.warning(
+          context,
+          'Terminal Temporarily Locked',
+          subtitle: 'Try again in ${lockoutSecs}s',
+          dedupeKey: 'auth_lockout',
+        );
+      } else {
+        PgToast.error(
+          context,
+          'Invalid PIN',
+          subtitle: clientNetworkError ?? 'Verify your PIN and staff profile',
+          dedupeKey: 'auth_error',
+        );
+      }
       _triggerErrorShake();
       _pinFocusNode.requestFocus();
       return;
@@ -350,10 +394,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (_isBusy) return;
     final lockout = _remainingLockout(ref.read(authLockoutUntilProvider));
     if (lockout != null) {
+      final secs = lockout.inSeconds.clamp(1, 3600);
       setState(() {
-        _errorMessage =
-            'Too many failed attempts. Try again in ${lockout.inSeconds.clamp(1, 3600)}s.';
+        _errorMessage = 'Too many failed attempts. Try again in ${secs}s.';
       });
+      PgToast.warning(
+        context,
+        'Terminal Temporarily Locked',
+        subtitle: 'Try again in ${secs}s',
+        dedupeKey: 'auth_lockout',
+      );
       return;
     }
     if (!(_passwordFormKey.currentState?.validate() ?? false)) return;
@@ -396,7 +446,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             'Unable to reach LAN Host. Check local Wi-Fi connection.';
       }
     } else {
-      // AppDataRepository logs LOGIN_PASSWORD / LOGIN_FAILED directly.
       authed = await ref
           .read(appDataProvider.notifier)
           .loginWithPassword(username: username, password: password);
@@ -409,13 +458,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ref.read(appDataProvider.notifier).setCurrentUser(null);
       }
       final nextLockout = _remainingLockout(ref.read(authLockoutUntilProvider));
+      final lockoutSecs = nextLockout?.inSeconds.clamp(1, 3600);
       setState(() {
         _isBusy = false;
-        _errorMessage = nextLockout != null
-            ? 'Too many failed attempts. Try again in ${nextLockout.inSeconds.clamp(1, 3600)}s.'
+        _errorMessage = lockoutSecs != null
+            ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
             : (clientNetworkError ??
                   'Invalid credentials or account unavailable.');
       });
+      if (lockoutSecs != null) {
+        PgToast.warning(
+          context,
+          'Terminal Temporarily Locked',
+          subtitle: 'Try again in ${lockoutSecs}s',
+          dedupeKey: 'auth_lockout',
+        );
+      } else {
+        PgToast.error(
+          context,
+          'Sign-In Failed',
+          subtitle: clientNetworkError ?? 'Invalid username or password',
+          dedupeKey: 'auth_error',
+        );
+      }
       _triggerErrorShake();
       return;
     }
@@ -468,6 +533,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       _pin = '';
       _errorMessage = null;
     });
+  }
+
+  void _toggleTheme() {
+    final current = ref.read(themeModeProvider);
+    ref.read(themeModeProvider.notifier).state = current == ThemeMode.dark
+        ? ThemeMode.light
+        : ThemeMode.dark;
   }
 
   void _handleLanPillTap(LanStatus status) {
@@ -596,6 +668,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<LanStatus>(lanStatusProvider, (prev, next) {
+      if (prev != null && !prev.isOnline && next.isOnline) {
+        PgToast.success(
+          context,
+          'LAN Host Online • Ready for Staff Login',
+          dedupeKey: 'lan_login_status',
+        );
+      }
+    });
+
     final config = ref.watch(restaurantConfigProvider);
     final rawLanStatus = ref.watch(lanStatusProvider);
     final lanStatus = rawLanStatus.copyWith(
@@ -603,146 +685,181 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       maskHostIp: true,
     );
     final allAccounts = ref.watch(accountsProvider);
+    final tables = ref.watch(tablesProvider);
+    final kots = ref.watch(kotsProvider);
     final lockoutUntil = ref.watch(authLockoutUntilProvider);
+
     final localActive = allAccounts.where((a) => a.isActive).toList();
     final activeAccounts = _resolveDirectoryStaff(localActive, lanStatus);
     final lockoutRemaining = _remainingLockout(lockoutUntil);
     _syncLockoutTicker(lockoutUntil);
 
-    final tokens = context.pgTokens;
-    // Clear selection if the selected account was disabled or deleted remotely.
     if (_selectedAccountId != null &&
         !activeAccounts.any((a) => a.id == _selectedAccountId)) {
       _selectedAccountId = null;
     }
 
+    final activeTablesCount = tables
+        .where(
+          (t) =>
+              t.status != TableStatus.free ||
+              (t.currentSessionId != null && t.currentSessionId!.isNotEmpty),
+        )
+        .length;
+    final openKotsCount = kots.where((k) => k.isActiveOnKds).length;
+    final tokens = context.pgTokens;
+
     return Scaffold(
       backgroundColor: tokens.canvas,
-      body: Stack(
-        children: [
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: Stack(
-                  children: [
-                    Positioned(
-                      top: -140,
-                      left: -120,
-                      width: 480,
-                      height: 480,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(
-                            colors: [
-                              tokens.electricApricot.withValues(alpha: 0.06),
-                              tokens.electricApricot.withValues(alpha: 0.0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      bottom: -160,
-                      right: -140,
-                      width: 520,
-                      height: 520,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: RadialGradient(
-                            colors: [
-                              tokens.neonCyan.withValues(alpha: 0.05),
-                              tokens.neonCyan.withValues(alpha: 0.0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          LayoutBuilder(
+      body: LoginBackdrop(
+        child: SafeArea(
+          child: LayoutBuilder(
             builder: (context, constraints) {
-              final isWide = constraints.maxWidth >= 780;
-              if (isWide) {
-                final panelWidth = constraints.maxWidth >= PgBreakpoints.wideDesktopMin
-                    ? 460.0
-                    : (constraints.maxWidth >= 1120 ? 420.0 : 330.0);
-                return Row(
+              final isDesktopSplit = constraints.maxWidth >= 960;
+
+              if (isDesktopSplit) {
+                return Stack(
                   children: [
-                    SizedBox(
-                      width: panelWidth,
-                      child: _BrandPanel(
-                        config: config,
-                        lanStatus: lanStatus,
-                        activeStaffCount: activeAccounts.length,
-                        onLanTap: () => _handleLanPillTap(lanStatus),
+                    Center(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xxl,
+                          vertical: AppSpacing.xl,
+                        ),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1120),
+                          child: PgFadeSlideIn(
+                            child: IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    flex: 46,
+                                    child: LoginTerminalPanel(
+                                      restaurantName: config.name,
+                                      stationName: config.hostDeviceName,
+                                      lanStatus: lanStatus,
+                                      maskHostIp: true,
+                                      activeTablesCount: activeTablesCount,
+                                      totalTablesCount: tables.length,
+                                      openKotsCount: openKotsCount,
+                                      onLanPillTap: () =>
+                                          _handleLanPillTap(lanStatus),
+                                      onConnectHostTap: _openConnectHostDialog,
+                                      onSwitchHostTap: _openConnectHostDialog,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 28),
+                                  Expanded(
+                                    flex: 54,
+                                    child: _buildAuthConsoleCard(
+                                      context,
+                                      activeAccounts: activeAccounts,
+                                      lanStatus: lanStatus,
+                                      lockoutRemaining: lockoutRemaining,
+                                      showCompactPairingFooter: false,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    Expanded(
-                      child: _AuthWorkspace(
-                        maxWidth: 520,
-                        child: _buildAuthCard(
-                          activeAccounts,
-                          lanStatus,
-                          lockoutRemaining,
-                          isCompact: false,
-                        ),
+                    Positioned(
+                      top: AppSpacing.lg,
+                      right: AppSpacing.xl,
+                      child: _ThemeTogglePill(
+                        key: const Key('login_theme_toggle_btn'),
+                        isDark: tokens.isDark,
+                        onTap: _toggleTheme,
                       ),
                     ),
                   ],
                 );
               }
 
-              final pagePad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
-              return SafeArea(
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _CompactMobileBrandHeader(
-                        config: config,
-                        lanStatus: lanStatus,
-                        onLanTap: () => _handleLanPillTap(lanStatus),
-                      ),
-                      PgContentContainer(
-                        maxWidth: 540,
-                        padding: pagePad,
-                        child: _buildAuthCard(
-                          activeAccounts,
-                          lanStatus,
-                          lockoutRemaining,
-                          isCompact: constraints.maxWidth < 400,
+              final pagePad = PgScreenMetrics.pagePaddingFor(
+                constraints.maxWidth,
+              );
+              return SingleChildScrollView(
+                padding: pagePad,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        LoginCompactTerminalHeader(
+                          restaurantName: config.name,
+                          lanStatus: lanStatus,
+                          maskHostIp: true,
+                          activeTablesCount: activeTablesCount,
+                          totalTablesCount: tables.length,
+                          openKotsCount: openKotsCount,
+                          onLanPillTap: () => _handleLanPillTap(lanStatus),
+                          onToggleTheme: _toggleTheme,
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: AppSpacing.lg),
+                        _buildAuthConsoleCard(
+                          context,
+                          activeAccounts: activeAccounts,
+                          lanStatus: lanStatus,
+                          lockoutRemaining: lockoutRemaining,
+                          showCompactPairingFooter: true,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               );
             },
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _buildAuthCard(
-    List<UserAccount> activeAccounts,
-    LanStatus lanStatus,
-    Duration? lockoutRemaining, {
-    required bool isCompact,
+  Widget _buildAuthConsoleCard(
+    BuildContext context, {
+    required List<UserAccount> activeAccounts,
+    required LanStatus lanStatus,
+    required Duration? lockoutRemaining,
+    required bool showCompactPairingFooter,
   }) {
     final tokens = context.pgTokens;
-    final isLockedOut = lockoutRemaining != null;
-    return PgCard(
-      padding: EdgeInsets.all(isCompact ? AppSpacing.lg : AppSpacing.xl),
+    final selectedUser = _selectedAccountId == null
+        ? null
+        : activeAccounts.where((a) => a.id == _selectedAccountId).firstOrNull;
+    final lockoutSecondsLeft = lockoutRemaining == null
+        ? 0
+        : lockoutRemaining.inSeconds.clamp(1, 3600);
+
+    final isRunningHost = lanStatus.mode == AppMode.host && lanStatus.isOnline;
+    final isConnectedClient =
+        lanStatus.mode == AppMode.client && lanStatus.isOnline;
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.xxl),
+      decoration: BoxDecoration(
+        color: tokens.surfaceDefault,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: tokens.hairlineBorder),
+        boxShadow: [
+          BoxShadow(
+            color: (tokens.isDark ? Colors.black : const Color(0xFF0F172A))
+                .withValues(alpha: tokens.isDark ? 0.36 : 0.08),
+            blurRadius: 30,
+            offset: const Offset(0, 16),
+          ),
+        ],
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Header
           Row(
             children: [
               Expanded(
@@ -751,15 +868,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   children: [
                     Text(
                       'Staff Sign In',
-                      style: AppTextStyles.h1.copyWith(
+                      style: AppTextStyles.h2.copyWith(
                         color: tokens.textPrimary,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: 2),
                     Text(
-                      lanStatus.mode == AppMode.client
-                          ? 'Authenticating securely via Local LAN Host.'
-                          : 'Select your profile or enter credentials to open your station.',
+                      'Select staff profile or enter your quick access PIN',
                       style: AppTextStyles.caption.copyWith(
                         color: tokens.textSecondary,
                       ),
@@ -767,692 +884,165 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          _ModeSwitcher(selected: _authMode, onSelect: _switchMode),
-          if (isLockedOut) ...[
-            const SizedBox(height: AppSpacing.lg),
-            _LockoutBanner(
-              secondsRemaining: lockoutRemaining.inSeconds.clamp(1, 3600),
-            ),
-          ] else if (_errorMessage != null) ...[
-            const SizedBox(height: AppSpacing.lg),
-            AnimatedBuilder(
-              animation: _errorShakeCtrl,
-              builder: (context, child) {
-                final v = _errorShakeCtrl.value;
-                final dx = v > 0 && v < 1
-                    ? math.sin(v * math.pi * 6) * 6.0 * (1.0 - v)
-                    : 0.0;
-                return Transform.translate(
-                  offset: Offset(dx, 0),
-                  child: child,
-                );
-              },
-              child: _ErrorBanner(message: _errorMessage!),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          if (_authMode == _AuthMode.pin)
-            _buildPinSection(activeAccounts, isLockedOut: isLockedOut)
-          else
-            _buildPasswordSection(isLockedOut: isLockedOut),
-          if (!(lanStatus.mode == AppMode.host && lanStatus.isOnline)) ...[
-            const SizedBox(height: AppSpacing.lg),
-            Divider(color: tokens.hairlineBorder),
-            const SizedBox(height: AppSpacing.md),
-            _buildCounterHostPairingSection(lanStatus),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCounterHostPairingSection(LanStatus lanStatus) {
-    final tokens = context.pgTokens;
-    final isConnectedClient =
-        lanStatus.mode == AppMode.client && lanStatus.isOnline;
-    if (isConnectedClient) {
-      final maskedEndpoint = lanStatus.displayEndpoint(isAdminOrManager: false);
-      return Container(
-        key: const Key('login_host_connected_banner'),
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: tokens.neonCyan.withValues(alpha: 0.12),
-          borderRadius: AppRadius.controlBorder,
-          border: Border.all(
-            color: tokens.neonCyan.withValues(alpha: 0.45),
-          ),
-        ),
-        child: Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  LucideIcons.wifi,
-                  size: 16,
-                  color: tokens.neonCyan,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 240),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const PgBadge(
-                        label: 'Connected to Counter Host',
-                        tone: PgBadgeTone.success,
-                        showDot: true,
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        maskedEndpoint,
-                        style: AppTextStyles.monoSmall.copyWith(
-                          color: tokens.neonCyan,
-                          fontSize: 11,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            TextButton.icon(
-              key: const Key('login_switch_host_btn'),
-              onPressed: _isBusy ? null : _openConnectHostDialog,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                foregroundColor: tokens.neonCyan,
-              ),
-              icon: const Icon(LucideIcons.qrCode, size: 15),
-              label: const Text('Switch Host'),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return PgButton(
-      key: const Key('login_connect_host_btn'),
-      label: 'Connect to Counter Host (Scan QR / IP)',
-      icon: LucideIcons.qrCode,
-      variant: PgButtonVariant.outline,
-      expand: true,
-      onPressed: _isBusy ? null : _openConnectHostDialog,
-    );
-  }
-
-  Widget _buildPinSection(
-    List<UserAccount> activeAccounts, {
-    required bool isLockedOut,
-  }) {
-    final tokens = context.pgTokens;
-    final selected = _selectedAccountId == null
-        ? null
-        : activeAccounts.where((a) => a.id == _selectedAccountId).firstOrNull;
-
-    return Focus(
-      focusNode: _pinFocusNode,
-      autofocus: _authMode == _AuthMode.pin,
-      onKeyEvent: _handlePinKeyEvent,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Active Staff',
-                style: AppTextStyles.label.copyWith(
-                  color: tokens.textSecondary,
-                ),
-              ),
-              if (selected != null)
-                TextButton(
-                  onPressed: () => _selectAccount(null),
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                    foregroundColor: tokens.electricApricot,
-                  ),
-                  child: const Text('Use Quick PIN'),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (activeAccounts.isEmpty)
-            const PgBadge(
-              label: 'No active staff accounts available',
-              tone: PgBadgeTone.danger,
-              icon: LucideIcons.userX,
-            )
-          else
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
-              children: [
-                _QuickMatchChip(
-                  isSelected: _selectedAccountId == null,
-                  onTap: () => _selectAccount(null),
-                ),
-                for (final account in activeAccounts)
-                  _StaffAvatarChip(
-                    account: account,
-                    isSelected: account.id == _selectedAccountId,
-                    onTap: () => _selectAccount(
-                      account.id == _selectedAccountId ? null : account,
-                    ),
-                  ),
-              ],
-            ),
-          const SizedBox(height: AppSpacing.lg),
-          _PinDisplayBox(
-            pinLength: _pin.length,
-            hasError: _errorMessage != null || isLockedOut,
-            subtitle: selected != null
-                ? 'Enter PIN for ${selected.displayName}'
-                : 'Enter your 4–6 digit staff PIN',
-          ),
-          const SizedBox(height: AppSpacing.md),
-          _PinKeypad(
-            disabled: _isBusy || isLockedOut,
-            onDigit: _appendDigit,
-            onClear: _clearPin,
-            onBackspace: _backspace,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          PgButton(
-            key: const Key('login_pin_submit_btn'),
-            label: _isUnlockSuccess
-                ? 'Signed In'
-                : (selected != null
-                      ? 'Sign In as ${selected.displayName.split(' ').first}'
-                      : 'Sign In with PIN'),
-            icon: LucideIcons.logIn,
-            isLoading: _isBusy,
-            isSuccess: _isUnlockSuccess,
-            expand: true,
-            onPressed: (_pin.isEmpty || isLockedOut) ? null : _submitPin,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPasswordSection({required bool isLockedOut}) {
-    final tokens = context.pgTokens;
-    return Form(
-      key: _passwordFormKey,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TextFormField(
-            key: const Key('login_username_field'),
-            controller: _usernameCtrl,
-            enabled: !isLockedOut,
-            textInputAction: TextInputAction.next,
-            autocorrect: false,
-            onChanged: (_) {
-              if (_errorMessage != null) setState(() => _errorMessage = null);
-            },
-            style: AppTextStyles.body.copyWith(
-              color: tokens.textPrimary,
-            ),
-            decoration: const InputDecoration(
-              labelText: 'Username',
-              hintText: 'e.g. staff.username',
-              prefixIcon: Icon(LucideIcons.user, size: 18),
-            ),
-            validator: PgValidators.username,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          TextFormField(
-            key: const Key('login_password_field'),
-            controller: _passwordCtrl,
-            enabled: !isLockedOut,
-            obscureText: _obscurePassword,
-            textInputAction: TextInputAction.done,
-            onChanged: (_) {
-              if (_errorMessage != null) setState(() => _errorMessage = null);
-            },
-            style: AppTextStyles.body.copyWith(
-              color: tokens.textPrimary,
-            ),
-            decoration: InputDecoration(
-              labelText: 'Password',
-              hintText: 'Enter staff password',
-              prefixIcon: const Icon(LucideIcons.lock, size: 18),
-              suffixIcon: IconButton(
-                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
-                constraints: const BoxConstraints(
-                  minWidth: AppSpacing.minTouchTarget,
-                  minHeight: AppSpacing.minTouchTarget,
-                ),
-                icon: Icon(
-                  _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
-                  size: 18,
-                ),
-                onPressed: () {
-                  setState(() => _obscurePassword = !_obscurePassword);
-                },
-              ),
-            ),
-            validator: (v) => PgValidators.required(v, label: 'Password'),
-            onFieldSubmitted: (_) => isLockedOut ? null : _submitPassword(),
-          ),
-          const SizedBox(height: AppSpacing.xl),
-          PgButton(
-            key: const Key('login_password_submit_btn'),
-            label: _isUnlockSuccess ? 'Signed In' : 'Sign In',
-            icon: LucideIcons.logIn,
-            isLoading: _isBusy,
-            isSuccess: _isUnlockSuccess,
-            expand: true,
-            onPressed: isLockedOut ? null : _submitPassword,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BrandPanel extends StatelessWidget {
-  const _BrandPanel({
-    required this.config,
-    required this.lanStatus,
-    required this.activeStaffCount,
-    required this.onLanTap,
-  });
-
-  final RestaurantConfig config;
-  final LanStatus lanStatus;
-  final int activeStaffCount;
-  final VoidCallback onLanTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        border: Border(right: BorderSide(color: tokens.hairlineBorder)),
-      ),
-      child: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final pad = constraints.maxHeight < 640
-                ? AppSpacing.xl
-                : AppSpacing.xxl;
-            return SingleChildScrollView(
-              padding: EdgeInsets.all(pad),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight: (constraints.maxHeight - pad * 2).clamp(
-                    0.0,
-                    double.infinity,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 44,
-                              height: 44,
-                              decoration: BoxDecoration(
-                                color: tokens.electricApricot,
-                                borderRadius: AppRadius.controlBorder,
-                                boxShadow: tokens.glowShadow(
-                                  tokens.electricApricot,
-                                  intensity: 0.45,
-                                  reducedMotion: PgMotion.reduced(context),
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                LucideIcons.grid2x2,
-                                color: AppColors.carbonInk,
-                                size: 22,
-                              ),
-                            ),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'PlateGrid Local',
-                                    style: AppTextStyles.h2.copyWith(
-                                      color: tokens.textPrimary,
-                                    ),
-                                  ),
-                                  Text(
-                                    'LOCAL WI-FI POS HUB',
-                                    style: AppTextStyles.label.copyWith(
-                                      color: tokens.electricApricot,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.xl),
-                        Text(
-                          config.name,
-                          style: AppTextStyles.display.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                        ),
-                        if (config.address.trim().isNotEmpty) ...[
-                          const SizedBox(height: AppSpacing.sm),
-                          Text(
-                            config.address,
-                            style: AppTextStyles.body.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: AppSpacing.lg),
-                        const _HighlightLine(
-                          icon: LucideIcons.wifiOff,
-                          text: '100% offline local-network operation · Zero cloud',
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        const _HighlightLine(
-                          icon: LucideIcons.shieldCheck,
-                          text: 'Salted SHA-256 credentials & role-based access',
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        _HighlightLine(
-                          icon: LucideIcons.users,
-                          text:
-                              '$activeStaffCount active staff profiles on this terminal',
-                        ),
-                      ],
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.xl),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          LanStatusPill(
-                            status: lanStatus,
-                            maskHostIp: true,
-                            endpointOverride: lanStatus.mode == AppMode.offline
-                                ? 'Local JSON only'
-                                : lanStatus.displayEndpoint(
-                                    isAdminOrManager: false,
-                                  ),
-                            onTap: onLanTap,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  lanStatus.mode == AppMode.offline
-                                      ? 'Offline Standalone'
-                                      : lanStatus.displayEndpoint(
-                                          isAdminOrManager: false,
-                                        ),
-                                  style: AppTextStyles.monoSmall.copyWith(
-                                    color: tokens.textSecondary,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                              Text(
-                                PgFormatters.date(DateTime.now()),
-                                style: AppTextStyles.monoSmall.copyWith(
-                                  color: tokens.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _CompactMobileBrandHeader extends StatelessWidget {
-  const _CompactMobileBrandHeader({
-    required this.config,
-    required this.lanStatus,
-    required this.onLanTap,
-  });
-
-  final RestaurantConfig config;
-  final LanStatus lanStatus;
-  final VoidCallback onLanTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final pillColor = lanStatus.isOnline
-        ? tokens.neonCyan
-        : (lanStatus.mode == AppMode.offline
-              ? tokens.amberWarn
-              : tokens.dangerRed);
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        border: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.md,
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: tokens.electricApricot,
-                borderRadius: AppRadius.controlBorder,
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                LucideIcons.grid2x2,
-                color: AppColors.carbonInk,
-                size: 20,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    config.name,
-                    style: AppTextStyles.h3.copyWith(
-                      color: tokens.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    'PlateGrid Local',
-                    style: AppTextStyles.caption.copyWith(
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            InkWell(
-              onTap: onLanTap,
-              borderRadius: AppRadius.pillBorder,
-              child: Container(
-                constraints: const BoxConstraints(
-                  minHeight: AppSpacing.minTouchTarget,
-                ),
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                alignment: Alignment.center,
-                child: Container(
+              if (_isUnlockSuccess)
+                Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm + 2,
-                    vertical: AppSpacing.xs,
+                    horizontal: 10,
+                    vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.surfaceDefault,
+                    color: tokens.neonCyan.withValues(alpha: 0.14),
                     borderRadius: AppRadius.pillBorder,
-                    border: Border.all(color: pillColor.withValues(alpha: 0.6)),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: pillColor,
-                          shape: BoxShape.circle,
-                        ),
+                      Icon(
+                        LucideIcons.check,
+                        size: 14,
+                        color: tokens.neonCyan,
                       ),
-                      const SizedBox(width: AppSpacing.xs + 2),
+                      const SizedBox(width: 4),
                       Text(
-                        lanStatus.isOnline ? 'LAN' : 'OFF',
-                        style: AppTextStyles.monoSmall.copyWith(
-                          color: tokens.textPrimary,
-                          fontSize: 11,
+                        'Unlocked',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.neonCyan,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ],
                   ),
                 ),
+            ],
+          ),
+
+          const SizedBox(height: AppSpacing.lg),
+
+          // Segmented auth mode toggle
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: tokens.surfaceLow,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: tokens.hairlineBorder),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _ModeTabButton(
+                    key: const Key('login_tab_pin'),
+                    label: 'Quick PIN',
+                    icon: LucideIcons.grid3x3,
+                    selected: _authMode == _AuthMode.pin,
+                    onTap: () => _switchMode(_AuthMode.pin),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: _ModeTabButton(
+                    key: const Key('login_tab_password'),
+                    label: 'Password',
+                    icon: LucideIcons.keyRound,
+                    selected: _authMode == _AuthMode.password,
+                    onTap: () => _switchMode(_AuthMode.password),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          const SizedBox(height: AppSpacing.lg),
+
+          AnimatedSwitcher(
+            duration: PgMotion.duration(
+              context,
+              const Duration(milliseconds: 220),
+            ),
+            switchInCurve: PgMotion.standardEasing,
+            switchOutCurve: PgMotion.standardEasing,
+            child: _authMode == _AuthMode.pin
+                ? Column(
+                    key: const ValueKey('auth_mode_pin_pane'),
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LoginStaffSelector(
+                        accounts: activeAccounts,
+                        selectedAccountId: _selectedAccountId,
+                        onSelectAccount: _selectAccountId,
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      Focus(
+                        focusNode: _pinFocusNode,
+                        onKeyEvent: _handlePinKeyEvent,
+                        child: AnimatedBuilder(
+                          animation: _errorShakeCtrl,
+                          builder: (context, child) => child!,
+                          child: LoginPinPad(
+                            pin: _pin,
+                            selectedUser: selectedUser,
+                            isBusy: _isBusy,
+                            hasError: _errorMessage != null,
+                            errorMessage: _errorMessage,
+                            lockoutSecondsLeft: lockoutSecondsLeft,
+                            shakeAnimation: _errorShakeCtrl,
+                            onDigitPressed: _appendDigit,
+                            onClear: _clearPin,
+                            onBackspace: _backspace,
+                            onSubmit: _submitPin,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : KeyedSubtree(
+                    key: const ValueKey('auth_mode_password_pane'),
+                    child: LoginPasswordForm(
+                      formKey: _passwordFormKey,
+                      usernameController: _usernameCtrl,
+                      passwordController: _passwordCtrl,
+                      obscurePassword: _obscurePassword,
+                      isBusy: _isBusy,
+                      lockoutSecondsLeft: lockoutSecondsLeft,
+                      errorMessage: _errorMessage,
+                      onToggleObscure: () =>
+                          setState(() => _obscurePassword = !_obscurePassword),
+                      onSubmit: _submitPassword,
+                    ),
+                  ),
+          ),
+
+          if (showCompactPairingFooter && !isRunningHost) ...[
+            const SizedBox(height: AppSpacing.lg),
+            if (isConnectedClient)
+              LoginConnectedHostBanner(
+                endpoint: lanStatus.displayEndpoint(isAdminOrManager: false),
+                onSwitchHost: _openConnectHostDialog,
+              )
+            else
+              OutlinedButton.icon(
+                key: const Key('login_connect_host_btn'),
+                onPressed: _openConnectHostDialog,
+                icon: const Icon(LucideIcons.link2, size: 15),
+                label: const Text('Connect as LAN Client'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: tokens.textPrimary,
+                  side: BorderSide(color: tokens.hairlineBorder),
+                  minimumSize: const Size(double.infinity, 44),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadius.controlBorder,
+                  ),
+                ),
               ),
-            ),
           ],
-        ),
-      ),
-    );
-  }
-}
 
-class _HighlightLine extends StatelessWidget {
-  const _HighlightLine({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Row(
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          decoration: BoxDecoration(
-            color: tokens.surfaceDefault,
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: tokens.hairlineBorder),
-          ),
-          alignment: Alignment.center,
-          child: Icon(icon, size: 16, color: tokens.electricApricot),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Text(
-            text,
-            style: AppTextStyles.body.copyWith(
-              color: tokens.textSecondary,
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'Auto-lock active (15m) • Keyboard 0-9 supported',
+            style: AppTextStyles.caption.copyWith(
+              color: tokens.textMuted,
+              fontSize: 11.5,
             ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _AuthWorkspace extends StatelessWidget {
-  const _AuthWorkspace({required this.maxWidth, required this.child});
-
-  final double maxWidth;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeSwitcher extends StatelessWidget {
-  const _ModeSwitcher({required this.selected, required this.onSelect});
-
-  final _AuthMode selected;
-  final ValueChanged<_AuthMode> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.xs),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLowest,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.hairlineBorder),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: _ModeTab(
-              key: const Key('login_tab_pin'),
-              label: 'Quick PIN',
-              icon: LucideIcons.keyRound,
-              active: selected == _AuthMode.pin,
-              onTap: () => onSelect(_AuthMode.pin),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          Expanded(
-            child: _ModeTab(
-              key: const Key('login_tab_password'),
-              label: 'Password',
-              icon: LucideIcons.lock,
-              active: selected == _AuthMode.password,
-              onTap: () => onSelect(_AuthMode.password),
-            ),
+            textAlign: TextAlign.center,
           ),
         ],
       ),
@@ -1460,51 +1050,50 @@ class _ModeSwitcher extends StatelessWidget {
   }
 }
 
-class _ModeTab extends StatelessWidget {
-  const _ModeTab({
+class _ModeTabButton extends StatelessWidget {
+  const _ModeTabButton({
     super.key,
     required this.label,
     required this.icon,
-    required this.active,
+    required this.selected,
     required this.onTap,
   });
 
   final String label;
   final IconData icon;
-  final bool active;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return Material(
-      color: active ? tokens.electricApricot : Colors.transparent,
-      borderRadius: AppRadius.controlBorder,
-      child: InkWell(
-        borderRadius: AppRadius.controlBorder,
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+    final fg = selected
+        ? (tokens.isDark ? AppColors.carbonInk : Colors.white)
+        : tokens.textSecondary;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(9),
+      child: AnimatedContainer(
+        duration: PgMotion.duration(context, PgMotion.fast),
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        decoration: BoxDecoration(
+          color: selected ? tokens.electricApricot : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color: active ? AppColors.carbonInk : tokens.textSecondary,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Flexible(
-                child: Text(
-                  label,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: active ? AppColors.carbonInk : tokens.textSecondary,
-                  ),
+              Icon(icon, size: 15, color: fg),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: AppTextStyles.label.copyWith(
+                  color: fg,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],
@@ -1515,432 +1104,51 @@ class _ModeTab extends StatelessWidget {
   }
 }
 
-class _QuickMatchChip extends StatelessWidget {
-  const _QuickMatchChip({required this.isSelected, required this.onTap});
+class _ThemeTogglePill extends StatelessWidget {
+  const _ThemeTogglePill({
+    super.key,
+    required this.isDark,
+    required this.onTap,
+  });
 
-  final bool isSelected;
+  final bool isDark;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return Material(
-      color: isSelected ? tokens.electricApricot : tokens.surfaceDefault,
-      borderRadius: AppRadius.pillBorder,
+    return Tooltip(
+      message: isDark ? 'Switch to Off-White Theme' : 'Switch to Dark Theme',
       child: InkWell(
         onTap: onTap,
         borderRadius: AppRadius.pillBorder,
         child: Container(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: 8,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
           decoration: BoxDecoration(
+            color: tokens.surfaceDefault,
             borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: isSelected
-                  ? tokens.electricApricot
-                  : tokens.hairlineBorder,
-              width: isSelected ? 1.5 : 1,
-            ),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                LucideIcons.hash,
-                size: 14,
-                color: isSelected ? AppColors.carbonInk : tokens.textMuted,
+                isDark ? LucideIcons.sun : LucideIcons.moon,
+                size: 15,
+                color: isDark ? tokens.amberWarn : tokens.cyberViolet,
               ),
-              const SizedBox(width: AppSpacing.xs + 2),
+              const SizedBox(width: 6),
               Text(
-                'Any Staff PIN',
+                isDark ? 'Off-White Theme' : 'Dark Theme',
                 style: AppTextStyles.caption.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: isSelected
-                      ? AppColors.carbonInk
-                      : tokens.textSecondary,
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StaffAvatarChip extends StatelessWidget {
-  const _StaffAvatarChip({
-    required this.account,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  final UserAccount account;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final roleColor = staffRoleColor(account.role, tokens);
-    final roleInk = staffRoleInkColor(account.role);
-    return PgPressable(
-      passThroughPointers: true,
-      borderRadius: AppRadius.pillBorder,
-      pressedScale: 0.96,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: AppRadius.pillBorder,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: AppRadius.pillBorder,
-          child: AnimatedContainer(
-            duration: PgMotion.duration(context, PgMotion.fast),
-            curve: PgMotion.standardEasing,
-            constraints: const BoxConstraints(
-              minHeight: AppSpacing.minTouchTarget,
-              maxWidth: 260,
-            ),
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.xs + 2,
-              AppSpacing.xs,
-              AppSpacing.md,
-              AppSpacing.xs,
-            ),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? tokens.electricApricot.withValues(alpha: 0.16)
-                  : tokens.surfaceDefault,
-              borderRadius: AppRadius.pillBorder,
-              border: Border.all(
-                color: isSelected
-                    ? tokens.electricApricot
-                    : tokens.hairlineBorder,
-                width: isSelected ? 1.5 : 1,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: roleColor,
-                    shape: BoxShape.circle,
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    staffInitials(account.displayName),
-                    style: AppTextStyles.label.copyWith(
-                      color: roleInk,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        account.displayName,
-                        style: AppTextStyles.caption.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: tokens.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        shortRoleLabel(account.role),
-                        style: AppTextStyles.label.copyWith(
-                          fontSize: 10,
-                          color: roleColor,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PinDisplayBox extends StatelessWidget {
-  const _PinDisplayBox({
-    required this.pinLength,
-    required this.hasError,
-    required this.subtitle,
-  });
-
-  final int pinLength;
-  final bool hasError;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final slotCount = pinLength > 4 ? pinLength : 4;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLowest,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(
-          color: hasError ? tokens.dangerRed : tokens.hairlineBorder,
-          width: hasError ? 1.5 : 1,
-        ),
-      ),
-      child: Column(
-        children: [
-          Text(
-            subtitle,
-            style: AppTextStyles.caption.copyWith(
-              color: tokens.textSecondary,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(slotCount, (index) {
-              final filled = index < pinLength;
-              return AnimatedScale(
-                scale: filled ? 1.12 : 1.0,
-                duration: PgMotion.duration(context, PgMotion.instant),
-                curve: PgMotion.emphasizedDecelerate,
-                child: AnimatedContainer(
-                  duration: PgMotion.duration(context, PgMotion.fast),
-                  margin: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.xs + 2,
-                  ),
-                  width: 18,
-                  height: 18,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: filled
-                        ? tokens.electricApricot
-                        : tokens.surfaceHigh,
-                    border: Border.all(
-                      color: filled
-                          ? tokens.electricApricot
-                          : tokens.focusBorder,
-                      width: 1.5,
-                    ),
-                    boxShadow: filled
-                        ? tokens.glowShadow(
-                            tokens.electricApricot,
-                            intensity: 0.45,
-                            reducedMotion: PgMotion.reduced(context),
-                          )
-                        : null,
-                  ),
-                ),
-              );
-            }),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '$pinLength digits entered',
-            style: AppTextStyles.monoSmall.copyWith(
-              color: tokens.textMuted,
-              fontSize: 11,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _PinKeypad extends StatelessWidget {
-  const _PinKeypad({
-    required this.disabled,
-    required this.onDigit,
-    required this.onClear,
-    required this.onBackspace,
-  });
-
-  final bool disabled;
-  final ValueChanged<String> onDigit;
-  final VoidCallback onClear;
-  final VoidCallback onBackspace;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final keyHeight = constraints.maxWidth < 320 ? 50.0 : 56.0;
-        Widget keyButton(
-          String label, {
-          VoidCallback? onTap,
-          Widget? child,
-          bool isDanger = false,
-        }) {
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xs),
-              child: _PinKeyTile(
-                keyName: label,
-                height: keyHeight,
-                disabled: disabled,
-                isDanger: isDanger,
-                onTap: onTap,
-                label: label,
-                child: child,
-              ),
-            ),
-          );
-        }
-
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                keyButton('1', onTap: () => onDigit('1')),
-                keyButton('2', onTap: () => onDigit('2')),
-                keyButton('3', onTap: () => onDigit('3')),
-              ],
-            ),
-            Row(
-              children: [
-                keyButton('4', onTap: () => onDigit('4')),
-                keyButton('5', onTap: () => onDigit('5')),
-                keyButton('6', onTap: () => onDigit('6')),
-              ],
-            ),
-            Row(
-              children: [
-                keyButton('7', onTap: () => onDigit('7')),
-                keyButton('8', onTap: () => onDigit('8')),
-                keyButton('9', onTap: () => onDigit('9')),
-              ],
-            ),
-            Row(
-              children: [
-                keyButton(
-                  'clear',
-                  onTap: onClear,
-                  isDanger: true,
-                  child: const Text('C'),
-                ),
-                keyButton('0', onTap: () => onDigit('0')),
-                keyButton(
-                  'backspace',
-                  onTap: onBackspace,
-                  child: const Icon(LucideIcons.delete, size: 20),
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _PinKeyTile extends StatefulWidget {
-  const _PinKeyTile({
-    required this.keyName,
-    required this.height,
-    required this.disabled,
-    required this.isDanger,
-    required this.onTap,
-    required this.label,
-    this.child,
-  });
-
-  final String keyName;
-  final double height;
-  final bool disabled;
-  final bool isDanger;
-  final VoidCallback? onTap;
-  final String label;
-  final Widget? child;
-
-  @override
-  State<_PinKeyTile> createState() => _PinKeyTileState();
-}
-
-class _PinKeyTileState extends State<_PinKeyTile> {
-  bool _pressed = false;
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final active = _pressed && !widget.disabled;
-    final bg = active
-        ? tokens.electricApricot
-        : (_hovered && !widget.disabled
-              ? tokens.surfaceHigh
-              : tokens.surfaceDefault);
-    final border = active
-        ? tokens.electricApricot
-        : (_hovered && !widget.disabled
-              ? tokens.focusBorder
-              : tokens.hairlineBorder);
-    final fg = active
-        ? AppColors.carbonInk
-        : (widget.disabled
-              ? tokens.textMuted
-              : (widget.isDanger ? tokens.dangerRed : tokens.textPrimary));
-
-    return MouseRegion(
-      onEnter: widget.disabled ? null : (_) => setState(() => _hovered = true),
-      onExit: widget.disabled ? null : (_) => setState(() => _hovered = false),
-      child: PgPressable(
-        enabled: !widget.disabled && widget.onTap != null,
-        passThroughPointers: true,
-        enableHoverTint: false,
-        pressedScale: 0.94,
-        borderRadius: AppRadius.controlBorder,
-        child: Material(
-          color: bg,
-          borderRadius: AppRadius.controlBorder,
-          child: InkWell(
-            key: Key('pin_key_${widget.keyName}'),
-            borderRadius: AppRadius.controlBorder,
-            highlightColor: tokens.electricApricot,
-            splashColor: tokens.electricApricot.withValues(alpha: 0.24),
-            onHighlightChanged: (v) {
-              if (_pressed != v && mounted) setState(() => _pressed = v);
-            },
-            onTap: widget.disabled ? null : widget.onTap,
-            child: Container(
-              height: widget.height,
-              decoration: BoxDecoration(
-                borderRadius: AppRadius.controlBorder,
-                border: Border.all(color: border),
-              ),
-              alignment: Alignment.center,
-              child: IconTheme(
-                data: IconThemeData(
-                  color: active ? AppColors.carbonInk : tokens.textSecondary,
-                ),
-                child: DefaultTextStyle(
-                  style: AppTextStyles.monoMedium.copyWith(
-                    fontSize: widget.child != null ? 18 : 20,
-                    color: fg,
-                    fontWeight: FontWeight.w700,
-                  ),
-                  child: widget.child ?? Text(widget.label),
-                ),
-              ),
-            ),
           ),
         ),
       ),
@@ -2075,10 +1283,12 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                         borderRadius: AppRadius.controlBorder,
                       ),
                       alignment: Alignment.center,
-                      child: const Icon(
+                      child: Icon(
                         LucideIcons.wifi,
                         size: 18,
-                        color: AppColors.carbonInk,
+                        color: tokens.isDark
+                            ? AppColors.carbonInk
+                            : Colors.white,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -2131,7 +1341,7 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (_error != null) ...[
-                          _ErrorBanner(message: _error!),
+                          LoginErrorBanner(message: _error!),
                           const SizedBox(height: AppSpacing.lg),
                         ],
                         PgButton(
@@ -2287,98 +1497,6 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
   }
 }
 
-class _LockoutBanner extends StatelessWidget {
-  const _LockoutBanner({required this.secondsRemaining});
-
-  final int secondsRemaining;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      key: const Key('login_lockout_banner'),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: tokens.amberWarn.withValues(alpha: 0.14),
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.amberWarn.withValues(alpha: 0.65)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            LucideIcons.shieldAlert,
-            size: 18,
-            color: tokens.amberWarn,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Sign-in temporarily locked',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.amberWarn,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'Too many failed attempts. Please wait ${secondsRemaining}s before trying again.',
-                  style: AppTextStyles.monoSmall.copyWith(
-                    color: tokens.textPrimary,
-                    fontSize: 11,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.message});
-
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: tokens.dangerRed.withValues(alpha: 0.14),
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.dangerRed.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            LucideIcons.circleAlert,
-            size: 18,
-            color: tokens.dangerRed,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              style: AppTextStyles.caption.copyWith(
-                color: tokens.dangerRed,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _InfoRow extends StatelessWidget {
   const _InfoRow({
     required this.label,
@@ -2414,60 +1532,4 @@ class _InfoRow extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Shared role badge color helper adhering strictly to Theme 04 tokens.
-Color staffRoleColor(UserRole role, [PgDesignTokens? tokens]) {
-  final t = tokens ?? PgDesignTokens.dark;
-  return switch (role) {
-    UserRole.admin => t.electricApricot,
-    UserRole.manager => t.neonCyan,
-    UserRole.cashier => t.amberWarn,
-    UserRole.waiter => t.textSecondary,
-    UserRole.kitchen => t.cyberViolet,
-  };
-}
-
-/// High-contrast foreground ink for badges/avatars using [staffRoleColor].
-Color staffRoleInkColor(UserRole role) {
-  return switch (role) {
-    UserRole.kitchen => const Color(0xFFFFFFFF),
-    _ => AppColors.carbonInk,
-  };
-}
-
-/// Shared compact role badge tone helper.
-PgBadgeTone staffRoleBadgeTone(UserRole role) {
-  return switch (role) {
-    UserRole.admin => PgBadgeTone.brand,
-    UserRole.manager => PgBadgeTone.success,
-    UserRole.cashier => PgBadgeTone.warning,
-    UserRole.waiter => PgBadgeTone.neutral,
-    UserRole.kitchen => PgBadgeTone.rush,
-  };
-}
-
-/// Concise role label for compact chips.
-String shortRoleLabel(UserRole role) {
-  return switch (role) {
-    UserRole.admin => 'Admin',
-    UserRole.manager => 'Manager',
-    UserRole.waiter => 'Waiter',
-    UserRole.kitchen => 'Kitchen',
-    UserRole.cashier => 'Cashier',
-  };
-}
-
-/// Returns up to 2 uppercase initials from a display name.
-String staffInitials(String name) {
-  final parts = name
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((p) => p.isNotEmpty)
-      .toList();
-  if (parts.isEmpty) return 'PG';
-  if (parts.length == 1) {
-    return parts.first.substring(0, parts.first.length >= 2 ? 2 : 1).toUpperCase();
-  }
-  return '${parts.first[0]}${parts[1][0]}'.toUpperCase();
 }

@@ -46,14 +46,14 @@ abstract final class AppColors {
   static const Color toastOnSurface = Color(0xFF0A0F18);
   static const Color toastSubtleInk = Color(0xFF475569);
 
-  // Clean Light Mode Counterpart Tokens (used only if light mode requested)
-  static const Color lightCanvas = Color(0xFFF4F7FB);
-  static const Color lightSurface = Color(0xFFFFFFFF);
-  static const Color lightSurfaceAlt = Color(0xFFEBF0F6);
-  static const Color lightInkPrimary = Color(0xFF0A0F18);
-  static const Color lightInkSecondary = Color(0xFF475569);
-  static const Color lightInkMuted = Color(0xFF64748B);
-  static const Color lightHairline = Color(0xFFD8E0EC);
+  // Clean Eye-Friendly Off-White Matte Counterpart Tokens
+  static const Color lightCanvas = Color(0xFFE4E8EE);
+  static const Color lightSurface = Color(0xFFF0F3F7);
+  static const Color lightSurfaceAlt = Color(0xFFE3E8F0);
+  static const Color lightInkPrimary = Color(0xFF131A24);
+  static const Color lightInkSecondary = Color(0xFF435166);
+  static const Color lightInkMuted = Color(0xFF607087);
+  static const Color lightHairline = Color(0xFFC8D1DE);
 
   // Unified Semantic Aliases (maintains symbol compatibility while purging orange/cream)
   static const Color obsidianSlate = carbonInk;
@@ -205,13 +205,13 @@ class PgDesignTokens extends ThemeExtension<PgDesignTokens> {
 
   static const PgDesignTokens light = PgDesignTokens(
     canvas: AppColors.lightCanvas,
-    surfaceLowest: AppColors.lightSurface,
-    surfaceLow: AppColors.lightSurfaceAlt,
+    surfaceLowest: Color(0xFFE7ECF2),
+    surfaceLow: Color(0xFFEBEEF3),
     surfaceDefault: AppColors.lightSurface,
     surfaceHigh: AppColors.lightSurfaceAlt,
-    surfaceHighest: Color(0xFFDCE4F0),
+    surfaceHighest: Color(0xFFD5DDE8),
     hairlineBorder: AppColors.lightHairline,
-    focusBorder: Color(0xFF94A3B8),
+    focusBorder: Color(0xFF8896AA),
     textPrimary: AppColors.lightInkPrimary,
     textSecondary: AppColors.lightInkSecondary,
     textMuted: AppColors.lightInkMuted,
@@ -222,15 +222,15 @@ class PgDesignTokens extends ThemeExtension<PgDesignTokens> {
     dangerRed: Color(0xFFE11D48),
     statusVacantBg: AppColors.lightSurface,
     statusVacantBorder: AppColors.lightHairline,
-    statusLiveBg: AppColors.electricApricot,
-    statusLiveInk: AppColors.carbonInk,
-    statusLiveGlow: AppColors.electricApricot,
-    statusDiningBg: AppColors.neonCyan,
-    statusDiningInk: AppColors.carbonInk,
-    statusDiningGlow: AppColors.neonCyan,
-    statusRushBg: AppColors.cyberViolet,
-    statusRushInk: Color(0xFFFFFFFF),
-    statusRushGlow: AppColors.cyberViolet,
+    statusLiveBg: AppColors.electricApricotPressed,
+    statusLiveInk: Color(0xFFF8FAFC),
+    statusLiveGlow: AppColors.electricApricotPressed,
+    statusDiningBg: AppColors.neonCyanPressed,
+    statusDiningInk: Color(0xFFF8FAFC),
+    statusDiningGlow: AppColors.neonCyanPressed,
+    statusRushBg: AppColors.cyberVioletPressed,
+    statusRushInk: Color(0xFFF8FAFC),
+    statusRushGlow: AppColors.cyberVioletPressed,
     lanSyncColor: AppColors.neonCyanPressed,
     toastSurface: AppColors.surfaceDefault,
     toastOnSurface: AppColors.lightAsh,

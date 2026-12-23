@@ -361,6 +361,7 @@ class AdaptiveShell extends StatefulWidget {
     required this.onLogout,
     required this.child,
     this.title,
+    this.subtitle,
     this.restaurantName = 'PlateGrid Local',
     this.maskHostIp = false,
     this.lanEndpointOverride,
@@ -369,6 +370,7 @@ class AdaptiveShell extends StatefulWidget {
     this.onDirectBillShortcut,
     this.onSearchShortcut,
     this.onPrintShortcut,
+    this.onToggleTheme,
     this.trailingActions = const [],
   });
 
@@ -380,6 +382,7 @@ class AdaptiveShell extends StatefulWidget {
   final VoidCallback onLogout;
   final Widget child;
   final String? title;
+  final String? subtitle;
   final String restaurantName;
   final bool maskHostIp;
   final String? lanEndpointOverride;
@@ -388,6 +391,7 @@ class AdaptiveShell extends StatefulWidget {
   final VoidCallback? onDirectBillShortcut;
   final VoidCallback? onSearchShortcut;
   final VoidCallback? onPrintShortcut;
+  final VoidCallback? onToggleTheme;
   final List<Widget> trailingActions;
 
   @override
@@ -529,6 +533,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               children: [
                 _TopBar(
                   title: activeTitle,
+                  subtitle: widget.subtitle,
                   showDashboardClock:
                       _matchesShellRoute(widget.currentRoute, '/dashboard'),
                   lanStatus: widget.lanStatus,
@@ -536,6 +541,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   maskHostIp: widget.maskHostIp,
                   lanEndpointOverride: widget.lanEndpointOverride,
                   onLanPillTap: widget.onLanPillTap,
+                  onToggleTheme: widget.onToggleTheme,
                   trailingActions: widget.trailingActions,
                 ),
                 Expanded(
@@ -611,6 +617,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
               children: [
                 _TopBar(
                   title: activeTitle,
+                  subtitle: widget.subtitle,
                   showDashboardClock:
                       _matchesShellRoute(widget.currentRoute, '/dashboard'),
                   lanStatus: widget.lanStatus,
@@ -618,6 +625,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   maskHostIp: widget.maskHostIp,
                   lanEndpointOverride: widget.lanEndpointOverride,
                   onLanPillTap: widget.onLanPillTap,
+                  onToggleTheme: widget.onToggleTheme,
                   trailingActions: widget.trailingActions,
                 ),
                 Expanded(
@@ -654,6 +662,19 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         title: Text(activeTitle),
         actions: [
           ...widget.trailingActions,
+          if (widget.onToggleTheme != null)
+            IconButton(
+              key: const Key('shell_theme_toggle_btn'),
+              onPressed: widget.onToggleTheme,
+              tooltip: tokens.isDark
+                  ? 'Switch to Off-White Theme'
+                  : 'Switch to Dark Theme',
+              icon: Icon(
+                tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                size: 18,
+                color: tokens.textPrimary,
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.only(right: AppSpacing.sm),
             child: Center(
@@ -751,20 +772,24 @@ class _TopBar extends StatelessWidget {
     required this.title,
     required this.lanStatus,
     required this.showCompactLanPill,
+    this.subtitle,
     this.showDashboardClock = false,
     this.maskHostIp = false,
     this.lanEndpointOverride,
     this.onLanPillTap,
+    this.onToggleTheme,
     this.trailingActions = const [],
   });
 
   final String title;
+  final String? subtitle;
   final bool showDashboardClock;
   final LanStatus lanStatus;
   final bool showCompactLanPill;
   final bool maskHostIp;
   final String? lanEndpointOverride;
   final VoidCallback? onLanPillTap;
+  final VoidCallback? onToggleTheme;
   final List<Widget> trailingActions;
 
   @override
@@ -786,11 +811,14 @@ class _TopBar extends StatelessWidget {
       AppMode.offline => 'Host Offline',
     };
 
+    final hasSubtitle =
+        showDashboardClock || (subtitle != null && subtitle!.trim().isNotEmpty);
+
     return Container(
-      constraints: BoxConstraints(minHeight: showDashboardClock ? 64 : 60),
+      constraints: BoxConstraints(minHeight: hasSubtitle ? 64 : 60),
       padding: EdgeInsets.symmetric(
         horizontal: AppSpacing.xl,
-        vertical: showDashboardClock ? AppSpacing.sm + 2 : AppSpacing.sm,
+        vertical: hasSubtitle ? AppSpacing.sm + 2 : AppSpacing.sm,
       ),
       decoration: BoxDecoration(
         color: tokens.surfaceLow,
@@ -814,11 +842,67 @@ class _TopBar extends StatelessWidget {
                 if (showDashboardClock) ...[
                   const SizedBox(height: 2),
                   const _DashboardClockSubtitle(),
+                ] else if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 12,
+                      color: tokens.textSecondary,
+                      fontFeatures: AppTextStyles.tabular,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ],
             ),
           ),
           ...trailingActions,
+          if (onToggleTheme != null) ...[
+            const SizedBox(width: AppSpacing.sm),
+            Tooltip(
+              message: tokens.isDark
+                  ? 'Switch to Off-White Theme'
+                  : 'Switch to Dark Theme',
+              child: InkWell(
+                key: const Key('shell_theme_toggle_btn'),
+                onTap: onToggleTheme,
+                borderRadius: AppRadius.pillBorder,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceDefault,
+                    borderRadius: AppRadius.pillBorder,
+                    border: Border.all(color: tokens.hairlineBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                        size: 14,
+                        color: tokens.isDark
+                            ? tokens.amberWarn
+                            : tokens.cyberViolet,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        tokens.isDark ? 'Off-White' : 'Dark',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
           if (showCompactLanPill) ...[
             const SizedBox(width: AppSpacing.md),
             Tooltip(

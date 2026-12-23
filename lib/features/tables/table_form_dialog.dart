@@ -9,8 +9,11 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import 'widgets/floor_layout_engine.dart';
+import 'widgets/table_furniture_painter.dart';
 
-/// Dialog for adding or editing a dining table in the floor plan.
+/// Dialog for adding or editing a dining table in the floor plan, including
+/// Zone, Seats (2–16 quick presets), Furniture Style, and live mini vector preview.
 class TableFormDialog extends ConsumerStatefulWidget {
   const TableFormDialog({
     super.key,
@@ -48,6 +51,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     'Outdoor',
     'AC Lounge',
   ];
+  static const List<int> _seatPresets = <int>[2, 4, 6, 8, 12, 16];
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
@@ -58,9 +62,13 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
   late final TextEditingController _headlineCtrl;
   late final TextEditingController _wifiCtrl;
 
+  late PgTableShape _selectedShape;
   bool _isSaving = false;
 
   bool get _isEditing => widget.existing != null;
+
+  int get _previewCapacity =>
+      (int.tryParse(_capacityCtrl.text.trim()) ?? 4).clamp(1, 24);
 
   @override
   void initState() {
@@ -83,6 +91,13 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
       text: table?.qrHeadline ?? 'Scan to Browse & Order',
     );
     _wifiCtrl = TextEditingController(text: table?.qrWifiNote ?? defaultWifi);
+    _selectedShape =
+        table?.effectiveShape ??
+        PgTableShape.infer(
+          capacity: table?.capacity ?? 4,
+          name: table?.name ?? '',
+          zone: table?.zone ?? 'Main Hall',
+        );
   }
 
   @override
@@ -145,24 +160,27 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
         : _headlineCtrl.text.trim();
     final wifiNote = _wifiCtrl.text.trim();
 
-    final saved = (existing ??
-            TableModel(
-              id: 'tbl-${code.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${_uuid.v4().substring(0, 4)}',
+    final saved =
+        (existing ??
+                TableModel(
+                  id: 'tbl-${code.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${_uuid.v4().substring(0, 4)}',
+                  code: code,
+                  name: name,
+                  zone: zone,
+                  capacity: capacity,
+                  shape: _selectedShape,
+                  updatedAt: DateTime.now().toUtc(),
+                ))
+            .copyWith(
               code: code,
               name: name,
               zone: zone,
               capacity: capacity,
+              shape: _selectedShape,
+              qrHeadline: headline,
+              qrWifiNote: wifiNote,
               updatedAt: DateTime.now().toUtc(),
-            ))
-        .copyWith(
-          code: code,
-          name: name,
-          zone: zone,
-          capacity: capacity,
-          qrHeadline: headline,
-          qrWifiNote: wifiNote,
-          updatedAt: DateTime.now().toUtc(),
-        );
+            );
 
     setState(() => _isSaving = true);
     try {
@@ -179,6 +197,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
             'code': saved.code,
             'zone': saved.zone,
             'capacity': saved.capacity,
+            'shape': saved.effectiveShape.wireValue,
           },
         );
       }
@@ -199,8 +218,8 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     final zones = _zoneChips(tables);
     final media = MediaQuery.sizeOf(context);
     final isPhone = PgBreakpoints.ofWidth(media.width) == PgBreakpoint.phone;
-    final maxWidth = (media.width - (isPhone ? 24 : 32)).clamp(280.0, 560.0);
-    final maxHeight = (media.height * 0.88).clamp(360.0, 740.0);
+    final maxWidth = (media.width - (isPhone ? 24 : 32)).clamp(280.0, 580.0);
+    final maxHeight = (media.height * 0.90).clamp(360.0, 780.0);
     final bodyPad = isPhone ? AppSpacing.lg : AppSpacing.xl;
 
     return Dialog(
@@ -251,7 +270,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: Text(
-                      _isEditing ? 'Edit Table ${widget.existing!.code}' : 'Add New Table',
+                      _isEditing
+                          ? 'Edit Table ${widget.existing!.code}'
+                          : 'Add New Table',
                       style: AppTextStyles.h2.copyWith(
                         color: tokens.textPrimary,
                       ),
@@ -283,6 +304,10 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      // Live Mini Vector Preview
+                      _buildFurniturePreview(tokens),
+                      const SizedBox(height: AppSpacing.lg),
+
                       if (isPhone) ...[
                         _buildCodeField(tables),
                         const SizedBox(height: AppSpacing.md),
@@ -296,7 +321,105 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                             Expanded(flex: 2, child: _buildCapacityField()),
                           ],
                         ),
+                      const SizedBox(height: AppSpacing.sm),
+
+                      // Quick Seat Presets (2-16)
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        runSpacing: AppSpacing.xs,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            'Seats:',
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                          for (final seats in _seatPresets)
+                            InkWell(
+                              borderRadius: AppRadius.pillBorder,
+                              onTap: () => setState(() {
+                                _capacityCtrl.text = seats.toString();
+                              }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _previewCapacity == seats
+                                      ? tokens.electricApricot
+                                      : tokens.surfaceDefault,
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: _previewCapacity == seats
+                                        ? tokens.electricApricot
+                                        : tokens.hairlineBorder,
+                                  ),
+                                ),
+                                child: Text(
+                                  '${seats}p',
+                                  style: AppTextStyles.monoSmall.copyWith(
+                                    color: _previewCapacity == seats
+                                        ? AppColors.carbonInk
+                                        : tokens.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                       const SizedBox(height: AppSpacing.md),
+
+                      // Furniture Style Picker
+                      Text(
+                        'Furniture Style',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs + 2),
+                      Wrap(
+                        spacing: AppSpacing.xs + 2,
+                        runSpacing: AppSpacing.xs + 2,
+                        children: PgTableShape.values.map((shape) {
+                          final selected = _selectedShape == shape;
+                          return InkWell(
+                            borderRadius: AppRadius.pillBorder,
+                            onTap: () => setState(() => _selectedShape = shape),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.md,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? tokens.neonCyan.withValues(alpha: 0.18)
+                                    : tokens.surfaceDefault,
+                                borderRadius: AppRadius.pillBorder,
+                                border: Border.all(
+                                  color: selected
+                                      ? tokens.neonCyan
+                                      : tokens.hairlineBorder,
+                                ),
+                              ),
+                              child: Text(
+                                shape.label,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: selected
+                                      ? tokens.neonCyan
+                                      : tokens.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+
                       TextFormField(
                         controller: _nameCtrl,
                         textCapitalization: TextCapitalization.words,
@@ -424,9 +547,112 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     );
   }
 
+  Widget _buildFurniturePreview(PgDesignTokens tokens) {
+    final cap = _previewCapacity;
+    final footprint = FloorLayoutEngine.footprintFor(
+      capacity: cap,
+      shape: _selectedShape,
+    );
+    final codeText = _codeCtrl.text.trim().isEmpty
+        ? 'NEW'
+        : _codeCtrl.text.trim().toUpperCase();
+
+    return Container(
+      height: 124,
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: tokens.isDark ? const Color(0xFF0D131F) : tokens.surfaceLow,
+        borderRadius: AppRadius.cardBorder,
+        border: Border.all(color: tokens.hairlineBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.contain,
+                child: SizedBox(
+                  width: footprint.width,
+                  height: footprint.height,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Positioned.fill(
+                        child: CustomPaint(
+                          painter: PgArchitecturalTablePainter(
+                            shape: _selectedShape,
+                            capacity: cap,
+                            isVacant: false,
+                            accentColor: tokens.electricApricot,
+                            isSelected: false,
+                            isHovered: false,
+                            guestCount: cap,
+                            reducedMotion: true,
+                            isDark: tokens.isDark,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.carbonInk.withValues(alpha: 0.72),
+                          borderRadius: AppRadius.pillBorder,
+                        ),
+                        child: Text(
+                          '$codeText • ${cap}p',
+                          style: AppTextStyles.monoSmall.copyWith(
+                            color: AppColors.lightAsh,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                'VECTOR PREVIEW',
+                style: AppTextStyles.label.copyWith(
+                  color: tokens.textMuted,
+                  fontSize: 10,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _selectedShape.label,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              Text(
+                '$cap seats • ${footprint.width.round()}×${footprint.height.round()}',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: tokens.neonCyan,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(width: AppSpacing.sm),
+        ],
+      ),
+    );
+  }
+
   Widget _buildCodeField(List<TableModel> tables) => TextFormField(
     controller: _codeCtrl,
     textCapitalization: TextCapitalization.characters,
+    onChanged: (_) => setState(() {}),
     inputFormatters: [
       FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9_-]')),
       LengthLimitingTextInputFormatter(16),
@@ -453,6 +679,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
   Widget _buildCapacityField() => TextFormField(
     controller: _capacityCtrl,
     keyboardType: TextInputType.number,
+    onChanged: (_) => setState(() {}),
     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
     style: AppTextStyles.mono,
     validator: (v) {

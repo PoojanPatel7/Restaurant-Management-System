@@ -1,129 +1,41 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import '../billing/bill_calculator.dart';
+import '../billing/bill_printer_service.dart';
+import '../billing/table_settlement_sheet.dart';
 import '../customer_qr/customer_qr_service.dart';
 import '../lan_server/lan_providers.dart';
+import '../waiter_orders/waiter_add_order_sheet.dart';
 import 'qr_studio_screen.dart';
 import 'table_form_dialog.dart';
+import 'widgets/floor_dot_canvas.dart';
+import 'widgets/floor_slim_toolbar.dart';
+import 'widgets/table_live_snapshot.dart';
+import 'widgets/table_order_inspector.dart';
 
-/// Computed live snapshot combining a [TableModel], its active [TableSession], and linked KOTs.
-class TableLiveSnapshot {
-  const TableLiveSnapshot({
-    required this.table,
-    required this.effectiveStatus,
-    required this.session,
-    required this.linkedKots,
-    required this.subtotal,
-    required this.tax,
-    required this.total,
-    required this.itemCount,
-    required this.elapsed,
-  });
+export 'widgets/table_live_snapshot.dart';
 
-  final TableModel table;
-  final TableStatus effectiveStatus;
-  final TableSession? session;
-  final List<KotOrder> linkedKots;
-  final double subtotal;
-  final double tax;
-  final double total;
-  final int itemCount;
-  final Duration elapsed;
-
-  /// Resolves live floor metrics for [table] against [sessions] and [kots].
-  factory TableLiveSnapshot.compute({
-    required TableModel table,
-    required List<TableSession> sessions,
-    required List<KotOrder> kots,
-    required DateTime now,
-  }) {
-    TableSession? session;
-    if (table.currentSessionId != null && table.currentSessionId!.isNotEmpty) {
-      session = sessions
-          .where((s) => s.sessionId == table.currentSessionId)
-          .firstOrNull;
-    }
-    session ??= sessions
-        .where((s) => s.tableId == table.id && s.isOpen)
-        .firstOrNull;
-
-    final linkedKots = kots.where((k) {
-      if (k.status == KotStatus.voided) return false;
-      if (session != null && k.sessionId == session.sessionId) return true;
-      if (session == null &&
-          k.tableId == table.id &&
-          table.status != TableStatus.free) {
-        return true;
-      }
-      return false;
-    }).toList()
-      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-
-    double subtotal = 0;
-    double tax = 0;
-    int itemCount = 0;
-
-    if (linkedKots.isNotEmpty) {
-      for (final kot in linkedKots) {
-        for (final line in kot.items) {
-          if (line.isVoided) continue;
-          subtotal += line.lineSubtotal;
-          tax += line.lineTax;
-          itemCount += line.qty;
-        }
-      }
-    } else if (session != null && session.draftItems.isNotEmpty) {
-      for (final line in session.draftItems) {
-        if (line.isVoided) continue;
-        subtotal += line.lineSubtotal;
-        tax += line.lineTax;
-        itemCount += line.qty;
-      }
-    }
-
-    TableStatus effectiveStatus = table.status;
-    if (effectiveStatus == TableStatus.free && session != null && session.isOpen) {
-      effectiveStatus = switch (session.status) {
-        SessionStatus.draftQr => TableStatus.draftCart,
-        SessionStatus.waiterVerified => TableStatus.activeSession,
-        SessionStatus.billing => TableStatus.billPrinted,
-        SessionStatus.closed => TableStatus.free,
-      };
-    }
-
-    DateTime? startedAt;
-    if (session != null) {
-      startedAt = session.verifiedAt ?? session.createdAt;
-    } else if (linkedKots.isNotEmpty) {
-      startedAt = linkedKots.first.createdAt;
-    }
-
-    final elapsed =
-        startedAt == null ? Duration.zero : now.difference(startedAt);
-
-    return TableLiveSnapshot(
-      table: table,
-      effectiveStatus: effectiveStatus,
-      session: session,
-      linkedKots: linkedKots,
-      subtotal: PgFormatters.roundMoney(subtotal),
-      tax: PgFormatters.roundMoney(tax),
-      total: PgFormatters.roundMoney(subtotal + tax),
-      itemCount: itemCount,
-      elapsed: elapsed.isNegative ? Duration.zero : elapsed,
-    );
-  }
+class _AddOrderF2Intent extends Intent {
+  const _AddOrderF2Intent();
 }
 
-/// PlateGrid Live Floor Plan with dynamic zone tabs, pulsing draft carts, timers, and quick actions.
+/// PlateGrid Local — Minimalist, High-Readability Live Floor Plan.
+///
+/// Acts as the state & provider coordinator uniting:
+/// - [FloorSlimToolbar]: Dynamic zone pills, clickable color-dot filter legend, search, and `+ Add Table`
+/// - [FloorDotCanvas]: `#0D131F` architectural dot-grid with auto-scaling 8..60+ table flow
+/// - [TableOrderInspector]: Docked right-hand order inspector (desktop) / spring sheet (tablet/mobile)
 class FloorPlanScreen extends ConsumerStatefulWidget {
   const FloorPlanScreen({
     super.key,
@@ -142,54 +54,52 @@ class FloorPlanScreen extends ConsumerStatefulWidget {
   ConsumerState<FloorPlanScreen> createState() => _FloorPlanScreenState();
 }
 
-class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
-    with SingleTickerProviderStateMixin {
+class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
+  static const Uuid _uuid = Uuid();
   static const List<String> _preferredZoneOrder = <String>[
     'Main Hall',
     'Outdoor',
     'AC Lounge',
   ];
 
-  late final AnimationController _pulseCtrl;
-  Timer? _elapsedTimer;
+  final TextEditingController _searchCtrl = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  Timer? _rushCheckTimer;
+  VoidCallback? _unregisterSearchShortcut;
   DateTime _now = DateTime.now();
+
   String _selectedZone = 'All';
+  FloorVisualState? _spotlightFilter;
+  String _searchQuery = '';
+  String? _selectedTableId;
+  bool _didAutoSelectInitial = false;
 
   @override
   void initState() {
     super.initState();
-    _pulseCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 950),
-    );
+    _unregisterSearchShortcut = PlateGridShortcutBus.registerSearch(() {
+      if (mounted) _searchFocusNode.requestFocus();
+    });
   }
 
   @override
   void dispose() {
-    _elapsedTimer?.cancel();
-    _pulseCtrl.dispose();
+    _unregisterSearchShortcut?.call();
+    _rushCheckTimer?.cancel();
+    _searchCtrl.dispose();
+    _searchFocusNode.dispose();
     super.dispose();
   }
 
-  void _syncLiveEffects({
-    required bool hasDraftCart,
-    required bool hasTimedTable,
-  }) {
-    final allowAmbient = PgMotion.shouldAnimateAmbient(context);
-    if (hasDraftCart && allowAmbient && !_pulseCtrl.isAnimating) {
-      _pulseCtrl.repeat(reverse: true);
-    } else if ((!hasDraftCart || !allowAmbient) && _pulseCtrl.isAnimating) {
-      _pulseCtrl.stop();
-      _pulseCtrl.value = 0;
-    }
-
-    if (hasTimedTable && _elapsedTimer == null) {
-      _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+  void _syncRushTimer({required bool hasActiveTable}) {
+    if (PgMotion.isTestEnvironment) return;
+    if (hasActiveTable && _rushCheckTimer == null) {
+      _rushCheckTimer = Timer.periodic(const Duration(seconds: 30), (_) {
         if (mounted) setState(() => _now = DateTime.now());
       });
-    } else if (!hasTimedTable && _elapsedTimer != null) {
-      _elapsedTimer?.cancel();
-      _elapsedTimer = null;
+    } else if (!hasActiveTable && _rushCheckTimer != null) {
+      _rushCheckTimer?.cancel();
+      _rushCheckTimer = null;
     }
   }
 
@@ -209,109 +119,682 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
     return ordered;
   }
 
-  Future<void> _openQuickActions(
-    BuildContext context,
-    TableLiveSnapshot snapshot,
-    bool canManageTables,
-    bool canCloseSession,
-    bool canVerify,
-    String currencySymbol,
-    List<String> zones,
-  ) async {
-    final isPhone = PgBreakpoints.isPhone(context);
-    Widget buildContent(BuildContext ctx) => _TableQuickActionsSheet(
-      snapshot: snapshot,
-      canManageTables: canManageTables,
-      canCloseSession: canCloseSession,
-      canVerifyCustomerSession: canVerify,
-      currencySymbol: currencySymbol,
-      onClose: () => Navigator.of(ctx).pop(),
-      onVerifyDraft: () {
-        Navigator.of(ctx).pop();
-        if (widget.onOpenWaiterVerify != null) {
-          widget.onOpenWaiterVerify!(snapshot.table, snapshot.session);
-        } else {
-          _showUnwiredNotice('Waiter Verification screen is not connected yet.');
-        }
-      },
-      onAddOrder: () {
-        Navigator.of(ctx).pop();
-        if (widget.onOpenWaiterOrder != null) {
-          widget.onOpenWaiterOrder!(snapshot.table);
-        } else {
-          _showUnwiredNotice('Waiter Order screen is not connected yet.');
-        }
-      },
-      onSettleBill: () {
-        Navigator.of(ctx).pop();
-        if (widget.onOpenSettlement != null) {
-          widget.onOpenSettlement!(snapshot.table, snapshot.session);
-        } else {
-          _showUnwiredNotice('Billing & Settlement screen is not connected yet.');
-        }
-      },
-      onViewQr: () {
-        Navigator.of(ctx).pop();
-        if (widget.onOpenQrStudio != null) {
-          widget.onOpenQrStudio!(snapshot.table);
-        } else {
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => Scaffold(
-                appBar: AppBar(title: Text('QR Studio · ${snapshot.table.code}')),
-                body: QrStudioScreen(initialTableId: snapshot.table.id),
-              ),
-            ),
-          );
-        }
-      },
-      onFreeTable: () {
-        Navigator.of(ctx).pop();
-        unawaited(_confirmFreeTable(snapshot));
-      },
-      onEditTable: () {
-        Navigator.of(ctx).pop();
-        unawaited(
-          TableFormDialog.show(
-            context,
-            existing: snapshot.table,
-            suggestedZones: zones,
+  void _handleTableTap(
+    TableLiveSnapshot snapshot, {
+    required bool useBottomSheet,
+    required bool canManageTables,
+    required bool canCloseSession,
+    required bool canVerify,
+    required String currencySymbol,
+    required List<String> zones,
+    required List<TableLiveSnapshot> visible,
+  }) {
+    setState(() => _selectedTableId = snapshot.table.id);
+    if (!useBottomSheet) return;
+
+    showPgBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) {
+        final height = (MediaQuery.sizeOf(sheetCtx).height * 0.86).clamp(
+          420.0,
+          760.0,
+        );
+        return SizedBox(
+          height: height,
+          child: Consumer(
+            builder: (_, modalRef, _) {
+              final tables = modalRef.watch(tablesProvider);
+              final sessions = modalRef.watch(sessionsProvider);
+              final kots = modalRef.watch(kotsProvider);
+              final latestTable =
+                  tables.where((t) => t.id == snapshot.table.id).firstOrNull ??
+                  snapshot.table;
+              final latestSnap = TableLiveSnapshot.compute(
+                table: latestTable,
+                sessions: sessions,
+                kots: kots,
+                now: DateTime.now(),
+              );
+              final hasTransferTargets = tables.any(
+                (t) =>
+                    t.id != latestTable.id && t.status == TableStatus.free,
+              );
+
+              return TableOrderInspector(
+                snapshot: latestSnap,
+                visibleSnapshots: visible,
+                currencySymbol: currencySymbol,
+                canManageTables: canManageTables,
+                canCloseSession: canCloseSession,
+                canVerifyCustomerSession: canVerify,
+                hasTransferTargets: hasTransferTargets,
+                isModalSheet: true,
+                onSelectTable: (s) {
+                  setState(() => _selectedTableId = s.table.id);
+                },
+                onVerifyDraft: () {
+                  Navigator.of(sheetCtx).pop();
+                  _openVerifyDraft(latestSnap);
+                },
+                onAddOrder: (guestCount) {
+                  Navigator.of(sheetCtx).pop();
+                  _openAddOrder(latestSnap, initialGuestCount: guestCount);
+                },
+                onSeatOnly: (guestCount) {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(_seatGuestsOnly(latestSnap, guestCount));
+                },
+                onPrintKot: () {
+                  unawaited(_printKot(latestSnap));
+                },
+                onPrintInterim: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(_printInterimBill(latestSnap));
+                },
+                onViewKots: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(_showKotsDialog(latestSnap, currencySymbol));
+                },
+                onTransferTable: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(_showTransferTableDialog(latestSnap));
+                },
+                onSettleBill: () {
+                  Navigator.of(sheetCtx).pop();
+                  _openSettlement(latestSnap);
+                },
+                onViewQr: () {
+                  Navigator.of(sheetCtx).pop();
+                  _openQrStudio(latestSnap.table);
+                },
+                onFreeTable: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(_confirmFreeTable(latestSnap));
+                },
+                onEditTable: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(
+                    TableFormDialog.show(
+                      context,
+                      existing: latestSnap.table,
+                      suggestedZones: zones,
+                    ),
+                  );
+                },
+                onDeleteTable: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(_confirmDeleteTable(latestSnap));
+                },
+              );
+            },
           ),
         );
       },
-      onDeleteTable: () {
-        Navigator.of(ctx).pop();
-        unawaited(_confirmDeleteTable(snapshot));
-      },
     );
+  }
 
-    if (isPhone) {
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (ctx) => Padding(
-          padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-          child: buildContent(ctx),
-        ),
-      );
+  void _openVerifyDraft(TableLiveSnapshot snapshot) {
+    if (widget.onOpenWaiterVerify != null) {
+      widget.onOpenWaiterVerify!(snapshot.table, snapshot.session);
     } else {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => Dialog(
-          insetPadding: const EdgeInsets.all(AppSpacing.xl),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520, maxHeight: 720),
-            child: buildContent(ctx),
-          ),
-        ),
+      PgToast.info(
+        context,
+        'Waiter Verification screen is not connected yet.',
       );
     }
   }
 
-  void _showUnwiredNotice(String msg) {
+  void _openAddOrder(TableLiveSnapshot snapshot, {int? initialGuestCount}) {
+    if (widget.onOpenWaiterOrder != null) {
+      widget.onOpenWaiterOrder!(snapshot.table);
+      return;
+    }
+    unawaited(
+      WaiterAddOrderSheet.show(
+        context,
+        table: snapshot.table,
+        existingSession: snapshot.session,
+        initialGuestCount: initialGuestCount,
+      ),
+    );
+  }
+
+  Future<void> _seatGuestsOnly(
+    TableLiveSnapshot snapshot,
+    int guestCount,
+  ) async {
+    final user = ref.read(currentUserProvider);
+    if (user == null || user.role == UserRole.kitchen) {
+      PgToast.warning(
+        context,
+        'Your role cannot open table sessions.',
+        dedupeKey: 'perm_seat_table',
+      );
+      return;
+    }
+    final repo = ref.read(appDataProvider.notifier);
+    final now = DateTime.now().toUtc();
+    final sessionId = _uuid.v4();
+    final newSession = TableSession(
+      sessionId: sessionId,
+      tableId: snapshot.table.id,
+      tableCode: snapshot.table.code,
+      status: SessionStatus.waiterVerified,
+      token: SecurityUtils.generateToken(),
+      verifiedByWaiterId: user.id,
+      verifiedByWaiterName: user.displayName,
+      createdAt: now,
+      verifiedAt: now,
+      guestCount: guestCount,
+    );
+
+    try {
+      await repo.upsertSession(newSession);
+      await repo.upsertTable(
+        snapshot.table.copyWith(
+          status: TableStatus.activeSession,
+          currentSessionId: sessionId,
+          updatedAt: now,
+        ),
+      );
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.sessions,
+          action: 'WAITER_SEATED_TABLE',
+          message:
+              'Seated $guestCount guests at Table ${snapshot.table.code}.',
+          metadata: {
+            'tableId': snapshot.table.id,
+            'tableCode': snapshot.table.code,
+            'sessionId': sessionId,
+            'guestCount': guestCount,
+          },
+        );
+      }
+      if (mounted) {
+        PgToast.success(
+          context,
+          'Seated $guestCount guests at Table ${snapshot.table.code}',
+          dedupeKey: 'seated_${snapshot.table.id}',
+        );
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _printKot(TableLiveSnapshot snapshot) async {
+    final user = ref.read(currentUserProvider);
+    final config = ref.read(restaurantConfigProvider);
+    if (user == null || user.role == UserRole.kitchen) {
+      PgToast.warning(
+        context,
+        'Your role does not have permission to print KOTs.',
+        dedupeKey: 'perm_print_kot',
+      );
+      return;
+    }
+
+    if (snapshot.linkedKots.isEmpty) {
+      if (snapshot.effectiveStatus == TableStatus.draftCart) {
+        PgToast.info(
+          context,
+          'Verify the customer draft cart to fire KOT #1 for ${snapshot.table.code}.',
+          dedupeKey: 'kot_verify_first_${snapshot.table.id}',
+        );
+      } else {
+        PgToast.info(
+          context,
+          'No KOTs fired on ${snapshot.table.code} yet. Tap + Add Items first.',
+          dedupeKey: 'kot_none_${snapshot.table.id}',
+        );
+      }
+      return;
+    }
+
+    final repo = ref.read(appDataProvider.notifier);
+    if (!repo.isClientMode) {
+      unawaited(
+        repo
+            .logEvent(
+              category: AuditCategory.ordersKot,
+              action: 'KOT_PRINTED',
+              message:
+                  'Printed ${snapshot.linkedKots.length} KOT(s) for Table ${snapshot.table.code}.',
+              metadata: {
+                'tableId': snapshot.table.id,
+                'tableCode': snapshot.table.code,
+                'kotNumbers':
+                    snapshot.linkedKots.map((k) => k.kotNumber).toList(),
+              },
+            )
+            .catchError((_) {}),
+      );
+    }
+
+    if (!PgMotion.isTestEnvironment) {
+      try {
+        await BillPrinterService.printKotTickets(
+          kots: snapshot.linkedKots,
+          table: snapshot.table,
+          config: config,
+        );
+      } catch (_) {
+        // Ignore unavailable OS print spooler and still confirm dispatch.
+      }
+    }
+
     if (!mounted) return;
-    PgToast.info(context, msg);
+    PgToast.success(
+      context,
+      'Printed KOT for Table ${snapshot.table.code}',
+      subtitle:
+          '${snapshot.linkedKots.last.kotNumber} • ${snapshot.itemCount} items',
+      dedupeKey: 'kot_print_${snapshot.table.id}',
+    );
+  }
+
+  void _openSettlement(TableLiveSnapshot snapshot) {
+    if (widget.onOpenSettlement != null) {
+      widget.onOpenSettlement!(snapshot.table, snapshot.session);
+      return;
+    }
+    unawaited(showTableSettlementSheet(context, tableId: snapshot.table.id));
+  }
+
+  void _openQrStudio(TableModel table) {
+    if (widget.onOpenQrStudio != null) {
+      widget.onOpenQrStudio!(table);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: Text('QR Studio · ${table.code}')),
+          body: QrStudioScreen(initialTableId: table.id),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _printInterimBill(TableLiveSnapshot snapshot) async {
+    final user = ref.read(currentUserProvider);
+    final config = ref.read(restaurantConfigProvider);
+    final session = snapshot.session;
+    if (user == null || user.role == UserRole.kitchen) {
+      PgToast.warning(
+        context,
+        'Your role does not have permission to print bills.',
+        dedupeKey: 'perm_print_bill',
+      );
+      return;
+    }
+
+    final mergedItems = snapshot.linkedKots.isNotEmpty
+        ? BillCalculator.mergeKots(snapshot.linkedKots)
+        : (session?.draftItems.where((i) => !i.isVoided).toList() ??
+              const <OrderLineItem>[]);
+    if (mergedItems.isEmpty) {
+      PgToast.info(context, 'No billable items on ${snapshot.table.code} yet.');
+      return;
+    }
+
+    final computation = BillCalculator.compute(
+      items: mergedItems,
+      gstEnabled: config.gstEnabledByDefault,
+      discountType: DiscountType.none,
+      paymentMode: PaymentMode.cash,
+    );
+
+    try {
+      final repo = ref.read(appDataProvider.notifier);
+      await repo.upsertTable(
+        snapshot.table.copyWith(
+          status: TableStatus.billPrinted,
+          currentSessionId: session?.sessionId ?? snapshot.table.currentSessionId,
+        ),
+      );
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.billing,
+          action: 'INTERIM_BILL_PRINTED',
+          message:
+              'Printed interim bill for ${snapshot.table.code} (${PgFormatters.inr(computation.grandTotal, symbol: config.currencySymbol)}).',
+          metadata: {
+            'tableId': snapshot.table.id,
+            'tableCode': snapshot.table.code,
+            if (session != null) 'sessionId': session.sessionId,
+            'grandTotal': computation.grandTotal,
+          },
+        );
+      }
+
+      final interimBill = BillCalculator.buildBill(
+        id: 'interim-${session?.sessionId ?? snapshot.table.id}',
+        billNumber: 'INTERIM-${snapshot.table.code}',
+        orderType: OrderType.table,
+        computation: computation,
+        createdByUserId: user.id,
+        createdByName: user.displayName,
+        sessionId: session?.sessionId,
+        tableId: snapshot.table.id,
+        tableCode: snapshot.table.code,
+      );
+
+      if (!mounted) return;
+      await showReceiptPreviewDialog(
+        context,
+        bill: interimBill,
+        config: config,
+        isInterim: true,
+      );
+    } on LanMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _showKotsDialog(
+    TableLiveSnapshot snapshot,
+    String currencySymbol,
+  ) {
+    final tokens = context.pgTokens;
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: tokens.surfaceHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.cardBorder,
+          side: BorderSide(color: tokens.hairlineBorder),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 580),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.lg),
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.chefHat,
+                      size: 18,
+                      color: tokens.electricApricot,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Kitchen Tickets · ${snapshot.table.code}',
+                        style: AppTextStyles.h3.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: Icon(
+                        LucideIcons.x,
+                        size: 18,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: tokens.hairlineBorder),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  itemCount: snapshot.linkedKots.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.md),
+                  itemBuilder: (_, idx) {
+                    final kot = snapshot.linkedKots[idx];
+                    return Container(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceDefault,
+                        borderRadius: AppRadius.controlBorder,
+                        border: Border.all(color: tokens.hairlineBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                kot.kotNumber,
+                                style: AppTextStyles.monoSmall.copyWith(
+                                  color: tokens.electricApricot,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              PgBadge(label: kot.status.label),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'By ${kot.createdByName} • ${PgFormatters.time(kot.createdAt)}',
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.sm),
+                          for (final line in kot.items)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${line.qty}× ${line.name}',
+                                      style: AppTextStyles.caption.copyWith(
+                                        color: line.isVoided
+                                            ? tokens.dangerRed
+                                            : tokens.textPrimary,
+                                        decoration: line.isVoided
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    PgFormatters.inr(
+                                      line.lineSubtotal,
+                                      symbol: currencySymbol,
+                                    ),
+                                    style: AppTextStyles.monoSmall.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showTransferTableDialog(TableLiveSnapshot snapshot) async {
+    final tokens = context.pgTokens;
+    final allTables = ref.read(tablesProvider);
+    final freeTargets =
+        allTables
+            .where(
+              (t) =>
+                  t.id != snapshot.table.id && t.status == TableStatus.free,
+            )
+            .toList()
+          ..sort((a, b) => a.code.toLowerCase().compareTo(b.code.toLowerCase()));
+
+    if (freeTargets.isEmpty) {
+      PgToast.info(context, 'No free tables available for transfer.');
+      return;
+    }
+
+    final dest = await showDialog<TableModel>(
+      context: context,
+      builder: (ctx) => Dialog(
+        backgroundColor: tokens.surfaceHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.cardBorder,
+          side: BorderSide(color: tokens.hairlineBorder),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400, maxHeight: 480),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 12, 14),
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.arrowLeftRight,
+                      size: 18,
+                      color: tokens.electricApricot,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Transfer Table ${snapshot.table.code}',
+                        style: AppTextStyles.h3.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(null),
+                      icon: Icon(
+                        LucideIcons.x,
+                        size: 18,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(height: 1, color: tokens.hairlineBorder),
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.all(14),
+                  itemCount: freeTargets.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, idx) {
+                    final target = freeTargets[idx];
+                    return Material(
+                      color: tokens.surfaceDefault,
+                      borderRadius: AppRadius.controlBorder,
+                      child: InkWell(
+                        borderRadius: AppRadius.controlBorder,
+                        onTap: () => Navigator.of(ctx).pop(target),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(color: tokens.hairlineBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Table ${target.code} · ${target.zone}',
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${target.capacity} Seats',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: tokens.textSecondary,
+                                  fontFeatures: AppTextStyles.tabular,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (dest == null || !mounted) return;
+    final repo = ref.read(appDataProvider.notifier);
+    final now = DateTime.now().toUtc();
+    try {
+      final session = snapshot.session;
+      if (session != null) {
+        await repo.upsertSession(
+          session.copyWith(tableId: dest.id, tableCode: dest.code),
+        );
+      }
+      for (final kot in snapshot.linkedKots) {
+        await repo.upsertKot(
+          kot.copyWith(tableId: dest.id, tableCode: dest.code),
+        );
+      }
+      await repo.upsertTable(
+        dest.copyWith(
+          status: snapshot.effectiveStatus,
+          currentSessionId: session?.sessionId ?? snapshot.table.currentSessionId,
+          updatedAt: now,
+        ),
+      );
+      await repo.upsertTable(
+        snapshot.table.copyWith(
+          status: TableStatus.free,
+          clearSessionId: true,
+          updatedAt: now,
+        ),
+      );
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.tables,
+          action: 'TABLE_TRANSFERRED',
+          message:
+              'Transferred Table ${snapshot.table.code} to Table ${dest.code}.',
+          metadata: {
+            'fromTableId': snapshot.table.id,
+            'toTableId': dest.id,
+            if (session != null) 'sessionId': session.sessionId,
+          },
+        );
+      }
+      if (mounted) {
+        setState(() => _selectedTableId = dest.id);
+        PgToast.success(
+          context,
+          'Transferred ${snapshot.table.code} → ${dest.code}',
+        );
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
   }
 
   Future<void> _confirmFreeTable(TableLiveSnapshot snapshot) async {
@@ -373,7 +856,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
 
   Future<void> _confirmDeleteTable(TableLiveSnapshot snapshot) async {
     if (snapshot.effectiveStatus != TableStatus.free ||
-        snapshot.session != null && snapshot.session!.isOpen) {
+        (snapshot.session != null && snapshot.session!.isOpen)) {
       PgToast.warning(
         context,
         'Free table ${snapshot.table.code} before deleting it.',
@@ -395,12 +878,16 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.deleteTable(snapshot.table.id);
+      if (_selectedTableId == snapshot.table.id) {
+        setState(() => _selectedTableId = null);
+      }
       if (!repo.isClientMode) {
         await repo.logEvent(
           category: AuditCategory.tables,
           severity: AuditSeverity.warning,
           action: 'TABLE_DELETED',
-          message: 'Deleted table ${snapshot.table.code} (${snapshot.table.name}).',
+          message:
+              'Deleted table ${snapshot.table.code} (${snapshot.table.name}).',
           metadata: {'tableId': snapshot.table.id, 'code': snapshot.table.code},
         );
       }
@@ -448,1150 +935,275 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
         )
         .toList();
 
-    var freeCount = 0;
-    var draftCount = 0;
-    var activeCount = 0;
-    var billPrintedCount = 0;
+    var activeTablesCount = 0;
+    var seatedGuestsCount = 0;
     for (final s in snapshots) {
-      switch (s.effectiveStatus) {
-        case TableStatus.free:
-          freeCount++;
-        case TableStatus.draftCart:
-          draftCount++;
-        case TableStatus.activeSession:
-          activeCount++;
-        case TableStatus.billPrinted:
-          billPrintedCount++;
+      if (s.effectiveStatus != TableStatus.free) {
+        activeTablesCount++;
+        seatedGuestsCount += s.activeGuestCount;
       }
     }
 
-    _syncLiveEffects(
-      hasDraftCart: draftCount > 0,
-      hasTimedTable: (draftCount + activeCount + billPrintedCount) > 0,
-    );
+    _syncRushTimer(hasActiveTable: activeTablesCount > 0);
 
     final visible = activeZone == 'All'
         ? snapshots
         : snapshots.where((s) => s.table.zone == activeZone).toList();
 
-    return ColoredBox(
-      color: tokens.canvas,
-      child: SingleChildScrollView(
-        child: PgContentContainer(
-          maxWidth: 1440,
+    if (_selectedTableId != null &&
+        !snapshots.any((s) => s.table.id == _selectedTableId)) {
+      _selectedTableId = null;
+    }
+
+    if (!_didAutoSelectInitial && _selectedTableId == null) {
+      _didAutoSelectInitial = true;
+      final firstActive = visible
+          .where((s) => s.effectiveStatus != TableStatus.free)
+          .firstOrNull;
+      if (firstActive != null) {
+        _selectedTableId = firstActive.table.id;
+      }
+    }
+
+    final selectedSnap = _selectedTableId == null
+        ? null
+        : snapshots.where((s) => s.table.id == _selectedTableId).firstOrNull;
+
+    final hasTransferTargets =
+        selectedSnap != null &&
+        tables.any(
+          (t) =>
+              t.id != selectedSnap.table.id && t.status == TableStatus.free,
+        );
+
+    final insideShell =
+        context.findAncestorWidgetOfExactType<AdaptiveShell>() != null;
+
+    return Shortcuts(
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.f2): _AddOrderF2Intent(),
+      },
+      child: Actions(
+        actions: <Type, Action<Intent>>{
+          _AddOrderF2Intent: CallbackAction<_AddOrderF2Intent>(
+            onInvoke: (_) {
+              if (selectedSnap != null) _openAddOrder(selectedSnap);
+              return null;
+            },
+          ),
+        },
+        child: ColoredBox(
+          color: tokens.canvas,
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final gap = PgScreenMetrics.gridGapFor(constraints.maxWidth);
-              final kpiCols = PgScreenMetrics.kpiColumnsFor(
-                constraints.maxWidth,
-              );
-              final cardCols = PgScreenMetrics.columnsFor(
-                constraints.maxWidth,
-                minTileWidth: 230,
-                minCols: 1,
-                maxCols: 5,
-                spacing: gap,
-              );
+              final width = constraints.maxWidth;
+              final isDesktop = width >= 1040;
+              final showInlineHeader = !insideShell || width < 600;
+              final pagePad = PgScreenMetrics.pagePaddingFor(width);
+              final inspectorWidth = (width * 0.32).clamp(320.0, 370.0);
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(context, canManageTables, zones),
-                  const SizedBox(height: AppSpacing.lg),
-                  _FloorGrid(
-                    columns: kpiCols,
-                    spacing: gap,
-                    children: [
-                      PgStatTile(
-                        label: 'Free',
-                        value: freeCount.toString(),
-                        numericValue: freeCount.toDouble(),
-                        valueFormatter: (v) => v.round().toString(),
-                        subtitle: 'Ready to seat',
-                        icon: LucideIcons.checkCircle2,
-                        accentColor: tokens.textSecondary,
-                      ),
-                      PgStatTile(
-                        label: 'Draft Cart Waiting',
-                        value: draftCount.toString(),
-                        numericValue: draftCount.toDouble(),
-                        valueFormatter: (v) => v.round().toString(),
-                        subtitle: 'Needs waiter verify',
-                        icon: LucideIcons.clipboardCheck,
-                        accentColor: tokens.statusDiningBg,
-                      ),
-                      PgStatTile(
-                        label: 'Active Session',
-                        value: activeCount.toString(),
-                        numericValue: activeCount.toDouble(),
-                        valueFormatter: (v) => v.round().toString(),
-                        subtitle: 'Live dining orders',
-                        icon: LucideIcons.flame,
-                        accentColor: tokens.statusLiveBg,
-                      ),
-                      PgStatTile(
-                        label: 'Bill Printed',
-                        value: billPrintedCount.toString(),
-                        numericValue: billPrintedCount.toDouble(),
-                        valueFormatter: (v) => v.round().toString(),
-                        subtitle: 'Awaiting settlement',
-                        icon: LucideIcons.receiptText,
-                        accentColor: tokens.statusRushBg,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Container(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceLow,
-                      borderRadius: AppRadius.cardBorder,
-                      border: Border.all(color: tokens.hairlineBorder),
-                    ),
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
+              return Padding(
+                padding: EdgeInsets.fromLTRB(
+                  pagePad.left,
+                  pagePad.top * 0.65,
+                  pagePad.right,
+                  pagePad.bottom * 0.65,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (showInlineHeader) ...[
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _ZoneTabChip(
-                            label: 'All Zones',
-                            count: snapshots.length,
-                            selected: activeZone == 'All',
-                            onTap: () => setState(() => _selectedZone = 'All'),
+                          Text(
+                            'Live Floor Plan',
+                            style: AppTextStyles.h2.copyWith(
+                              color: tokens.textPrimary,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          for (final zone in zones) ...[
-                            const SizedBox(width: AppSpacing.sm),
-                            _ZoneTabChip(
-                              label: zone,
-                              count: snapshots
-                                  .where((s) => s.table.zone == zone)
-                                  .length,
-                              selected: activeZone == zone,
-                              onTap: () =>
-                                  setState(() => _selectedZone = zone),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$activeTablesCount of ${tables.length} Tables Active • $seatedGuestsCount Guests',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 12,
+                              color: tokens.isDark
+                                  ? const Color(0xFF94A3B8)
+                                  : tokens.textSecondary,
+                              fontFeatures: AppTextStyles.tabular,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    FloorSlimToolbar(
+                      activeZone: activeZone,
+                      zones: zones,
+                      spotlightFilter: _spotlightFilter,
+                      searchController: _searchCtrl,
+                      searchFocusNode: _searchFocusNode,
+                      canManageTables: canManageTables,
+                      onSelectZone: (z) => setState(() => _selectedZone = z),
+                      onToggleSpotlight: (state) {
+                        setState(() {
+                          _spotlightFilter =
+                              _spotlightFilter == state ? null : state;
+                        });
+                      },
+                      onSearchChanged: (q) => setState(() => _searchQuery = q),
+                      onAddTable: () =>
+                          TableFormDialog.show(context, suggestedZones: zones),
+                    ),
+                    const SizedBox(height: 14),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: FloorDotCanvas(
+                              snapshots: visible,
+                              activeZone: activeZone,
+                              currencySymbol: config.currencySymbol,
+                              selectedTableId: _selectedTableId,
+                              spotlightFilter: _spotlightFilter,
+                              searchQuery: _searchQuery,
+                              canManageTables: canManageTables,
+                              onSelectTable: (snap) => _handleTableTap(
+                                snap,
+                                useBottomSheet: !isDesktop,
+                                canManageTables: canManageTables,
+                                canCloseSession: canCloseSession,
+                                canVerify: canVerify,
+                                currencySymbol: config.currencySymbol,
+                                zones: zones,
+                                visible: visible,
+                              ),
+                              onClearFilters: () {
+                                _searchCtrl.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                  _spotlightFilter = null;
+                                });
+                              },
+                              onAddTable: () => TableFormDialog.show(
+                                context,
+                                suggestedZones: zones,
+                              ),
+                            ),
+                          ),
+                          if (isDesktop) ...[
+                            const SizedBox(width: 14),
+                            SizedBox(
+                              width: inspectorWidth,
+                              child: TableOrderInspector(
+                                snapshot: selectedSnap,
+                                visibleSnapshots: visible,
+                                currencySymbol: config.currencySymbol,
+                                canManageTables: canManageTables,
+                                canCloseSession: canCloseSession,
+                                canVerifyCustomerSession: canVerify,
+                                hasTransferTargets: hasTransferTargets,
+                                isModalSheet: false,
+                                onSelectTable: (snap) {
+                                  setState(
+                                    () => _selectedTableId = snap.table.id,
+                                  );
+                                },
+                                onVerifyDraft: () {
+                                  if (selectedSnap != null) {
+                                    _openVerifyDraft(selectedSnap);
+                                  }
+                                },
+                                onAddOrder: (guestCount) {
+                                  if (selectedSnap != null) {
+                                    _openAddOrder(
+                                      selectedSnap,
+                                      initialGuestCount: guestCount,
+                                    );
+                                  }
+                                },
+                                onSeatOnly: (guestCount) {
+                                  if (selectedSnap != null) {
+                                    unawaited(
+                                      _seatGuestsOnly(selectedSnap, guestCount),
+                                    );
+                                  }
+                                },
+                                onPrintKot: () {
+                                  if (selectedSnap != null) {
+                                    unawaited(_printKot(selectedSnap));
+                                  }
+                                },
+                                onPrintInterim: () {
+                                  if (selectedSnap != null) {
+                                    unawaited(_printInterimBill(selectedSnap));
+                                  }
+                                },
+                                onViewKots: () {
+                                  if (selectedSnap != null) {
+                                    unawaited(
+                                      _showKotsDialog(
+                                        selectedSnap,
+                                        config.currencySymbol,
+                                      ),
+                                    );
+                                  }
+                                },
+                                onTransferTable: () {
+                                  if (selectedSnap != null) {
+                                    unawaited(
+                                      _showTransferTableDialog(selectedSnap),
+                                    );
+                                  }
+                                },
+                                onSettleBill: () {
+                                  if (selectedSnap != null) {
+                                    _openSettlement(selectedSnap);
+                                  }
+                                },
+                                onViewQr: () {
+                                  if (selectedSnap != null) {
+                                    _openQrStudio(selectedSnap.table);
+                                  }
+                                },
+                                onFreeTable: () {
+                                  if (selectedSnap != null) {
+                                    unawaited(_confirmFreeTable(selectedSnap));
+                                  }
+                                },
+                                onEditTable: () {
+                                  if (selectedSnap != null) {
+                                    unawaited(
+                                      TableFormDialog.show(
+                                        context,
+                                        existing: selectedSnap.table,
+                                        suggestedZones: zones,
+                                      ),
+                                    );
+                                  }
+                                },
+                                onDeleteTable: () {
+                                  if (selectedSnap != null) {
+                                    unawaited(
+                                      _confirmDeleteTable(selectedSnap),
+                                    );
+                                  }
+                                },
+                              ),
                             ),
                           ],
                         ],
                       ),
                     ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  // Architectural floor zone frame
-                  Container(
-                    padding: EdgeInsets.all(
-                      constraints.maxWidth < 480 ? AppSpacing.md : AppSpacing.lg,
-                    ),
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceLow,
-                      borderRadius: AppRadius.cardBorder,
-                      border: Border.all(color: tokens.surfaceDefault, width: 1.5),
-                    ),
-                    child: visible.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: AppSpacing.xl,
-                            ),
-                            child: PgEmptyState(
-                              title: 'No tables in this zone',
-                              message:
-                                  'Add a dining table to start tracking live orders and QR carts.',
-                              icon: LucideIcons.layoutGrid,
-                              actionLabel: canManageTables ? 'Add Table' : null,
-                              onAction: canManageTables
-                                  ? () => TableFormDialog.show(
-                                      context,
-                                      suggestedZones: zones,
-                                    )
-                                  : null,
-                            ),
-                          )
-                        : AnimatedBuilder(
-                            animation: _pulseCtrl,
-                            builder: (context, _) {
-                              return _FloorGrid(
-                                columns: cardCols,
-                                spacing: gap,
-                                children: visible
-                                    .map(
-                                      (snap) => _LiveTableCard(
-                                        snapshot: snap,
-                                        pulseValue: _pulseCtrl.value,
-                                        currencySymbol: config.currencySymbol,
-                                        onTap: () => _openQuickActions(
-                                          context,
-                                          snap,
-                                          canManageTables,
-                                          canCloseSession,
-                                          canVerify,
-                                          config.currencySymbol,
-                                          zones,
-                                        ),
-                                      ),
-                                    )
-                                    .toList(),
-                              );
-                            },
-                          ),
-                  ),
-                  const SizedBox(height: AppSpacing.xl),
-                ],
+                  ],
+                ),
               );
             },
           ),
         ),
       ),
     );
-  }
-
-  Widget _buildHeader(
-    BuildContext context,
-    bool canManageTables,
-    List<String> zones,
-  ) {
-    final tokens = context.pgTokens;
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: AppSpacing.md,
-      runSpacing: AppSpacing.md,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Live Floor Plan',
-              style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Tap any table for draft verification, ordering, settlement, or QR tents.',
-              style: AppTextStyles.body.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            if (widget.onOpenQrStudio != null && canManageTables)
-              PgButton(
-                label: 'QR Studio',
-                icon: LucideIcons.qrCode,
-                variant: PgButtonVariant.outline,
-                onPressed: () {
-                  final first = ref.read(tablesProvider).firstOrNull;
-                  if (first != null) widget.onOpenQrStudio!(first);
-                },
-              ),
-            if (canManageTables)
-              PgButton(
-                label: 'Add Table',
-                icon: LucideIcons.plus,
-                onPressed: () =>
-                    TableFormDialog.show(context, suggestedZones: zones),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _LiveTableCard extends StatefulWidget {
-  const _LiveTableCard({
-    required this.snapshot,
-    required this.pulseValue,
-    required this.currencySymbol,
-    required this.onTap,
-  });
-
-  final TableLiveSnapshot snapshot;
-  final double pulseValue;
-  final String currencySymbol;
-  final VoidCallback onTap;
-
-  @override
-  State<_LiveTableCard> createState() => _LiveTableCardState();
-}
-
-class _LiveTableCardState extends State<_LiveTableCard> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final reduced = PgMotion.reduced(context);
-    final table = widget.snapshot.table;
-    final status = widget.snapshot.effectiveStatus;
-
-    final bool isVacant = status == TableStatus.free;
-    final bool isLive = status == TableStatus.activeSession;
-    final bool isDraft = status == TableStatus.draftCart;
-    final bool isRush = status == TableStatus.billPrinted;
-
-    final Color tileBg = switch (status) {
-      TableStatus.free => tokens.statusVacantBg,
-      TableStatus.activeSession => tokens.statusLiveBg,
-      TableStatus.draftCart => tokens.statusDiningBg,
-      TableStatus.billPrinted => tokens.statusRushBg,
-    };
-
-    final Color tileInk = switch (status) {
-      TableStatus.free => tokens.textPrimary,
-      TableStatus.activeSession => tokens.statusLiveInk,
-      TableStatus.draftCart => tokens.statusDiningInk,
-      TableStatus.billPrinted => tokens.statusRushInk,
-    };
-
-    final Color secondaryInk = switch (status) {
-      TableStatus.free => tokens.textSecondary,
-      TableStatus.activeSession =>
-        tokens.statusLiveInk.withValues(alpha: 0.82),
-      TableStatus.draftCart =>
-        tokens.statusDiningInk.withValues(alpha: 0.82),
-      TableStatus.billPrinted =>
-        tokens.statusRushInk.withValues(alpha: 0.86),
-    };
-
-    final Color borderColor = isVacant
-        ? (_hovered ? tokens.textPrimary : tokens.statusVacantBorder)
-        : tileBg;
-
-    final List<BoxShadow> tileShadows = switch (status) {
-      TableStatus.free => const [],
-      TableStatus.activeSession => tokens.glowShadow(
-        tokens.statusLiveGlow,
-        intensity: _hovered ? 0.95 : 0.75,
-        reducedMotion: reduced,
-      ),
-      TableStatus.draftCart => tokens.glowShadow(
-        tokens.statusDiningGlow,
-        intensity: reduced ? 0.65 : (0.55 + widget.pulseValue * 0.25),
-        reducedMotion: reduced,
-      ),
-      TableStatus.billPrinted => tokens.glowShadow(
-        tokens.statusRushGlow,
-        intensity: _hovered ? 0.9 : 0.7,
-        reducedMotion: reduced,
-      ),
-    };
-
-    final Color codeBadgeBg = isVacant
-        ? tokens.surfaceHigh
-        : (isRush ? AppColors.carbonInk.withValues(alpha: 0.32) : tileInk);
-    final Color codeBadgeFg = isVacant
-        ? tokens.textPrimary
-        : (isRush ? tokens.statusRushInk : tileBg);
-
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: PgPressable(
-        passThroughPointers: true,
-        borderRadius: AppRadius.cardBorder,
-        pressedScale: 0.985,
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: AppRadius.cardBorder,
-          child: InkWell(
-            onTap: widget.onTap,
-            borderRadius: AppRadius.cardBorder,
-            child: AnimatedContainer(
-              duration: PgMotion.duration(context, PgMotion.fast),
-              curve: PgMotion.standardEasing,
-              decoration: BoxDecoration(
-                color: tileBg,
-                borderRadius: AppRadius.cardBorder,
-                border: Border.all(
-                  color: borderColor,
-                  width: isVacant ? 1.0 : 1.5,
-                ),
-                boxShadow: tileShadows,
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.lg),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    // Code + capacity
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm + 2,
-                            vertical: AppSpacing.xs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: codeBadgeBg,
-                            borderRadius: AppRadius.controlBorder,
-                            border: isVacant
-                                ? Border.all(color: tokens.hairlineBorder)
-                                : null,
-                          ),
-                          child: Text(
-                            table.code,
-                            style: AppTextStyles.monoMedium.copyWith(
-                              color: codeBadgeFg,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                table.name,
-                                style: AppTextStyles.h3.copyWith(
-                                  color: tileInk,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              Text(
-                                table.zone,
-                                style: AppTextStyles.caption.copyWith(
-                                  color: secondaryInk,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              LucideIcons.users,
-                              size: 13,
-                              color: secondaryInk,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '${table.capacity}',
-                              style: AppTextStyles.monoSmall.copyWith(
-                                color: secondaryInk,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    // Status pill + LIVE badge
-                    Wrap(
-                      spacing: AppSpacing.xs + 2,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        if (isLive)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: tileInk,
-                              borderRadius: AppRadius.pillBorder,
-                            ),
-                            child: Text(
-                              'LIVE',
-                              style: AppTextStyles.label.copyWith(
-                                color: tileBg,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md - 2,
-                            vertical: AppSpacing.xs,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isVacant
-                                ? tokens.surfaceHigh
-                                : (isRush
-                                      ? AppColors.carbonInk.withValues(alpha: 0.25)
-                                      : tileInk.withValues(alpha: 0.14)),
-                            borderRadius: AppRadius.pillBorder,
-                            border: Border.all(
-                              color: isVacant
-                                  ? tokens.hairlineBorder
-                                  : tileInk.withValues(alpha: 0.35),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 7,
-                                height: 7,
-                                decoration: BoxDecoration(
-                                  color: isDraft
-                                      ? tileInk.withValues(
-                                          alpha: 0.45 + (widget.pulseValue * 0.55),
-                                        )
-                                      : (isVacant ? tokens.neonCyan : tileInk),
-                                  shape: BoxShape.circle,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xs + 2),
-                              Flexible(
-                                child: Text(
-                                  status.label,
-                                  style: AppTextStyles.label.copyWith(
-                                    color: isVacant
-                                        ? tokens.textSecondary
-                                        : tileInk,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Divider(
-                      color: isVacant
-                          ? tokens.hairlineBorder
-                          : tileInk.withValues(alpha: 0.22),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    // Dynamic bottom metric panel
-                    if (isVacant)
-                      Row(
-                        children: [
-                          Icon(
-                            LucideIcons.sparkles,
-                            size: 15,
-                            color: tokens.textSecondary,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              'Ready · Tap to order or print QR',
-                              style: AppTextStyles.caption.copyWith(
-                                color: tokens.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
-                      )
-                    else
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  isDraft
-                                      ? 'Est. Draft'
-                                      : (isRush ? 'Bill Total' : 'Subtotal'),
-                                  style: AppTextStyles.label.copyWith(
-                                    color: secondaryInk,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  PgFormatters.inr(
-                                    isRush
-                                        ? widget.snapshot.total
-                                        : widget.snapshot.subtotal,
-                                    symbol: widget.currencySymbol,
-                                    trimZeroDecimals: true,
-                                  ),
-                                  style: AppTextStyles.monoMedium.copyWith(
-                                    color: tileInk,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Flexible(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      LucideIcons.clock,
-                                      size: 13,
-                                      color: tileInk,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Flexible(
-                                      child: Text(
-                                        PgFormatters.elapsed(
-                                          widget.snapshot.elapsed,
-                                        ),
-                                        style: AppTextStyles.monoSmall.copyWith(
-                                          color: tileInk,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  isDraft
-                                      ? '${widget.snapshot.itemCount} draft item${widget.snapshot.itemCount == 1 ? '' : 's'}'
-                                      : '${widget.snapshot.linkedKots.length} KOT · ${widget.snapshot.itemCount} item${widget.snapshot.itemCount == 1 ? '' : 's'}',
-                                  style: AppTextStyles.monoSmall.copyWith(
-                                    color: secondaryInk,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TableQuickActionsSheet extends StatelessWidget {
-  const _TableQuickActionsSheet({
-    required this.snapshot,
-    required this.canManageTables,
-    required this.canCloseSession,
-    required this.canVerifyCustomerSession,
-    required this.currencySymbol,
-    required this.onClose,
-    required this.onVerifyDraft,
-    required this.onAddOrder,
-    required this.onSettleBill,
-    required this.onViewQr,
-    required this.onFreeTable,
-    required this.onEditTable,
-    required this.onDeleteTable,
-  });
-
-  final TableLiveSnapshot snapshot;
-  final bool canManageTables;
-  final bool canCloseSession;
-  final bool canVerifyCustomerSession;
-  final String currencySymbol;
-  final VoidCallback onClose;
-  final VoidCallback onVerifyDraft;
-  final VoidCallback onAddOrder;
-  final VoidCallback onSettleBill;
-  final VoidCallback onViewQr;
-  final VoidCallback onFreeTable;
-  final VoidCallback onEditTable;
-  final VoidCallback onDeleteTable;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final table = snapshot.table;
-    final status = snapshot.effectiveStatus;
-    final session = snapshot.session;
-    final hasDraftCart =
-        status == TableStatus.draftCart ||
-        (session != null &&
-            session.status == SessionStatus.draftQr &&
-            session.draftItems.isNotEmpty);
-
-    final badgeTone = switch (status) {
-      TableStatus.free => PgBadgeTone.neutral,
-      TableStatus.draftCart => PgBadgeTone.success,
-      TableStatus.activeSession => PgBadgeTone.brand,
-      TableStatus.billPrinted => PgBadgeTone.rush,
-    };
-
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.surfaceHigh,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(AppRadius.card),
-        ),
-        border: Border.all(color: tokens.hairlineBorder),
-      ),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.xl),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.electricApricot,
-                    borderRadius: AppRadius.controlBorder,
-                  ),
-                  child: Text(
-                    table.code,
-                    style: AppTextStyles.monoMedium.copyWith(
-                      color: AppColors.carbonInk,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.md),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        table.name,
-                        style: AppTextStyles.h2.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            '${table.zone} · ${table.capacity} seats',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textMuted,
-                            ),
-                          ),
-                          PgBadge(
-                            label: status.label,
-                            tone: badgeTone,
-                            showDot: true,
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Close',
-                  onPressed: onClose,
-                  icon: Icon(
-                    LucideIcons.x,
-                    size: 18,
-                    color: tokens.textSecondary,
-                  ),
-                  constraints: const BoxConstraints(
-                    minWidth: AppSpacing.minTouchTarget,
-                    minHeight: AppSpacing.minTouchTarget,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Session & KOT summary panel
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: tokens.surfaceDefault,
-                borderRadius: AppRadius.cardBorder,
-                border: Border.all(color: tokens.hairlineBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        'Live Summary',
-                        style: AppTextStyles.h3.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      if (status != TableStatus.free)
-                        PgBadge(
-                          label: PgFormatters.elapsed(snapshot.elapsed),
-                          icon: LucideIcons.clock,
-                          monospace: true,
-                          tone: badgeTone,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (status == TableStatus.free && snapshot.linkedKots.isEmpty)
-                    Text(
-                      'No open session. Start a waiter order or let guests scan the table QR.',
-                      style: AppTextStyles.body.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    )
-                  else ...[
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Items (${snapshot.itemCount})',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          PgFormatters.inr(
-                            snapshot.subtotal,
-                            symbol: currencySymbol,
-                          ),
-                          style: AppTextStyles.mono.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Est. GST',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          PgFormatters.inr(
-                            snapshot.tax,
-                            symbol: currencySymbol,
-                          ),
-                          style: AppTextStyles.mono.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Divider(color: tokens.hairlineBorder),
-                    const SizedBox(height: AppSpacing.sm),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Estimated Total',
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: tokens.textPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          PgFormatters.inr(
-                            snapshot.total,
-                            symbol: currencySymbol,
-                          ),
-                          style: AppTextStyles.monoMedium.copyWith(
-                            color: tokens.electricApricot,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (snapshot.linkedKots.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      Wrap(
-                        spacing: AppSpacing.xs,
-                        runSpacing: AppSpacing.xs,
-                        children: snapshot.linkedKots.map((k) {
-                          final tone = switch (k.status) {
-                            KotStatus.newOrder => PgBadgeTone.warning,
-                            KotStatus.preparing => PgBadgeTone.brand,
-                            KotStatus.ready => PgBadgeTone.success,
-                            KotStatus.served => PgBadgeTone.neutral,
-                            KotStatus.voided => PgBadgeTone.danger,
-                          };
-                          return PgBadge(
-                            label: '${k.kotNumber} · ${k.status.label}',
-                            tone: tone,
-                            monospace: true,
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                    if (session != null &&
-                        session.verifiedByWaiterName != null &&
-                        session.verifiedByWaiterName!.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Verified by ${session.verifiedByWaiterName}',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                    ],
-                    if (session != null && session.customerNote.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        'Guest note: ${session.customerNote}',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(height: AppSpacing.lg),
-
-            // Quick Actions
-            if (hasDraftCart && canVerifyCustomerSession) ...[
-              PgButton(
-                label: 'Verify Draft Cart',
-                icon: LucideIcons.clipboardCheck,
-                variant: PgButtonVariant.primary,
-                expand: true,
-                onPressed: onVerifyDraft,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-            ],
-            PgButton(
-              label: status == TableStatus.free
-                  ? 'Start Order'
-                  : 'Add / Manage Order',
-              icon: LucideIcons.shoppingBag,
-              variant: hasDraftCart
-                  ? PgButtonVariant.outline
-                  : PgButtonVariant.primary,
-              expand: true,
-              onPressed: onAddOrder,
-            ),
-            if (canCloseSession) ...[
-              const SizedBox(height: AppSpacing.sm),
-              PgButton(
-                label: 'Print / Settle Bill',
-                icon: LucideIcons.receiptText,
-                variant: PgButtonVariant.secondary,
-                expand: true,
-                onPressed: status == TableStatus.free ? null : onSettleBill,
-              ),
-            ],
-            if (canManageTables) ...[
-              const SizedBox(height: AppSpacing.sm),
-              PgButton(
-                label: 'View QR Tent',
-                icon: LucideIcons.qrCode,
-                variant: PgButtonVariant.outline,
-                expand: true,
-                onPressed: onViewQr,
-              ),
-            ],
-            if (status != TableStatus.free &&
-                (canCloseSession || canManageTables)) ...[
-              const SizedBox(height: AppSpacing.sm),
-              PgButton(
-                label: 'Free / Reset Table',
-                icon: LucideIcons.rotateCcw,
-                variant: PgButtonVariant.outline,
-                expand: true,
-                onPressed: onFreeTable,
-              ),
-            ],
-            if (canManageTables) ...[
-              const SizedBox(height: AppSpacing.md),
-              Divider(color: tokens.hairlineBorder),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Expanded(
-                    child: PgButton(
-                      label: 'Edit Table',
-                      icon: LucideIcons.pencil,
-                      variant: PgButtonVariant.outline,
-                      onPressed: onEditTable,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: PgButton(
-                      label: 'Delete',
-                      icon: LucideIcons.trash2,
-                      variant: PgButtonVariant.danger,
-                      onPressed: onDeleteTable,
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ZoneTabChip extends StatelessWidget {
-  const _ZoneTabChip({
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return PgPressable(
-      passThroughPointers: true,
-      borderRadius: AppRadius.pillBorder,
-      pressedScale: 0.96,
-      child: InkWell(
-        borderRadius: AppRadius.pillBorder,
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: PgMotion.duration(context, PgMotion.fast),
-          curve: PgMotion.standardEasing,
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: selected ? tokens.electricApricot : tokens.surfaceDefault,
-            borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: selected ? tokens.electricApricot : tokens.hairlineBorder,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: selected ? AppColors.carbonInk : tokens.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? AppColors.carbonInk.withValues(alpha: 0.16)
-                      : tokens.surfaceHigh,
-                  borderRadius: AppRadius.pillBorder,
-                ),
-                child: Text(
-                  count.toString(),
-                  style: AppTextStyles.monoSmall.copyWith(
-                    color: selected
-                        ? AppColors.carbonInk
-                        : tokens.textSecondary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FloorGrid extends StatelessWidget {
-  const _FloorGrid({
-    required this.columns,
-    required this.spacing,
-    required this.children,
-  });
-
-  final int columns;
-  final double spacing;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    if (columns <= 1) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            children[i],
-            if (i < children.length - 1) SizedBox(height: spacing),
-          ],
-        ],
-      );
-    }
-
-    final rows = <Widget>[];
-    for (var i = 0; i < children.length; i += columns) {
-      final slice = children.sublist(
-        i,
-        (i + columns) > children.length ? children.length : i + columns,
-      );
-      rows.add(
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (var c = 0; c < columns; c++) ...[
-              Expanded(child: c < slice.length ? slice[c] : const SizedBox()),
-              if (c < columns - 1) SizedBox(width: spacing),
-            ],
-          ],
-        ),
-      );
-      if (i + columns < children.length) {
-        rows.add(SizedBox(height: spacing));
-      }
-    }
-    return Column(children: rows);
   }
 }

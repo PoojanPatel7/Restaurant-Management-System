@@ -46,15 +46,16 @@ class PgButton extends StatelessWidget {
     Color fg;
     BorderSide side = BorderSide.none;
 
+    final buttonFg = tokens.isDark ? AppColors.carbonInk : const Color(0xFFFFFFFF);
     switch (variant) {
       case PgButtonVariant.primary:
         bg = tokens.electricApricot;
         pressedBg = AppColors.electricApricotPressed;
-        fg = AppColors.carbonInk;
+        fg = buttonFg;
       case PgButtonVariant.secondary:
         bg = tokens.neonCyan;
         pressedBg = AppColors.neonCyanPressed;
-        fg = AppColors.carbonInk;
+        fg = buttonFg;
       case PgButtonVariant.danger:
         bg = tokens.dangerRed;
         pressedBg = const Color(0xFFD62445);
@@ -72,7 +73,7 @@ class PgButton extends StatelessWidget {
 
     if (isSuccess && variant != PgButtonVariant.secondary) {
       bg = tokens.neonCyan;
-      fg = AppColors.carbonInk;
+      fg = buttonFg;
       side = BorderSide.none;
     }
 

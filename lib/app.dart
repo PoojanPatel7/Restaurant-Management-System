@@ -70,6 +70,7 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
+    final themeMode = ref.watch(themeModeProvider);
     final isAuthenticated = ref.watch(
       appDataProvider.select((s) => s.isAuthenticated),
     );
@@ -92,9 +93,9 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
       child: MaterialApp.router(
         title: 'PlateGrid Local',
         debugShowCheckedModeBanner: false,
-        theme: PlateGridTheme.dark(),
+        theme: PlateGridTheme.light(),
         darkTheme: PlateGridTheme.dark(),
-        themeMode: ThemeMode.dark,
+        themeMode: themeMode,
         routerConfig: router,
         builder: (context, child) {
           return PgToastScope(

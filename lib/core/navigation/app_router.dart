@@ -382,7 +382,6 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => NoTransitionPage(
               key: state.pageKey,
               child: FloorPlanScreen(
-                onOpenWaiterOrder: (_) => context.go(AppRoutes.waiter),
                 onOpenWaiterVerify: (table, session) {
                   final query = <String, String>{
                     'tableId': table.id,
@@ -559,8 +558,34 @@ class _ShellHost extends ConsumerWidget {
             isAdminOrManager: isAdminOrManager,
           );
 
+    String? shellTitle;
+    String? shellSubtitle;
+    if (currentRoute == AppRoutes.tables ||
+        currentRoute.startsWith('${AppRoutes.tables}/')) {
+      shellTitle = 'Live Floor Plan';
+      var activeTables = 0;
+      var seatedGuests = 0;
+      final now = DateTime.now();
+      for (final table in state.tables) {
+        final snap = TableLiveSnapshot.compute(
+          table: table,
+          sessions: state.sessions,
+          kots: state.kots,
+          now: now,
+        );
+        if (snap.effectiveStatus != TableStatus.free) {
+          activeTables++;
+          seatedGuests += snap.activeGuestCount;
+        }
+      }
+      shellSubtitle =
+          '$activeTables of ${state.tables.length} Tables Active • $seatedGuests Guests';
+    }
+
     return AdaptiveShell(
       currentRoute: currentRoute,
+      title: shellTitle,
+      subtitle: shellSubtitle,
       navItems: navItems,
       currentUser: user,
       lanStatus: effectiveLanStatus,
@@ -590,6 +615,12 @@ class _ShellHost extends ConsumerWidget {
           : null,
       onSearchShortcut: () => PlateGridShortcutBus.triggerSearch(),
       onPrintShortcut: () => PlateGridShortcutBus.triggerPrint(),
+      onToggleTheme: () {
+        final current = ref.read(themeModeProvider);
+        ref.read(themeModeProvider.notifier).state = current == ThemeMode.dark
+            ? ThemeMode.light
+            : ThemeMode.dark;
+      },
       child: child,
     );
   }

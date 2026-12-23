@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' show DateTimeRange;
+import 'package:intl/intl.dart';
 
 import '../../core/models/models.dart';
 import '../../core/utils/utils.dart';
@@ -52,11 +53,11 @@ class ReportDateRange {
         end: dayEnd(ref),
       ),
       ReportDatePreset.yesterday => ReportDateRange(
-        start: dayStart(ref.subtract(const Duration(days: 1))),
-        end: dayEnd(ref.subtract(const Duration(days: 1))),
+        start: DateTime(ref.year, ref.month, ref.day - 1),
+        end: dayEnd(DateTime(ref.year, ref.month, ref.day - 1)),
       ),
       ReportDatePreset.last7Days => ReportDateRange(
-        start: dayStart(ref.subtract(const Duration(days: 6))),
+        start: DateTime(ref.year, ref.month, ref.day - 6),
         end: dayEnd(ref),
       ),
       ReportDatePreset.thisMonth => ReportDateRange(
@@ -71,11 +72,100 @@ class ReportDateRange {
             ),
     };
   }
+
+  /// Resolves the matching prior comparison window and human label for [preset].
+  static (ReportDateRange range, String label) previousFor(
+    ReportDatePreset preset,
+    ReportDateRange current,
+  ) {
+    DateTime dayEnd(DateTime d) =>
+        DateTime(d.year, d.month, d.day, 23, 59, 59, 999);
+
+    switch (preset) {
+      case ReportDatePreset.today:
+        final prevDay = DateTime(
+          current.start.year,
+          current.start.month,
+          current.start.day - 1,
+        );
+        return (
+          ReportDateRange(start: prevDay, end: dayEnd(prevDay)),
+          'yesterday',
+        );
+      case ReportDatePreset.yesterday:
+        final prevDay = DateTime(
+          current.start.year,
+          current.start.month,
+          current.start.day - 1,
+        );
+        return (
+          ReportDateRange(start: prevDay, end: dayEnd(prevDay)),
+          'prior day',
+        );
+      case ReportDatePreset.last7Days:
+        final prevStart = DateTime(
+          current.start.year,
+          current.start.month,
+          current.start.day - 7,
+        );
+        final prevEndDay = DateTime(
+          current.start.year,
+          current.start.month,
+          current.start.day - 1,
+        );
+        return (
+          ReportDateRange(start: prevStart, end: dayEnd(prevEndDay)),
+          'prior 7 days',
+        );
+      case ReportDatePreset.thisMonth:
+        final prevYear = current.start.month == 1
+            ? current.start.year - 1
+            : current.start.year;
+        final prevMonth =
+            current.start.month == 1 ? 12 : current.start.month - 1;
+        final lastDayOfPrevMonth = DateTime(prevYear, prevMonth + 1, 0).day;
+        final endDay = current.end.day.clamp(1, lastDayOfPrevMonth);
+        return (
+          ReportDateRange(
+            start: DateTime(prevYear, prevMonth, 1),
+            end: dayEnd(DateTime(prevYear, prevMonth, endDay)),
+          ),
+          'prior month',
+        );
+      case ReportDatePreset.custom:
+        final startDay = DateTime(
+          current.start.year,
+          current.start.month,
+          current.start.day,
+        );
+        final endDay = DateTime(
+          current.end.year,
+          current.end.month,
+          current.end.day,
+        );
+        final spanDays = endDay.difference(startDay).inDays + 1;
+        final prevStart = DateTime(
+          startDay.year,
+          startDay.month,
+          startDay.day - spanDays,
+        );
+        final prevEnd = DateTime(
+          startDay.year,
+          startDay.month,
+          startDay.day - 1,
+        );
+        return (
+          ReportDateRange(start: prevStart, end: dayEnd(prevEnd)),
+          'prior period',
+        );
+    }
+  }
 }
 
 /// Aggregated dish ranking item for Top 10 Dishes analytics.
 class DishPerformance {
   const DishPerformance({
+    this.rank = 0,
     required this.menuItemId,
     required this.name,
     required this.qty,
@@ -83,11 +173,36 @@ class DishPerformance {
     required this.sharePercent,
   });
 
+  final int rank;
   final String menuItemId;
   final String name;
   final int qty;
   final double revenue;
   final double sharePercent;
+
+  String get itemName => name;
+  int get quantitySold => qty;
+}
+
+/// Adaptive hourly or daily trend bucket for Reports Revenue, Profit & Expense Trend.
+class PnlTrendBucket {
+  const PnlTrendBucket({
+    required this.label,
+    required this.shortLabel,
+    this.netSales = 0,
+    this.expenses = 0,
+    this.netProfit = 0,
+    this.billCount = 0,
+    this.expenseCount = 0,
+  });
+
+  final String label;
+  final String shortLabel;
+  final double netSales;
+  final double expenses;
+  final double netProfit;
+  final int billCount;
+  final int expenseCount;
 }
 
 /// Channel sales breakdown across Dine-In Table, Direct Counter, and Takeaway.
@@ -113,6 +228,14 @@ class ChannelBreakdown {
       PgFormatters.roundMoney(directCounterTotal + takeawayTotal);
   double get grandTotal =>
       PgFormatters.roundMoney(tableTotal + directCounterTotal + takeawayTotal);
+
+  double sharePercentFor(double amount) => grandTotal <= 0
+      ? 0.0
+      : PgFormatters.roundMoney((amount / grandTotal) * 100.0);
+
+  double get tableSharePercent => sharePercentFor(tableTotal);
+  double get directCounterSharePercent => sharePercentFor(directCounterTotal);
+  double get takeawaySharePercent => sharePercentFor(takeawayTotal);
 }
 
 /// Payment tender reconciliation & expected cash drawer calculation.
@@ -146,6 +269,14 @@ class PaymentBreakdown {
   double get totalCollected => PgFormatters.roundMoney(cash + upi + card);
   double get expectedCashInDrawer =>
       PgFormatters.roundMoney(openingFloat + cash - cashExpenses);
+
+  double sharePercentFor(double amount) => totalCollected <= 0
+      ? 0.0
+      : PgFormatters.roundMoney((amount / totalCollected) * 100.0);
+
+  double get cashSharePercent => sharePercentFor(cash);
+  double get upiSharePercent => sharePercentFor(upi);
+  double get cardSharePercent => sharePercentFor(card);
 }
 
 /// Separate GST vs Non-GST totals for Indian CA filing & exports.
@@ -316,6 +447,11 @@ class ReportSummary {
     required this.auditEventCount,
     required this.billsInRange,
     required this.expensesInRange,
+    this.previousPeriodNetSales = 0,
+    this.previousPeriodLabel = 'prior period',
+    this.netSalesDeltaPercent,
+    this.profitMarginPercent,
+    this.trendBuckets = const [],
   });
 
   final ReportDatePreset preset;
@@ -358,7 +494,17 @@ class ReportSummary {
   final List<BillModel> billsInRange;
   final List<ExpenseItem> expensesInRange;
 
+  /// Prior comparison window net sales, delta %, profit margin %, and trend buckets.
+  final double previousPeriodNetSales;
+  final String previousPeriodLabel;
+  final double? netSalesDeltaPercent;
+  final double? profitMarginPercent;
+  final List<PnlTrendBucket> trendBuckets;
+
   int get totalBillCount => activeBillCount + voidedBillCount;
+  int get voidedCount => voidedBillCount;
+  double get cgstTotal => totalCgst;
+  double get sgstTotal => totalSgst;
 }
 
 /// Pure, 100% offline financial & analytics calculator for PlateGrid Local.
@@ -556,20 +702,21 @@ abstract final class ReportsCalculator {
         if (byQty != 0) return byQty;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
       });
-    final topDishes = sortedDishes
-        .take(10)
-        .map(
-          (d) => DishPerformance(
-            menuItemId: d.menuItemId,
-            name: d.name,
-            qty: d.qty,
-            revenue: PgFormatters.roundMoney(d.revenue),
-            sharePercent: totalDishRevenue <= 0
-                ? 0
-                : PgFormatters.roundMoney((d.revenue / totalDishRevenue) * 100),
-          ),
-        )
-        .toList();
+    final topDishes = <DishPerformance>[
+      for (var i = 0; i < sortedDishes.length && i < 10; i++)
+        DishPerformance(
+          rank: i + 1,
+          menuItemId: sortedDishes[i].menuItemId,
+          name: sortedDishes[i].name,
+          qty: sortedDishes[i].qty,
+          revenue: PgFormatters.roundMoney(sortedDishes[i].revenue),
+          sharePercent: totalDishRevenue <= 0
+              ? 0
+              : PgFormatters.roundMoney(
+                  (sortedDishes[i].revenue / totalDishRevenue) * 100,
+                ),
+        ),
+    ];
 
     double totalExpenses = 0;
     double cashExpenses = 0;
@@ -604,9 +751,33 @@ abstract final class ReportsCalculator {
     final roundedGross = PgFormatters.roundMoney(grossSales);
     final roundedNet = PgFormatters.roundMoney(netSales);
     final roundedExpenses = PgFormatters.roundMoney(totalExpenses);
+    final roundedProfit = PgFormatters.roundMoney(roundedNet - roundedExpenses);
     final aov = activeBillCount == 0
         ? 0.0
         : PgFormatters.roundMoney(roundedNet / activeBillCount);
+
+    final (priorRange, priorLabel) = ReportDateRange.previousFor(preset, range);
+    double priorNetSales = 0;
+    for (final bill in bills) {
+      if (!bill.isVoided && priorRange.contains(bill.createdAt)) {
+        priorNetSales += bill.grandTotal;
+      }
+    }
+    final roundedPriorNet = PgFormatters.roundMoney(priorNetSales);
+    final double? netSalesDeltaPercent = roundedPriorNet > 0
+        ? PgFormatters.roundMoney(
+            ((roundedNet - roundedPriorNet) / roundedPriorNet) * 100.0,
+          )
+        : null;
+    final double? profitMarginPercent = roundedNet > 0
+        ? PgFormatters.roundMoney((roundedProfit / roundedNet) * 100.0)
+        : null;
+
+    final trendBuckets = _buildTrendBuckets(
+      range: range,
+      billsInRange: billsInRange,
+      expensesInRange: expensesInRange,
+    );
 
     return ReportSummary(
       preset: preset,
@@ -660,7 +831,7 @@ abstract final class ReportsCalculator {
       totalExpenses: roundedExpenses,
       expenseCount: expensesInRange.length,
       expensesByCategory: expensesByCategory,
-      netProfit: PgFormatters.roundMoney(roundedNet - roundedExpenses),
+      netProfit: roundedProfit,
       kotCount: kotsInRange.length,
       voidedKotCount: kotsInRange
           .where((k) => k.status == KotStatus.voided)
@@ -668,7 +839,131 @@ abstract final class ReportsCalculator {
       auditEventCount: logsInRange.length,
       billsInRange: billsInRange,
       expensesInRange: expensesInRange,
+      previousPeriodNetSales: roundedPriorNet,
+      previousPeriodLabel: priorLabel,
+      netSalesDeltaPercent: netSalesDeltaPercent,
+      profitMarginPercent: profitMarginPercent,
+      trendBuckets: trendBuckets,
     );
+  }
+
+  static List<PnlTrendBucket> _buildTrendBuckets({
+    required ReportDateRange range,
+    required List<BillModel> billsInRange,
+    required List<ExpenseItem> expensesInRange,
+  }) {
+    final startDay = DateTime(
+      range.start.year,
+      range.start.month,
+      range.start.day,
+    );
+    final endDay = DateTime(
+      range.end.year,
+      range.end.month,
+      range.end.day,
+    );
+    final isSingleDay = startDay == endDay;
+
+    if (isSingleDay) {
+      final salesByHour = <int, double>{};
+      final billsByHour = <int, int>{};
+      final expByHour = <int, double>{};
+      final expCountByHour = <int, int>{};
+      int? earliestHour;
+      int? latestHour;
+
+      for (final bill in billsInRange) {
+        if (bill.isVoided) continue;
+        final h = bill.createdAt.toLocal().hour;
+        earliestHour =
+            earliestHour == null ? h : (h < earliestHour ? h : earliestHour);
+        latestHour = latestHour == null ? h : (h > latestHour ? h : latestHour);
+        salesByHour[h] = PgFormatters.roundMoney(
+          (salesByHour[h] ?? 0) + bill.grandTotal,
+        );
+        billsByHour[h] = (billsByHour[h] ?? 0) + 1;
+      }
+
+      for (final exp in expensesInRange) {
+        final h = exp.date.toLocal().hour;
+        earliestHour =
+            earliestHour == null ? h : (h < earliestHour ? h : earliestHour);
+        latestHour = latestHour == null ? h : (h > latestHour ? h : latestHour);
+        expByHour[h] = PgFormatters.roundMoney(
+          (expByHour[h] ?? 0) + exp.amount,
+        );
+        expCountByHour[h] = (expCountByHour[h] ?? 0) + 1;
+      }
+
+      final startHour =
+          earliestHour != null && earliestHour < 8 ? earliestHour : 8;
+      final endHour = latestHour != null && latestHour > 22 ? latestHour : 22;
+
+      return [
+        for (var h = startHour; h <= endHour; h++)
+          () {
+            final sales = salesByHour[h] ?? 0.0;
+            final exp = expByHour[h] ?? 0.0;
+            return PnlTrendBucket(
+              label: _formatHourAxis(h),
+              shortLabel: _formatHourShort(h),
+              netSales: sales,
+              expenses: exp,
+              netProfit: PgFormatters.roundMoney(sales - exp),
+              billCount: billsByHour[h] ?? 0,
+              expenseCount: expCountByHour[h] ?? 0,
+            );
+          }(),
+      ];
+    }
+
+    final salesByDay = <DateTime, double>{};
+    final billsByDay = <DateTime, int>{};
+    final expByDay = <DateTime, double>{};
+    final expCountByDay = <DateTime, int>{};
+
+    for (final bill in billsInRange) {
+      if (bill.isVoided) continue;
+      final local = bill.createdAt.toLocal();
+      final key = DateTime(local.year, local.month, local.day);
+      salesByDay[key] = PgFormatters.roundMoney(
+        (salesByDay[key] ?? 0) + bill.grandTotal,
+      );
+      billsByDay[key] = (billsByDay[key] ?? 0) + 1;
+    }
+
+    for (final exp in expensesInRange) {
+      final local = exp.date.toLocal();
+      final key = DateTime(local.year, local.month, local.day);
+      expByDay[key] = PgFormatters.roundMoney(
+        (expByDay[key] ?? 0) + exp.amount,
+      );
+      expCountByDay[key] = (expCountByDay[key] ?? 0) + 1;
+    }
+
+    final totalDays = endDay.difference(startDay).inDays + 1;
+    final dayFmt = DateFormat('d MMM');
+    final shortFmt = totalDays > 14 ? DateFormat('d/M') : dayFmt;
+
+    final buckets = <PnlTrendBucket>[];
+    for (var d = startDay;
+        !d.isAfter(endDay);
+        d = DateTime(d.year, d.month, d.day + 1)) {
+      final sales = salesByDay[d] ?? 0.0;
+      final exp = expByDay[d] ?? 0.0;
+      buckets.add(
+        PnlTrendBucket(
+          label: dayFmt.format(d),
+          shortLabel: shortFmt.format(d),
+          netSales: sales,
+          expenses: exp,
+          netProfit: PgFormatters.roundMoney(sales - exp),
+          billCount: billsByDay[d] ?? 0,
+          expenseCount: expCountByDay[d] ?? 0,
+        ),
+      );
+    }
+    return buckets;
   }
 
   /// Generates an itemized GST & Non-GST CSV suitable for Indian CA filing.
@@ -948,6 +1243,36 @@ abstract final class ReportsCalculator {
         ['Top Dish', d.name, d.qty, d.revenue.toStringAsFixed(2)],
     ];
 
+    return CsvJsonUtils.toCsv(headers, rows);
+  }
+
+  /// Generates an itemized daily expenses CSV for the selected reporting range.
+  static String buildExpensesCsv(
+    ReportSummary summary, {
+    required RestaurantConfig config,
+  }) {
+    const headers = <String>[
+      'Date',
+      'Time',
+      'Title',
+      'Category',
+      'Payment Mode',
+      'Amount',
+      'Notes',
+      'Recorded By',
+    ];
+    final rows = summary.expensesInRange.map((e) {
+      return <Object?>[
+        PgFormatters.isoDateOnly(e.date),
+        PgFormatters.time24(e.date),
+        e.title,
+        e.category,
+        e.paymentMode.label,
+        e.amount.toStringAsFixed(2),
+        e.notes,
+        e.createdByName,
+      ];
+    }).toList();
     return CsvJsonUtils.toCsv(headers, rows);
   }
 

@@ -238,21 +238,14 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     final lanStatus = ref.watch(lanStatusProvider);
     final currentUser = ref.watch(currentUserProvider);
     if (!_canAccessKds(currentUser)) {
-      return Theme(
-        data: PlateGridTheme.darkKds(),
-        child: Builder(
-          builder: (themedContext) {
-            final tokens = themedContext.pgTokens;
-            return Scaffold(
-              backgroundColor: tokens.canvas,
-              body: const PgEmptyState(
-                icon: LucideIcons.shieldAlert,
-                title: 'Kitchen Display Restricted',
-                message:
-                    'Only Kitchen Staff, Managers, and Admins can operate the Kitchen Display System.',
-              ),
-            );
-          },
+      final tokens = context.pgTokens;
+      return Scaffold(
+        backgroundColor: tokens.canvas,
+        body: const PgEmptyState(
+          icon: LucideIcons.shieldAlert,
+          title: 'Kitchen Display Restricted',
+          message:
+              'Only Kitchen Staff, Managers, and Admins can operate the Kitchen Display System.',
         ),
       );
     }
@@ -278,67 +271,59 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           .toList(),
     );
 
-    return Theme(
-      data: PlateGridTheme.darkKds(),
-      child: Builder(
-        builder: (themedContext) {
-          final tokens = themedContext.pgTokens;
-          return Scaffold(
-            key: _scaffoldKey,
-            backgroundColor: tokens.canvas,
-            endDrawer: _KdsHistoryDrawer(
-              historyKots: historyKots,
-              now: _nowNotifier.value,
-              onRecallToReady: (kot) => _changeStatus(kot, KotStatus.ready),
+    final tokens = context.pgTokens;
+    return Scaffold(
+      key: _scaffoldKey,
+      backgroundColor: tokens.canvas,
+      endDrawer: _KdsHistoryDrawer(
+        historyKots: historyKots,
+        now: _nowNotifier.value,
+        onRecallToReady: (kot) => _changeStatus(kot, KotStatus.ready),
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            _KdsTopBar(
+              newCount: newKots.length,
+              preparingCount: preparingKots.length,
+              readyCount: readyKots.length,
+              historyCount: historyKots.length,
+              sourceFilter: _sourceFilter,
+              onSourceFilterChanged: (filter) =>
+                  setState(() => _sourceFilter = filter),
+              chime: chime,
+              lanStatus: lanStatus,
+              nowListenable: _nowNotifier,
+              onOpenHistory: () => _scaffoldKey.currentState?.openEndDrawer(),
             ),
-            body: SafeArea(
-              child: Column(
-                children: [
-                  _KdsTopBar(
-                    newCount: newKots.length,
-                    preparingCount: preparingKots.length,
-                    readyCount: readyKots.length,
-                    historyCount: historyKots.length,
-                    sourceFilter: _sourceFilter,
-                    onSourceFilterChanged: (filter) =>
-                        setState(() => _sourceFilter = filter),
-                    chime: chime,
-                    lanStatus: lanStatus,
-                    nowListenable: _nowNotifier,
-                    onOpenHistory: () =>
-                        _scaffoldKey.currentState?.openEndDrawer(),
-                  ),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final isCompact =
-                            constraints.maxWidth < PgBreakpoints.tabletMin;
-                        if (isCompact) {
-                          return _buildPhoneBody(
-                            themedContext,
-                            tokens: tokens,
-                            newKots: newKots,
-                            preparingKots: preparingKots,
-                            readyKots: readyKots,
-                            canVoid: canVoid,
-                          );
-                        }
-                        return _buildColumnsBody(
-                          themedContext,
-                          availableWidth: constraints.maxWidth,
-                          newKots: newKots,
-                          preparingKots: preparingKots,
-                          readyKots: readyKots,
-                          canVoid: canVoid,
-                        );
-                      },
-                    ),
-                  ),
-                ],
+            Expanded(
+              child: LayoutBuilder(
+                builder: (layoutContext, constraints) {
+                  final isCompact =
+                      constraints.maxWidth < PgBreakpoints.tabletMin;
+                  if (isCompact) {
+                    return _buildPhoneBody(
+                      layoutContext,
+                      tokens: tokens,
+                      newKots: newKots,
+                      preparingKots: preparingKots,
+                      readyKots: readyKots,
+                      canVoid: canVoid,
+                    );
+                  }
+                  return _buildColumnsBody(
+                    layoutContext,
+                    availableWidth: constraints.maxWidth,
+                    newKots: newKots,
+                    preparingKots: preparingKots,
+                    readyKots: readyKots,
+                    canVoid: canVoid,
+                  );
+                },
               ),
             ),
-          );
-        },
+          ],
+        ),
       ),
     );
   }

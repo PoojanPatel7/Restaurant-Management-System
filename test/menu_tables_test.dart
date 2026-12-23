@@ -251,7 +251,7 @@ void main() {
 
   group('FloorPlanScreen', () {
     testWidgets(
-      'renders all 4 statuses with live KOT subtotal, zone filtering, and quick actions',
+      'renders live statuses with totals, zone filtering, search, and inspector actions',
       (tester) async {
         tester.view.physicalSize = const Size(1440, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -277,7 +277,7 @@ void main() {
             ),
           );
 
-          // T01 -> Draft Cart Waiting
+          // T01 -> Draft Cart Waiting (Seated, ₹560 + 5% GST = ₹588)
           final draftSession = TableSession(
             sessionId: 'sess-draft-1',
             tableId: 'tbl-t01',
@@ -306,7 +306,7 @@ void main() {
                 ),
           );
 
-          // T02 -> Active Session with linked KOT (₹420 + 2x₹95 = ₹610 subtotal)
+          // T02 -> Active Session with linked KOT (Dining, ₹610 + 5% GST = ₹640.50)
           final activeSession = TableSession(
             sessionId: 'sess-active-2',
             tableId: 'tbl-t02',
@@ -359,7 +359,7 @@ void main() {
                 ),
           );
 
-          // T05 -> Bill Printed
+          // T05 -> Bill Printed (Billing)
           await repo.upsertTable(
             container
                 .read(tablesProvider)
@@ -382,57 +382,54 @@ void main() {
             ),
           ),
         );
-        // Timed pump because Draft Cart Waiting runs a continuous pulsing animation.
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
 
-        // All 4 status labels appear & live subtotal ₹610 appears on T02
-        expect(find.text('Free'), findsWidgets);
-        expect(find.text('Draft Cart Waiting'), findsWidgets);
-        expect(find.text('Active Session'), findsWidgets);
-        expect(find.text('Bill Printed'), findsWidgets);
-        expect(find.text('₹610'), findsOneWidget);
-        expect(find.text('₹560'), findsOneWidget); // T01 draft: 2 x 280
+        // All 5 minimalist status filter labels appear & live totals appear on nodes
+        expect(find.text('Free'), findsOneWidget);
+        expect(find.text('Seated'), findsOneWidget);
+        expect(find.text('Dining'), findsOneWidget);
+        expect(find.text('Billing'), findsOneWidget);
+        expect(find.text('Rush'), findsOneWidget);
+        expect(find.text('₹588'), findsOneWidget);
+        expect(find.text('₹640.50'), findsWidgets);
 
         // Dynamic custom zone filter: Rooftop
         await tester.tap(find.text('Rooftop').first);
-        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pumpAndSettle();
         expect(find.text('R01'), findsOneWidget);
-        expect(find.text('T02'), findsNothing);
+        expect(find.text('T02 • Dining'), findsNothing);
 
         // Back to All Zones
         await tester.tap(find.text('All Zones'));
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(find.text('T01'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.text('T01 • Seated'), findsOneWidget);
 
-        // Tap T01 -> Quick Actions Modal -> Verify Draft Cart callback
-        await tester.tap(find.text('T01'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+        // Tap T01 -> Inspector -> Verify Draft Cart callback
+        await tester.tap(find.text('T01 • Seated'));
+        await tester.pumpAndSettle();
         expect(find.text('Verify Draft Cart'), findsOneWidget);
         await tester.tap(find.text('Verify Draft Cart'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
         expect(verifiedSession?.sessionId, 'sess-draft-1');
 
-        // Tap T02 -> check KOT badge + Add / Manage Order callback
-        await tester.tap(find.text('T02'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        expect(find.textContaining('KOT-0010'), findsOneWidget);
-        expect(find.text('₹640.50'), findsOneWidget); // 610 + 5% GST
-        await tester.tap(find.text('Add / Manage Order'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
+        // Tap T02 -> check running order items & + Add Items callback
+        await tester.tap(find.text('T02 • Dining'));
+        await tester.pumpAndSettle();
+        expect(find.text('Table T02'), findsOneWidget);
+        expect(find.text('1x Old Delhi Butter Chicken'), findsOneWidget);
+        expect(find.text('2x Madras Filter Coffee'), findsOneWidget);
+        await tester.tap(find.text('+ Add Items'));
+        await tester.pumpAndSettle();
         expect(openedOrderTable?.code, 'T02');
 
-        // Tap R01 -> View QR Tent callback
+        // Tap R01 -> ••• menu -> Table QR Code callback
         await tester.tap(find.text('R01'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 300));
-        await tester.tap(find.text('View QR Tent'));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        expect(find.text('Table R01'), findsOneWidget);
+        await tester.tap(find.byTooltip('More table actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Table QR Code'));
+        await tester.pumpAndSettle();
         expect(openedQrTable?.code, 'R01');
       },
     );

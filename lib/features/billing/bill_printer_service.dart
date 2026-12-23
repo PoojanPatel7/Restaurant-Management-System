@@ -181,6 +181,115 @@ abstract final class BillPrinterService {
     );
   }
 
+  /// Generates offline thermal PDF bytes for one or more Kitchen Order Tickets.
+  static Future<Uint8List> buildKotPdf({
+    required List<KotOrder> kots,
+    required TableModel table,
+    required RestaurantConfig config,
+  }) async {
+    final doc = pw.Document(
+      title: 'KOT ${table.code}',
+      author: sanitizePdfText(config.name),
+      creator: 'PlateGrid Local',
+    );
+    final mono = pw.Font.courier();
+    final monoBold = pw.Font.courierBold();
+    final is58 = config.printerPaperSize == PrinterPaperSize.mm58;
+    final widthMm = is58 ? 58.0 : 80.0;
+    final bodyStyle = pw.TextStyle(font: mono, fontSize: is58 ? 7.2 : 8.4);
+    final boldStyle = pw.TextStyle(font: monoBold, fontSize: is58 ? 7.5 : 8.8);
+    final smallStyle = pw.TextStyle(font: mono, fontSize: is58 ? 6.2 : 7.2);
+
+    var estMm = 68.0 + (kots.length * 16.0);
+    for (final k in kots) {
+      estMm += k.items.where((i) => !i.isVoided).length * 9.0;
+    }
+
+    doc.addPage(
+      pw.Page(
+        pageFormat: PdfPageFormat(
+          widthMm * PdfPageFormat.mm,
+          (estMm < 90 ? 90 : estMm) * PdfPageFormat.mm,
+          marginAll: 3.5 * PdfPageFormat.mm,
+        ),
+        build: (_) => pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          mainAxisSize: pw.MainAxisSize.min,
+          children: [
+            pw.Text(
+              'KITCHEN ORDER TICKET',
+              textAlign: pw.TextAlign.center,
+              style: pw.TextStyle(font: monoBold, fontSize: is58 ? 9 : 11),
+            ),
+            pw.SizedBox(height: 2),
+            pw.Text(
+              'TABLE ${sanitizePdfText(table.code)} (${sanitizePdfText(table.zone)})',
+              textAlign: pw.TextAlign.center,
+              style: boldStyle,
+            ),
+            pw.SizedBox(height: 4),
+            _dashedRule(),
+            for (final kot in kots) ...[
+              pw.SizedBox(height: 4),
+              pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(sanitizePdfText(kot.kotNumber), style: boldStyle),
+                  pw.Text(
+                    sanitizePdfText(PgFormatters.time(kot.createdAt)),
+                    style: smallStyle,
+                  ),
+                ],
+              ),
+              pw.Text(
+                'Staff: ${sanitizePdfText(kot.createdByName)}',
+                style: smallStyle,
+              ),
+              pw.SizedBox(height: 3),
+              for (final item in kot.items.where((i) => !i.isVoided)) ...[
+                pw.Text(
+                  '${item.qty}x ${sanitizePdfText(item.name)}',
+                  style: bodyStyle,
+                ),
+                if (item.variantName != null && item.variantName!.isNotEmpty)
+                  pw.Text(
+                    '   Variant: ${sanitizePdfText(item.variantName!)}',
+                    style: smallStyle,
+                  ),
+                if (item.notes.trim().isNotEmpty)
+                  pw.Text(
+                    '   Note: ${sanitizePdfText(item.notes)}',
+                    style: smallStyle,
+                  ),
+              ],
+              if (kot.notes.trim().isNotEmpty)
+                pw.Text(
+                  'Ticket Note: ${sanitizePdfText(kot.notes)}',
+                  style: smallStyle,
+                ),
+              pw.SizedBox(height: 4),
+              _dashedRule(),
+            ],
+          ],
+        ),
+      ),
+    );
+    return doc.save();
+  }
+
+  /// Sends a thermal KOT ticket PDF to the OS print dialog.
+  static Future<bool> printKotTickets({
+    required List<KotOrder> kots,
+    required TableModel table,
+    required RestaurantConfig config,
+  }) {
+    final safeName = sanitizePdfFilename('KOT_${table.code}');
+    return Printing.layoutPdf(
+      name: '$safeName.pdf',
+      onLayout: (_) => buildKotPdf(kots: kots, table: table, config: config),
+    );
+  }
+
   static int _wrappedLineCount(String text, int charsPerLine) {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return 0;

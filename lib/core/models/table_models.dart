@@ -1,5 +1,47 @@
 import 'order_models.dart';
 
+/// Architectural furniture silhouette for top-down floor plan rendering.
+enum PgTableShape {
+  rectangle('rectangle', 'Banquet Rect'),
+  round('round', 'Round'),
+  diamond('diamond', 'Diamond'),
+  booth('booth', 'Booth'),
+  bar('bar', 'Bar Counter');
+
+  const PgTableShape(this.wireValue, this.label);
+
+  final String wireValue;
+  final String label;
+
+  static PgTableShape? tryFromWire(String? value) {
+    if (value == null || value.trim().isEmpty) return null;
+    final clean = value.trim();
+    for (final s in PgTableShape.values) {
+      if (s.wireValue == clean || s.name == clean) return s;
+    }
+    return null;
+  }
+
+  /// Infers a realistic default silhouette when legacy JSON lacks `shape`.
+  static PgTableShape infer({
+    required int capacity,
+    String name = '',
+    String zone = '',
+  }) {
+    final hint = '$name $zone'.toLowerCase();
+    if (hint.contains('bar') || hint.contains('counter')) {
+      return PgTableShape.bar;
+    }
+    if (hint.contains('booth') || hint.contains('lounge')) {
+      return PgTableShape.booth;
+    }
+    if (capacity >= 3 && capacity <= 5) {
+      return PgTableShape.round;
+    }
+    return PgTableShape.rectangle;
+  }
+}
+
 /// Floor-plan status for a dining table.
 enum TableStatus {
   free('free', 'Free'),
@@ -34,6 +76,10 @@ class TableModel {
     this.qrAccentColorHex = '#C2511E',
     this.qrWifiNote = '',
     this.customLogoBase64,
+    this.shape,
+    this.layoutX,
+    this.layoutY,
+    this.layoutRotationDeg = 0.0,
     required this.updatedAt,
   });
 
@@ -48,7 +94,16 @@ class TableModel {
   final String qrAccentColorHex;
   final String qrWifiNote;
   final String? customLogoBase64;
+  final PgTableShape? shape;
+  final double? layoutX;
+  final double? layoutY;
+  final double layoutRotationDeg;
   final DateTime updatedAt;
+
+  PgTableShape get effectiveShape =>
+      shape ?? PgTableShape.infer(capacity: capacity, name: name, zone: zone);
+
+  bool get hasExplicitLayout => layoutX != null && layoutY != null;
 
   TableModel copyWith({
     String? id,
@@ -64,6 +119,12 @@ class TableModel {
     String? qrWifiNote,
     String? customLogoBase64,
     bool clearCustomLogo = false,
+    PgTableShape? shape,
+    bool clearShape = false,
+    double? layoutX,
+    double? layoutY,
+    bool clearLayoutPosition = false,
+    double? layoutRotationDeg,
     DateTime? updatedAt,
   }) {
     return TableModel(
@@ -82,6 +143,10 @@ class TableModel {
       customLogoBase64: clearCustomLogo
           ? null
           : (customLogoBase64 ?? this.customLogoBase64),
+      shape: clearShape ? null : (shape ?? this.shape),
+      layoutX: clearLayoutPosition ? null : (layoutX ?? this.layoutX),
+      layoutY: clearLayoutPosition ? null : (layoutY ?? this.layoutY),
+      layoutRotationDeg: layoutRotationDeg ?? this.layoutRotationDeg,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -98,6 +163,10 @@ class TableModel {
     'qrAccentColorHex': qrAccentColorHex,
     'qrWifiNote': qrWifiNote,
     'customLogoBase64': customLogoBase64,
+    if (shape != null) 'shape': shape!.wireValue,
+    if (layoutX != null) 'layoutX': layoutX,
+    if (layoutY != null) 'layoutY': layoutY,
+    if (layoutRotationDeg != 0.0) 'layoutRotationDeg': layoutRotationDeg,
     'updatedAt': updatedAt.toIso8601String(),
   };
 
@@ -113,6 +182,10 @@ class TableModel {
     qrAccentColorHex: (json['qrAccentColorHex'] ?? '#C2511E').toString(),
     qrWifiNote: (json['qrWifiNote'] ?? '').toString(),
     customLogoBase64: json['customLogoBase64']?.toString(),
+    shape: PgTableShape.tryFromWire(json['shape']?.toString()),
+    layoutX: (json['layoutX'] as num?)?.toDouble(),
+    layoutY: (json['layoutY'] as num?)?.toDouble(),
+    layoutRotationDeg: (json['layoutRotationDeg'] as num?)?.toDouble() ?? 0.0,
     updatedAt:
         DateTime.tryParse((json['updatedAt'] ?? '').toString()) ??
         DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),

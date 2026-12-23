@@ -1,0 +1,1162 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../core/models/models.dart';
+import '../../../core/theme/plategrid_theme.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/widgets.dart';
+import 'table_live_snapshot.dart';
+
+enum _InspectorMenuAction {
+  printInterim,
+  viewKots,
+  transferTable,
+  viewQr,
+  editTable,
+  freeTable,
+  deleteTable,
+}
+
+/// Uncluttered right-side order inspector (Desktop) or spring bottom sheet (Tablet/Mobile).
+///
+/// Supports:
+/// - **State A (Active Running Table):** Header + glowing status pill + `•••` admin menu,
+///   clean 2-column `RUNNING ORDER` list, `PgAnimatedNumber` total row, and pinned bottom
+///   action dock (`+ Add Items`, `Print KOT`, and full-width `PAY & SETTLE • ₹{total}`).
+/// - **State B (Free / Vacant Table):** Clean header + compact guest-count selector +
+///   full-width Electric Apricot `Seat Guests & Start Order` CTA.
+class TableOrderInspector extends StatefulWidget {
+  const TableOrderInspector({
+    super.key,
+    required this.snapshot,
+    required this.visibleSnapshots,
+    required this.currencySymbol,
+    required this.canManageTables,
+    required this.canCloseSession,
+    required this.canVerifyCustomerSession,
+    required this.hasTransferTargets,
+    required this.isModalSheet,
+    required this.onSelectTable,
+    required this.onVerifyDraft,
+    required this.onAddOrder,
+    required this.onSeatOnly,
+    required this.onPrintKot,
+    required this.onPrintInterim,
+    required this.onViewKots,
+    required this.onTransferTable,
+    required this.onSettleBill,
+    required this.onViewQr,
+    required this.onFreeTable,
+    required this.onEditTable,
+    required this.onDeleteTable,
+  });
+
+  final TableLiveSnapshot? snapshot;
+  final List<TableLiveSnapshot> visibleSnapshots;
+  final String currencySymbol;
+  final bool canManageTables;
+  final bool canCloseSession;
+  final bool canVerifyCustomerSession;
+  final bool hasTransferTargets;
+  final bool isModalSheet;
+  final ValueChanged<TableLiveSnapshot> onSelectTable;
+  final VoidCallback onVerifyDraft;
+  final void Function(int guestCount) onAddOrder;
+  final void Function(int guestCount) onSeatOnly;
+  final VoidCallback onPrintKot;
+  final VoidCallback onPrintInterim;
+  final VoidCallback onViewKots;
+  final VoidCallback onTransferTable;
+  final VoidCallback onSettleBill;
+  final VoidCallback onViewQr;
+  final VoidCallback onFreeTable;
+  final VoidCallback onEditTable;
+  final VoidCallback onDeleteTable;
+
+  @override
+  State<TableOrderInspector> createState() => _TableOrderInspectorState();
+}
+
+class _TableOrderInspectorState extends State<TableOrderInspector> {
+  int _vacantGuestCount = 2;
+  String? _lastTableId;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncGuestCount();
+  }
+
+  @override
+  void didUpdateWidget(covariant TableOrderInspector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final nextId = widget.snapshot?.table.id;
+    if (nextId != _lastTableId) {
+      _syncGuestCount();
+    }
+  }
+
+  void _syncGuestCount() {
+    _lastTableId = widget.snapshot?.table.id;
+    final cap = (widget.snapshot?.table.capacity ?? 4).clamp(1, 24);
+    _vacantGuestCount = cap;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final snap = widget.snapshot;
+    final surfaceBg =
+        tokens.isDark ? const Color(0xFF151D2C) : tokens.surfaceDefault;
+
+    final Widget body;
+    if (snap == null) {
+      body = _buildCalmEmptyPrompt(tokens);
+    } else if (snap.effectiveStatus == TableStatus.free &&
+        snap.linkedKots.isEmpty) {
+      body = _buildVacantState(tokens, snap);
+    } else {
+      body = _buildActiveState(tokens, snap);
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: surfaceBg,
+        borderRadius: widget.isModalSheet
+            ? const BorderRadius.vertical(top: Radius.circular(20))
+            : BorderRadius.circular(16),
+        border: Border.all(color: tokens.hairlineBorder),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: body,
+    );
+  }
+
+  Widget _buildCalmEmptyPrompt(PgDesignTokens tokens) {
+    final freeTables = widget.visibleSnapshots
+        .where((s) => s.effectiveStatus == TableStatus.free)
+        .toList();
+    final activeCount = widget.visibleSnapshots
+        .where((s) => s.effectiveStatus != TableStatus.free)
+        .length;
+
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Center(
+            child: Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: tokens.electricApricot.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: tokens.electricApricot.withValues(alpha: 0.32),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                LucideIcons.armchair,
+                size: 22,
+                color: tokens.electricApricot,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Text(
+            'Select a Table',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Tap any table on the floor plan to seat guests, add items, or settle bills.',
+            textAlign: TextAlign.center,
+            style: AppTextStyles.body.copyWith(
+              color: tokens.textSecondary,
+              fontSize: 13,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: tokens.isDark ? const Color(0xFF111827) : tokens.surfaceLow,
+              borderRadius: AppRadius.controlBorder,
+              border: Border.all(color: tokens.hairlineBorder),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _MiniStat(
+                  label: 'Active',
+                  value: '$activeCount',
+                  color: tokens.electricApricot,
+                ),
+                Container(
+                  width: 1,
+                  height: 28,
+                  color: tokens.hairlineBorder,
+                ),
+                _MiniStat(
+                  label: 'Free',
+                  value: '${freeTables.length}',
+                  color: tokens.neonCyan,
+                ),
+              ],
+            ),
+          ),
+          if (freeTables.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.lg),
+            PgButton(
+              label: 'Seat ${freeTables.first.table.code}',
+              icon: LucideIcons.arrowRight,
+              variant: PgButtonVariant.outline,
+              expand: true,
+              onPressed: () => widget.onSelectTable(freeTables.first),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderRow({
+    required PgDesignTokens tokens,
+    required TableLiveSnapshot snap,
+    required bool isActive,
+  }) {
+    final table = snap.table;
+    final visual = snap.visualState;
+    final statusColor = visual.accentColor(tokens);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 18, 12, 16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Table ${table.code}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.h2.copyWith(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.isDark
+                        ? const Color(0xFFEBEFF4)
+                        : tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  '${table.capacity} Seats • ${table.zone}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 12,
+                    color: tokens.isDark
+                        ? const Color(0xFF94A3B8)
+                        : tokens.textSecondary,
+                    fontFeatures: AppTextStyles.tabular,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (isActive)
+            _InspectorStatusPill(
+              label: visual.badgeTag,
+              color: statusColor,
+              startedAt: snap.startedAt,
+              fallbackElapsed: snap.elapsed,
+            )
+          else
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.14),
+                borderRadius: AppRadius.pillBorder,
+                border: Border.all(
+                  color: statusColor.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Text(
+                'Free',
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ),
+          const SizedBox(width: 4),
+          _buildOverflowMenu(tokens, snap, isActive: isActive),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOverflowMenu(
+    PgDesignTokens tokens,
+    TableLiveSnapshot snap, {
+    required bool isActive,
+  }) {
+    return PopupMenuButton<_InspectorMenuAction>(
+      tooltip: 'More table actions',
+      icon: Icon(
+        LucideIcons.ellipsis,
+        size: 18,
+        color: tokens.textSecondary,
+      ),
+      color: tokens.surfaceHigh,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: tokens.hairlineBorder),
+      ),
+      onSelected: (action) {
+        switch (action) {
+          case _InspectorMenuAction.printInterim:
+            widget.onPrintInterim();
+          case _InspectorMenuAction.viewKots:
+            widget.onViewKots();
+          case _InspectorMenuAction.transferTable:
+            widget.onTransferTable();
+          case _InspectorMenuAction.viewQr:
+            widget.onViewQr();
+          case _InspectorMenuAction.editTable:
+            widget.onEditTable();
+          case _InspectorMenuAction.freeTable:
+            widget.onFreeTable();
+          case _InspectorMenuAction.deleteTable:
+            widget.onDeleteTable();
+        }
+      },
+      itemBuilder: (context) => [
+        if (isActive && snap.itemCount > 0)
+          PopupMenuItem(
+            value: _InspectorMenuAction.printInterim,
+            child: _MenuEntry(
+              icon: LucideIcons.receiptText,
+              label: 'Print Interim Bill',
+              color: tokens.textPrimary,
+            ),
+          ),
+        if (isActive && snap.linkedKots.isNotEmpty)
+          PopupMenuItem(
+            value: _InspectorMenuAction.viewKots,
+            child: _MenuEntry(
+              icon: LucideIcons.chefHat,
+              label: 'View KOTs (${snap.linkedKots.length})',
+              color: tokens.textPrimary,
+            ),
+          ),
+        if (isActive && widget.hasTransferTargets)
+          PopupMenuItem(
+            value: _InspectorMenuAction.transferTable,
+            child: _MenuEntry(
+              icon: LucideIcons.arrowLeftRight,
+              label: 'Transfer Table',
+              color: tokens.textPrimary,
+            ),
+          ),
+        PopupMenuItem(
+          value: _InspectorMenuAction.viewQr,
+          child: _MenuEntry(
+            icon: LucideIcons.qrCode,
+            label: 'Table QR Code',
+            color: tokens.textPrimary,
+          ),
+        ),
+        if (widget.canManageTables)
+          PopupMenuItem(
+            value: _InspectorMenuAction.editTable,
+            child: _MenuEntry(
+              icon: LucideIcons.pencil,
+              label: 'Edit Table',
+              color: tokens.textPrimary,
+            ),
+          ),
+        if (isActive && (widget.canCloseSession || widget.canManageTables))
+          PopupMenuItem(
+            value: _InspectorMenuAction.freeTable,
+            child: _MenuEntry(
+              icon: LucideIcons.rotateCcw,
+              label: 'Clear / Free Table',
+              color: tokens.amberWarn,
+            ),
+          ),
+        if (!isActive && widget.canManageTables)
+          PopupMenuItem(
+            value: _InspectorMenuAction.deleteTable,
+            child: _MenuEntry(
+              icon: LucideIcons.trash2,
+              label: 'Delete Table',
+              color: tokens.dangerRed,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildVacantState(PgDesignTokens tokens, TableLiveSnapshot snap) {
+    final maxSeats = snap.table.capacity.clamp(1, 24);
+    final selectedGuests = _vacantGuestCount.clamp(1, maxSeats);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeaderRow(tokens: tokens, snap: snap, isActive: false),
+        Divider(height: 1, color: tokens.hairlineBorder),
+        Expanded(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(20),
+              child: Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: tokens.isDark
+                      ? const Color(0xFF111827)
+                      : tokens.surfaceLow,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: tokens.hairlineBorder),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Ready to Seat',
+                      style: AppTextStyles.h3.copyWith(
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Choose guest count to open this table.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.isDark
+                            ? const Color(0xFF151D2C)
+                            : tokens.surfaceDefault,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: tokens.hairlineBorder),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Guests',
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: tokens.textPrimary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _StepperButton(
+                                icon: LucideIcons.minus,
+                                onPressed: selectedGuests > 1
+                                    ? () => setState(
+                                        () => _vacantGuestCount =
+                                            selectedGuests - 1,
+                                      )
+                                    : null,
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                child: Text(
+                                  '$selectedGuests',
+                                  style: AppTextStyles.monoMedium.copyWith(
+                                    color: tokens.electricApricot,
+                                    fontWeight: FontWeight.w700,
+                                    fontFeatures: AppTextStyles.tabular,
+                                  ),
+                                ),
+                              ),
+                              _StepperButton(
+                                icon: LucideIcons.plus,
+                                onPressed: selectedGuests < maxSeats
+                                    ? () => setState(
+                                        () => _vacantGuestCount =
+                                            selectedGuests + 1,
+                                      )
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    _PrimaryApricotCta(
+                      label: 'Seat Guests & Start Order',
+                      icon: LucideIcons.utensilsCrossed,
+                      onPressed: () => widget.onAddOrder(selectedGuests),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => widget.onSeatOnly(selectedGuests),
+                      child: Text(
+                        'Seat guests without ordering yet',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildActiveState(PgDesignTokens tokens, TableLiveSnapshot snap) {
+    final session = snap.session;
+    final hasDraftCart =
+        snap.effectiveStatus == TableStatus.draftCart ||
+        (session != null &&
+            session.status == SessionStatus.draftQr &&
+            session.draftItems.isNotEmpty);
+
+    final activeItems = snap.linkedKots.isNotEmpty
+        ? snap.linkedKots
+              .expand((k) => k.items.where((i) => !i.isVoided))
+              .toList()
+        : (session?.draftItems.where((i) => !i.isVoided).toList() ??
+              const <OrderLineItem>[]);
+
+    final totalDisplay = PgFormatters.inr(
+      snap.total,
+      symbol: widget.currencySymbol,
+      trimZeroDecimals: true,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildHeaderRow(tokens: tokens, snap: snap, isActive: true),
+        Divider(height: 1, color: tokens.hairlineBorder),
+        if (hasDraftCart && widget.canVerifyCustomerSession)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: PgButton(
+              label: 'Verify Draft Cart',
+              icon: LucideIcons.clipboardCheck,
+              variant: PgButtonVariant.secondary,
+              expand: true,
+              compact: true,
+              onPressed: widget.onVerifyDraft,
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
+          child: Row(
+            children: [
+              Text(
+                'RUNNING ORDER',
+                style: AppTextStyles.label.copyWith(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.9,
+                  color: tokens.isDark
+                      ? const Color(0xFF64748B)
+                      : tokens.textMuted,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${snap.activeGuestCount}p • ${snap.itemCount} items',
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 11.5,
+                    color: tokens.textSecondary,
+                    fontFeatures: AppTextStyles.tabular,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: activeItems.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Text(
+                      'Guests seated. Tap + Add Items to fire the first KOT.',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textMuted,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                  itemCount: activeItems.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) => _OrderLineRow(
+                    item: activeItems[index],
+                    currencySymbol: widget.currencySymbol,
+                  ),
+                ),
+        ),
+        Divider(height: 1, color: tokens.hairlineBorder),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Text(
+                    'Total',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      fontSize: 15,
+                      color: tokens.isDark
+                          ? const Color(0xFF94A3B8)
+                          : tokens.textSecondary,
+                    ),
+                  ),
+                  PgAnimatedNumber(
+                    value: snap.total,
+                    formatter: (v) => PgFormatters.inr(
+                      v,
+                      symbol: widget.currencySymbol,
+                    ),
+                    style: AppTextStyles.h2.copyWith(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.isDark
+                          ? const Color(0xFFFFFFFF)
+                          : tokens.textPrimary,
+                      fontFeatures: AppTextStyles.tabular,
+                    ),
+                  ),
+                ],
+              ),
+              if (snap.tax > 0) ...[
+                const SizedBox(height: 3),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Text(
+                    'Subtotal ${PgFormatters.inr(snap.subtotal, symbol: widget.currencySymbol)} • GST ${PgFormatters.inr(snap.tax, symbol: widget.currencySymbol)}',
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 11,
+                      color: tokens.textMuted,
+                      fontFeatures: AppTextStyles.tabular,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: _SecondaryDockButton(
+                      label: '+ Add Items',
+                      onPressed: () => widget.onAddOrder(snap.activeGuestCount),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _SecondaryDockButton(
+                      label: 'Print KOT',
+                      onPressed: widget.onPrintKot,
+                    ),
+                  ),
+                ],
+              ),
+              if (widget.canCloseSession) ...[
+                const SizedBox(height: 10),
+                _PrimaryApricotCta(
+                  label: 'PAY & SETTLE • $totalDisplay',
+                  onPressed: widget.onSettleBill,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _OrderLineRow extends StatelessWidget {
+  const _OrderLineRow({
+    required this.item,
+    required this.currencySymbol,
+  });
+
+  final OrderLineItem item;
+  final String currencySymbol;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final primaryTextColor =
+        tokens.isDark ? const Color(0xFFEBEFF4) : tokens.textPrimary;
+
+    final modifierParts = <String>[
+      if (item.variantName != null && item.variantName!.trim().isNotEmpty)
+        item.variantName!.trim(),
+      if (item.addOns.isNotEmpty)
+        item.addOns.map((a) => '+${a.name}').join(', '),
+      if (item.notes.trim().isNotEmpty) item.notes.trim(),
+    ];
+    final modifierLine = modifierParts.join(' • ');
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Tooltip(
+                message: '${item.qty}x ${item.name}',
+                child: Text(
+                  '${item.qty}x ${item.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.body.copyWith(
+                    fontSize: 14,
+                    color: primaryTextColor,
+                  ),
+                ),
+              ),
+              if (modifierLine.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  modifierLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 11.5,
+                    color: tokens.textMuted,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        Text(
+          PgFormatters.inr(
+            item.lineSubtotal,
+            symbol: currencySymbol,
+            trimZeroDecimals: true,
+          ),
+          style: AppTextStyles.bodyMedium.copyWith(
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: primaryTextColor,
+            fontFeatures: AppTextStyles.tabular,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _InspectorStatusPill extends StatefulWidget {
+  const _InspectorStatusPill({
+    required this.label,
+    required this.color,
+    required this.startedAt,
+    required this.fallbackElapsed,
+  });
+
+  final String label;
+  final Color color;
+  final DateTime? startedAt;
+  final Duration fallbackElapsed;
+
+  @override
+  State<_InspectorStatusPill> createState() => _InspectorStatusPillState();
+}
+
+class _InspectorStatusPillState extends State<_InspectorStatusPill> {
+  Timer? _timer;
+  late Duration _elapsed;
+
+  @override
+  void initState() {
+    super.initState();
+    _elapsed = _computeElapsed();
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InspectorStatusPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.startedAt != widget.startedAt ||
+        oldWidget.fallbackElapsed != widget.fallbackElapsed) {
+      _elapsed = _computeElapsed();
+      _syncTimer();
+    }
+  }
+
+  Duration _computeElapsed() {
+    final start = widget.startedAt;
+    if (start == null) return widget.fallbackElapsed;
+    final diff = DateTime.now().difference(start);
+    return diff.isNegative ? Duration.zero : diff;
+  }
+
+  void _syncTimer() {
+    if (PgMotion.isTestEnvironment || widget.startedAt == null) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    _timer ??= Timer.periodic(const Duration(seconds: 30), (_) {
+      if (!mounted) return;
+      final next = _computeElapsed();
+      if (next.inMinutes != _elapsed.inMinutes) {
+        setState(() => _elapsed = next);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String _formatShort(Duration d) {
+    if (d.inHours >= 1) {
+      return '${d.inHours}h ${d.inMinutes.remainder(60)}m';
+    }
+    return '${d.inMinutes}m';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
+
+    return RepaintBoundary(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: widget.color.withValues(alpha: 0.14),
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(color: widget.color.withValues(alpha: 0.55)),
+          boxShadow: tokens.isDark && !reduced
+              ? [
+                  BoxShadow(
+                    color: widget.color.withValues(alpha: 0.22),
+                    blurRadius: 10,
+                    spreadRadius: 0,
+                  ),
+                ]
+              : const [],
+        ),
+        child: Text(
+          '${widget.label} • ${_formatShort(_elapsed)}',
+          style: AppTextStyles.caption.copyWith(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: widget.color,
+            fontFeatures: AppTextStyles.tabular,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SecondaryDockButton extends StatelessWidget {
+  const _SecondaryDockButton({
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final bg = tokens.isDark ? const Color(0xFF1C2638) : tokens.surfaceHigh;
+
+    return PgPressable(
+      passThroughPointers: true,
+      pressedScale: 0.97,
+      borderRadius: BorderRadius.circular(12),
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onPressed,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            height: 44,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: tokens.hairlineBorder),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodyMedium.copyWith(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: tokens.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryApricotCta extends StatefulWidget {
+  const _PrimaryApricotCta({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+  });
+
+  final String label;
+  final VoidCallback onPressed;
+  final IconData? icon;
+
+  @override
+  State<_PrimaryApricotCta> createState() => _PrimaryApricotCtaState();
+}
+
+class _PrimaryApricotCtaState extends State<_PrimaryApricotCta> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
+    final bg = tokens.electricApricot;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: PgPressable(
+        passThroughPointers: true,
+        pressedScale: 0.97,
+        enableHoverTint: false,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedContainer(
+          duration: PgMotion.duration(context, PgMotion.fast),
+          height: 48,
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: (_hovered && tokens.isDark && !reduced)
+                ? [
+                    BoxShadow(
+                      color: bg.withValues(alpha: 0.35),
+                      blurRadius: 16,
+                      spreadRadius: 1,
+                    ),
+                  ]
+                : const [],
+          ),
+          child: Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              onTap: widget.onPressed,
+              borderRadius: BorderRadius.circular(12),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (widget.icon != null) ...[
+                        Icon(
+                          widget.icon,
+                          size: 16,
+                          color: const Color(0xFFFFFFFF),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          widget.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: const Color(0xFFFFFFFF),
+                            fontFeatures: AppTextStyles.tabular,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StepperButton extends StatelessWidget {
+  const _StepperButton({required this.icon, required this.onPressed});
+
+  final IconData icon;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Material(
+      color: tokens.surfaceHigh,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onPressed,
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: tokens.hairlineBorder),
+          ),
+          child: Icon(
+            icon,
+            size: 15,
+            color: onPressed == null ? tokens.textMuted : tokens.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MenuEntry extends StatelessWidget {
+  const _MenuEntry({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.caption.copyWith(
+              color: color,
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: AppTextStyles.h2.copyWith(
+            color: color,
+            fontWeight: FontWeight.w700,
+            fontFeatures: AppTextStyles.tabular,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: AppTextStyles.caption.copyWith(
+            color: tokens.textSecondary,
+            fontSize: 11.5,
+          ),
+        ),
+      ],
+    );
+  }
+}

@@ -355,6 +355,62 @@ void main() {
         expect(formulaCsv, contains("'=HYPERLINK("));
         // Empty split breakdown falls back consistently to cash tender
         expect(formulaCsv, contains(',100.00,0.00,0.00,'));
+
+        // Period-over-period delta, profit margin, and adaptive trend buckets
+        expect(today.previousPeriodNetSales, 315);
+        expect(today.previousPeriodLabel, 'yesterday');
+        // ((1515 - 315) / 315) * 100 = 380.95
+        expect(today.netSalesDeltaPercent, closeTo(380.95, 0.05));
+        // (1165 / 1515) * 100 = 76.90
+        expect(today.profitMarginPercent, closeTo(76.9, 0.05));
+        expect(today.trendBuckets.length, 15); // 8:00 AM .. 10:00 PM
+        expect(today.trendBuckets.first.label, '8:00 AM');
+        expect(today.trendBuckets.last.label, '10:00 PM');
+        expect(week.trendBuckets.length, 7); // 7 daily buckets
+
+        // Expenses CSV & P&L PDF bytes
+        final expCsv = ReportsCalculator.buildExpensesCsv(today, config: cfg);
+        expect(expCsv, contains('Milk & Paneer'));
+        expect(expCsv, contains('Dairy & Produce'));
+      },
+    );
+
+    test(
+      'handles zero-data periods safely without NaN, Infinity, or negative failures',
+      () async {
+        final empty = ReportsCalculator.calculate(
+          bills: const [],
+          expenses: const [],
+          preset: ReportDatePreset.today,
+          now: fixedNow,
+        );
+        expect(empty.grossSales, 0);
+        expect(empty.netSales, 0);
+        expect(empty.netProfit, 0);
+        expect(empty.aov, 0);
+        expect(empty.profitMarginPercent, isNull);
+        expect(empty.netSalesDeltaPercent, isNull);
+        expect(empty.channels.tableSharePercent, 0);
+        expect(empty.paymentBreakdown.upiSharePercent, 0);
+        expect(empty.trendBuckets.length, 15);
+        expect(
+          empty.trendBuckets.every(
+            (b) => !b.netSales.isNaN && !b.netProfit.isNaN && !b.expenses.isNaN,
+          ),
+          isTrue,
+        );
+
+        final cfg = RestaurantConfig(
+          name: 'Empty Kitchen',
+          address: '123 Main St',
+          phone: '+91 80 0000 0000',
+          updatedAt: fixedNow,
+        );
+        final pdfBytes = await ReportsPdfService.buildPnlReportPdf(
+          empty,
+          config: cfg,
+        );
+        expect(pdfBytes, isNotEmpty);
       },
     );
   });
@@ -831,5 +887,128 @@ void main() {
       p1();
       expect(PlateGridShortcutBus.triggerPrint(), isFalse);
     });
+
+    testWidgets(
+      'ReportsScreen renders cleanly with zero overflows across 1440x900, 900x700, and 390x844, handles presets and cash drawer dialog',
+      (tester) async {
+        final container = ProviderContainer(
+          overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+        );
+        addTearDown(container.dispose);
+
+        final repo = container.read(appDataProvider.notifier);
+        final admin = container
+            .read(accountsProvider)
+            .firstWhere((a) => a.role == UserRole.admin);
+        repo.setCurrentUser(admin);
+
+        // Seed bills across Today & 7 Days + 7 distinct dishes so Show All appears
+        await tester.runAsync(() async {
+          await repo.createBill(
+            makeBill(
+              id: 'b-r1',
+              billNumber: 'PG-R1',
+              orderType: OrderType.table,
+              subtotal: 1400,
+              cgst: 35,
+              sgst: 35,
+              discount: 0,
+              grandTotal: 1470,
+              createdAt: fixedNow,
+              paymentMode: PaymentMode.upi,
+              items: [
+                for (var i = 0; i < 7; i++)
+                  OrderLineItem(
+                    menuItemId: 'dish-$i',
+                    name: 'Signature Dish $i',
+                    qty: i + 1,
+                    unitPrice: 120 + i * 20,
+                  ),
+              ],
+            ),
+          );
+          await repo.createBill(
+            makeBill(
+              id: 'b-r2',
+              billNumber: 'PG-R2',
+              orderType: OrderType.directCounter,
+              subtotal: 300,
+              cgst: 7.5,
+              sgst: 7.5,
+              discount: 0,
+              grandTotal: 315,
+              createdAt: fixedNow.subtract(const Duration(days: 3)),
+              paymentMode: PaymentMode.cash,
+            ),
+          );
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.dark(),
+              home: Scaffold(body: ReportsScreen(clock: () => fixedNow)),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Net Profit (P&L)'), findsOneWidget);
+        expect(find.text('Gross & Net Sales'), findsOneWidget);
+        expect(find.text('GST Tax & Avg Order'), findsOneWidget);
+        expect(find.text('Cash Drawer Reconciliation'), findsOneWidget);
+        expect(find.text('Revenue, Profit & Expense Trend'), findsOneWidget);
+        expect(find.text('Channel & Payment Mix'), findsOneWidget);
+        expect(find.text('Top Performing Dishes'), findsOneWidget);
+        expect(find.text('Daily Expenses Ledger'), findsOneWidget);
+
+        // Responsive checks at Desktop (1440x900), Tablet (900x700), Mobile (390x844)
+        for (final size in const [
+          Size(1440, 900),
+          Size(900, 700),
+          Size(390, 844),
+        ]) {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1.0;
+          await tester.pumpAndSettle();
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'Overflow/error at ${size.width}x${size.height}',
+          );
+        }
+        addTearDown(tester.view.reset);
+
+        // Reset to desktop & test preset switching Today -> 7 Days -> Month
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('7 Days'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Month'));
+        await tester.pumpAndSettle();
+
+        // Toggle Show All on Top Performing Dishes
+        await tester.ensureVisible(find.text('Show All'));
+        await tester.tap(find.text('Show All'));
+        await tester.pumpAndSettle();
+        expect(find.text('Show Top 5'), findsOneWidget);
+
+        // Open Cash Drawer Reconciliation dialog & apply float
+        await tester.ensureVisible(find.text('Cash Drawer Reconciliation'));
+        await tester.tap(find.text('Cash Drawer Reconciliation'));
+        await tester.pumpAndSettle();
+        expect(find.text('Opening Drawer Float (₹)'), findsOneWidget);
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Opening Drawer Float (₹)'),
+          '1000',
+        );
+        await tester.tap(find.text('Apply Float'));
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing);
+      },
+    );
   });
 }

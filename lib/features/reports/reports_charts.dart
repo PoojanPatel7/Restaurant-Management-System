@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -6,113 +8,215 @@ import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import 'reports_calculator.dart';
 
-/// Pure-Flutter proportional horizontal bar comparing Table / Direct Counter / Takeaway.
-class ChannelSplitChart extends StatelessWidget {
-  const ChannelSplitChart({
+/// Unified 65%-width interactive chart rendering Base Expense Bars (Cyber Violet)
+/// aligned with Net Sales (Electric Apricot) and Net Profit (Neon Cyan) curves.
+class RevenueProfitTrendChart extends StatefulWidget {
+  const RevenueProfitTrendChart({
     super.key,
-    required this.channels,
-    this.currencySymbol = '₹',
+    required this.summary,
+    required this.currencySymbol,
   });
 
-  final ChannelBreakdown channels;
+  final ReportSummary summary;
   final String currencySymbol;
+
+  @override
+  State<RevenueProfitTrendChart> createState() =>
+      _RevenueProfitTrendChartState();
+}
+
+class _RevenueProfitTrendChartState extends State<RevenueProfitTrendChart> {
+  int? _hoveredIndex;
+
+  void _updateHoverIndex(Offset localPosition, double width, int count) {
+    if (count < 1) return;
+    if (count == 1) {
+      if (_hoveredIndex != 0) setState(() => _hoveredIndex = 0);
+      return;
+    }
+    const leftPad = 56.0;
+    const rightPad = 20.0;
+    final usableWidth = (width - leftPad - rightPad).clamp(1.0, width);
+    final relX = (localPosition.dx - leftPad).clamp(0.0, usableWidth);
+    final idx = ((relX / usableWidth) * (count - 1)).round().clamp(
+      0,
+      count - 1,
+    );
+    if (idx != _hoveredIndex) {
+      setState(() => _hoveredIndex = idx);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final total = channels.grandTotal;
-    final segments = <_ChartSegment>[
-      _ChartSegment(
-        label: 'Dine-In Table',
-        count: channels.tableCount,
-        amount: channels.tableTotal,
-        color: tokens.chartOrders,
-      ),
-      _ChartSegment(
-        label: 'Direct Counter',
-        count: channels.directCounterCount,
-        amount: channels.directCounterTotal,
-        color: tokens.chartRevenue,
-      ),
-      _ChartSegment(
-        label: 'Takeaway',
-        count: channels.takeawayCount,
-        amount: channels.takeawayTotal,
-        color: tokens.chartCategory,
-      ),
-    ];
+    final buckets = widget.summary.trendBuckets;
+    final hasActivity = buckets.any(
+      (b) => b.netSales > 0 || b.expenses > 0 || b.billCount > 0,
+    );
+    final activeIdx =
+        _hoveredIndex != null && _hoveredIndex! < buckets.length
+            ? _hoveredIndex
+            : null;
+    final c = widget.currencySymbol;
 
     return RepaintBoundary(
       child: PgFadeSlideIn(
         beginOffset: const Offset(0, 10),
-        child: PgCard(
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 332),
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: tokens.surfaceDefault,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairlineBorder),
+          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
+              Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Icon(
-                    LucideIcons.layers,
-                    size: 18,
-                    color: tokens.chartOrders,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Sales Channel Split',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        LucideIcons.trendingUp,
+                        size: 17,
+                        color: tokens.electricApricot,
                       ),
-                    ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Flexible(
+                        child: Text(
+                          'Revenue, Profit & Expense Trend',
+                          style: AppTextStyles.h3.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    PgFormatters.inr(total, symbol: currencySymbol),
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  Wrap(
+                    spacing: AppSpacing.md,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      _TrendLegendItem(
+                        color: tokens.electricApricot,
+                        label:
+                            'Net Sales (${PgFormatters.inrCompact(widget.summary.netSales, symbol: c)})',
+                      ),
+                      _TrendLegendItem(
+                        color: tokens.neonCyan,
+                        label:
+                            'Net Profit (${PgFormatters.inrCompact(widget.summary.netProfit, symbol: c)})',
+                      ),
+                      _TrendLegendItem(
+                        color: tokens.cyberViolet,
+                        isSquare: true,
+                        label:
+                            'Expenses (${PgFormatters.inrCompact(widget.summary.totalExpenses, symbol: c)})',
+                      ),
+                    ],
                   ),
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
               Divider(color: tokens.hairlineBorder, height: 1),
-              const SizedBox(height: AppSpacing.lg),
-              Container(
-                height: 16,
-                decoration: BoxDecoration(
-                  color: tokens.surfaceLowest,
-                  borderRadius: AppRadius.pillBorder,
-                  border: Border.all(color: tokens.hairlineBorder),
-                ),
-                child: ClipRRect(
-                  borderRadius: AppRadius.pillBorder,
-                  child: total <= 0
-                      ? ColoredBox(color: tokens.surfaceHigh)
-                      : Row(
+              const SizedBox(height: AppSpacing.md),
+              SizedBox(
+                height: 236,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    return MouseRegion(
+                      onHover: hasActivity
+                          ? (e) => _updateHoverIndex(
+                              e.localPosition,
+                              constraints.maxWidth,
+                              buckets.length,
+                            )
+                          : null,
+                      onExit: (_) {
+                        if (_hoveredIndex != null) {
+                          setState(() => _hoveredIndex = null);
+                        }
+                      },
+                      child: GestureDetector(
+                        onTapDown: hasActivity
+                            ? (d) => _updateHoverIndex(
+                                d.localPosition,
+                                constraints.maxWidth,
+                                buckets.length,
+                              )
+                            : null,
+                        onHorizontalDragUpdate: hasActivity
+                            ? (d) => _updateHoverIndex(
+                                d.localPosition,
+                                constraints.maxWidth,
+                                buckets.length,
+                              )
+                            : null,
+                        child: Stack(
                           children: [
-                            for (final seg in segments)
-                              if (seg.amount > 0)
-                                Expanded(
-                                  flex: ((seg.amount / total) * 1000)
-                                      .round()
-                                      .clamp(1, 1000),
-                                  child: ColoredBox(color: seg.color),
+                            Positioned.fill(
+                              child: RepaintBoundary(
+                                child: CustomPaint(
+                                  painter: _PnlTrendPainter(
+                                    buckets: buckets,
+                                    currencySymbol: c,
+                                    salesColor: tokens.electricApricot,
+                                    profitColor: tokens.neonCyan,
+                                    expenseColor: tokens.cyberViolet,
+                                    gridColor: tokens.hairlineBorder,
+                                    labelColor: tokens.textMuted,
+                                    hoveredIndex: activeIdx,
+                                    hasActivity: hasActivity,
+                                  ),
                                 ),
+                              ),
+                            ),
+                            if (hasActivity && activeIdx != null)
+                              _TrendTooltipCard(
+                                bucket: buckets[activeIdx],
+                                index: activeIdx,
+                                totalCount: buckets.length,
+                                chartWidth: constraints.maxWidth,
+                                currencySymbol: c,
+                              ),
+                            if (!hasActivity)
+                              Center(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.lg,
+                                    vertical: AppSpacing.sm + 2,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: tokens.surfaceLow.withValues(
+                                      alpha: 0.94,
+                                    ),
+                                    borderRadius: AppRadius.pillBorder,
+                                    border: Border.all(
+                                      color: tokens.hairlineBorder,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    'No transactions recorded in this period yet',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
+                      ),
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: AppSpacing.lg),
-              for (final seg in segments) ...[
-                _LegendBarRow(
-                  label: seg.label,
-                  meta: '${seg.count} bills',
-                  amount: PgFormatters.inr(seg.amount, symbol: currencySymbol),
-                  ratio: total <= 0 ? 0 : seg.amount / total,
-                  color: seg.color,
-                ),
-                if (seg != segments.last) const SizedBox(height: AppSpacing.md),
-              ],
             ],
           ),
         ),
@@ -121,97 +225,698 @@ class ChannelSplitChart extends StatelessWidget {
   }
 }
 
-/// Pure-Flutter distribution bars for Cash / UPI / Card tender buckets.
-class PaymentDistributionChart extends StatelessWidget {
-  const PaymentDistributionChart({
+class _TrendLegendItem extends StatelessWidget {
+  const _TrendLegendItem({
+    required this.color,
+    required this.label,
+    this.isSquare = false,
+  });
+
+  final Color color;
+  final String label;
+  final bool isSquare;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: color,
+            shape: isSquare ? BoxShape.rectangle : BoxShape.circle,
+            borderRadius: isSquare ? BorderRadius.circular(2) : null,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: AppTextStyles.caption.copyWith(
+            color: tokens.textSecondary,
+            fontSize: 11.5,
+            fontFeatures: AppTextStyles.tabular,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TrendTooltipCard extends StatelessWidget {
+  const _TrendTooltipCard({
+    required this.bucket,
+    required this.index,
+    required this.totalCount,
+    required this.chartWidth,
+    required this.currencySymbol,
+  });
+
+  final PnlTrendBucket bucket;
+  final int index;
+  final int totalCount;
+  final double chartWidth;
+  final String currencySymbol;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final alignRight = totalCount > 1 && index > (totalCount * 0.58);
+
+    return Positioned(
+      top: 6,
+      left: alignRight ? null : 64,
+      right: alignRight ? 20 : null,
+      child: IgnorePointer(
+        child: Container(
+          constraints: BoxConstraints(
+            maxWidth: math.min(230, chartWidth - 76),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surfaceLow.withValues(alpha: 0.96),
+            borderRadius: AppRadius.controlBorder,
+            border: Border.all(color: tokens.focusBorder),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.30),
+                blurRadius: 14,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${bucket.label} • ${bucket.billCount} bill${bucket.billCount == 1 ? '' : 's'}',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: tokens.textPrimary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: AppTextStyles.tabular,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '• Net Sales: ${PgFormatters.inr(bucket.netSales, symbol: currencySymbol, trimZeroDecimals: true)}',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: tokens.electricApricot,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: AppTextStyles.tabular,
+                ),
+              ),
+              Text(
+                '• Profit: ${PgFormatters.inr(bucket.netProfit, symbol: currencySymbol, trimZeroDecimals: true)}',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: bucket.netProfit >= 0
+                      ? tokens.neonCyan
+                      : tokens.dangerRed,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: AppTextStyles.tabular,
+                ),
+              ),
+              Text(
+                '• Exp: ${PgFormatters.inr(bucket.expenses, symbol: currencySymbol, trimZeroDecimals: true)}',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: tokens.cyberViolet,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: AppTextStyles.tabular,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PnlTrendPainter extends CustomPainter {
+  const _PnlTrendPainter({
+    required this.buckets,
+    required this.currencySymbol,
+    required this.salesColor,
+    required this.profitColor,
+    required this.expenseColor,
+    required this.gridColor,
+    required this.labelColor,
+    required this.hasActivity,
+    this.hoveredIndex,
+  });
+
+  final List<PnlTrendBucket> buckets;
+  final String currencySymbol;
+  final Color salesColor;
+  final Color profitColor;
+  final Color expenseColor;
+  final Color gridColor;
+  final Color labelColor;
+  final bool hasActivity;
+  final int? hoveredIndex;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0 || buckets.isEmpty) return;
+
+    const leftPad = 56.0;
+    const rightPad = 20.0;
+    const topPad = 14.0;
+    const bottomPad = 26.0;
+
+    final plotRect = Rect.fromLTRB(
+      leftPad,
+      topPad,
+      math.max(leftPad + 1, size.width - rightPad),
+      math.max(topPad + 1, size.height - bottomPad),
+    );
+
+    double rawMax = 0.0;
+    double rawMin = 0.0;
+    for (final b in buckets) {
+      rawMax = math.max(rawMax, math.max(b.netSales, b.expenses));
+      rawMax = math.max(rawMax, b.netProfit);
+      rawMin = math.min(rawMin, b.netProfit);
+    }
+
+    final maxVal = !hasActivity ? 1000.0 : math.max(100.0, rawMax * 1.15);
+    final minVal = !hasActivity ? 0.0 : (rawMin < 0 ? rawMin * 1.15 : 0.0);
+    final span = math.max(1.0, maxVal - minVal);
+
+    double yForValue(double val) {
+      final norm = ((val - minVal) / span).clamp(0.0, 1.0);
+      return plotRect.bottom - (norm * plotRect.height);
+    }
+
+    final zeroY = yForValue(0.0);
+
+    // Subtle horizontal dashed gridlines + Y-axis labels.
+    const gridSteps = 3;
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1.0;
+
+    for (var step = 0; step <= gridSteps; step++) {
+      final frac = step / gridSteps;
+      final y = plotRect.bottom - (frac * plotRect.height);
+      const dashW = 4.0;
+      const dashGap = 4.0;
+      var x = plotRect.left;
+      while (x < plotRect.right) {
+        final nextX = math.min(x + dashW, plotRect.right);
+        canvas.drawLine(Offset(x, y), Offset(nextX, y), gridPaint);
+        x += dashW + dashGap;
+      }
+
+      final tickVal = !hasActivity ? 0.0 : minVal + (span * frac);
+      final yText = TextPainter(
+        text: TextSpan(
+          text: PgFormatters.inrCompact(tickVal, symbol: currencySymbol),
+          style: AppTextStyles.monoSmall.copyWith(
+            color: labelColor,
+            fontSize: 10.5,
+            fontFeatures: AppTextStyles.tabular,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout(maxWidth: leftPad - 8);
+      yText.paint(
+        canvas,
+        Offset(leftPad - 8 - yText.width, y - (yText.height / 2)),
+      );
+    }
+
+    double xForIndex(int i) {
+      if (buckets.length == 1) return plotRect.center.dx;
+      return plotRect.left + (i / (buckets.length - 1)) * plotRect.width;
+    }
+
+    // X-axis labels.
+    final stepInterval = buckets.length > 10
+        ? (buckets.length / 5).ceil()
+        : (buckets.length > 6 ? 2 : 1);
+    for (var i = 0; i < buckets.length; i++) {
+      final isEdge = i == 0 || i == buckets.length - 1;
+      if (!isEdge && i % stepInterval != 0) continue;
+      final x = xForIndex(i);
+      final xText = TextPainter(
+        text: TextSpan(
+          text: buckets[i].shortLabel,
+          style: AppTextStyles.monoSmall.copyWith(
+            color: labelColor,
+            fontSize: 10.5,
+            fontFeatures: AppTextStyles.tabular,
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final dx = (x - (xText.width / 2))
+          .clamp(
+            plotRect.left - 10,
+            math.max(plotRect.left, size.width - xText.width - 2.0),
+          )
+          .toDouble();
+      xText.paint(canvas, Offset(dx, plotRect.bottom + 7));
+    }
+
+    // 1. Base Expense Bars (Cyber Violet).
+    if (hasActivity) {
+      final slotW = buckets.length <= 1
+          ? 24.0
+          : plotRect.width / (buckets.length - 1);
+      final barW = math.max(5.0, math.min(18.0, slotW * 0.44));
+      final fillPaint = Paint()
+        ..color = expenseColor.withValues(alpha: 0.35);
+      final topBorderPaint = Paint()
+        ..color = expenseColor.withValues(alpha: 0.72)
+        ..strokeWidth = 1.5;
+
+      for (var i = 0; i < buckets.length; i++) {
+        final exp = buckets[i].expenses;
+        if (exp <= 0) continue;
+        final cx = xForIndex(i);
+        final topY = yForValue(exp);
+        final barH = (zeroY - topY).clamp(2.0, plotRect.height);
+        final rect = Rect.fromLTWH(cx - (barW / 2), zeroY - barH, barW, barH);
+        final rrect = RRect.fromRectAndCorners(
+          rect,
+          topLeft: const Radius.circular(3),
+          topRight: const Radius.circular(3),
+        );
+        canvas.drawRRect(rrect, fillPaint);
+        canvas.drawLine(
+          Offset(rect.left + 1, rect.top),
+          Offset(rect.right - 1, rect.top),
+          topBorderPaint,
+        );
+      }
+    }
+
+    List<Offset> mapSeries(double Function(PnlTrendBucket) selector) {
+      return [
+        for (var i = 0; i < buckets.length; i++)
+          Offset(
+            xForIndex(i),
+            !hasActivity ? plotRect.bottom - 2 : yForValue(selector(buckets[i])),
+          ),
+      ];
+    }
+
+    void drawSmoothCurve(
+      List<Offset> pts,
+      Color color, {
+      required double topAlpha,
+      required double strokeWidth,
+    }) {
+      if (pts.isEmpty) return;
+      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+      for (var i = 0; i < pts.length - 1; i++) {
+        final p0 = pts[i];
+        final p1 = pts[i + 1];
+        final midX = (p0.dx + p1.dx) / 2;
+        path.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
+      }
+
+      if (hasActivity && pts.length > 1) {
+        final area = Path.from(path)
+          ..lineTo(pts.last.dx, zeroY)
+          ..lineTo(pts.first.dx, zeroY)
+          ..close();
+        canvas.drawPath(
+          area,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                color.withValues(alpha: topAlpha),
+                color.withValues(alpha: 0.0),
+              ],
+            ).createShader(plotRect),
+        );
+      }
+
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeWidth
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+
+    final salesPts = mapSeries((b) => b.netSales);
+    final profitPts = mapSeries((b) => b.netProfit);
+
+    // 2. Net Profit Curve (Neon Cyan).
+    drawSmoothCurve(
+      profitPts,
+      profitColor,
+      topAlpha: 0.16,
+      strokeWidth: 2.2,
+    );
+
+    // 3. Net Sales Curve (Electric Apricot).
+    drawSmoothCurve(
+      salesPts,
+      salesColor,
+      topAlpha: 0.22,
+      strokeWidth: 2.5,
+    );
+
+    // Interactive hairline + active Apricot & Cyan rings.
+    if (hasActivity &&
+        hoveredIndex != null &&
+        hoveredIndex! >= 0 &&
+        hoveredIndex! < buckets.length) {
+      final idx = hoveredIndex!;
+      final sp = salesPts[idx];
+      final pp = profitPts[idx];
+
+      canvas.drawLine(
+        Offset(sp.dx, plotRect.top),
+        Offset(sp.dx, plotRect.bottom),
+        Paint()
+          ..color = labelColor.withValues(alpha: 0.65)
+          ..strokeWidth = 1.0,
+      );
+
+      for (final pair in [(sp, salesColor), (pp, profitColor)]) {
+        final pt = pair.$1;
+        final col = pair.$2;
+        canvas.drawCircle(
+          pt,
+          6.5,
+          Paint()..color = col.withValues(alpha: 0.24),
+        );
+        canvas.drawCircle(
+          pt,
+          4.0,
+          Paint()
+            ..color = col
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0,
+        );
+        canvas.drawCircle(pt, 2.2, Paint()..color = Colors.white);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PnlTrendPainter oldDelegate) {
+    return oldDelegate.buckets != buckets ||
+        oldDelegate.currencySymbol != currencySymbol ||
+        oldDelegate.salesColor != salesColor ||
+        oldDelegate.profitColor != profitColor ||
+        oldDelegate.expenseColor != expenseColor ||
+        oldDelegate.hoveredIndex != hoveredIndex ||
+        oldDelegate.hasActivity != hasActivity;
+  }
+}
+
+/// Unified 35%-width panel combining Sales Channels Donut Ring & Payment Modes Bar.
+class ChannelPaymentMixCard extends StatelessWidget {
+  const ChannelPaymentMixCard({
     super.key,
+    required this.channels,
     required this.breakdown,
     this.currencySymbol = '₹',
   });
 
+  final ChannelBreakdown channels;
   final PaymentBreakdown breakdown;
   final String currencySymbol;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final total = breakdown.totalCollected;
-    final items = <_ChartSegment>[
-      _ChartSegment(
-        label: 'Cash',
-        count: breakdown.cashBillCount,
-        amount: breakdown.cash,
-        color: tokens.chartRevenue,
+    final channelTotal = channels.grandTotal;
+    final paymentTotal = breakdown.totalCollected;
+
+    final channelItems = <_MixSegment>[
+      _MixSegment(
+        label: 'Dine-In',
+        count: channels.tableCount,
+        amount: channels.tableTotal,
+        sharePercent: channels.tableSharePercent,
+        color: tokens.electricApricot,
       ),
-      _ChartSegment(
-        label: 'UPI',
-        count: breakdown.upiBillCount,
-        amount: breakdown.upi,
-        color: tokens.chartOrders,
+      _MixSegment(
+        label: 'Direct',
+        count: channels.directCounterCount,
+        amount: channels.directCounterTotal,
+        sharePercent: channels.directCounterSharePercent,
+        color: tokens.neonCyan,
       ),
-      _ChartSegment(
-        label: 'Card',
-        count: breakdown.cardBillCount,
-        amount: breakdown.card,
-        color: tokens.chartCategory,
+      _MixSegment(
+        label: 'Takeaway',
+        count: channels.takeawayCount,
+        amount: channels.takeawayTotal,
+        sharePercent: channels.takeawaySharePercent,
+        color: tokens.cyberViolet,
       ),
     ];
 
+    final paymentItems = <_MixSegment>[
+      _MixSegment(
+        label: 'UPI',
+        count: breakdown.upiBillCount,
+        amount: breakdown.upi,
+        sharePercent: breakdown.upiSharePercent,
+        color: tokens.electricApricot,
+      ),
+      _MixSegment(
+        label: 'Cash',
+        count: breakdown.cashBillCount,
+        amount: breakdown.cash,
+        sharePercent: breakdown.cashSharePercent,
+        color: tokens.neonCyan,
+      ),
+      _MixSegment(
+        label: 'Card',
+        count: breakdown.cardBillCount,
+        amount: breakdown.card,
+        sharePercent: breakdown.cardSharePercent,
+        color: tokens.cyberViolet,
+      ),
+    ];
+
+    final activePayments =
+        paymentItems.where((p) => p.amount > 0).toList(growable: false);
+
     return RepaintBoundary(
       child: PgFadeSlideIn(
         beginOffset: const Offset(0, 10),
-        child: PgCard(
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 332),
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          decoration: BoxDecoration(
+            color: tokens.surfaceDefault,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairlineBorder),
+          ),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Icon(
-                    LucideIcons.wallet,
-                    size: 18,
-                    color: tokens.chartRevenue,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Payment Mode Distribution',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
+                  Row(
+                    children: [
+                      Icon(
+                        LucideIcons.pieChart,
+                        size: 17,
+                        color: tokens.neonCyan,
                       ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Channel & Payment Mix',
+                          style: AppTextStyles.h3.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  Divider(color: tokens.hairlineBorder, height: 1),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    'Sales Channels',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.textSecondary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  if (breakdown.splitBillCount > 0)
-                    PgBadge(
-                      label: '${breakdown.splitBillCount} split',
-                      tone: PgBadgeTone.warning,
-                      monospace: true,
-                    ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      RepaintBoundary(
+                        child: SizedBox(
+                          width: 132,
+                          height: 132,
+                          child: CustomPaint(
+                            painter: _ChannelDonutPainter(
+                              segments: channelItems,
+                              total: channelTotal,
+                              emptyRingColor: tokens.hairlineBorder,
+                            ),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    channelTotal <= 0
+                                        ? '${currencySymbol}0'
+                                        : PgFormatters.inrCompact(
+                                            channelTotal,
+                                            symbol: currencySymbol,
+                                          ),
+                                    style: AppTextStyles.monoMedium.copyWith(
+                                      color: tokens.textPrimary,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      fontFeatures: AppTextStyles.tabular,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Total',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: tokens.textMuted,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < channelItems.length; i++) ...[
+                              _ChannelLegendRow(
+                                item: channelItems[i],
+                                currencySymbol: currencySymbol,
+                              ),
+                              if (i < channelItems.length - 1)
+                                const SizedBox(height: AppSpacing.sm),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.md),
-              Divider(color: tokens.hairlineBorder, height: 1),
               const SizedBox(height: AppSpacing.lg),
-              for (final item in items) ...[
-                _LegendBarRow(
-                  label: item.label,
-                  meta: item.count == 1
-                      ? '1 direct bill'
-                      : '${item.count} direct',
-                  amount: PgFormatters.inr(item.amount, symbol: currencySymbol),
-                  ratio: total <= 0 ? 0 : item.amount / total,
-                  color: item.color,
-                ),
-                if (item != items.last) const SizedBox(height: AppSpacing.md),
-              ],
-              if (breakdown.splitBillCount > 0) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  'Split bills are decomposed into their actual Cash, UPI, and Card tender amounts.',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        'Payment Modes',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (breakdown.splitBillCount > 0)
+                        PgBadge(
+                          label: '${breakdown.splitBillCount} split',
+                          tone: PgBadgeTone.warning,
+                          monospace: true,
+                        ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceHigh,
+                      borderRadius: AppRadius.pillBorder,
+                    ),
+                    child: ClipRRect(
+                      borderRadius: AppRadius.pillBorder,
+                      child: paymentTotal <= 0 || activePayments.isEmpty
+                          ? ColoredBox(color: tokens.hairlineBorder)
+                          : Row(
+                              children: [
+                                for (var i = 0;
+                                    i < activePayments.length;
+                                    i++) ...[
+                                  Expanded(
+                                    flex: ((activePayments[i].amount /
+                                                paymentTotal) *
+                                            1000)
+                                        .round()
+                                        .clamp(1, 1000),
+                                    child: ColoredBox(
+                                      color: activePayments[i].color,
+                                    ),
+                                  ),
+                                  if (i < activePayments.length - 1)
+                                    SizedBox(
+                                      width: 2,
+                                      child: ColoredBox(
+                                        color: tokens.surfaceDefault,
+                                      ),
+                                    ),
+                                ],
+                              ],
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Wrap(
+                    spacing: AppSpacing.md,
+                    runSpacing: AppSpacing.xs,
+                    children: [
+                      for (final p in paymentItems)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 7,
+                              height: 7,
+                              decoration: BoxDecoration(
+                                color: p.color,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              '${p.label}: ${PgFormatters.inrCompact(p.amount, symbol: currencySymbol)} (${p.sharePercent.toStringAsFixed(0)}%) · ${p.count} bill${p.count == 1 ? '' : 's'}',
+                              style: AppTextStyles.monoSmall.copyWith(
+                                color: tokens.textSecondary,
+                                fontSize: 11,
+                                fontFeatures: AppTextStyles.tabular,
+                              ),
+                            ),
+                          ],
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ],
           ),
         ),
@@ -220,335 +925,150 @@ class PaymentDistributionChart extends StatelessWidget {
   }
 }
 
-/// Horizontal ranked Top 10 Dishes bar list.
-class TopDishesChart extends StatelessWidget {
-  const TopDishesChart({
-    super.key,
-    required this.dishes,
-    this.currencySymbol = '₹',
-  });
-
-  final List<DishPerformance> dishes;
-  final String currencySymbol;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final maxRevenue = dishes.isEmpty
-        ? 1.0
-        : dishes.map((d) => d.revenue).reduce((a, b) => a > b ? a : b);
-
-    return RepaintBoundary(
-      child: PgFadeSlideIn(
-        beginOffset: const Offset(0, 10),
-        child: PgCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(
-                    LucideIcons.flame,
-                    size: 18,
-                    color: tokens.chartOrders,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Top 10 Dishes',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                  PgBadge(
-                    label: '${dishes.length} ranked',
-                    monospace: true,
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Divider(color: tokens.hairlineBorder, height: 1),
-              const SizedBox(height: AppSpacing.lg),
-              if (dishes.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-                  child: PgEmptyState(
-                    icon: LucideIcons.utensils,
-                    title: 'No dish sales in range',
-                    message:
-                        'Settle a table or direct bill to see best-selling dishes here.',
-                  ),
-                )
-              else
-                for (var i = 0; i < dishes.length; i++) ...[
-                  _DishRankRow(
-                    rank: i + 1,
-                    dish: dishes[i],
-                    barRatio: maxRevenue <= 0 ? 0 : dishes[i].revenue / maxRevenue,
-                    currencySymbol: currencySymbol,
-                  ),
-                  if (i < dishes.length - 1) const SizedBox(height: AppSpacing.md),
-                ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ChartSegment {
-  const _ChartSegment({
+class _MixSegment {
+  const _MixSegment({
     required this.label,
     required this.count,
     required this.amount,
+    required this.sharePercent,
     required this.color,
   });
 
   final String label;
   final int count;
   final double amount;
+  final double sharePercent;
   final Color color;
 }
 
-class _LegendBarRow extends StatelessWidget {
-  const _LegendBarRow({
-    required this.label,
-    required this.meta,
-    required this.amount,
-    required this.ratio,
-    required this.color,
-  });
-
-  final String label;
-  final String meta;
-  final String amount;
-  final double ratio;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final pct = (ratio.clamp(0, 1) * 100).toStringAsFixed(1);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 10,
-              height: 10,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                label,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: tokens.textPrimary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            Text(
-              '$pct%',
-              style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Text(
-              amount,
-              style: AppTextStyles.mono.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                height: 8,
-                decoration: BoxDecoration(
-                  color: tokens.surfaceLowest,
-                  borderRadius: AppRadius.pillBorder,
-                  border: Border.all(color: tokens.hairlineBorder),
-                ),
-                child: ClipRRect(
-                  borderRadius: AppRadius.pillBorder,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      ColoredBox(color: tokens.surfaceHigh),
-                      TweenAnimationBuilder<double>(
-                        tween: Tween<double>(
-                          begin: 0.0,
-                          end: ratio.clamp(0.0, 1.0),
-                        ),
-                        duration: PgMotion.duration(context, PgMotion.medium),
-                        curve: PgMotion.emphasizedDecelerate,
-                        builder: (context, animatedRatio, _) {
-                          return FractionallySizedBox(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: animatedRatio,
-                            child: ColoredBox(color: color),
-                          );
-                        },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Text(
-              meta,
-              style: AppTextStyles.caption.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class _DishRankRow extends StatelessWidget {
-  const _DishRankRow({
-    required this.rank,
-    required this.dish,
-    required this.barRatio,
+class _ChannelLegendRow extends StatelessWidget {
+  const _ChannelLegendRow({
+    required this.item,
     required this.currencySymbol,
   });
 
-  final int rank;
-  final DishPerformance dish;
-  final double barRatio;
+  final _MixSegment item;
   final String currencySymbol;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final barColor = switch (rank) {
-      1 => tokens.chartOrders,
-      2 => tokens.chartRevenue,
-      3 => tokens.chartCategory,
-      _ => tokens.textSecondary,
-    };
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                color: rank <= 3
-                    ? barColor.withValues(alpha: 0.16)
-                    : tokens.surfaceHigh,
-                borderRadius: AppRadius.pillBorder,
-                border: Border.all(
-                  color: rank <= 3
-                      ? barColor.withValues(alpha: 0.45)
-                      : tokens.hairlineBorder,
-                ),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                '$rank',
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: rank <= 3 ? barColor : tokens.textSecondary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                dish.name,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: tokens.textPrimary,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Text(
-              '${dish.qty} sold',
-              style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Text(
-              PgFormatters.inr(dish.revenue, symbol: currencySymbol),
-              style: AppTextStyles.mono.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.xs),
-        Padding(
-          padding: const EdgeInsets.only(left: 32),
-          child: Row(
+    return Tooltip(
+      message:
+          '${item.label}: ${PgFormatters.inr(item.amount, symbol: currencySymbol)} (${item.count} bill${item.count == 1 ? '' : 's'})',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             children: [
-              Expanded(
-                child: Container(
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceLowest,
-                    borderRadius: AppRadius.pillBorder,
-                    border: Border.all(color: tokens.hairlineBorder),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: AppRadius.pillBorder,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ColoredBox(color: tokens.surfaceHigh),
-                        TweenAnimationBuilder<double>(
-                          tween: Tween<double>(
-                            begin: 0.0,
-                            end: barRatio.clamp(0.0, 1.0),
-                          ),
-                          duration: PgMotion.duration(context, PgMotion.medium),
-                          curve: PgMotion.emphasizedDecelerate,
-                          builder: (context, animatedRatio, _) {
-                            return FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: animatedRatio,
-                              child: ColoredBox(color: barColor),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(
+                  color: item.color,
+                  shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  item.label,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: tokens.textPrimary,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
               Text(
-                '${dish.sharePercent.toStringAsFixed(1)}%',
+                '${item.sharePercent.toStringAsFixed(0)}%',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.textSecondary,
-                  fontSize: 11,
+                  color: tokens.textPrimary,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: AppTextStyles.tabular,
                 ),
               ),
             ],
           ),
-        ),
-      ],
+          Padding(
+            padding: const EdgeInsets.only(left: 14),
+            child: Text(
+              '${PgFormatters.inr(item.amount, symbol: currencySymbol, trimZeroDecimals: true)} • ${item.count} bill${item.count == 1 ? '' : 's'}',
+              style: AppTextStyles.monoSmall.copyWith(
+                color: tokens.textMuted,
+                fontSize: 10.5,
+                fontFeatures: AppTextStyles.tabular,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
     );
+  }
+}
+
+class _ChannelDonutPainter extends CustomPainter {
+  const _ChannelDonutPainter({
+    required this.segments,
+    required this.total,
+    required this.emptyRingColor,
+  });
+
+  final List<_MixSegment> segments;
+  final double total;
+  final Color emptyRingColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    const stroke = 14.0;
+    final radius = (math.min(size.width, size.height) - stroke) / 2;
+    if (radius <= 0) return;
+
+    final active = segments.where((s) => s.amount > 0).toList(growable: false);
+    if (total <= 0 || active.isEmpty) {
+      canvas.drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = emptyRingColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke,
+      );
+      return;
+    }
+
+    final gapRadians = active.length > 1 ? 0.06 : 0.0;
+    final availableSweep = (math.pi * 2) - (gapRadians * active.length);
+    var startAngle = -math.pi / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    for (final seg in active) {
+      final sweep = (seg.amount / total) * availableSweep;
+      canvas.drawArc(
+        rect,
+        startAngle,
+        sweep,
+        false,
+        Paint()
+          ..color = seg.color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..strokeCap = StrokeCap.butt,
+      );
+      startAngle += sweep + gapRadians;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _ChannelDonutPainter oldDelegate) {
+    return oldDelegate.segments != segments ||
+        oldDelegate.total != total ||
+        oldDelegate.emptyRingColor != emptyRingColor;
   }
 }

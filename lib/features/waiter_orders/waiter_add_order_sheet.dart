@@ -43,10 +43,12 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
     super.key,
     required this.table,
     this.existingSession,
+    this.initialGuestCount,
   });
 
   final TableModel table;
   final TableSession? existingSession;
+  final int? initialGuestCount;
 
   /// Presents [WaiterAddOrderSheet] adaptively: centered dialog on wide screens
   /// and full-height modal bottom sheet on phone/tablet.
@@ -54,6 +56,7 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
     BuildContext context, {
     required TableModel table,
     TableSession? existingSession,
+    int? initialGuestCount,
   }) {
     final width = MediaQuery.sizeOf(context).width;
     final tokens = context.pgTokens;
@@ -75,6 +78,7 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
               child: WaiterAddOrderSheet(
                 table: table,
                 existingSession: existingSession,
+                initialGuestCount: initialGuestCount,
               ),
             ),
           ),
@@ -104,6 +108,7 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
             child: WaiterAddOrderSheet(
               table: table,
               existingSession: existingSession,
+              initialGuestCount: initialGuestCount,
             ),
           ),
         ),
@@ -139,8 +144,10 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
   @override
   void initState() {
     super.initState();
-    _guestCount = widget.existingSession?.guestCount ??
-        widget.table.capacity.clamp(1, 20);
+    _guestCount = (widget.existingSession?.guestCount ??
+            widget.initialGuestCount ??
+            widget.table.capacity)
+        .clamp(1, 20);
     _unregisterSearchShortcut = PlateGridShortcutBus.registerSearch(() {
       if (!mounted) return;
       if (_showMobileCart) {

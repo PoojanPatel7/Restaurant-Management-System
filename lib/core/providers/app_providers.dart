@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -1743,3 +1744,6 @@ final authLockoutUntilProvider = Provider<DateTime?>(
 final lanStatusProvider = Provider<LanStatus>(
   (ref) => ref.watch(appDataProvider.select((s) => s.lanStatus)),
 );
+
+/// Active app appearance mode (Dark Carbon Ink or White/Light architectural surface).
+final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.dark);
