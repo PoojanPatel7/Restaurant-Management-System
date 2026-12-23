@@ -60,8 +60,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   Future<void> _copyText(String value, String label) async {
     await Clipboard.setData(ClipboardData(text: value));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$label copied to clipboard.')),
+    PgToast.success(
+      context,
+      '$label copied to clipboard.',
+      dedupeKey: 'clipboard_copy',
     );
   }
 
@@ -83,9 +85,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
 
     final portError = PgValidators.port(_hostPortCtrl.text);
     if (portError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(portError)),
-      );
+      PgToast.warning(context, portError, dedupeKey: 'lan_port_err');
       return;
     }
     await ctrl.startHost(port: int.parse(_hostPortCtrl.text.trim()));
@@ -100,16 +100,12 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
 
     final hostError = PgValidators.lanHost(_clientIpCtrl.text);
     if (hostError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(hostError)),
-      );
+      PgToast.warning(context, hostError, dedupeKey: 'lan_host_err');
       return;
     }
     final portError = PgValidators.port(_clientPortCtrl.text);
     if (portError != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(portError)),
-      );
+      PgToast.warning(context, portError, dedupeKey: 'lan_port_err');
       return;
     }
     await ctrl.connectClient(
@@ -151,10 +147,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     final normalized = PgValidators.normalizeIp(ip);
     if (!PgValidators.isValidIpv4(normalized) ||
         PgValidators.isLoopbackIp(normalized)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Enter a valid non-loopback IPv4 address to ban.'),
-        ),
+      PgToast.warning(
+        context,
+        'Enter a valid non-loopback IPv4 address to ban.',
+        dedupeKey: 'lan_ban_ip_err',
       );
       return;
     }
@@ -203,7 +199,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   Future<void> _saveHostAlias() async {
     final err = PgValidators.hostAliasOptional(_hostAliasCtrl.text);
     if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      PgToast.warning(context, err, dedupeKey: 'lan_alias_err');
       return;
     }
     await ref

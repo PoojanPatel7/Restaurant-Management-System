@@ -45,15 +45,11 @@ class _AccountsManagementScreenState
 
   void _showNotice(String message, {bool isError = false}) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: isError ? AppColors.crimson : AppColors.obsidianSlate,
-        content: Text(
-          message,
-          style: AppTextStyles.body.copyWith(color: AppColors.textDarkPrimary),
-        ),
-      ),
-    );
+    if (isError) {
+      PgToast.error(context, message);
+    } else {
+      PgToast.success(context, message);
+    }
   }
 
   Future<void> _openCreateDialog() async {

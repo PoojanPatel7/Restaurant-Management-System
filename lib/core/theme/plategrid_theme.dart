@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+export 'pg_motion.dart';
+
 /// PlateGrid Local brand & semantic color palette (non-negotiable contract).
 abstract final class AppColors {
   // Core Canvas & Surfaces

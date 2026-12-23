@@ -415,14 +415,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       _pin = '';
       _errorMessage = null;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: AppColors.deepTeal,
-        content: Text(
-          'Connected to Counter Host. Select your staff profile or enter your PIN.',
-          style: AppTextStyles.body.copyWith(color: AppColors.pureSurface),
-        ),
-      ),
+    PgToast.success(
+      context,
+      'Connected to Counter Host. Select your staff profile or enter your PIN.',
+      dedupeKey: 'lan_host_connected',
     );
     if (_authMode == _AuthMode.pin) {
       _pinFocusNode.requestFocus();

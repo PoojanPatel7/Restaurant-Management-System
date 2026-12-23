@@ -125,10 +125,10 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
     if (bill.isVoided) return;
     final user = ref.read(currentUserProvider);
     if (user == null || !user.permissions.canVoidItem) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Only staff with Void permission can void bills.'),
-        ),
+      PgToast.warning(
+        context,
+        'Only staff with Void permission can void bills.',
+        dedupeKey: 'void_perm_denied',
       );
       return;
     }
@@ -149,14 +149,14 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
           .read(appDataProvider.notifier)
           .voidBill(bill.id, reason: reason);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Voided ${bill.billNumber}.')),
+      PgToast.success(
+        context,
+        'Voided ${bill.billNumber}.',
+        dedupeKey: 'bill_void_${bill.id}',
       );
     } on LanMutationException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      PgToast.error(context, e.message);
     }
   }
 

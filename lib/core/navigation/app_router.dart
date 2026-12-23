@@ -15,7 +15,95 @@ import '../../features/tables/tables.dart';
 import '../../features/waiter_orders/waiter_orders.dart';
 import '../models/models.dart';
 import '../providers/app_providers.dart';
+import '../theme/plategrid_theme.dart';
 import '../widgets/widgets.dart';
+
+export '../widgets/pg_motion_widgets.dart'
+    show showPgBottomSheet, showPgModalDialog;
+
+/// Shared-axis `GoRouter` page transition (fade + 12px slide + `0.985 -> 1.0` scale).
+///
+/// Automatically collapses to an instant cut when reduced motion is active.
+class PgSharedAxisPage<T> extends CustomTransitionPage<T> {
+  PgSharedAxisPage({
+    required super.child,
+    required BuildContext context,
+    super.key,
+    super.name,
+    super.arguments,
+    super.restorationId,
+    Axis axis = Axis.horizontal,
+  }) : super(
+         transitionDuration: PgMotion.duration(context, PgMotion.medium),
+         reverseTransitionDuration: PgMotion.duration(context, PgMotion.fast),
+         transitionsBuilder: (context, animation, secondaryAnimation, child) {
+           if (PgMotion.reduced(context)) return child;
+           final curved = CurvedAnimation(
+             parent: animation,
+             curve: PgMotion.emphasizedDecelerate,
+             reverseCurve: PgMotion.emphasizedAccelerate,
+           );
+           final offsetBegin = axis == Axis.horizontal
+               ? const Offset(12, 0)
+               : const Offset(0, 12);
+           final offset = Tween<Offset>(
+             begin: offsetBegin,
+             end: Offset.zero,
+           ).evaluate(curved);
+           final scale = Tween<double>(begin: 0.985, end: 1.0).evaluate(curved);
+           return FadeTransition(
+             opacity: curved,
+             child: Transform.translate(
+               offset: offset,
+               child: Transform.scale(
+                 scale: scale,
+                 child: child,
+               ),
+             ),
+           );
+         },
+       );
+}
+
+/// Shared-axis imperative [PageRouteBuilder] for `Navigator.push` flows.
+class PgSharedAxisPageRoute<T> extends PageRouteBuilder<T> {
+  PgSharedAxisPageRoute({
+    required WidgetBuilder builder,
+    required BuildContext context,
+    Axis axis = Axis.horizontal,
+    super.settings,
+  }) : super(
+         transitionDuration: PgMotion.duration(context, PgMotion.medium),
+         reverseTransitionDuration: PgMotion.duration(context, PgMotion.fast),
+         pageBuilder: (ctx, animation, secondaryAnimation) => builder(ctx),
+         transitionsBuilder: (ctx, animation, secondaryAnimation, child) {
+           if (PgMotion.reduced(ctx)) return child;
+           final curved = CurvedAnimation(
+             parent: animation,
+             curve: PgMotion.emphasizedDecelerate,
+             reverseCurve: PgMotion.emphasizedAccelerate,
+           );
+           final offsetBegin = axis == Axis.horizontal
+               ? const Offset(12, 0)
+               : const Offset(0, 12);
+           final offset = Tween<Offset>(
+             begin: offsetBegin,
+             end: Offset.zero,
+           ).evaluate(curved);
+           final scale = Tween<double>(begin: 0.985, end: 1.0).evaluate(curved);
+           return FadeTransition(
+             opacity: curved,
+             child: Transform.translate(
+               offset: offset,
+               child: Transform.scale(
+                 scale: scale,
+                 child: child,
+               ),
+             ),
+           );
+         },
+       );
+}
 
 /// Canonical route constants for every screen in PlateGrid Local.
 abstract final class AppRoutes {
@@ -260,86 +348,111 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(
         path: AppRoutes.login,
-        builder: (context, state) => LoginScreen(
-          onLoginSuccess: (user) => context.go(defaultRouteForUser(user)),
+        pageBuilder: (context, state) => PgSharedAxisPage(
+          key: state.pageKey,
+          context: context,
+          axis: Axis.vertical,
+          child: LoginScreen(
+            onLoginSuccess: (user) => context.go(defaultRouteForUser(user)),
+          ),
         ),
       ),
       ShellRoute(
-        builder: (context, state, child) {
-          return _ShellHost(
-            currentRoute: state.matchedLocation,
-            child: child,
+        pageBuilder: (context, state, child) {
+          return PgSharedAxisPage(
+            key: state.pageKey,
+            context: context,
+            axis: Axis.horizontal,
+            child: _ShellHost(
+              currentRoute: state.matchedLocation,
+              child: child,
+            ),
           );
         },
         routes: [
           GoRoute(
             path: AppRoutes.dashboard,
-            builder: (context, state) => const DashboardOverviewScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const DashboardOverviewScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.tables,
-            builder: (context, state) => FloorPlanScreen(
-              onOpenWaiterOrder: (_) => context.go(AppRoutes.waiter),
-              onOpenWaiterVerify: (table, session) {
-                final query = <String, String>{
-                  'tableId': table.id,
-                  if (session != null && session.sessionId.isNotEmpty)
-                    'sessionId': session.sessionId,
-                };
-                context.go(
-                  Uri(
-                    path: AppRoutes.waiterVerify,
-                    queryParameters: query,
-                  ).toString(),
-                );
-              },
-              onOpenSettlement: (table, _) {
-                showTableSettlementSheet(context, tableId: table.id);
-              },
-              onOpenQrStudio: (table) {
-                context.go(
-                  Uri(
-                    path: AppRoutes.qrStudio,
-                    queryParameters: {'tableId': table.id},
-                  ).toString(),
-                );
-              },
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: FloorPlanScreen(
+                onOpenWaiterOrder: (_) => context.go(AppRoutes.waiter),
+                onOpenWaiterVerify: (table, session) {
+                  final query = <String, String>{
+                    'tableId': table.id,
+                    if (session != null && session.sessionId.isNotEmpty)
+                      'sessionId': session.sessionId,
+                  };
+                  context.go(
+                    Uri(
+                      path: AppRoutes.waiterVerify,
+                      queryParameters: query,
+                    ).toString(),
+                  );
+                },
+                onOpenSettlement: (table, _) {
+                  showTableSettlementSheet(context, tableId: table.id);
+                },
+                onOpenQrStudio: (table) {
+                  context.go(
+                    Uri(
+                      path: AppRoutes.qrStudio,
+                      queryParameters: {'tableId': table.id},
+                    ).toString(),
+                  );
+                },
+              ),
             ),
           ),
           GoRoute(
             path: AppRoutes.menu,
-            builder: (context, state) => const MenuManagerScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const MenuManagerScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.qrStudio,
-            builder: (context, state) => QrStudioScreen(
-              initialTableId: state.uri.queryParameters['tableId'],
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: QrStudioScreen(
+                initialTableId: state.uri.queryParameters['tableId'],
+              ),
             ),
           ),
           GoRoute(
             path: AppRoutes.waiter,
-            builder: (context, state) => WaiterOrdersScreen(
-              onOpenVerifyQr: (sessionId) {
-                final query = <String, String>{
-                  if (sessionId != null && sessionId.isNotEmpty)
-                    'sessionId': sessionId,
-                };
-                context.go(
-                  Uri(
-                    path: AppRoutes.waiterVerify,
-                    queryParameters: query.isEmpty ? null : query,
-                  ).toString(),
-                );
-              },
-              onOpenSettlement: (tableId) {
-                showTableSettlementSheet(context, tableId: tableId);
-              },
-              onOpenFloorPlan: () => context.go(AppRoutes.tables),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: WaiterOrdersScreen(
+                onOpenVerifyQr: (sessionId) {
+                  final query = <String, String>{
+                    if (sessionId != null && sessionId.isNotEmpty)
+                      'sessionId': sessionId,
+                  };
+                  context.go(
+                    Uri(
+                      path: AppRoutes.waiterVerify,
+                      queryParameters: query.isEmpty ? null : query,
+                    ).toString(),
+                  );
+                },
+                onOpenSettlement: (tableId) {
+                  showTableSettlementSheet(context, tableId: tableId);
+                },
+                onOpenFloorPlan: () => context.go(AppRoutes.tables),
+              ),
             ),
           ),
           GoRoute(
             path: AppRoutes.waiterVerify,
-            builder: (context, state) {
+            pageBuilder: (context, state) {
               final extra = state.extra;
               final extraMap = extra is Map
                   ? Map<String, dynamic>.from(extra)
@@ -351,41 +464,65 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               final qrPayload = state.uri.queryParameters['qr'] ??
                   extraMap['qr']?.toString() ??
                   (extra is String ? extra : null);
-              return WaiterVerificationScreen(
-                initialSessionId: sessionId,
-                initialTableId: tableId,
-                initialQrPayload: qrPayload,
-                onOpenActiveOrders: () => context.go(AppRoutes.waiter),
+              return NoTransitionPage(
+                key: state.pageKey,
+                child: WaiterVerificationScreen(
+                  initialSessionId: sessionId,
+                  initialTableId: tableId,
+                  initialQrPayload: qrPayload,
+                  onOpenActiveOrders: () => context.go(AppRoutes.waiter),
+                ),
               );
             },
           ),
           GoRoute(
             path: AppRoutes.kds,
-            builder: (context, state) => const KdsScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const KdsScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.directBill,
-            builder: (context, state) => const DirectBillScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const DirectBillScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.bills,
-            builder: (context, state) => const BillsHistoryScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const BillsHistoryScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.accounts,
-            builder: (context, state) => const AccountsManagementScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const AccountsManagementScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.logs,
-            builder: (context, state) => const AuditLogsScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const AuditLogsScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.lan,
-            builder: (context, state) => const LanManagementScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const LanManagementScreen(),
+            ),
           ),
           GoRoute(
             path: AppRoutes.reports,
-            builder: (context, state) => const ReportsScreen(),
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const ReportsScreen(),
+            ),
           ),
         ],
       ),

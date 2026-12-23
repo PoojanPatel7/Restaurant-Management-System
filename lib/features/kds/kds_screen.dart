@@ -121,9 +121,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           .upsertKot(latest.copyWith(items: nextItems));
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
       }
     }
   }
@@ -136,9 +134,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           .updateKotStatus(kot.id, nextStatus);
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
       }
     }
   }
@@ -192,9 +188,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
       }
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
       }
     }
   }

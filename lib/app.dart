@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'core/navigation/app_router.dart';
 import 'core/providers/app_providers.dart';
 import 'core/theme/plategrid_theme.dart';
+import 'core/widgets/widgets.dart';
 import 'features/customer_qr/customer_qr.dart';
 import 'features/lan_server/lan_server.dart';
 
@@ -95,6 +96,11 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
         darkTheme: PlateGridTheme.darkKds(),
         themeMode: ThemeMode.light,
         routerConfig: router,
+        builder: (context, child) {
+          return PgToastScope(
+            child: child ?? const SizedBox.shrink(),
+          );
+        },
       ),
     );
   }

@@ -182,9 +182,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
       }
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -220,9 +218,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
       }
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -244,12 +240,9 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
 
     if (linkedItems.isNotEmpty) {
       if (otherCategories.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Cannot delete "${category.name}" while ${linkedItems.length} item(s) belong to it. Create another category first.',
-            ),
-          ),
+        PgToast.warning(
+          context,
+          'Cannot delete "${category.name}" while ${linkedItems.length} item(s) belong to it. Create another category first.',
         );
         return;
       }
@@ -288,9 +281,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
         }
       } on LanMutationException catch (e) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(e.message)),
-          );
+          PgToast.error(context, e.message);
         }
       } finally {
         if (mounted) setState(() => _isBusy = false);
@@ -322,9 +313,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
       }
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);

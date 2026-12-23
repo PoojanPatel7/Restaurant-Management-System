@@ -253,10 +253,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
   }) async {
     if (_isBusy || computation.activeItems.isEmpty) return;
     if (user == null || user.role == UserRole.kitchen) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Your role does not have permission to print bills.'),
-        ),
+      PgToast.warning(
+        context,
+        'Your role does not have permission to print bills.',
+        dedupeKey: 'perm_print_bill',
       );
       return;
     }
@@ -310,9 +310,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     } on LanMutationException catch (e) {
       if (mounted) {
         setState(() => _isBusy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     } finally {
       if (mounted && _isBusy) setState(() => _isBusy = false);
@@ -328,23 +326,21 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
   }) async {
     if (_isBusy) return;
     if (user == null || !user.permissions.canCloseSession) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Your role cannot settle and close table sessions.'),
-        ),
+      PgToast.warning(
+        context,
+        'Your role cannot settle and close table sessions.',
+        dedupeKey: 'perm_close_session',
       );
       return;
     }
     if (!computation.canFinalize) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            computation.activeItems.isEmpty
-                ? 'No billable items found for this table.'
-                : (computation.paymentValidationMessage ??
-                      'Verify payment breakdown.'),
-          ),
-        ),
+      PgToast.warning(
+        context,
+        computation.activeItems.isEmpty
+            ? 'No billable items found for this table.'
+            : (computation.paymentValidationMessage ??
+                  'Verify payment breakdown.'),
+        dedupeKey: 'settlement_validation',
       );
       return;
     }
@@ -355,10 +351,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         .where((s) => s.sessionId == session.sessionId)
         .firstOrNull;
     if (latestSession == null || !latestSession.isOpen) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This table session was already settled or closed.'),
-        ),
+      PgToast.warning(
+        context,
+        'This table session was already settled or closed.',
+        dedupeKey: 'session_already_closed',
       );
       return;
     }
@@ -366,10 +362,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
       (b) => !b.isVoided && b.sessionId == latestSession.sessionId,
     );
     if (alreadyBilled) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('An active bill already exists for this table session.'),
-        ),
+      PgToast.warning(
+        context,
+        'An active bill already exists for this table session.',
+        dedupeKey: 'session_already_billed',
       );
       return;
     }
@@ -461,17 +457,14 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     } on LanMutationException catch (e) {
       if (mounted) {
         setState(() => _isBusy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     } catch (_) {
       if (mounted) {
         setState(() => _isBusy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not settle table bill. Please try again.'),
-          ),
+        PgToast.error(
+          context,
+          'Could not settle table bill. Please try again.',
         );
       }
     } finally {

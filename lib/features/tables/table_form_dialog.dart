@@ -126,10 +126,10 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
         actor.isActive &&
         (actor.role == UserRole.admin || actor.permissions.canManageTables);
     if (!canManage) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Table management permission is required to save tables.'),
-        ),
+      PgToast.warning(
+        context,
+        'Table management permission is required to save tables.',
+        dedupeKey: 'perm_table_manage',
       );
       return;
     }
@@ -185,9 +185,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
       if (mounted) Navigator.of(context).pop(saved);
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);

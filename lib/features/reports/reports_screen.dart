@@ -145,7 +145,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       _showToast('Expense removed.');
     } catch (e) {
       if (!mounted) return;
-      _showToast('Could not delete expense: $e');
+      _showToast('Could not delete expense: $e', isError: true);
     }
   }
 
@@ -198,19 +198,25 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         savedLocation == null
             ? 'Export cancelled.'
             : '$label exported ($filename).',
+        isInfo: savedLocation == null,
       );
     } catch (e) {
       if (!mounted) return;
-      _showToast('Export failed: $e');
+      _showToast('Export failed: $e', isError: true);
     } finally {
       if (mounted) setState(() => _isExporting = false);
     }
   }
 
-  void _showToast(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+  void _showToast(String message, {bool isError = false, bool isInfo = false}) {
+    if (!mounted) return;
+    if (isError) {
+      PgToast.error(context, message);
+    } else if (isInfo) {
+      PgToast.info(context, message);
+    } else {
+      PgToast.success(context, message);
+    }
   }
 
   @override

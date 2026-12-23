@@ -119,12 +119,28 @@ class LanStatusPill extends StatelessWidget {
             ? 'Local JSON only'
             : status.displayEndpoint(isAdminOrManager: !maskHostIp));
 
+    final tooltipText = switch (status.mode) {
+      AppMode.host =>
+        status.isOnline
+            ? 'Host Active · $endpointText · ${status.connectedClientCount} terminal(s)'
+            : 'Host Offline · Port ${status.port}',
+      AppMode.client =>
+        status.isOnline
+            ? 'Client Connected · $endpointText'
+            : 'Reconnecting · $endpointText',
+      AppMode.offline => 'Offline · Local JSON only',
+    };
+
+    final animDuration = PgMotion.duration(context, PgMotion.fast);
+
     final content = compact
         ? SizedBox(
             width: AppSpacing.minTouchTarget,
             height: AppSpacing.minTouchTarget,
             child: Center(
-              child: Container(
+              child: AnimatedContainer(
+                duration: animDuration,
+                curve: PgMotion.standardEasing,
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
@@ -141,7 +157,9 @@ class LanStatusPill extends StatelessWidget {
               ),
             ),
           )
-        : Container(
+        : AnimatedContainer(
+            duration: animDuration,
+            curve: PgMotion.standardEasing,
             constraints: const BoxConstraints(
               minHeight: AppSpacing.minTouchTarget,
             ),
@@ -152,18 +170,15 @@ class LanStatusPill extends StatelessWidget {
             decoration: BoxDecoration(
               color: AppColors.elevatedObsidian,
               borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: AppColors.borderDark),
+              border: Border.all(
+                color: status.isOnline
+                    ? color.withValues(alpha: 0.45)
+                    : AppColors.borderDark,
+              ),
             ),
             child: Row(
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                  ),
-                ),
+                _LanPulseDot(color: color, active: status.isOnline),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Column(
@@ -188,21 +203,127 @@ class LanStatusPill extends StatelessWidget {
                   ),
                 ),
                 if (status.mode == AppMode.host && status.isOnline)
-                  Text(
-                    '${status.connectedClientCount}',
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: AppColors.textDarkPrimary,
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: color.withValues(alpha: 0.16),
+                      borderRadius: AppRadius.pillBorder,
+                    ),
+                    child: Text(
+                      '${status.connectedClientCount}',
+                      style: AppTextStyles.monoSmall.copyWith(
+                        color: AppColors.textDarkPrimary,
+                        fontSize: 11,
+                      ),
                     ),
                   ),
               ],
             ),
           );
 
-    if (onTap == null) return content;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: compact ? AppRadius.pillBorder : AppRadius.controlBorder,
-      child: content,
+    final interactive = onTap == null
+        ? content
+        : InkWell(
+            onTap: onTap,
+            borderRadius:
+                compact ? AppRadius.pillBorder : AppRadius.controlBorder,
+            child: content,
+          );
+
+    return Tooltip(
+      message: tooltipText,
+      child: interactive,
+    );
+  }
+}
+
+class _LanPulseDot extends StatefulWidget {
+  const _LanPulseDot({required this.color, required this.active});
+
+  final Color color;
+  final bool active;
+
+  @override
+  State<_LanPulseDot> createState() => _LanPulseDotState();
+}
+
+class _LanPulseDotState extends State<_LanPulseDot>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _ctrl;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LanPulseDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _sync();
+  }
+
+  void _sync() {
+    final animate = widget.active && PgMotion.shouldAnimateAmbient(context);
+    if (animate && _ctrl == null) {
+      _ctrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 1400),
+      )..repeat(reverse: true);
+    } else if (!animate && _ctrl != null) {
+      _ctrl?.dispose();
+      _ctrl = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final core = AnimatedContainer(
+      duration: PgMotion.duration(context, PgMotion.fast),
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        color: widget.color,
+        shape: BoxShape.circle,
+      ),
+    );
+    final ctrl = _ctrl;
+    if (ctrl == null) return core;
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: ctrl,
+        builder: (context, child) {
+          final t = ctrl.value;
+          return Stack(
+            alignment: Alignment.center,
+            children: [
+              Transform.scale(
+                scale: 1.0 + (t * 0.9),
+                child: Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: widget.color.withValues(alpha: (1.0 - t) * 0.40),
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              child!,
+            ],
+          );
+        },
+        child: core,
+      ),
     );
   }
 }
@@ -365,7 +486,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   onLanPillTap: widget.onLanPillTap,
                   trailingActions: widget.trailingActions,
                 ),
-                Expanded(child: widget.child),
+                Expanded(
+                  child: _ShellRouteSwitcher(
+                    currentRoute: widget.currentRoute,
+                    child: widget.child,
+                  ),
+                ),
               ],
             ),
           ),
@@ -379,42 +505,54 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     List<PgNavItem> visible,
     String activeTitle,
   ) {
+    final railAnimDuration = PgMotion.duration(context, PgMotion.slow);
+    final crossFadeDuration = PgMotion.duration(context, PgMotion.fast);
+
     return Scaffold(
       body: Row(
         children: [
           AnimatedContainer(
-            duration: const Duration(milliseconds: 180),
+            duration: railAnimDuration,
+            curve: PgMotion.emphasizedDecelerate,
             width: _railExpanded
                 ? AppSpacing.sidebarWidth
                 : AppSpacing.railWidth,
-            child: _railExpanded
-                ? _ObsidianSidebar(
-                    restaurantName: widget.restaurantName,
-                    currentRoute: widget.currentRoute,
-                    items: visible,
-                    currentUser: widget.currentUser,
-                    lanStatus: widget.lanStatus,
-                    maskHostIp: widget.maskHostIp,
-                    lanEndpointOverride: widget.lanEndpointOverride,
-                    onNavigate: widget.onNavigate,
-                    onLogout: widget.onLogout,
-                    onLockTerminal: widget.onLockTerminal,
-                    onLanPillTap: widget.onLanPillTap,
-                    onCollapseToggle: () =>
-                        setState(() => _railExpanded = false),
-                  )
-                : _CompactRail(
-                    currentRoute: widget.currentRoute,
-                    items: visible,
-                    lanStatus: widget.lanStatus,
-                    maskHostIp: widget.maskHostIp,
-                    lanEndpointOverride: widget.lanEndpointOverride,
-                    onNavigate: widget.onNavigate,
-                    onLogout: widget.onLogout,
-                    onLockTerminal: widget.onLockTerminal,
-                    onLanPillTap: widget.onLanPillTap,
-                    onExpandToggle: () => setState(() => _railExpanded = true),
-                  ),
+            child: AnimatedSwitcher(
+              duration: crossFadeDuration,
+              switchInCurve: PgMotion.standardEasing,
+              switchOutCurve: PgMotion.standardEasing,
+              child: _railExpanded
+                  ? _ObsidianSidebar(
+                      key: const ValueKey('shell_sidebar_expanded'),
+                      restaurantName: widget.restaurantName,
+                      currentRoute: widget.currentRoute,
+                      items: visible,
+                      currentUser: widget.currentUser,
+                      lanStatus: widget.lanStatus,
+                      maskHostIp: widget.maskHostIp,
+                      lanEndpointOverride: widget.lanEndpointOverride,
+                      onNavigate: widget.onNavigate,
+                      onLogout: widget.onLogout,
+                      onLockTerminal: widget.onLockTerminal,
+                      onLanPillTap: widget.onLanPillTap,
+                      onCollapseToggle: () =>
+                          setState(() => _railExpanded = false),
+                    )
+                  : _CompactRail(
+                      key: const ValueKey('shell_rail_compact'),
+                      currentRoute: widget.currentRoute,
+                      items: visible,
+                      lanStatus: widget.lanStatus,
+                      maskHostIp: widget.maskHostIp,
+                      lanEndpointOverride: widget.lanEndpointOverride,
+                      onNavigate: widget.onNavigate,
+                      onLogout: widget.onLogout,
+                      onLockTerminal: widget.onLockTerminal,
+                      onLanPillTap: widget.onLanPillTap,
+                      onExpandToggle: () =>
+                          setState(() => _railExpanded = true),
+                    ),
+            ),
           ),
           Expanded(
             child: Column(
@@ -426,7 +564,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                   onLanPillTap: widget.onLanPillTap,
                   trailingActions: widget.trailingActions,
                 ),
-                Expanded(child: widget.child),
+                Expanded(
+                  child: _ShellRouteSwitcher(
+                    currentRoute: widget.currentRoute,
+                    child: widget.child,
+                  ),
+                ),
               ],
             ),
           ),
@@ -502,10 +645,14 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           ),
         ),
       ),
-      body: widget.child,
+      body: _ShellRouteSwitcher(
+        currentRoute: widget.currentRoute,
+        child: widget.child,
+      ),
       bottomNavigationBar: bottomItems.length < 2
           ? null
           : NavigationBar(
+              animationDuration: PgMotion.duration(context, PgMotion.medium),
               backgroundColor: AppColors.pureSurface,
               indicatorColor: isPrimaryActive
                   ? AppColors.burntSaffronSoft
@@ -596,6 +743,7 @@ class _TopBar extends StatelessWidget {
 
 class _ObsidianSidebar extends StatelessWidget {
   const _ObsidianSidebar({
+    super.key,
     required this.restaurantName,
     required this.currentRoute,
     required this.items,
@@ -694,19 +842,58 @@ class _ObsidianSidebar extends StatelessWidget {
           ),
           const Divider(color: AppColors.borderDark),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.md,
-              ),
-              children: [
-                for (final item in items)
-                  _SidebarTile(
-                    item: item,
-                    isSelected: _matchesShellRoute(currentRoute, item.route),
-                    onTap: () => onNavigate(item.route),
+            child: Builder(
+              builder: (context) {
+                final selectedIndex = items.indexWhere(
+                  (i) => _matchesShellRoute(currentRoute, i.route),
+                );
+                const tileHeight = AppSpacing.minTouchTarget;
+                const tileStride = tileHeight + AppSpacing.xs;
+                final pillDuration = PgMotion.duration(
+                  context,
+                  PgMotion.medium,
+                );
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.md,
                   ),
-              ],
+                  child: Stack(
+                    children: [
+                      if (selectedIndex >= 0)
+                        AnimatedPositioned(
+                          duration: pillDuration,
+                          curve: PgMotion.emphasizedDecelerate,
+                          top: selectedIndex * tileStride,
+                          left: 0,
+                          right: 0,
+                          height: tileHeight,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: AppColors.burntSaffron,
+                              borderRadius: AppRadius.controlBorder,
+                            ),
+                          ),
+                        ),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final item in items)
+                            _SidebarTile(
+                              item: item,
+                              isSelected: _matchesShellRoute(
+                                currentRoute,
+                                item.route,
+                              ),
+                              onTap: () => onNavigate(item.route),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
           const Divider(color: AppColors.borderDark),
@@ -796,7 +983,6 @@ class _SidebarTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bg = isSelected ? AppColors.burntSaffron : Colors.transparent;
     final fg = isSelected
         ? AppColors.pureSurface
         : AppColors.textDarkSecondary;
@@ -806,13 +992,14 @@ class _SidebarTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         borderRadius: AppRadius.controlBorder,
+        hoverColor: isSelected
+            ? Colors.transparent
+            : AppColors.subtleDarkFill.withValues(alpha: 0.7),
         child: Container(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
+          height: AppSpacing.minTouchTarget,
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          decoration: BoxDecoration(
-            color: bg,
+          decoration: const BoxDecoration(
+            color: Colors.transparent,
             borderRadius: AppRadius.controlBorder,
           ),
           child: Row(
@@ -820,8 +1007,8 @@ class _SidebarTile extends StatelessWidget {
               Icon(item.icon, size: 18, color: fg),
               const SizedBox(width: AppSpacing.md),
               Expanded(
-                child: Text(
-                  item.label,
+                child: AnimatedDefaultTextStyle(
+                  duration: PgMotion.duration(context, PgMotion.fast),
                   style: AppTextStyles.bodyMedium.copyWith(
                     color: isSelected
                         ? AppColors.pureSurface
@@ -830,6 +1017,7 @@ class _SidebarTile extends StatelessWidget {
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  child: Text(item.label),
                 ),
               ),
               if (item.badgeCount > 0)
@@ -870,6 +1058,7 @@ class _SidebarTile extends StatelessWidget {
 
 class _CompactRail extends StatelessWidget {
   const _CompactRail({
+    super.key,
     required this.currentRoute,
     required this.items,
     required this.lanStatus,
@@ -895,6 +1084,14 @@ class _CompactRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final selectedIndex = items.indexWhere(
+      (i) => _matchesShellRoute(currentRoute, i.route),
+    );
+    const tileHeight = AppSpacing.minTouchTarget;
+    const tilePaddingV = AppSpacing.xs;
+    const tileStride = tileHeight + (tilePaddingV * 2);
+    final pillDuration = PgMotion.duration(context, PgMotion.medium);
+
     return Material(
       color: AppColors.obsidianSlate,
       child: Column(
@@ -916,47 +1113,75 @@ class _CompactRail extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           const Divider(color: AppColors.borderDark),
           Expanded(
-            child: ListView(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-              children: [
-                for (final item in items)
-                  Tooltip(
-                    message: item.badgeCount > 0
-                        ? '${item.label} (${item.badgeCount})'
-                        : item.label,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.xs,
-                      ),
-                      child: InkWell(
-                        onTap: () => onNavigate(item.route),
-                        borderRadius: AppRadius.controlBorder,
-                        child: Container(
-                          height: AppSpacing.minTouchTarget,
-                          decoration: BoxDecoration(
-                            color: _matchesShellRoute(currentRoute, item.route)
-                                ? AppColors.burntSaffron
-                                : Colors.transparent,
-                            borderRadius: AppRadius.controlBorder,
-                          ),
-                          alignment: Alignment.center,
-                          child: _NavBadgeIcon(
-                            icon: item.icon,
-                            badgeCount: item.badgeCount,
-                            color: _matchesShellRoute(currentRoute, item.route)
-                                ? AppColors.pureSurface
-                                : AppColors.textDarkSecondary,
-                            selectedOnBrand: _matchesShellRoute(
-                              currentRoute,
-                              item.route,
-                            ),
-                          ),
+              child: Stack(
+                children: [
+                  if (selectedIndex >= 0)
+                    AnimatedPositioned(
+                      duration: pillDuration,
+                      curve: PgMotion.emphasizedDecelerate,
+                      top: (selectedIndex * tileStride) + tilePaddingV,
+                      left: AppSpacing.md,
+                      right: AppSpacing.md,
+                      height: tileHeight,
+                      child: const DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: AppColors.burntSaffron,
+                          borderRadius: AppRadius.controlBorder,
                         ),
                       ),
                     ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final item in items)
+                        Tooltip(
+                          message: item.badgeCount > 0
+                              ? '${item.label} (${item.badgeCount})'
+                              : item.label,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: tilePaddingV,
+                            ),
+                            child: InkWell(
+                              onTap: () => onNavigate(item.route),
+                              borderRadius: AppRadius.controlBorder,
+                              hoverColor: _matchesShellRoute(
+                                      currentRoute,
+                                      item.route,
+                                    )
+                                  ? Colors.transparent
+                                  : AppColors.subtleDarkFill.withValues(
+                                      alpha: 0.7,
+                                    ),
+                              child: SizedBox(
+                                height: tileHeight,
+                                child: Center(
+                                  child: _NavBadgeIcon(
+                                    icon: item.icon,
+                                    badgeCount: item.badgeCount,
+                                    color: _matchesShellRoute(
+                                            currentRoute,
+                                            item.route,
+                                          )
+                                        ? AppColors.pureSurface
+                                        : AppColors.textDarkSecondary,
+                                    selectedOnBrand: _matchesShellRoute(
+                                      currentRoute,
+                                      item.route,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-              ],
+                ],
+              ),
             ),
           ),
           const Divider(color: AppColors.borderDark),
@@ -1053,6 +1278,80 @@ class _NavBadgeIcon extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _ShellRouteSwitcher extends StatefulWidget {
+  const _ShellRouteSwitcher({
+    required this.currentRoute,
+    required this.child,
+  });
+
+  final String currentRoute;
+  final Widget child;
+
+  @override
+  State<_ShellRouteSwitcher> createState() => _ShellRouteSwitcherState();
+}
+
+class _ShellRouteSwitcherState extends State<_ShellRouteSwitcher>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _curved;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: PgMotion.fast,
+      value: 1.0,
+    );
+    _curved = CurvedAnimation(
+      parent: _ctrl,
+      curve: PgMotion.emphasizedDecelerate,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShellRouteSwitcher oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentRoute != widget.currentRoute) {
+      if (PgMotion.reduced(context)) {
+        _ctrl.value = 1.0;
+      } else {
+        _ctrl.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (PgMotion.reduced(context)) {
+      return widget.child;
+    }
+
+    return AnimatedBuilder(
+      animation: _curved,
+      builder: (context, child) {
+        final t = _curved.value.clamp(0.0, 1.0);
+        if (t >= 0.999) return child!;
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 8.0 * (1.0 - t)),
+            child: child,
+          ),
+        );
+      },
+      child: widget.child,
     );
   }
 }

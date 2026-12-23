@@ -113,19 +113,15 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
           .read(appDataProvider.notifier)
           .updateKotStatus(kot.id, KotStatus.served);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '${kot.kotNumber}${kot.tableCode != null ? ' (Table ${kot.tableCode})' : ''} marked Served.',
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      PgToast.success(
+        context,
+        '${kot.kotNumber}${kot.tableCode != null ? ' (Table ${kot.tableCode})' : ''} marked Served.',
+        dedupeKey: 'kot_served_${kot.id}',
+        duration: const Duration(seconds: 2),
       );
     } on LanMutationException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      PgToast.error(context, e.message);
     }
   }
 
@@ -177,13 +173,11 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
       existingSession: session,
     );
     if (created != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Fired ${created.kotNumber} for Table ${table.code} to Kitchen.',
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      PgToast.success(
+        context,
+        'Fired ${created.kotNumber} for Table ${table.code} to Kitchen.',
+        dedupeKey: 'kot_fired_${created.id}',
+        duration: const Duration(seconds: 2),
       );
     }
   }
@@ -1409,10 +1403,10 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
     final user = ref.read(currentUserProvider);
     if (user == null || !user.permissions.canVoidItem) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Voiding items requires "Void Item" permission.'),
-          ),
+        PgToast.warning(
+          context,
+          'Voiding items requires "Void Item" permission.',
+          dedupeKey: 'perm_void_item',
         );
       }
       return;
@@ -1476,9 +1470,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
       }
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     }
   }
@@ -1487,10 +1479,10 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
     final user = ref.read(currentUserProvider);
     if (user == null || !user.permissions.canVoidItem) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Voiding KOTs requires "Void Item" permission.'),
-          ),
+        PgToast.warning(
+          context,
+          'Voiding KOTs requires "Void Item" permission.',
+          dedupeKey: 'perm_void_kot',
         );
       }
       return;
@@ -1547,9 +1539,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
       }
     } on LanMutationException catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     }
   }

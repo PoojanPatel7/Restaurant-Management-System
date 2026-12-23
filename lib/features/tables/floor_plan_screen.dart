@@ -310,7 +310,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
 
   void _showUnwiredNotice(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    PgToast.info(context, msg);
   }
 
   Future<void> _confirmFreeTable(TableLiveSnapshot snapshot) async {
@@ -366,21 +366,17 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not free table: $e')),
-      );
+      PgToast.error(context, 'Could not free table: $e');
     }
   }
 
   Future<void> _confirmDeleteTable(TableLiveSnapshot snapshot) async {
     if (snapshot.effectiveStatus != TableStatus.free ||
         snapshot.session != null && snapshot.session!.isOpen) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Free table ${snapshot.table.code} before deleting it.',
-          ),
-        ),
+      PgToast.warning(
+        context,
+        'Free table ${snapshot.table.code} before deleting it.',
+        dedupeKey: 'free_before_delete_${snapshot.table.id}',
       );
       return;
     }
@@ -409,9 +405,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen>
       }
     } on LanMutationException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      PgToast.error(context, e.message);
     }
   }
 

@@ -161,35 +161,30 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       if (bytes.isEmpty) return;
       if (bytes.length > _maxLogoBytes) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Logo image is too large. Please pick a file under 2 MB.'),
-          ),
+        PgToast.warning(
+          context,
+          'Logo image is too large. Please pick a file under 2 MB.',
         );
         return;
       }
       if (!QrPdfService.isValidPngOrJpeg(bytes)) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Invalid image file. Only genuine PNG or JPEG logos are allowed.'),
-          ),
+        PgToast.error(
+          context,
+          'Invalid image file. Only genuine PNG or JPEG logos are allowed.',
         );
         return;
       }
       setState(() => _logoBase64 = base64Encode(bytes));
       if (mounted && bytes.length > 512 * 1024) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Large logo loaded. Smaller PNGs (<512 KB) sync faster over LAN.'),
-          ),
+        PgToast.info(
+          context,
+          'Large logo loaded. Smaller PNGs (<512 KB) sync faster over LAN.',
         );
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not load logo: $e')),
-      );
+      PgToast.error(context, 'Could not load logo: $e');
     }
   }
 
@@ -217,14 +212,14 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         );
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Saved QR style to ${table.code}.')),
+      PgToast.success(
+        context,
+        'Saved QR style to ${table.code}.',
+        dedupeKey: 'qr_style_${table.id}',
       );
     } on LanMutationException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      PgToast.error(context, e.message);
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -271,16 +266,13 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         );
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Applied QR style to all ${tables.length} tables.'),
-        ),
+      PgToast.success(
+        context,
+        'Applied QR style to all ${tables.length} tables.',
       );
     } on LanMutationException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      PgToast.error(context, e.message);
     } finally {
       if (mounted) setState(() => _isBusy = false);
     }
@@ -358,9 +350,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       await _dispatchPdf(bytes, fileName: fileName, mode: mode);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('PDF generation failed: $e')),
-        );
+        PgToast.error(context, 'PDF generation failed: $e');
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -386,9 +376,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       await _dispatchPdf(bytes, fileName: fileName, mode: mode);
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Batch PDF failed: $e')),
-        );
+        PgToast.error(context, 'Batch PDF failed: $e');
       }
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -406,13 +394,11 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       case _ExportMode.save:
         final uri = await QrPdfService.savePdf(bytes, fileName: fileName);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              uri == null ? 'PDF save cancelled.' : 'Saved QR PDF: $fileName',
-            ),
-          ),
-        );
+        if (uri == null) {
+          PgToast.info(context, 'PDF save cancelled.');
+        } else {
+          PgToast.success(context, 'Saved QR PDF: $fileName');
+        }
       case _ExportMode.share:
         await QrPdfService.sharePdf(bytes, fileName: fileName);
     }
@@ -421,8 +407,10 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
   Future<void> _copyUrl(String url) async {
     await Clipboard.setData(ClipboardData(text: url));
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Table ordering URL copied to clipboard.')),
+    PgToast.success(
+      context,
+      'Table ordering URL copied to clipboard.',
+      dedupeKey: 'clipboard_copy',
     );
   }
 

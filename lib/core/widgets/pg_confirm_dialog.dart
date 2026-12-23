@@ -1,11 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../theme/plategrid_theme.dart';
 import 'pg_button.dart';
+import 'pg_motion_widgets.dart';
 
 /// Confirmation dialog for destructive or guarded actions (voids, deletes, restores).
-class PgConfirmDialog extends StatelessWidget {
+class PgConfirmDialog extends StatefulWidget {
   const PgConfirmDialog({
     super.key,
     required this.title,
@@ -13,6 +16,7 @@ class PgConfirmDialog extends StatelessWidget {
     this.confirmLabel = 'Confirm',
     this.cancelLabel = 'Cancel',
     this.isDestructive = false,
+    this.onConfirmAsync,
   });
 
   final String title;
@@ -20,6 +24,7 @@ class PgConfirmDialog extends StatelessWidget {
   final String confirmLabel;
   final String cancelLabel;
   final bool isDestructive;
+  final FutureOr<void> Function()? onConfirmAsync;
 
   /// Displays the dialog and returns `true` if confirmed.
   static Future<bool> show(
@@ -29,8 +34,9 @@ class PgConfirmDialog extends StatelessWidget {
     String confirmLabel = 'Confirm',
     String cancelLabel = 'Cancel',
     bool isDestructive = false,
+    FutureOr<void> Function()? onConfirmAsync,
   }) async {
-    final result = await showDialog<bool>(
+    final result = await showPgModalDialog<bool>(
       context: context,
       builder: (_) => PgConfirmDialog(
         title: title,
@@ -38,6 +44,7 @@ class PgConfirmDialog extends StatelessWidget {
         confirmLabel: confirmLabel,
         cancelLabel: cancelLabel,
         isDestructive: isDestructive,
+        onConfirmAsync: onConfirmAsync,
       ),
     );
     return result ?? false;
@@ -53,7 +60,7 @@ class PgConfirmDialog extends StatelessWidget {
     String cancelLabel = 'Cancel',
     bool isDestructive = true,
   }) {
-    return showDialog<String>(
+    return showPgModalDialog<String>(
       context: context,
       builder: (_) => _PgReasonConfirmDialog(
         title: title,
@@ -67,23 +74,49 @@ class PgConfirmDialog extends StatelessWidget {
   }
 
   @override
+  State<PgConfirmDialog> createState() => _PgConfirmDialogState();
+}
+
+class _PgConfirmDialogState extends State<PgConfirmDialog> {
+  bool _isBusy = false;
+
+  Future<void> _handleConfirm() async {
+    final asyncCb = widget.onConfirmAsync;
+    if (asyncCb == null) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+    setState(() => _isBusy = true);
+    try {
+      await asyncCb();
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) setState(() => _isBusy = false);
+      rethrow;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final accent = isDestructive ? AppColors.crimson : AppColors.burntSaffron;
+    final accent = widget.isDestructive
+        ? AppColors.crimson
+        : AppColors.burntSaffron;
 
     return AlertDialog(
       title: Row(
         children: [
           Container(
-            width: 36,
-            height: 36,
+            width: 38,
+            height: 38,
             decoration: BoxDecoration(
               color: accent.withValues(alpha: 0.14),
               borderRadius: AppRadius.controlBorder,
+              border: Border.all(color: accent.withValues(alpha: 0.25)),
             ),
             alignment: Alignment.center,
             child: Icon(
-              isDestructive
+              widget.isDestructive
                   ? LucideIcons.alertTriangle
                   : LucideIcons.shieldCheck,
               size: 18,
@@ -93,7 +126,7 @@ class PgConfirmDialog extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Text(
-              title,
+              widget.title,
               style: AppTextStyles.h2.copyWith(
                 color: isDark
                     ? AppColors.textDarkPrimary
@@ -106,7 +139,7 @@ class PgConfirmDialog extends StatelessWidget {
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: Text(
-          message,
+          widget.message,
           style: AppTextStyles.body.copyWith(
             color: isDark
                 ? AppColors.textDarkSecondary
@@ -122,16 +155,17 @@ class PgConfirmDialog extends StatelessWidget {
       ),
       actions: [
         PgButton(
-          label: cancelLabel,
+          label: widget.cancelLabel,
           variant: PgButtonVariant.outline,
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: _isBusy ? null : () => Navigator.of(context).pop(false),
         ),
         PgButton(
-          label: confirmLabel,
-          variant: isDestructive
+          label: widget.confirmLabel,
+          variant: widget.isDestructive
               ? PgButtonVariant.danger
               : PgButtonVariant.primary,
-          onPressed: () => Navigator.of(context).pop(true),
+          isLoading: _isBusy,
+          onPressed: _handleConfirm,
         ),
       ],
     );
@@ -181,14 +215,42 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final accent = widget.isDestructive
+        ? AppColors.crimson
+        : AppColors.burntSaffron;
+
     return AlertDialog(
-      title: Text(
-        widget.title,
-        style: AppTextStyles.h2.copyWith(
-          color: isDark
-              ? AppColors.textDarkPrimary
-              : AppColors.textLightPrimary,
-        ),
+      title: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.14),
+              borderRadius: AppRadius.controlBorder,
+              border: Border.all(color: accent.withValues(alpha: 0.25)),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              widget.isDestructive
+                  ? LucideIcons.alertTriangle
+                  : LucideIcons.shieldCheck,
+              size: 18,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              widget.title,
+              style: AppTextStyles.h2.copyWith(
+                color: isDark
+                    ? AppColors.textDarkPrimary
+                    : AppColors.textLightPrimary,
+              ),
+            ),
+          ),
+        ],
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),

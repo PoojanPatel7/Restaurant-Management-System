@@ -83,19 +83,15 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         );
       }
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            '"${item.name}" is now ${nextValue ? "In Stock" : "Out of Stock"}.',
-          ),
-          duration: const Duration(seconds: 2),
-        ),
+      PgToast.info(
+        context,
+        '"${item.name}" is now ${nextValue ? "In Stock" : "Out of Stock"}.',
+        dedupeKey: 'menu_avail_${item.id}',
+        duration: const Duration(seconds: 2),
       );
     } on LanMutationException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      PgToast.error(context, e.message);
     }
   }
 
@@ -124,9 +120,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
       }
     } on LanMutationException catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      PgToast.error(context, e.message);
     }
   }
 

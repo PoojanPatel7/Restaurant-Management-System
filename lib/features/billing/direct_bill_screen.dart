@@ -216,15 +216,13 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     final computation = _compute(user);
     if (!computation.canFinalize) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              computation.activeItems.isEmpty
-                  ? 'Add at least one item before generating a bill.'
-                  : (computation.paymentValidationMessage ??
-                        'Check payment breakdown.'),
-            ),
-          ),
+        PgToast.warning(
+          context,
+          computation.activeItems.isEmpty
+              ? 'Add at least one item before generating a bill.'
+              : (computation.paymentValidationMessage ??
+                    'Check payment breakdown.'),
+          dedupeKey: 'direct_bill_validation',
         );
       }
       return;
@@ -307,25 +305,20 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
 
       if (!mounted) return;
       if (kotWarning != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(kotWarning)),
-        );
+        PgToast.warning(context, kotWarning);
       }
       await showReceiptPreviewDialog(context, bill: savedBill, config: config);
     } on LanMutationException catch (e) {
       if (mounted) {
         setState(() => _isGenerating = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.message)),
-        );
+        PgToast.error(context, e.message);
       }
     } catch (_) {
       if (mounted) {
         setState(() => _isGenerating = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Could not generate bill. Please try again.'),
-          ),
+        PgToast.error(
+          context,
+          'Could not generate bill. Please try again.',
         );
       }
     } finally {

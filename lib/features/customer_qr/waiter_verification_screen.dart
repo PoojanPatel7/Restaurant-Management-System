@@ -468,12 +468,9 @@ class _WaiterVerificationScreenState
         authToken: _resolveAuthToken(),
       );
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Draft ${session.sessionId} cancelled and Table ${session.tableCode} freed.',
-          ),
-        ),
+      PgToast.info(
+        context,
+        'Draft ${session.sessionId} cancelled and Table ${session.tableCode} freed.',
       );
       setState(() => _isBusy = false);
       _resetForNextScan();
