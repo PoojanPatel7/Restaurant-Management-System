@@ -415,18 +415,23 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              PgAsyncIconButton(
-                key: const Key('login_theme_toggle_btn'),
-                onPressed: onToggleTheme,
-                debounceCooldown: Duration.zero,
-                showSuccessFeedback: false,
-                tooltip: tokens.isDark
-                    ? 'Switch to Light Mode'
-                    : 'Switch to Dark Mode',
-                icon: Icon(
-                  tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                  size: 18,
-                  color: tokens.isDark ? tokens.secondary : tokens.info,
+              Builder(
+                builder: (btnCtx) => PgAsyncIconButton(
+                  key: const Key('login_theme_toggle_btn'),
+                  onPressed: () => PgThemeReveal.trigger(
+                    btnCtx,
+                    onSwitchTheme: onToggleTheme,
+                  ),
+                  debounceCooldown: Duration.zero,
+                  showSuccessFeedback: false,
+                  tooltip: tokens.isDark
+                      ? 'Switch to Light Mode'
+                      : 'Switch to Dark Mode',
+                  icon: Icon(
+                    tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                    size: 18,
+                    color: tokens.isDark ? tokens.secondary : tokens.primary,
+                  ),
                 ),
               ),
             ],

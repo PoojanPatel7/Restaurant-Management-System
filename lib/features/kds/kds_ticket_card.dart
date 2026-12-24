@@ -8,48 +8,37 @@ import '../../core/models/models.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/widgets.dart';
+import 'widgets/kds_elapsed_timer_badge.dart';
 
-/// Elapsed-time urgency classification for a KDS ticket.
-enum KdsTimerSeverity { normal, warning, overdue }
+export 'widgets/kds_elapsed_timer_badge.dart';
 
-/// Returns the timer urgency bucket:
-/// - `< 10 min` -> [KdsTimerSeverity.normal]
-/// - `10–18 min` -> [KdsTimerSeverity.warning]
-/// - `> 18 min` -> [KdsTimerSeverity.overdue]
-KdsTimerSeverity kdsTimerSeverityFor(Duration elapsed) {
-  if (elapsed > const Duration(minutes: 18)) {
-    return KdsTimerSeverity.overdue;
+/// Builds the canonical display title for a [KotOrder] (e.g., `"T04 • Table 4"`
+/// or `"Takeaway • KOT-0012"`).
+String kdsTicketTitle(KotOrder kot, {TableModel? table}) {
+  final tableCode = kot.tableCode?.trim();
+  if (kot.source == KotSource.takeawayDirectBill) {
+    final prefix = kot.kotNumber.toUpperCase().startsWith('DIRECT')
+        ? 'Direct'
+        : 'Takeaway';
+    return '$prefix • ${kot.kotNumber}';
   }
-  if (elapsed >= const Duration(minutes: 10)) {
-    return KdsTimerSeverity.warning;
+  if (tableCode != null && tableCode.isNotEmpty) {
+    final tableName = table?.name.trim();
+    if (tableName != null &&
+        tableName.isNotEmpty &&
+        tableName.toLowerCase() != tableCode.toLowerCase()) {
+      return '$tableCode • $tableName';
+    }
+    return 'Table $tableCode';
   }
-  return KdsTimerSeverity.normal;
+  return kot.kotNumber;
 }
 
-/// Returns the canonical semantic color for a timer severity.
-Color kdsTimerColorFor(KdsTimerSeverity severity, {PgDesignTokens? tokens}) {
-  final t = tokens ?? PgDesignTokens.dark;
-  return switch (severity) {
-    KdsTimerSeverity.normal => t.textSecondary,
-    KdsTimerSeverity.warning => t.secondary,
-    KdsTimerSeverity.overdue => t.danger,
-  };
-}
-
-/// Returns the canonical semantic accent color for a [KotStatus] column.
-Color kdsStatusAccentFor(KotStatus status, {PgDesignTokens? tokens}) {
-  final t = tokens ?? PgDesignTokens.dark;
-  return switch (status) {
-    KotStatus.newOrder => t.info,
-    KotStatus.preparing => t.secondary,
-    KotStatus.ready => t.primary,
-    KotStatus.served => t.textSecondary,
-    KotStatus.voided => t.danger,
-  };
-}
-
-/// KDS ticket card with `3px` status strip, `RepaintBoundary`-isolated
-/// per-second elapsed timer, Crimson rush/overdue alert, and `48dp` item rows.
+/// High-readability KDS ticket card with four semantic zones:
+/// 1. `3.5px` top semantic accent bar (`Queued`, `Preparing`, `Overdue`, `Ready`)
+/// 2. Ticket header with table/channel title, metadata, status pill & isolated timer
+/// 3. Touch-friendly `>= 42px` item checklist with tabular quantities & modifiers
+/// 4. Pinned full-width anti-double-click stage CTA (`PgButton`)
 class KdsTicketCard extends StatefulWidget {
   const KdsTicketCard({
     super.key,
@@ -58,39 +47,47 @@ class KdsTicketCard extends StatefulWidget {
     required this.onToggleItemDone,
     required this.onChangeStatus,
     this.nowListenable,
+    this.table,
+    this.session,
     this.onVoidKot,
     this.canVoid = false,
+    this.isNewlyArrived = false,
+    this.isExiting = false,
+    this.overdueThreshold = kdsOverdueThreshold,
   });
 
   final KotOrder kot;
   final DateTime now;
   final ValueListenable<DateTime>? nowListenable;
+  final TableModel? table;
+  final TableSession? session;
   final FutureOr<void> Function(int itemIndex) onToggleItemDone;
   final FutureOr<void> Function(KotStatus nextStatus) onChangeStatus;
   final FutureOr<void> Function()? onVoidKot;
   final bool canVoid;
+  final bool isNewlyArrived;
+  final bool isExiting;
+  final Duration overdueThreshold;
 
   @override
   State<KdsTicketCard> createState() => _KdsTicketCardState();
 }
 
-class _KdsTicketCardState extends State<KdsTicketCard> {
+class _KdsTicketCardState extends State<KdsTicketCard>
+    with TickerProviderStateMixin {
   late KdsTimerSeverity _severity;
+  AnimationController? _arrivalFlashCtrl;
+  AnimationController? _exitCtrl;
+  bool _hasStartedArrivalFlash = false;
 
   DateTime get _currentTime => widget.nowListenable?.value ?? widget.now;
 
-  Duration _elapsedAt(DateTime currentTime) {
-    final kot = widget.kot;
-    final end = kot.status == KotStatus.served || kot.status == KotStatus.voided
-        ? (kot.servedAt ?? kot.updatedAt)
-        : currentTime;
-    final raw = end.difference(kot.createdAt);
-    return raw.isNegative ? Duration.zero : raw;
-  }
-
   KdsTimerSeverity _computeSeverity(DateTime currentTime) {
     if (!widget.kot.isActiveOnKds) return KdsTimerSeverity.normal;
-    return kdsTimerSeverityFor(_elapsedAt(currentTime));
+    return kdsTimerSeverityFor(
+      kdsElapsedForKot(widget.kot, currentTime),
+      overdueThreshold: widget.overdueThreshold,
+    );
   }
 
   @override
@@ -101,6 +98,13 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncArrivalFlash();
+    _syncExitAnimation();
+  }
+
+  @override
   void didUpdateWidget(covariant KdsTicketCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.nowListenable != widget.nowListenable) {
@@ -108,11 +112,41 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
       widget.nowListenable?.addListener(_onTick);
     }
     _severity = _computeSeverity(_currentTime);
+    if (widget.isNewlyArrived && !oldWidget.isNewlyArrived) {
+      _hasStartedArrivalFlash = false;
+      _syncArrivalFlash();
+    }
+    if (widget.isExiting != oldWidget.isExiting) {
+      _syncExitAnimation();
+    }
+  }
+
+  void _syncArrivalFlash() {
+    if (!widget.isNewlyArrived || _hasStartedArrivalFlash) return;
+    _hasStartedArrivalFlash = true;
+    if (PgMotion.reduced(context)) return;
+
+    _arrivalFlashCtrl ??= AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 600),
+    );
+    _arrivalFlashCtrl!.forward(from: 0.0);
+  }
+
+  void _syncExitAnimation() {
+    if (!widget.isExiting) return;
+    final dur = PgMotion.duration(context, const Duration(milliseconds: 260));
+    if (dur == Duration.zero) return;
+
+    _exitCtrl ??= AnimationController(vsync: this, duration: dur);
+    _exitCtrl!.forward(from: 0.0);
   }
 
   @override
   void dispose() {
     widget.nowListenable?.removeListener(_onTick);
+    _arrivalFlashCtrl?.dispose();
+    _exitCtrl?.dispose();
     super.dispose();
   }
 
@@ -126,306 +160,400 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
+    final colors = context.pgColors;
     final reducedMotion = PgMotion.reduced(context);
     final kot = widget.kot;
     final isActive = kot.isActiveOnKds;
     final severity = _severity;
-    final statusAccent = kdsStatusAccentFor(kot.status, tokens: tokens);
     final isOverdue = isActive && severity == KdsTimerSeverity.overdue;
-    final stripColor = isOverdue ? tokens.danger : statusAccent;
+
+    final Color stageAccent = switch (kot.status) {
+      KotStatus.newOrder => colors.tertiary,
+      KotStatus.preparing => colors.secondary,
+      KotStatus.ready => colors.primary,
+      KotStatus.served => colors.onSurfaceVariant,
+      KotStatus.voided => colors.error,
+    };
+
+    final Color stripColor = isOverdue ? colors.error : stageAccent;
 
     final activeItems = kot.items.where((i) => !i.isVoided).toList();
     final doneCount = activeItems.where((i) => i.isDone).length;
     final totalActive = activeItems.length;
-    final progress = totalActive == 0 ? 0.0 : doneCount / totalActive;
+    final allItemsChecked = totalActive > 0 && doneCount == totalActive;
 
-    final borderColor = switch (severity) {
-      KdsTimerSeverity.overdue => tokens.danger,
-      KdsTimerSeverity.warning => tokens.secondary.withValues(alpha: 0.65),
+    final Color baseBorderColor = switch (severity) {
+      KdsTimerSeverity.overdue => colors.error,
+      KdsTimerSeverity.warning => colors.secondary.withValues(alpha: 0.65),
       KdsTimerSeverity.normal =>
-        kot.source == KotSource.customerSelfOrder &&
-                kot.status == KotStatus.newOrder
-            ? tokens.secondary.withValues(alpha: 0.62)
-            : (kot.status == KotStatus.ready
-                  ? tokens.primary.withValues(alpha: 0.45)
-                  : tokens.hairlineBorder),
+        kot.status == KotStatus.ready
+            ? colors.primary.withValues(alpha: 0.55)
+            : (kot.source == KotSource.customerSelfOrder &&
+                      kot.status == KotStatus.newOrder
+                  ? colors.secondary.withValues(alpha: 0.55)
+                  : colors.outlineVariant),
     };
 
-    return AnimatedContainer(
-      key: ValueKey('kds_ticket_${kot.id}'),
-      duration: PgMotion.duration(context, PgMotion.medium),
-      curve: PgMotion.standardEasing,
-      decoration: BoxDecoration(
-        color: kot.status == KotStatus.voided
-            ? tokens.surfaceLow
-            : tokens.surfaceDefault,
-        borderRadius: AppRadius.cardBorder,
-        border: Border.all(
-          color: borderColor,
-          width: isOverdue ? 1.5 : 1,
+    Widget cardBody = _buildCardSurface(
+      context: context,
+      tokens: tokens,
+      colors: colors,
+      reducedMotion: reducedMotion,
+      kot: kot,
+      isActive: isActive,
+      isOverdue: isOverdue,
+      stripColor: stripColor,
+      stageAccent: stageAccent,
+      baseBorderColor: baseBorderColor,
+      doneCount: doneCount,
+      totalActive: totalActive,
+      allItemsChecked: allItemsChecked,
+    );
+
+    final exitCtrl = _exitCtrl;
+    if (widget.isExiting) {
+      cardBody = IgnorePointer(
+        ignoring: true,
+        child: exitCtrl == null
+            ? Opacity(opacity: 0.0, child: cardBody)
+            : AnimatedBuilder(
+                animation: exitCtrl,
+                builder: (context, child) {
+                  final t = Curves.easeInCubic.transform(
+                    exitCtrl.value.clamp(0.0, 1.0),
+                  );
+                  return ClipRect(
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      heightFactor: (1.0 - t).clamp(0.0, 1.0),
+                      child: Opacity(
+                        opacity: (1.0 - t).clamp(0.0, 1.0),
+                        child: Transform.translate(
+                          offset: Offset(0, -14.0 * t),
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+                child: cardBody,
+              ),
+      );
+    }
+
+    return cardBody;
+  }
+
+  Widget _buildCardSurface({
+    required BuildContext context,
+    required PgDesignTokens tokens,
+    required ColorScheme colors,
+    required bool reducedMotion,
+    required KotOrder kot,
+    required bool isActive,
+    required bool isOverdue,
+    required Color stripColor,
+    required Color stageAccent,
+    required Color baseBorderColor,
+    required int doneCount,
+    required int totalActive,
+    required bool allItemsChecked,
+  }) {
+    final arrivalCtrl = _arrivalFlashCtrl;
+
+    Widget buildDecoration(double flashStrength) {
+      final borderColor = flashStrength > 0.01
+          ? Color.lerp(baseBorderColor, colors.primary, flashStrength)!
+          : baseBorderColor;
+      final borderWidth = isOverdue || flashStrength > 0.35 ? 1.5 : 1.0;
+
+      final List<BoxShadow>? shadows;
+      if (flashStrength > 0.05) {
+        shadows = tokens.subtleGlow(
+          colors.primary,
+          intensity: 0.85 * flashStrength,
+          reducedMotion: reducedMotion,
+        );
+      } else if (isOverdue) {
+        shadows = tokens.subtleGlow(
+          colors.error,
+          intensity: 0.80,
+          reducedMotion: reducedMotion,
+        );
+      } else {
+        shadows = null;
+      }
+
+      return AnimatedContainer(
+        key: ValueKey('kds_ticket_${kot.id}'),
+        duration: PgMotion.duration(context, PgMotion.medium),
+        curve: PgMotion.standardEasing,
+        decoration: BoxDecoration(
+          color: kot.status == KotStatus.voided
+              ? colors.surfaceContainerLow
+              : colors.surfaceContainer,
+          borderRadius: AppRadius.cardBorder,
+          border: Border.all(color: borderColor, width: borderWidth),
+          boxShadow: shadows,
         ),
-        boxShadow: isOverdue
-            ? tokens.subtleGlow(
-                tokens.danger,
-                intensity: 0.85,
-                reducedMotion: reducedMotion,
-              )
-            : null,
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.card - 1),
+        clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Top 3px status accent strip
-            AnimatedContainer(
-              duration: PgMotion.duration(context, PgMotion.fast),
-              height: 3,
-              color: stripColor,
-            ),
-            Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildHeader(context, tokens, reducedMotion),
-                  const SizedBox(height: AppSpacing.sm),
-                  _buildSourceBadges(tokens),
-                  const SizedBox(height: AppSpacing.xs),
-                  _buildMetaRow(tokens),
-                  if (isActive && totalActive > 0) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    _buildProgressStrip(
-                      tokens,
-                      doneCount,
-                      totalActive,
-                      progress,
-                      statusAccent,
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.sm),
-                  Divider(color: tokens.hairlineBorder, height: 1),
-                  const SizedBox(height: AppSpacing.xs),
-                  ...List.generate(
-                    kot.items.length,
-                    (index) => _KdsItemRow(
-                      item: kot.items[index],
-                      interactive: isActive && !kot.items[index].isVoided,
-                      onTap: () => widget.onToggleItemDone(index),
-                    ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Zone 1: 3.5px Top Semantic Accent Bar
+                AnimatedContainer(
+                  duration: PgMotion.duration(context, PgMotion.fast),
+                  height: 3.5,
+                  color: stripColor,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md + 2,
+                    AppSpacing.md,
+                    AppSpacing.md + 2,
+                    AppSpacing.sm,
                   ),
-                  if (kot.notes.trim().isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.sm),
-                    _buildNoteBanner(tokens, kot.notes.trim()),
-                  ],
-                  if (isActive || kot.status == KotStatus.served) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    _buildFooter(tokens),
-                  ],
-                ],
-              ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Zone 2: Ticket Header & Isolated Live Timer
+                      _buildZone2Header(
+                        context: context,
+                        colors: colors,
+                        tokens: tokens,
+                        isOverdue: isOverdue,
+                        stageAccent: stageAccent,
+                      ),
+                      if (isActive && totalActive > 0) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        _buildProgressStrip(
+                          colors: colors,
+                          doneCount: doneCount,
+                          totalActive: totalActive,
+                          accent: stageAccent,
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.sm),
+                      Divider(color: colors.outlineVariant, height: 1),
+                      const SizedBox(height: AppSpacing.xs),
+                      // Zone 3: Touch-Friendly Item Checklist
+                      ...List.generate(
+                        kot.items.length,
+                        (index) => _KdsItemRow(
+                          key: ValueKey('kds_item_${kot.id}_$index'),
+                          guardKey: 'kot_${kot.id}_item_$index',
+                          item: kot.items[index],
+                          interactive:
+                              isActive &&
+                              !kot.items[index].isVoided &&
+                              !widget.isExiting,
+                          onTap: () => widget.onToggleItemDone(index),
+                        ),
+                      ),
+                      if (kot.notes.trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.sm),
+                        _buildNoteBanner(colors, tokens, kot.notes.trim()),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
             ),
+            // Zone 4: Pinned Full-Width Stage CTA
+            if (isActive || kot.status == KotStatus.served)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md + 2,
+                  AppSpacing.xs,
+                  AppSpacing.md + 2,
+                  AppSpacing.md,
+                ),
+                child: _buildZone4Footer(
+                  context: context,
+                  colors: colors,
+                  tokens: tokens,
+                  allItemsChecked: allItemsChecked,
+                ),
+              ),
           ],
         ),
-      ),
+      );
+    }
+
+    if (arrivalCtrl == null) {
+      return buildDecoration(0.0);
+    }
+
+    return AnimatedBuilder(
+      animation: arrivalCtrl,
+      builder: (context, _) {
+        final strength = (1.0 - arrivalCtrl.value).clamp(0.0, 1.0);
+        return buildDecoration(strength);
+      },
     );
   }
 
-  Widget _buildHeader(
-    BuildContext context,
-    PgDesignTokens tokens,
-    bool reducedMotion,
-  ) {
+  Widget _buildZone2Header({
+    required BuildContext context,
+    required ColorScheme colors,
+    required PgDesignTokens tokens,
+    required bool isOverdue,
+    required Color stageAccent,
+  }) {
     final kot = widget.kot;
-    final listenable = widget.nowListenable;
+    final title = kdsTicketTitle(kot, table: widget.table);
+    final orderTypeLabel = switch (kot.source) {
+      KotSource.table => 'Dine-In',
+      KotSource.customerSelfOrder => 'Table QR',
+      KotSource.takeawayDirectBill => 'Takeaway / Direct',
+    };
 
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.xs,
+    final metaParts = <String>[
+      orderTypeLabel,
+      if (widget.session != null && widget.session!.guestCount > 0)
+        '${widget.session!.guestCount}p',
+      if (kot.createdByName.trim().isNotEmpty) kot.createdByName.trim(),
+      if (kot.source != KotSource.takeawayDirectBill) kot.kotNumber,
+      PgFormatters.time24(kot.createdAt),
+    ];
+
+    final statusPillLabel = switch (kot.status) {
+      _ when isOverdue => 'OVERDUE • RUSH',
+      KotStatus.newOrder => 'QUEUED',
+      KotStatus.preparing => 'PREPARING',
+      KotStatus.ready => 'READY',
+      KotStatus.served => 'DISPATCHED',
+      KotStatus.voided => 'VOIDED',
+    };
+    final statusPillColor = isOverdue ? colors.error : stageAccent;
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          kot.kotNumber,
-          style: AppTextStyles.monoMedium.copyWith(
-            color: tokens.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-        RepaintBoundary(
-          child: listenable == null
-              ? _buildTimerBadges(tokens, reducedMotion, widget.now)
-              : ValueListenableBuilder<DateTime>(
-                  valueListenable: listenable,
-                  builder: (context, currentTime, _) =>
-                      _buildTimerBadges(tokens, reducedMotion, currentTime),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildTimerBadges(
-    PgDesignTokens tokens,
-    bool reducedMotion,
-    DateTime currentTime,
-  ) {
-    final kot = widget.kot;
-    final elapsed = _elapsedAt(currentTime);
-    final severity = kot.isActiveOnKds
-        ? kdsTimerSeverityFor(elapsed)
-        : KdsTimerSeverity.normal;
-    final timerColor = kdsTimerColorFor(severity, tokens: tokens);
-    final showWarningIcon =
-        severity == KdsTimerSeverity.warning ||
-        severity == KdsTimerSeverity.overdue;
-
-    return Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: AppSpacing.xs,
-      runSpacing: AppSpacing.xs,
-      children: [
-        Container(
-          key: ValueKey('kds_timer_${kot.id}'),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.xs,
-          ),
-          decoration: BoxDecoration(
-            color: severity == KdsTimerSeverity.normal
-                ? tokens.surfaceHigh
-                : timerColor.withValues(alpha: 0.16),
-            borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: severity == KdsTimerSeverity.normal
-                  ? tokens.hairlineBorder
-                  : timerColor.withValues(alpha: 0.55),
-            ),
-          ),
-          child: Row(
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                showWarningIcon
-                    ? LucideIcons.alertTriangle
-                    : LucideIcons.clock,
-                size: 13,
-                color: timerColor,
-              ),
-              const SizedBox(width: AppSpacing.xs),
               Text(
-                PgFormatters.elapsed(elapsed),
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: timerColor,
+                title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.h3.copyWith(
+                  fontSize: 16,
                   fontWeight: FontWeight.w700,
+                  color: colors.onSurface,
                 ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                metaParts.join(' • '),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 12,
+                  color: colors.onSurfaceVariant,
+                  fontFeatures: AppTextStyles.tabular,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs + 2),
+              Wrap(
+                spacing: AppSpacing.xs + 2,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: statusPillColor.withValues(
+                        alpha: tokens.isDark ? 0.16 : 0.10,
+                      ),
+                      borderRadius: AppRadius.pillBorder,
+                      border: Border.all(
+                        color: statusPillColor.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Text(
+                      statusPillLabel,
+                      style: AppTextStyles.label.copyWith(
+                        fontSize: 10.5,
+                        letterSpacing: 0.6,
+                        fontWeight: FontWeight.w700,
+                        color: statusPillColor,
+                      ),
+                    ),
+                  ),
+                  if (kot.source == KotSource.customerSelfOrder)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.secondary.withValues(
+                          alpha: tokens.isDark ? 0.16 : 0.10,
+                        ),
+                        borderRadius: AppRadius.pillBorder,
+                        border: Border.all(
+                          color: colors.secondary.withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.qrCode,
+                            size: 11,
+                            color: colors.secondary,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            'QR ORDER',
+                            style: AppTextStyles.label.copyWith(
+                              fontSize: 10,
+                              letterSpacing: 0.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
         ),
-        if (severity == KdsTimerSeverity.overdue)
-          Container(
-            key: ValueKey('kds_overdue_${kot.id}'),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.xs,
-            ),
-            decoration: BoxDecoration(
-              color: tokens.danger,
-              borderRadius: AppRadius.pillBorder,
-              boxShadow: tokens.subtleGlow(
-                tokens.danger,
-                intensity: 0.55,
-                reducedMotion: reducedMotion,
-              ),
-            ),
-            child: Text(
-              'OVERDUE',
-              style: AppTextStyles.label.copyWith(
-                color: tokens.onDanger,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildSourceBadges(PgDesignTokens tokens) {
-    final kot = widget.kot;
-    final tableLabel = kot.tableCode ?? kot.tableId;
-    return Wrap(
-      spacing: AppSpacing.xs + 2,
-      runSpacing: AppSpacing.xs,
-      children: [
-        switch (kot.source) {
-          KotSource.customerSelfOrder => _SourcePill(
-            label: 'Customer Self-Order',
-            icon: LucideIcons.qrCode,
-            background: tokens.secondaryTint,
-            foreground: tokens.secondary,
-            border: tokens.secondary.withValues(alpha: 0.55),
-          ),
-          KotSource.takeawayDirectBill => _SourcePill(
-            label: 'Takeaway Direct Bill',
-            icon: LucideIcons.shoppingBag,
-            background: tokens.surfaceHigh,
-            foreground: tokens.textPrimary,
-            border: tokens.hairlineBorder,
-          ),
-          KotSource.table => _SourcePill(
-            label: 'Table ${tableLabel ?? "-"}',
-            icon: LucideIcons.utensils,
-            background: tokens.surfaceHigh,
-            foreground: tokens.textPrimary,
-            border: tokens.hairlineBorder,
-            monospace: true,
-          ),
-        },
-        if (kot.source == KotSource.customerSelfOrder &&
-            tableLabel != null &&
-            tableLabel.isNotEmpty)
-          _SourcePill(
-            label: 'Table $tableLabel',
-            icon: LucideIcons.mapPin,
-            background: tokens.surfaceHigh,
-            foreground: tokens.textPrimary,
-            border: tokens.hairlineBorder,
-            monospace: true,
-          ),
-      ],
-    );
-  }
-
-  Widget _buildMetaRow(PgDesignTokens tokens) {
-    final kot = widget.kot;
-    return Wrap(
-      spacing: AppSpacing.sm,
-      runSpacing: AppSpacing.xs,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        Text(
-          'By ${kot.createdByName}',
-          style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
-        ),
-        Text(
-          PgFormatters.time24(kot.createdAt),
-          style: AppTextStyles.monoSmall.copyWith(color: tokens.textSecondary),
+        const SizedBox(width: AppSpacing.sm),
+        KdsElapsedTimerBadge(
+          kot: kot,
+          now: widget.now,
+          nowListenable: widget.nowListenable,
+          overdueThreshold: widget.overdueThreshold,
         ),
       ],
     );
   }
 
-  Widget _buildProgressStrip(
-    PgDesignTokens tokens,
-    int doneCount,
-    int totalActive,
-    double progress,
-    Color accent,
-  ) {
-    final fillColor = doneCount == totalActive ? tokens.primary : accent;
+  Widget _buildProgressStrip({
+    required ColorScheme colors,
+    required int doneCount,
+    required int totalActive,
+    required Color accent,
+  }) {
+    final progress = totalActive == 0 ? 0.0 : doneCount / totalActive;
+    final allDone = doneCount == totalActive;
+    final fillColor = allDone ? colors.primary : accent;
+
     return Row(
       children: [
         Expanded(
@@ -434,7 +562,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
             child: LinearProgressIndicator(
               value: progress,
               minHeight: 5,
-              backgroundColor: tokens.surfaceHigh,
+              backgroundColor: colors.surfaceContainerHighest,
               valueColor: AlwaysStoppedAnimation<Color>(fillColor),
             ),
           ),
@@ -443,26 +571,29 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
         Text(
           '$doneCount/$totalActive',
           style: AppTextStyles.monoSmall.copyWith(
-            color: doneCount == totalActive
-                ? tokens.primary
-                : tokens.textSecondary,
-            fontWeight: FontWeight.w600,
+            color: allDone ? colors.primary : colors.onSurfaceVariant,
+            fontWeight: FontWeight.w700,
+            fontFeatures: AppTextStyles.tabular,
           ),
         ),
       ],
     );
   }
 
-  Widget _buildNoteBanner(PgDesignTokens tokens, String note) {
+  Widget _buildNoteBanner(
+    ColorScheme colors,
+    PgDesignTokens tokens,
+    String note,
+  ) {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.sm + 2,
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: tokens.secondaryTint,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.secondary.withValues(alpha: 0.45)),
+        color: colors.secondary.withValues(alpha: tokens.isDark ? 0.14 : 0.10),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colors.secondary.withValues(alpha: 0.45)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,7 +603,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
             child: Icon(
               LucideIcons.messageSquare,
               size: 14,
-              color: tokens.secondary,
+              color: colors.secondary,
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -480,7 +611,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
             child: Text(
               note,
               style: AppTextStyles.caption.copyWith(
-                color: tokens.secondary,
+                color: colors.secondary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -490,13 +621,20 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
     );
   }
 
-  Widget _buildFooter(PgDesignTokens tokens) {
+  Widget _buildZone4Footer({
+    required BuildContext context,
+    required ColorScheme colors,
+    required PgDesignTokens tokens,
+    required bool allItemsChecked,
+  }) {
     final kot = widget.kot;
     final showVoid =
         widget.canVoid && widget.onVoidKot != null && kot.isActiveOnKds;
 
     if (kot.status == KotStatus.served) {
       return PgButton(
+        key: ValueKey('kds_action_${kot.id}'),
+        guardKey: 'kot_${kot.id}',
         label: 'Recall to Ready',
         icon: LucideIcons.undo2,
         variant: PgButtonVariant.outline,
@@ -506,96 +644,91 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
       );
     }
 
-    final primaryAction = switch (kot.status) {
+    final Widget primaryAction = switch (kot.status) {
       KotStatus.newOrder => PgButton(
         key: ValueKey('kds_action_${kot.id}'),
-        label: 'Start Preparing',
-        icon: LucideIcons.flame,
-        variant: PgButtonVariant.primary,
+        guardKey: 'kot_${kot.id}',
+        label: 'Start Prep',
+        icon: LucideIcons.play,
+        variant: PgButtonVariant.outline,
         expand: true,
         compact: true,
-        onPressed: () => widget.onChangeStatus(KotStatus.preparing),
+        onPressed: widget.isExiting
+            ? null
+            : () => widget.onChangeStatus(KotStatus.preparing),
       ),
-      KotStatus.preparing => PgButton(
-        key: ValueKey('kds_action_${kot.id}'),
-        label: 'Mark Ready',
-        icon: LucideIcons.bell,
-        variant: PgButtonVariant.secondary,
-        expand: true,
-        compact: true,
-        onPressed: () => widget.onChangeStatus(KotStatus.ready),
+      KotStatus.preparing => DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: AppRadius.controlBorder,
+          boxShadow: allItemsChecked
+              ? tokens.subtleGlow(
+                  colors.primary,
+                  intensity: 0.70,
+                  reducedMotion: PgMotion.reduced(context),
+                )
+              : null,
+        ),
+        child: PgButton(
+          key: ValueKey('kds_action_${kot.id}'),
+          guardKey: 'kot_${kot.id}',
+          label: 'Mark Ready',
+          icon: LucideIcons.check,
+          variant: PgButtonVariant.primary,
+          expand: true,
+          compact: true,
+          onPressed: widget.isExiting
+              ? null
+              : () => widget.onChangeStatus(KotStatus.ready),
+        ),
       ),
       KotStatus.ready => PgButton(
         key: ValueKey('kds_action_${kot.id}'),
-        label: 'Mark Served',
-        icon: LucideIcons.checkCircle2,
-        variant: PgButtonVariant.secondary,
+        guardKey: 'kot_${kot.id}',
+        label: 'Bump / Dispatch',
+        icon: LucideIcons.arrowUpRight,
+        variant: PgButtonVariant.primary,
         expand: true,
         compact: true,
-        onPressed: () => widget.onChangeStatus(KotStatus.served),
+        onPressed: widget.isExiting
+            ? null
+            : () => widget.onChangeStatus(KotStatus.served),
       ),
       _ => const SizedBox.shrink(),
     };
 
-    if (kot.status != KotStatus.ready && !showVoid) {
+    final secondaryButtons = <Widget>[
+      if (kot.status == KotStatus.ready)
+        _FooterIconButton(
+          key: ValueKey('kds_bump_back_${kot.id}'),
+          guardKey: 'kot_${kot.id}_back',
+          icon: LucideIcons.undo2,
+          tooltip: 'Return to Preparing',
+          color: colors.secondary,
+          onPressed: () => widget.onChangeStatus(KotStatus.preparing),
+        ),
+      if (showVoid)
+        _FooterIconButton(
+          key: ValueKey('kds_void_${kot.id}'),
+          guardKey: 'kot_${kot.id}_void',
+          icon: LucideIcons.ban,
+          tooltip: 'Void KOT',
+          color: colors.error,
+          onPressed: widget.onVoidKot!,
+        ),
+    ];
+
+    if (secondaryButtons.isEmpty) {
       return primaryAction;
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final secondaryButtons = <Widget>[
-          if (kot.status == KotStatus.ready)
-            _FooterIconButton(
-              key: ValueKey('kds_bump_back_${kot.id}'),
-              icon: LucideIcons.undo2,
-              tooltip: 'Bump back to Preparing',
-              color: tokens.secondary,
-              onPressed: () => widget.onChangeStatus(KotStatus.preparing),
-            ),
-          if (showVoid)
-            _FooterIconButton(
-              key: ValueKey('kds_void_${kot.id}'),
-              icon: LucideIcons.ban,
-              tooltip: 'Void KOT',
-              color: tokens.danger,
-              onPressed: widget.onVoidKot!,
-            ),
-        ];
-
-        final secondaryWidth =
-            secondaryButtons.length *
-            (AppSpacing.minTouchTarget + AppSpacing.xs + 2);
-        final needsStack = constraints.maxWidth - secondaryWidth < 142;
-
-        if (needsStack) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              primaryAction,
-              const SizedBox(height: AppSpacing.xs + 2),
-              Row(
-                children: [
-                  for (var i = 0; i < secondaryButtons.length; i++) ...[
-                    if (i > 0) const SizedBox(width: AppSpacing.xs + 2),
-                    Expanded(child: secondaryButtons[i]),
-                  ],
-                ],
-              ),
-            ],
-          );
-        }
-
-        return Row(
-          children: [
-            Expanded(child: primaryAction),
-            for (final btn in secondaryButtons) ...[
-              const SizedBox(width: AppSpacing.xs + 2),
-              btn,
-            ],
-          ],
-        );
-      },
+    return Row(
+      children: [
+        Expanded(child: primaryAction),
+        for (final btn in secondaryButtons) ...[
+          const SizedBox(width: AppSpacing.xs + 2),
+          btn,
+        ],
+      ],
     );
   }
 }
@@ -603,12 +736,14 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
 class _FooterIconButton extends StatelessWidget {
   const _FooterIconButton({
     super.key,
+    required this.guardKey,
     required this.icon,
     required this.tooltip,
     required this.color,
     required this.onPressed,
   });
 
+  final Object guardKey;
   final IconData icon;
   final String tooltip;
   final Color color;
@@ -616,20 +751,19 @@ class _FooterIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: color.withValues(alpha: 0.14),
+        color: color.withValues(alpha: tokens.isDark ? 0.14 : 0.10),
         borderRadius: AppRadius.controlBorder,
         child: PgAsyncInkWell(
+          guardKey: guardKey,
           onTap: onPressed,
           borderRadius: AppRadius.controlBorder,
           progressColor: color,
           child: Container(
-            constraints: const BoxConstraints(
-              minWidth: AppSpacing.minTouchTarget,
-              minHeight: AppSpacing.minTouchTarget,
-            ),
+            width: AppSpacing.minTouchTarget,
             height: AppSpacing.minTouchTarget,
             decoration: BoxDecoration(
               borderRadius: AppRadius.controlBorder,
@@ -644,114 +778,71 @@ class _FooterIconButton extends StatelessWidget {
   }
 }
 
-class _SourcePill extends StatelessWidget {
-  const _SourcePill({
-    required this.label,
-    required this.icon,
-    required this.background,
-    required this.foreground,
-    required this.border,
-    this.monospace = false,
-  });
-
-  final String label;
-  final IconData icon;
-  final Color background;
-  final Color foreground;
-  final Color border;
-  final bool monospace;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 12, color: foreground),
-          const SizedBox(width: AppSpacing.xs),
-          Flexible(
-            child: Text(
-              label,
-              overflow: TextOverflow.ellipsis,
-              maxLines: 1,
-              style: (monospace ? AppTextStyles.monoSmall : AppTextStyles.label)
-                  .copyWith(color: foreground, fontWeight: FontWeight.w600),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _KdsItemRow extends StatelessWidget {
   const _KdsItemRow({
+    super.key,
+    required this.guardKey,
     required this.item,
     required this.interactive,
     required this.onTap,
   });
 
+  final Object guardKey;
   final OrderLineItem item;
   final bool interactive;
   final FutureOr<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.pgColors;
     final tokens = context.pgTokens;
     final struck = item.isDone || item.isVoided;
-    final textColor = struck ? tokens.textSecondary : tokens.textPrimary;
+    final textColor = struck ? colors.onSurfaceVariant : colors.onSurface;
+
+    final modifiers = <String>[
+      if (item.variantName != null && item.variantName!.trim().isNotEmpty)
+        item.variantName!.trim(),
+      if (item.addOns.isNotEmpty)
+        item.addOns.map((a) => a.name).join(' • '),
+    ];
 
     final rowContent = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+      constraints: const BoxConstraints(minHeight: 42),
       child: Padding(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.xs,
-          vertical: AppSpacing.sm,
+          vertical: AppSpacing.xs + 3,
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Checkbox indicator inside 48dp row touch target
             Padding(
               padding: const EdgeInsets.only(top: 1),
               child: Container(
-                width: 22,
-                height: 22,
+                width: 20,
+                height: 20,
                 decoration: BoxDecoration(
                   color: item.isVoided
-                      ? tokens.danger.withValues(alpha: 0.2)
-                      : (item.isDone ? tokens.primary : Colors.transparent),
-                  borderRadius: BorderRadius.circular(6),
+                      ? colors.error.withValues(alpha: 0.18)
+                      : (item.isDone
+                            ? colors.primary
+                            : colors.surface.withValues(alpha: 0)),
+                  borderRadius: BorderRadius.circular(5),
                   border: Border.all(
                     color: item.isVoided
-                        ? tokens.danger
-                        : (item.isDone
-                              ? tokens.primary
-                              : tokens.textSecondary),
+                        ? colors.error
+                        : (item.isDone ? colors.primary : colors.outline),
                     width: 1.5,
                   ),
                 ),
                 alignment: Alignment.center,
                 child: item.isVoided
-                    ? Icon(
-                        LucideIcons.x,
-                        size: 13,
-                        color: tokens.danger,
-                      )
+                    ? Icon(LucideIcons.x, size: 12, color: colors.error)
                     : (item.isDone
                           ? Icon(
                               LucideIcons.check,
-                              size: 14,
-                              color: tokens.onPrimary,
+                              size: 13,
+                              color: colors.onPrimary,
                             )
                           : null),
               ),
@@ -759,16 +850,24 @@ class _KdsItemRow extends StatelessWidget {
             const SizedBox(width: AppSpacing.sm),
             Padding(
               padding: const EdgeInsets.only(top: 3),
-              child: PgVegIndicator(dietaryType: item.dietaryType, size: 14),
+              child: PgVegIndicator(dietaryType: item.dietaryType, size: 13),
             ),
             const SizedBox(width: AppSpacing.sm),
-            Text(
-              '${item.qty}x',
-              style: AppTextStyles.mono.copyWith(
-                color: struck ? tokens.textSecondary : tokens.secondary,
-                fontWeight: FontWeight.w700,
-                decoration: struck ? TextDecoration.lineThrough : null,
-                decorationColor: tokens.textSecondary,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                '${item.qty}x',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: struck ? colors.onSurfaceVariant : colors.onSurface,
+                  fontWeight: FontWeight.w700,
+                  fontFeatures: AppTextStyles.tabular,
+                  decoration: struck ? TextDecoration.lineThrough : null,
+                  decorationColor: colors.onSurfaceVariant,
+                ),
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
@@ -780,53 +879,52 @@ class _KdsItemRow extends StatelessWidget {
                   Text(
                     item.name,
                     style: AppTextStyles.bodyMedium.copyWith(
+                      fontSize: 14,
                       color: textColor,
                       fontWeight: FontWeight.w600,
                       decoration: struck ? TextDecoration.lineThrough : null,
-                      decorationColor: tokens.textSecondary,
+                      decorationColor: colors.onSurfaceVariant,
                     ),
                   ),
-                  if (item.variantName != null &&
-                      item.variantName!.trim().isNotEmpty)
+                  if (modifiers.isNotEmpty) ...[
+                    const SizedBox(height: 2),
                     Text(
-                      item.variantName!.trim(),
+                      '↳ ${modifiers.join(' • ')}',
                       style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
+                        fontSize: 12,
+                        color: colors.onSurfaceVariant,
                       ),
                     ),
-                  if (item.addOns.isNotEmpty)
-                    Text(
-                      '+ ${item.addOns.map((a) => a.name).join(', ')}',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
+                  ],
                   if (item.notes.trim().isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: 3),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.xs + 2,
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: tokens.secondaryTint,
+                        color: colors.secondary.withValues(
+                          alpha: tokens.isDark ? 0.14 : 0.10,
+                        ),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        item.notes.trim(),
+                        '↳ ${item.notes.trim()}',
                         style: AppTextStyles.caption.copyWith(
-                          color: tokens.secondary,
+                          fontSize: 12,
+                          color: colors.secondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
                   ],
                   if (item.isVoided && item.voidReason.trim().isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.xs),
+                    const SizedBox(height: 2),
                     Text(
                       'Voided: ${item.voidReason.trim()}',
                       style: AppTextStyles.caption.copyWith(
-                        color: tokens.danger,
+                        color: colors.error,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -842,12 +940,13 @@ class _KdsItemRow extends StatelessWidget {
     if (!interactive) return rowContent;
 
     return Material(
-      color: Colors.transparent,
+      color: colors.surface.withValues(alpha: 0),
       borderRadius: AppRadius.controlBorder,
       child: PgAsyncInkWell(
+        guardKey: guardKey,
         onTap: onTap,
         borderRadius: AppRadius.controlBorder,
-        progressColor: tokens.primary,
+        progressColor: colors.primary,
         child: rowContent,
       ),
     );

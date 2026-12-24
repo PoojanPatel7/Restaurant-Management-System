@@ -133,8 +133,9 @@ abstract final class CustomerWebAppBundle {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0A120E">
+<meta name="theme-color" content="#0A120E" id="pgThemeColorMeta">
 <title>$safeTitle — PlateGrid Local</title>
+<script>(function(){try{var t=window.localStorage.getItem('pg_customer_theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches){document.documentElement.setAttribute('data-theme','light');}else{document.documentElement.setAttribute('data-theme','dark');}}catch(_){document.documentElement.setAttribute('data-theme','dark');}})();</script>
 <style>
   :root {
     color-scheme: dark light;
@@ -177,40 +178,67 @@ abstract final class CustomerWebAppBundle {
     --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   }
-  @media (prefers-color-scheme: light) {
-    :root {
-      --bg-canvas: #F6F9F6;
-      --bg-surface: #FFFFFF;
-      --bg-elevated: #F0F5F1;
-      --bg-lowest: #ECF2EC;
-      --bg-low: #F0F5F1;
-      --border-subtle: #D8E2DC;
-      --border-focus: #B7C8BE;
-      --accent-primary: #008771;
-      --accent-primary-press: #006E5C;
-      --accent-primary-ink: #FFFFFF;
-      --accent-primary-tint: rgba(0, 135, 113, 0.10);
-      --accent-primary-border: rgba(0, 135, 113, 0.38);
-      --accent-primary-glow: rgba(0, 135, 113, 0.18);
-      --accent-secondary: #B68524;
-      --accent-secondary-ink: #FFFFFF;
-      --accent-secondary-tint: rgba(182, 133, 36, 0.12);
-      --accent-secondary-border: rgba(182, 133, 36, 0.40);
-      --accent-info: #1B6B93;
-      --accent-info-tint: rgba(27, 107, 147, 0.12);
-      --accent-info-border: rgba(27, 107, 147, 0.38);
-      --danger-red: #C81E3A;
-      --danger-tint: rgba(200, 30, 58, 0.10);
-      --danger-border: rgba(200, 30, 58, 0.38);
-      --text-primary: #14221A;
-      --text-muted: #4B6356;
-      --text-subtle: #6E8578;
-      --toast-bg: #14221A;
-      --toast-ink: #F6F9F6;
-      --topbar-bg: rgba(246, 249, 246, 0.94);
-      --sticky-fade: linear-gradient(to top, rgba(246, 249, 246, 0.96) 65%, rgba(246, 249, 246, 0));
-      --banner-danger-ink: #7F1D2E;
-    }
+  :root[data-theme="light"] {
+    --bg-canvas: #F6F9F6;
+    --bg-surface: #FFFFFF;
+    --bg-elevated: #F0F5F1;
+    --bg-lowest: #ECF2EC;
+    --bg-low: #F0F5F1;
+    --border-subtle: #D8E2DC;
+    --border-focus: #B7C8BE;
+    --accent-primary: #008771;
+    --accent-primary-press: #006E5C;
+    --accent-primary-ink: #FFFFFF;
+    --accent-primary-tint: rgba(0, 135, 113, 0.10);
+    --accent-primary-border: rgba(0, 135, 113, 0.38);
+    --accent-primary-glow: rgba(0, 135, 113, 0.18);
+    --accent-secondary: #B68524;
+    --accent-secondary-ink: #FFFFFF;
+    --accent-secondary-tint: rgba(182, 133, 36, 0.12);
+    --accent-secondary-border: rgba(182, 133, 36, 0.40);
+    --accent-info: #1B6B93;
+    --accent-info-tint: rgba(27, 107, 147, 0.12);
+    --accent-info-border: rgba(27, 107, 147, 0.38);
+    --danger-red: #C81E3A;
+    --danger-tint: rgba(200, 30, 58, 0.10);
+    --danger-border: rgba(200, 30, 58, 0.38);
+    --text-primary: #14221A;
+    --text-muted: #4B6356;
+    --text-subtle: #6E8578;
+    --toast-bg: #14221A;
+    --toast-ink: #F6F9F6;
+    --topbar-bg: rgba(246, 249, 246, 0.94);
+    --sticky-fade: linear-gradient(to top, rgba(246, 249, 246, 0.96) 65%, rgba(246, 249, 246, 0));
+    --banner-danger-ink: #7F1D2E;
+  }
+
+  /* Native View Transitions API Circular Theme Reveal */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  ::view-transition-old(root) {
+    z-index: 1;
+  }
+  ::view-transition-new(root) {
+    z-index: 2147483646;
+  }
+  .pg-theme-wave-ring {
+    position: fixed;
+    left: 0;
+    top: 0;
+    border-radius: 999px;
+    pointer-events: none;
+    z-index: 2147483647;
+    border: 2.5px solid var(--accent-primary);
+    box-shadow:
+      0 10px 28px rgba(0, 0, 0, 0.35),
+      0 0 24px var(--accent-primary-glow),
+      inset 0 0 16px var(--accent-secondary-tint);
+    transform: translate(-50%, -50%) scale(0);
+    opacity: 0;
+    will-change: transform, opacity;
   }
 
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -246,6 +274,20 @@ abstract final class CustomerWebAppBundle {
   }
   .cafe-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.2px; }
   .cafe-sub { margin: 1px 0 0; font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .theme-toggle-btn {
+    width: 40px; height: 40px; min-width: 40px; min-height: 40px;
+    border-radius: var(--r-pill);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface);
+    color: var(--accent-secondary);
+    display: inline-flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+    transition: background .15s var(--ease-standard), border-color .15s var(--ease-standard), transform .14s var(--ease-spring);
+  }
+  .theme-toggle-btn:hover { background: var(--bg-elevated); border-color: var(--border-focus); }
+  .theme-toggle-btn:active { transform: scale(0.95); }
+  :root[data-theme="light"] .theme-toggle-btn { color: var(--accent-primary); }
   .table-pill {
     display: inline-flex; align-items: center; gap: 6px;
     background: var(--bg-surface); border: 1px solid var(--border-subtle);
@@ -637,9 +679,7 @@ abstract final class CustomerWebAppBundle {
     padding: 2px 7px; border-radius: var(--r-pill);
     background: rgba(10, 18, 14, 0.10); color: var(--toast-ink);
   }
-  @media (prefers-color-scheme: light) {
-    .toast-count { background: rgba(246, 249, 246, 0.16); }
-  }
+  :root[data-theme="light"] .toast-count { background: rgba(246, 249, 246, 0.16); }
   .toast-progress {
     position: absolute; left: 0; right: 0; bottom: 0; height: 2.5px;
     background: rgba(10, 18, 14, 0.14); transform-origin: left;
@@ -667,6 +707,7 @@ abstract final class CustomerWebAppBundle {
       transition-duration: 0.001ms !important;
     }
     .status-dot, .progress-seg.active, .cart-bar-btn { box-shadow: none !important; }
+    .pg-theme-wave-ring { display: none !important; }
   }
   .empty { text-align: center; padding: 36px 20px; color: var(--text-muted); }
   .empty-icon { width: 48px; height: 48px; border-radius: var(--r-pill); background: var(--bg-elevated); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 10px; color: var(--text-muted); border: 1px solid var(--border-subtle); }
@@ -685,9 +726,12 @@ abstract final class CustomerWebAppBundle {
         <p class="cafe-sub"><span id="tableZone">$safeZone</span><span>·</span><span id="connLabel">Local Wi-Fi</span></p>
       </div>
     </div>
-    <div class="table-pill">
-      <span class="status-dot" id="headerDot"></span>
-      <span class="mono" id="tableCode">$safeTableCode</span>
+    <div class="topbar-actions">
+      <button type="button" class="theme-toggle-btn" id="themeToggleBtn" aria-label="Switch theme" title="Switch theme"></button>
+      <div class="table-pill">
+        <span class="status-dot" id="headerDot"></span>
+        <span class="mono" id="tableCode">$safeTableCode</span>
+      </div>
     </div>
   </div>
 </header>
@@ -733,7 +777,9 @@ $qrScriptTag
     back: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
     refresh: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>',
     chevron: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
-    receipt: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>'
+    receipt: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></svg>',
+    sun: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+    moon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>'
   };
 
   function esc(v) {
@@ -838,7 +884,8 @@ $qrScriptTag
     modalDraft: null,
     wsConnected: false,
     offlineMsg: '',
-    lastCartCount: 0
+    lastCartCount: 0,
+    themeTransitioning: false
   };
 
   var ws = null;
@@ -2201,6 +2248,130 @@ $qrScriptTag
     render();
     window.scrollTo(0, 0);
   });
+
+  // --- Theme Switching with CSS View Transitions Circular Reveal ---
+  var THEME_STORAGE_KEY = 'pg_customer_theme';
+  function getCurrentTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  }
+  function applyTheme(theme, persist) {
+    var resolved = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', resolved);
+    var meta = document.getElementById('pgThemeColorMeta');
+    if (meta) meta.setAttribute('content', resolved === 'light' ? '#F6F9F6' : '#0A120E');
+    var btn = document.getElementById('themeToggleBtn');
+    if (btn) {
+      var label = resolved === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+      btn.innerHTML = resolved === 'dark' ? ICONS.sun : ICONS.moon;
+    }
+    if (persist) {
+      try { window.localStorage.setItem(THEME_STORAGE_KEY, resolved); } catch (_) {}
+    }
+  }
+  function spawnWebWaveRing(x, y, endRadius) {
+    if (!document.body || typeof document.body.animate !== 'function') return;
+    var ring = document.createElement('div');
+    ring.className = 'pg-theme-wave-ring';
+    var size = Math.max(2, endRadius * 2);
+    ring.style.left = x + 'px';
+    ring.style.top = y + 'px';
+    ring.style.width = size + 'px';
+    ring.style.height = size + 'px';
+    document.body.appendChild(ring);
+    var anim = ring.animate(
+      [
+        { transform: 'translate(-50%, -50%) scale(0) rotate(0deg)', borderRadius: '44% 56% 52% 48% / 48% 44% 56% 52%', opacity: 0 },
+        { transform: 'translate(-50%, -50%) scale(0.36) rotate(14deg)', borderRadius: '56% 44% 46% 54% / 42% 58% 44% 56%', opacity: 0.84, offset: 0.32 },
+        { transform: 'translate(-50%, -50%) scale(0.72) rotate(-10deg)', borderRadius: '47% 53% 58% 42% / 55% 45% 52% 48%', opacity: 0.48, offset: 0.72 },
+        { transform: 'translate(-50%, -50%) scale(1.05) rotate(0deg)', borderRadius: '50%', opacity: 0 }
+      ],
+      { duration: 920, easing: 'cubic-bezier(0.25, 0.1, 0.20, 1)' }
+    );
+    var cleanup = function () { if (ring.parentNode) ring.parentNode.removeChild(ring); };
+    if (anim && anim.finished) anim.finished.then(cleanup, cleanup);
+    else setTimeout(cleanup, 960);
+  }
+  function buildLiquidPolygonFrames(x, y, endRadius, seed) {
+    var steps = 18;
+    var samples = 48;
+    var frames = [];
+    var phase = (seed || 0) * 1.37;
+    for (var s = 0; s <= steps; s++) {
+      var t = s / steps;
+      var eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      var baseR = (endRadius * 1.05) * eased;
+      var env = Math.sin(t * Math.PI);
+      var amp = Math.min(baseR * 0.26, 56 + endRadius * 0.055) * env;
+      var pts = [];
+      for (var i = 0; i < samples; i++) {
+        var theta = (i / samples) * Math.PI * 2;
+        var wave = 0.55 * Math.sin(3 * theta + t * 2.6 + phase) +
+          0.30 * Math.cos(4 * theta - t * 3.8 + phase * 1.3) +
+          0.15 * Math.sin(6 * theta + t * 5.1 - phase * 0.6);
+        var r = Math.max(0, baseR + amp * wave);
+        pts.push((x + r * Math.cos(theta)).toFixed(1) + 'px ' + (y + r * Math.sin(theta)).toFixed(1) + 'px');
+      }
+      frames.push('polygon(' + pts.join(',') + ')');
+    }
+    return frames;
+  }
+  var webWaveSeed = 0;
+  function toggleThemeWithReveal(triggerEl) {
+    if (state.themeTransitioning) return;
+    var nextTheme = getCurrentTheme() === 'dark' ? 'light' : 'dark';
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced || typeof document.startViewTransition !== 'function') {
+      applyTheme(nextTheme, true);
+      return;
+    }
+    var rect = triggerEl && triggerEl.getBoundingClientRect ? triggerEl.getBoundingClientRect() : null;
+    var x = rect ? (rect.left + rect.width / 2) : (window.innerWidth / 2);
+    var y = rect ? (rect.top + rect.height / 2) : (window.innerHeight / 2);
+    var endRadius = Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y));
+    webWaveSeed = (webWaveSeed + 1) % 16;
+    var liquidFrames = buildLiquidPolygonFrames(x, y, endRadius, webWaveSeed);
+    state.themeTransitioning = true;
+    var transition;
+    try {
+      transition = document.startViewTransition(function () {
+        applyTheme(nextTheme, true);
+      });
+    } catch (_) {
+      state.themeTransitioning = false;
+      applyTheme(nextTheme, true);
+      return;
+    }
+    var unlock = function () { state.themeTransitioning = false; };
+    if (transition && transition.ready && typeof transition.ready.then === 'function') {
+      transition.ready.then(function () {
+        try {
+          document.documentElement.animate(
+            { clipPath: liquidFrames },
+            {
+              duration: 920,
+              easing: 'linear',
+              pseudoElement: '::view-transition-new(root)'
+            }
+          );
+          spawnWebWaveRing(x, y, endRadius);
+        } catch (_) {}
+      }, function () {});
+    }
+    if (transition && transition.finished && typeof transition.finished.then === 'function') {
+      transition.finished.then(unlock, unlock);
+    } else {
+      setTimeout(unlock, 960);
+    }
+  }
+  var themeToggleBtn = document.getElementById('themeToggleBtn');
+  if (themeToggleBtn) {
+    themeToggleBtn.addEventListener('click', function () {
+      toggleThemeWithReveal(themeToggleBtn);
+    });
+  }
+  applyTheme(getCurrentTheme(), false);
 
   // --- Boot Sequence ---
   var stored = loadStoredSession();

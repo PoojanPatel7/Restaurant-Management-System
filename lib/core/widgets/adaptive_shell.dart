@@ -10,6 +10,7 @@ import '../theme/plategrid_theme.dart';
 import 'pg_async_action.dart';
 import 'pg_badge.dart';
 import 'pg_responsive_layout.dart';
+import 'pg_theme_reveal.dart';
 
 class _ShortcutHandlerEntry {
   _ShortcutHandlerEntry(this.handler);
@@ -374,6 +375,7 @@ class AdaptiveShell extends StatefulWidget {
     this.onToggleTheme,
     this.themeMode,
     this.onSelectThemeMode,
+    this.fullscreenFocusMode = false,
     this.trailingActions = const [],
   });
 
@@ -397,6 +399,7 @@ class AdaptiveShell extends StatefulWidget {
   final VoidCallback? onToggleTheme;
   final ThemeMode? themeMode;
   final ValueChanged<ThemeMode>? onSelectThemeMode;
+  final bool fullscreenFocusMode;
   final List<Widget> trailingActions;
 
   @override
@@ -490,67 +493,69 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     return Scaffold(
       body: Row(
         children: [
-          AnimatedContainer(
-            duration: railAnimDuration,
-            curve: PgMotion.emphasizedDecelerate,
-            width: _desktopCollapsed
-                ? AppSpacing.railWidth
-                : AppSpacing.sidebarWidth,
-            child: AnimatedSwitcher(
-              duration: crossFadeDuration,
-              switchInCurve: PgMotion.standardEasing,
-              switchOutCurve: PgMotion.standardEasing,
-              child: _desktopCollapsed
-                  ? _CompactRail(
-                      key: const ValueKey('desktop_rail_compact'),
-                      currentRoute: widget.currentRoute,
-                      items: visible,
-                      lanStatus: widget.lanStatus,
-                      maskHostIp: widget.maskHostIp,
-                      lanEndpointOverride: widget.lanEndpointOverride,
-                      onNavigate: widget.onNavigate,
-                      onLogout: widget.onLogout,
-                      onLockTerminal: widget.onLockTerminal,
-                      onLanPillTap: widget.onLanPillTap,
-                      onExpandToggle: () =>
-                          setState(() => _desktopCollapsed = false),
-                    )
-                  : _ObsidianSidebar(
-                      key: const ValueKey('desktop_sidebar_expanded'),
-                      restaurantName: widget.restaurantName,
-                      currentRoute: widget.currentRoute,
-                      items: visible,
-                      currentUser: widget.currentUser,
-                      lanStatus: widget.lanStatus,
-                      maskHostIp: widget.maskHostIp,
-                      lanEndpointOverride: widget.lanEndpointOverride,
-                      onNavigate: widget.onNavigate,
-                      onLogout: widget.onLogout,
-                      onLockTerminal: widget.onLockTerminal,
-                      onLanPillTap: widget.onLanPillTap,
-                      onCollapseToggle: () =>
-                          setState(() => _desktopCollapsed = true),
-                      themeMode: widget.themeMode,
-                      onSelectThemeMode: widget.onSelectThemeMode,
-                    ),
+          if (!widget.fullscreenFocusMode)
+            AnimatedContainer(
+              duration: railAnimDuration,
+              curve: PgMotion.emphasizedDecelerate,
+              width: _desktopCollapsed
+                  ? AppSpacing.railWidth
+                  : AppSpacing.sidebarWidth,
+              child: AnimatedSwitcher(
+                duration: crossFadeDuration,
+                switchInCurve: PgMotion.standardEasing,
+                switchOutCurve: PgMotion.standardEasing,
+                child: _desktopCollapsed
+                    ? _CompactRail(
+                        key: const ValueKey('desktop_rail_compact'),
+                        currentRoute: widget.currentRoute,
+                        items: visible,
+                        lanStatus: widget.lanStatus,
+                        maskHostIp: widget.maskHostIp,
+                        lanEndpointOverride: widget.lanEndpointOverride,
+                        onNavigate: widget.onNavigate,
+                        onLogout: widget.onLogout,
+                        onLockTerminal: widget.onLockTerminal,
+                        onLanPillTap: widget.onLanPillTap,
+                        onExpandToggle: () =>
+                            setState(() => _desktopCollapsed = false),
+                      )
+                    : _ObsidianSidebar(
+                        key: const ValueKey('desktop_sidebar_expanded'),
+                        restaurantName: widget.restaurantName,
+                        currentRoute: widget.currentRoute,
+                        items: visible,
+                        currentUser: widget.currentUser,
+                        lanStatus: widget.lanStatus,
+                        maskHostIp: widget.maskHostIp,
+                        lanEndpointOverride: widget.lanEndpointOverride,
+                        onNavigate: widget.onNavigate,
+                        onLogout: widget.onLogout,
+                        onLockTerminal: widget.onLockTerminal,
+                        onLanPillTap: widget.onLanPillTap,
+                        onCollapseToggle: () =>
+                            setState(() => _desktopCollapsed = true),
+                        themeMode: widget.themeMode,
+                        onSelectThemeMode: widget.onSelectThemeMode,
+                      ),
+              ),
             ),
-          ),
           Expanded(
             child: Column(
               children: [
-                _TopBar(
-                  title: activeTitle,
-                  subtitle: widget.subtitle,
-                  showDashboardClock:
-                      _matchesShellRoute(widget.currentRoute, '/dashboard'),
-                  lanStatus: widget.lanStatus,
-                  showCompactLanPill: true,
-                  maskHostIp: widget.maskHostIp,
-                  lanEndpointOverride: widget.lanEndpointOverride,
-                  onLanPillTap: widget.onLanPillTap,
-                  onToggleTheme: widget.onToggleTheme,
-                  trailingActions: widget.trailingActions,
-                ),
+                if (!widget.fullscreenFocusMode)
+                  _TopBar(
+                    title: activeTitle,
+                    subtitle: widget.subtitle,
+                    showDashboardClock:
+                        _matchesShellRoute(widget.currentRoute, '/dashboard'),
+                    lanStatus: widget.lanStatus,
+                    showCompactLanPill: true,
+                    maskHostIp: widget.maskHostIp,
+                    lanEndpointOverride: widget.lanEndpointOverride,
+                    onLanPillTap: widget.onLanPillTap,
+                    onToggleTheme: widget.onToggleTheme,
+                    trailingActions: widget.trailingActions,
+                  ),
                 Expanded(
                   child: _ShellRouteSwitcher(
                     currentRoute: widget.currentRoute,
@@ -576,67 +581,69 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     return Scaffold(
       body: Row(
         children: [
-          AnimatedContainer(
-            duration: railAnimDuration,
-            curve: PgMotion.emphasizedDecelerate,
-            width: _railExpanded
-                ? AppSpacing.sidebarWidth
-                : AppSpacing.railWidth,
-            child: AnimatedSwitcher(
-              duration: crossFadeDuration,
-              switchInCurve: PgMotion.standardEasing,
-              switchOutCurve: PgMotion.standardEasing,
-              child: _railExpanded
-                  ? _ObsidianSidebar(
-                      key: const ValueKey('shell_sidebar_expanded'),
-                      restaurantName: widget.restaurantName,
-                      currentRoute: widget.currentRoute,
-                      items: visible,
-                      currentUser: widget.currentUser,
-                      lanStatus: widget.lanStatus,
-                      maskHostIp: widget.maskHostIp,
-                      lanEndpointOverride: widget.lanEndpointOverride,
-                      onNavigate: widget.onNavigate,
-                      onLogout: widget.onLogout,
-                      onLockTerminal: widget.onLockTerminal,
-                      onLanPillTap: widget.onLanPillTap,
-                      onCollapseToggle: () =>
-                          setState(() => _railExpanded = false),
-                      themeMode: widget.themeMode,
-                      onSelectThemeMode: widget.onSelectThemeMode,
-                    )
-                  : _CompactRail(
-                      key: const ValueKey('shell_rail_compact'),
-                      currentRoute: widget.currentRoute,
-                      items: visible,
-                      lanStatus: widget.lanStatus,
-                      maskHostIp: widget.maskHostIp,
-                      lanEndpointOverride: widget.lanEndpointOverride,
-                      onNavigate: widget.onNavigate,
-                      onLogout: widget.onLogout,
-                      onLockTerminal: widget.onLockTerminal,
-                      onLanPillTap: widget.onLanPillTap,
-                      onExpandToggle: () =>
-                          setState(() => _railExpanded = true),
-                    ),
+          if (!widget.fullscreenFocusMode)
+            AnimatedContainer(
+              duration: railAnimDuration,
+              curve: PgMotion.emphasizedDecelerate,
+              width: _railExpanded
+                  ? AppSpacing.sidebarWidth
+                  : AppSpacing.railWidth,
+              child: AnimatedSwitcher(
+                duration: crossFadeDuration,
+                switchInCurve: PgMotion.standardEasing,
+                switchOutCurve: PgMotion.standardEasing,
+                child: _railExpanded
+                    ? _ObsidianSidebar(
+                        key: const ValueKey('shell_sidebar_expanded'),
+                        restaurantName: widget.restaurantName,
+                        currentRoute: widget.currentRoute,
+                        items: visible,
+                        currentUser: widget.currentUser,
+                        lanStatus: widget.lanStatus,
+                        maskHostIp: widget.maskHostIp,
+                        lanEndpointOverride: widget.lanEndpointOverride,
+                        onNavigate: widget.onNavigate,
+                        onLogout: widget.onLogout,
+                        onLockTerminal: widget.onLockTerminal,
+                        onLanPillTap: widget.onLanPillTap,
+                        onCollapseToggle: () =>
+                            setState(() => _railExpanded = false),
+                        themeMode: widget.themeMode,
+                        onSelectThemeMode: widget.onSelectThemeMode,
+                      )
+                    : _CompactRail(
+                        key: const ValueKey('shell_rail_compact'),
+                        currentRoute: widget.currentRoute,
+                        items: visible,
+                        lanStatus: widget.lanStatus,
+                        maskHostIp: widget.maskHostIp,
+                        lanEndpointOverride: widget.lanEndpointOverride,
+                        onNavigate: widget.onNavigate,
+                        onLogout: widget.onLogout,
+                        onLockTerminal: widget.onLockTerminal,
+                        onLanPillTap: widget.onLanPillTap,
+                        onExpandToggle: () =>
+                            setState(() => _railExpanded = true),
+                      ),
+              ),
             ),
-          ),
           Expanded(
             child: Column(
               children: [
-                _TopBar(
-                  title: activeTitle,
-                  subtitle: widget.subtitle,
-                  showDashboardClock:
-                      _matchesShellRoute(widget.currentRoute, '/dashboard'),
-                  lanStatus: widget.lanStatus,
-                  showCompactLanPill: true,
-                  maskHostIp: widget.maskHostIp,
-                  lanEndpointOverride: widget.lanEndpointOverride,
-                  onLanPillTap: widget.onLanPillTap,
-                  onToggleTheme: widget.onToggleTheme,
-                  trailingActions: widget.trailingActions,
-                ),
+                if (!widget.fullscreenFocusMode)
+                  _TopBar(
+                    title: activeTitle,
+                    subtitle: widget.subtitle,
+                    showDashboardClock:
+                        _matchesShellRoute(widget.currentRoute, '/dashboard'),
+                    lanStatus: widget.lanStatus,
+                    showCompactLanPill: true,
+                    maskHostIp: widget.maskHostIp,
+                    lanEndpointOverride: widget.lanEndpointOverride,
+                    onLanPillTap: widget.onLanPillTap,
+                    onToggleTheme: widget.onToggleTheme,
+                    trailingActions: widget.trailingActions,
+                  ),
                 Expanded(
                   child: _ShellRouteSwitcher(
                     currentRoute: widget.currentRoute,
@@ -667,23 +674,30 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 
     final tokens = context.pgTokens;
     return Scaffold(
-      appBar: AppBar(
+      appBar: widget.fullscreenFocusMode
+          ? null
+          : AppBar(
         title: Text(activeTitle),
         actions: [
           ...widget.trailingActions,
           if (widget.onToggleTheme != null)
-            PgAsyncIconButton(
-              key: const Key('shell_theme_toggle_btn'),
-              onPressed: widget.onToggleTheme,
-              debounceCooldown: Duration.zero,
-              showSuccessFeedback: false,
-              tooltip: tokens.isDark
-                  ? 'Switch to Light Mode'
-                  : 'Switch to Dark Mode',
-              icon: Icon(
-                tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                size: 18,
-                color: tokens.isDark ? tokens.secondary : tokens.info,
+            Builder(
+              builder: (btnCtx) => PgAsyncIconButton(
+                key: const Key('shell_theme_toggle_btn'),
+                onPressed: () => PgThemeReveal.trigger(
+                  btnCtx,
+                  onSwitchTheme: widget.onToggleTheme!,
+                ),
+                debounceCooldown: Duration.zero,
+                showSuccessFeedback: false,
+                tooltip: tokens.isDark
+                    ? 'Switch to Light Mode'
+                    : 'Switch to Dark Mode',
+                icon: Icon(
+                  tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                  size: 18,
+                  color: tokens.isDark ? tokens.secondary : tokens.primary,
+                ),
               ),
             ),
           Padding(
@@ -740,7 +754,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         currentRoute: widget.currentRoute,
         child: widget.child,
       ),
-      bottomNavigationBar: bottomItems.length < 2
+      bottomNavigationBar: widget.fullscreenFocusMode || bottomItems.length < 2
           ? null
           : DecoratedBox(
               decoration: BoxDecoration(
@@ -878,39 +892,45 @@ class _TopBar extends StatelessWidget {
               message: tokens.isDark
                   ? 'Switch to Light Mode'
                   : 'Switch to Dark Mode',
-              child: PgAsyncInkWell(
-                key: const Key('shell_theme_toggle_btn'),
-                onTap: onToggleTheme,
-                debounceCooldown: Duration.zero,
-                borderRadius: AppRadius.pillBorder,
-                showProgressBar: false,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: 7,
+              child: Builder(
+                builder: (btnCtx) => PgAsyncInkWell(
+                  key: const Key('shell_theme_toggle_btn'),
+                  onTap: () => PgThemeReveal.trigger(
+                    btnCtx,
+                    onSwitchTheme: onToggleTheme!,
                   ),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceCard,
-                    borderRadius: AppRadius.pillBorder,
-                    border: Border.all(color: tokens.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                        size: 14,
-                        color: tokens.isDark ? tokens.secondary : tokens.info,
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        tokens.isDark ? 'Light' : 'Dark',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: FontWeight.w600,
+                  debounceCooldown: Duration.zero,
+                  borderRadius: AppRadius.pillBorder,
+                  showProgressBar: false,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: 7,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceCard,
+                      borderRadius: AppRadius.pillBorder,
+                      border: Border.all(color: tokens.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                          size: 14,
+                          color:
+                              tokens.isDark ? tokens.secondary : tokens.primary,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          tokens.isDark ? 'Light' : 'Dark',
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -1705,12 +1725,29 @@ class _ThemeModeSegmentedPill extends StatelessWidget {
         children: [
           for (final opt in options)
             Expanded(
-              child: PgAsyncInkWell(
-                onTap: () => onSelect(opt.$1),
-                debounceCooldown: Duration.zero,
-                borderRadius: AppRadius.pillBorder,
-                showProgressBar: false,
-                child: AnimatedContainer(
+              child: Builder(
+                builder: (segCtx) => PgAsyncInkWell(
+                  onTap: () {
+                    final targetBrightness = switch (opt.$1) {
+                      ThemeMode.dark => Brightness.dark,
+                      ThemeMode.light => Brightness.light,
+                      ThemeMode.system =>
+                        MediaQuery.platformBrightnessOf(segCtx),
+                    };
+                    if (Theme.of(segCtx).brightness == targetBrightness) {
+                      onSelect(opt.$1);
+                      return;
+                    }
+                    PgThemeReveal.trigger(
+                      segCtx,
+                      targetBrightness: targetBrightness,
+                      onSwitchTheme: () => onSelect(opt.$1),
+                    );
+                  },
+                  debounceCooldown: Duration.zero,
+                  borderRadius: AppRadius.pillBorder,
+                  showProgressBar: false,
+                  child: AnimatedContainer(
                   duration: PgMotion.duration(context, PgMotion.fast),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 2,
@@ -1757,6 +1794,7 @@ class _ThemeModeSegmentedPill extends StatelessWidget {
                     ],
                   ),
                 ),
+              ),
               ),
             ),
         ],

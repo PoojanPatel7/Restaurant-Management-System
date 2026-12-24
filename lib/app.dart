@@ -90,18 +90,21 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
       onPointerDown: (_) {
         if (isAuthenticated) _resetIdleTimer(true);
       },
-      child: MaterialApp.router(
-        title: 'PlateGrid Local',
-        debugShowCheckedModeBanner: false,
-        theme: PlateGridTheme.light(),
-        darkTheme: PlateGridTheme.dark(),
-        themeMode: themeMode,
-        routerConfig: router,
-        builder: (context, child) {
-          return PgToastScope(
-            child: child ?? const SizedBox.shrink(),
-          );
-        },
+      child: PgThemeRevealHost(
+        child: MaterialApp.router(
+          title: 'PlateGrid Local',
+          debugShowCheckedModeBanner: false,
+          theme: PlateGridTheme.light(),
+          darkTheme: PlateGridTheme.dark(),
+          themeMode: themeMode,
+          themeAnimationDuration: Duration.zero,
+          routerConfig: router,
+          builder: (context, child) {
+            return PgToastScope(
+              child: child ?? const SizedBox.shrink(),
+            );
+          },
+        ),
       ),
     );
   }

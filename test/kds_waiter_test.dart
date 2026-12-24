@@ -283,13 +283,14 @@ void main() {
         );
         await tester.pump();
 
-        // Source badges
-        expect(find.text('Table T01'), findsOneWidget);
-        expect(
-          find.text('Customer Self-Order'),
-          findsNWidgets(2),
-        ); // filter chip + badge
-        expect(find.text('Takeaway Direct Bill'), findsOneWidget);
+        // Source titles, QR badge, and dynamic station tabs
+        expect(find.textContaining('T01'), findsWidgets);
+        expect(find.text('QR ORDER'), findsOneWidget);
+        expect(find.text('Takeaway • KOT #003'), findsOneWidget);
+        expect(find.text('All Stations (3)'), findsOneWidget);
+        expect(find.text('Dine-In (1)'), findsOneWidget);
+        expect(find.text('Table QR (1)'), findsOneWidget);
+        expect(find.text('Takeaway / Direct (1)'), findsOneWidget);
 
         // Elapsed timers and color thresholds
         expect(find.text('05:00'), findsOneWidget);
@@ -367,8 +368,8 @@ void main() {
         expect(persisted.items[0].isDone, isTrue);
         expect(persisted.items[1].isDone, isFalse);
 
-        // Progress: NEW -> PREPARING
-        await tester.tap(find.text('Start Preparing'));
+        // Progress: QUEUED -> PREPARING
+        await tester.tap(find.text('Start Prep'));
         await waitUntil(
           tester,
           () =>
@@ -401,8 +402,8 @@ void main() {
         expect(persisted.status, KotStatus.ready);
         expect(persisted.readyAt, isNotNull);
 
-        // Progress: READY -> SERVED
-        await tester.tap(find.text('Mark Served'));
+        // Progress: READY -> SERVED (Bump / Dispatch)
+        await tester.tap(find.text('Bump / Dispatch'));
         await waitUntil(
           tester,
           () =>
@@ -1037,7 +1038,7 @@ void main() {
             ),
           );
           await tester.pump();
-          expect(find.text('Mark Served'), findsOneWidget);
+          expect(find.text('Bump / Dispatch'), findsOneWidget);
           expect(
             find.byKey(const ValueKey('kds_void_k-ready-narrow')),
             findsOneWidget,

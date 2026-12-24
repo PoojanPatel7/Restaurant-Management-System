@@ -1798,3 +1798,6 @@ final themeModeProvider = StateNotifierProvider<ThemeModeController, ThemeMode>(
     return ThemeModeController(database: db);
   },
 );
+
+/// Controls distraction-free Kitchen Focus Mode when viewing the KDS route.
+final kdsFullscreenProvider = StateProvider<bool>((ref) => false);

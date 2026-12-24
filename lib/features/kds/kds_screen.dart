@@ -1,47 +1,34 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
-import '../../core/utils/formatters.dart';
 import '../../core/widgets/widgets.dart';
 import 'kds_audio_chime.dart';
 import 'kds_ticket_card.dart';
+import 'widgets/kds_header_bar.dart';
+import 'widgets/kds_history_sheet.dart';
+import 'widgets/kds_station_metrics_bar.dart';
 
-/// Source filter options on the Kitchen Display System top bar.
-enum KdsSourceFilter {
-  all('All'),
-  table('Table'),
-  customerSelfOrder('Customer Self-Order'),
-  takeaway('Takeaway');
-
-  const KdsSourceFilter(this.label);
-  final String label;
-
-  bool matches(KotOrder kot) {
-    return switch (this) {
-      KdsSourceFilter.all => true,
-      KdsSourceFilter.table => kot.source == KotSource.table,
-      KdsSourceFilter.customerSelfOrder =>
-        kot.source == KotSource.customerSelfOrder,
-      KdsSourceFilter.takeaway => kot.source == KotSource.takeawayDirectBill,
-    };
-  }
-}
-
-/// PlateGrid Theme 04 Kitchen Display System (KDS).
+/// PlateGrid Dual-Mode Kitchen Display System (KDS).
 ///
-/// Renders 3 side-by-side workflow columns (`NEW`, `PREPARING`, `READY`) on
-/// Tablet/Laptop/PC (`>= 600px`) capped at `1540px` max outer width so columns
-/// never exceed ~500px, and a segmented 3-tab view on Phone (`< 600px`).
+/// Orchestrates live KOT ticket streams, isolated 60/120 FPS elapsed timers,
+/// dynamic station/channel tabs, status spotlights, audio chime alerts,
+/// Recall/History workflows, Fullscreen Kitchen Focus Mode, and anti-double-bump
+/// guarded ticket transitions.
 class KdsScreen extends ConsumerStatefulWidget {
-  const KdsScreen({super.key, this.chime, this.clock});
+  const KdsScreen({
+    super.key,
+    this.chime,
+    this.clock,
+    this.overdueThreshold = kdsOverdueThreshold,
+  });
 
   /// Optional injected chime controller (useful for tests or custom audio).
   final KdsAudioChime? chime;
@@ -49,18 +36,22 @@ class KdsScreen extends ConsumerStatefulWidget {
   /// Optional clock override returning current [DateTime] for tests.
   final DateTime Function()? clock;
 
+  /// Elapsed duration after which active KOTs escalate to Crimson Overdue.
+  final Duration overdueThreshold;
+
   @override
   ConsumerState<KdsScreen> createState() => _KdsScreenState();
 }
 
 class _KdsScreenState extends ConsumerState<KdsScreen> {
-  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-
   Timer? _tickTimer;
   late final ValueNotifier<DateTime> _nowNotifier;
-  KdsSourceFilter _sourceFilter = KdsSourceFilter.all;
-  KotStatus _mobileTab = KotStatus.newOrder;
-  Set<String> _knownNewKotIds = <String>{};
+  String _selectedStationTabId = 'all';
+  KdsStatusSpotlight? _selectedSpotlight;
+  final Set<String> _knownNewKotIds = <String>{};
+  final Set<String> _newlyArrivedKotIds = <String>{};
+  final Map<String, KotOrder> _exitingKots = <String, KotOrder>{};
+  final List<({String kotId, KotStatus previousStatus})> _recallStack = [];
 
   KdsAudioChime get _chime => widget.chime ?? ref.read(kdsAudioChimeProvider);
   DateTime _readClock() => widget.clock?.call() ?? DateTime.now();
@@ -69,11 +60,14 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
   void initState() {
     super.initState();
     _nowNotifier = ValueNotifier<DateTime>(_readClock());
-    _knownNewKotIds = ref
-        .read(kotsProvider)
-        .where((k) => k.status == KotStatus.newOrder)
-        .map((k) => k.id)
-        .toSet();
+    _knownNewKotIds
+      ..clear()
+      ..addAll(
+        ref
+            .read(kotsProvider)
+            .where((k) => k.status == KotStatus.newOrder)
+            .map((k) => k.id),
+      );
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       _nowNotifier.value = _readClock();
@@ -93,8 +87,15 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
         .map((k) => k.id)
         .toSet();
     final newlyArrived = nextNewIds.difference(_knownNewKotIds);
-    _knownNewKotIds = nextNewIds;
+    _knownNewKotIds
+      ..clear()
+      ..addAll(nextNewIds);
     if (newlyArrived.isNotEmpty) {
+      if (mounted) {
+        setState(() {
+          _newlyArrivedKotIds.addAll(newlyArrived);
+        });
+      }
       unawaited(_chime.playNewKotAlert());
     }
   }
@@ -104,6 +105,18 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     return user.role == UserRole.admin ||
         user.role == UserRole.manager ||
         user.role == UserRole.kitchen;
+  }
+
+  bool _isTextInputFocused() {
+    final primary = FocusManager.instance.primaryFocus;
+    final ctx = primary?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  bool _isScreenActiveRoute() {
+    return ModalRoute.of(context)?.isCurrent ?? true;
   }
 
   Future<void> _toggleItemDone(KotOrder kot, int itemIndex) async {
@@ -130,19 +143,62 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     }
   }
 
-  Future<void> _changeStatus(KotOrder kot, KotStatus nextStatus) async {
+  Future<void> _changeStatus(
+    KotOrder kot,
+    KotStatus nextStatus, {
+    bool isRecall = false,
+  }) async {
     if (!_canAccessKds(ref.read(currentUserProvider))) return;
     final previousStatus = kot.status;
+    final tablesById = {for (final t in ref.read(tablesProvider)) t.id: t};
+    final ticketLabel = kdsTicketTitle(
+      kot,
+      table: kot.tableId != null ? tablesById[kot.tableId] : null,
+    );
+
     try {
       await ref
           .read(appDataProvider.notifier)
           .updateKotStatus(kot.id, nextStatus);
-      if (mounted &&
-          (nextStatus == KotStatus.ready || nextStatus == KotStatus.served)) {
+      if (!mounted) return;
+
+      _newlyArrivedKotIds.remove(kot.id);
+
+      if (nextStatus == KotStatus.served) {
+        final shouldAnimateExit =
+            !PgMotion.isTestEnvironment && !PgMotion.reduced(context);
+        if (shouldAnimateExit) {
+          setState(() {
+            _exitingKots[kot.id] = kot.copyWith(status: KotStatus.served);
+          });
+          unawaited(
+            Future<void>.delayed(const Duration(milliseconds: 260), () {
+              if (!mounted) return;
+              setState(() {
+                _exitingKots.remove(kot.id);
+              });
+            }),
+          );
+        }
+
+        setState(() {
+          _recallStack.removeWhere((e) => e.kotId == kot.id);
+          _recallStack.add((kotId: kot.id, previousStatus: previousStatus));
+        });
         PgToast.info(
           context,
-          '${kot.kotNumber} marked ${nextStatus.label}',
+          '$ticketLabel bumped & dispatched',
           dedupeKey: 'kds_bump_${kot.id}',
+          actionLabel: 'Undo',
+          onAction: () => unawaited(
+            _recallKot(kot.id, restoreStatus: previousStatus),
+          ),
+        );
+      } else if (nextStatus == KotStatus.ready && !isRecall) {
+        PgToast.info(
+          context,
+          '$ticketLabel marked Ready',
+          dedupeKey: 'kds_ready_${kot.id}',
           actionLabel: 'Undo',
           onAction: () {
             unawaited(
@@ -155,8 +211,67 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
       }
     } on LanMutationException catch (e) {
       if (mounted) {
+        setState(() {
+          _exitingKots.remove(kot.id);
+        });
         PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
       }
+    }
+  }
+
+  Future<void> _recallKot(
+    String kotId, {
+    KotStatus restoreStatus = KotStatus.ready,
+  }) async {
+    if (!_canAccessKds(ref.read(currentUserProvider))) return;
+    final kot = ref
+        .read(kotsProvider)
+        .where((k) => k.id == kotId)
+        .firstOrNull;
+    if (kot == null) return;
+    final tablesById = {for (final t in ref.read(tablesProvider)) t.id: t};
+    final ticketLabel = kdsTicketTitle(
+      kot,
+      table: kot.tableId != null ? tablesById[kot.tableId] : null,
+    );
+    try {
+      await ref
+          .read(appDataProvider.notifier)
+          .updateKotStatus(kotId, restoreStatus);
+      if (!mounted) return;
+      setState(() {
+        _recallStack.removeWhere((e) => e.kotId == kotId);
+        _exitingKots.remove(kotId);
+      });
+      PgToast.info(
+        context,
+        'Recalled $ticketLabel',
+        dedupeKey: 'kds_recall_$kotId',
+      );
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
+      }
+    }
+  }
+
+  Future<void> _recallLast(List<KotOrder> historyKots) async {
+    final allKotsById = {for (final k in ref.read(kotsProvider)) k.id: k};
+    while (_recallStack.isNotEmpty) {
+      final entry = _recallStack.last;
+      final candidate = allKotsById[entry.kotId];
+      if (candidate != null && candidate.status == KotStatus.served) {
+        await _recallKot(entry.kotId, restoreStatus: entry.previousStatus);
+        return;
+      }
+      _recallStack.removeLast();
+    }
+
+    final latestServed = historyKots
+        .where((k) => k.status == KotStatus.served)
+        .firstOrNull;
+    if (latestServed != null) {
+      await _recallKot(latestServed.id, restoreStatus: KotStatus.ready);
     }
   }
 
@@ -214,20 +329,149 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     }
   }
 
-  List<KotOrder> _sortQueue(List<KotOrder> items) {
-    final sorted = List<KotOrder>.from(items);
-    sorted.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    return sorted;
+  void _toggleFullscreen([bool? target]) {
+    final current = ref.read(kdsFullscreenProvider);
+    final next = target ?? !current;
+    if (current != next) {
+      ref.read(kdsFullscreenProvider.notifier).state = next;
+    }
   }
 
-  List<KotOrder> _sortHistory(List<KotOrder> items) {
-    final sorted = List<KotOrder>.from(items);
-    sorted.sort((a, b) {
-      final aTime = a.servedAt ?? a.updatedAt;
-      final bTime = b.servedAt ?? b.updatedAt;
-      return bTime.compareTo(aTime);
-    });
-    return sorted;
+  List<KdsStationTab> _buildStationTabs(
+    List<KotOrder> activeKots,
+    Map<String, String> itemCategoryById,
+    List<MenuCategory> categories,
+  ) {
+    final tabs = <KdsStationTab>[
+      KdsStationTab(
+        id: 'all',
+        label: 'All Stations',
+        count: activeKots.length,
+      ),
+    ];
+
+    final dineInCount = activeKots
+        .where((k) => k.source == KotSource.table)
+        .length;
+    if (dineInCount > 0) {
+      tabs.add(
+        KdsStationTab(id: 'channel_table', label: 'Dine-In', count: dineInCount),
+      );
+    }
+
+    final qrCount = activeKots
+        .where((k) => k.source == KotSource.customerSelfOrder)
+        .length;
+    if (qrCount > 0) {
+      tabs.add(
+        KdsStationTab(id: 'channel_qr', label: 'Table QR', count: qrCount),
+      );
+    }
+
+    final takeawayCount = activeKots
+        .where((k) => k.source == KotSource.takeawayDirectBill)
+        .length;
+    if (takeawayCount > 0) {
+      tabs.add(
+        KdsStationTab(
+          id: 'channel_takeaway',
+          label: 'Takeaway / Direct',
+          count: takeawayCount,
+        ),
+      );
+    }
+
+    final categoryCounts = <String, int>{};
+    for (final kot in activeKots) {
+      final catsInKot = <String>{};
+      for (final item in kot.items) {
+        if (item.isVoided) continue;
+        final catId = itemCategoryById[item.menuItemId];
+        if (catId != null && catId.isNotEmpty) {
+          catsInKot.add(catId);
+        }
+      }
+      for (final catId in catsInKot) {
+        categoryCounts[catId] = (categoryCounts[catId] ?? 0) + 1;
+      }
+    }
+
+    final sortedCats = List<MenuCategory>.from(categories)
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    for (final cat in sortedCats) {
+      final count = categoryCounts[cat.id] ?? 0;
+      if (count > 0) {
+        tabs.add(
+          KdsStationTab(
+            id: 'cat_${cat.id}',
+            label: cat.name,
+            count: count,
+          ),
+        );
+      }
+    }
+
+    return tabs;
+  }
+
+  bool _matchesStationTab(
+    KotOrder kot,
+    String tabId,
+    Map<String, String> itemCategoryById,
+  ) {
+    if (tabId == 'all') return true;
+    if (tabId == 'channel_table') return kot.source == KotSource.table;
+    if (tabId == 'channel_qr') {
+      return kot.source == KotSource.customerSelfOrder;
+    }
+    if (tabId == 'channel_takeaway') {
+      return kot.source == KotSource.takeawayDirectBill;
+    }
+    if (tabId.startsWith('cat_')) {
+      final catId = tabId.substring(4);
+      return kot.items.any(
+        (i) => !i.isVoided && itemCategoryById[i.menuItemId] == catId,
+      );
+    }
+    return true;
+  }
+
+  bool _isOverdue(KotOrder kot, DateTime now) {
+    if (!kot.isActiveOnKds) return false;
+    return kdsTimerSeverityFor(
+          kdsElapsedForKot(kot, now),
+          overdueThreshold: widget.overdueThreshold,
+        ) ==
+        KdsTimerSeverity.overdue;
+  }
+
+  int? _computeAvgPrepMinutes(List<KotOrder> allKots, DateTime now) {
+    final localNow = now.toLocal();
+    var totalMinutes = 0;
+    var count = 0;
+    for (final kot in allKots) {
+      if (kot.status != KotStatus.served) continue;
+      final completed = (kot.servedAt ?? kot.updatedAt).toLocal();
+      final isToday =
+          completed.year == localNow.year &&
+          completed.month == localNow.month &&
+          completed.day == localNow.day;
+      if (!isToday) continue;
+      final end = kot.readyAt ?? kot.servedAt ?? kot.updatedAt;
+      final diff = end.difference(kot.createdAt);
+      totalMinutes += diff.isNegative ? 0 : diff.inMinutes;
+      count += 1;
+    }
+    if (count == 0) return null;
+    return (totalMinutes / count).round();
+  }
+
+  int _columnsForWidth(double width, {required bool isFullscreen}) {
+    if (width < 660) return 1;
+    if (width < 1024) return 2;
+    if (isFullscreen && width >= 1200) return 4;
+    if (width >= 1360) return 4;
+    return 3;
   }
 
   @override
@@ -235,12 +479,18 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     ref.listen<List<KotOrder>>(kotsProvider, _handleKotsChanged);
 
     final allKots = ref.watch(kotsProvider);
+    final tables = ref.watch(tablesProvider);
+    final sessions = ref.watch(sessionsProvider);
+    final menuItems = ref.watch(menuItemsProvider);
+    final menuCategories = ref.watch(menuCategoriesProvider);
     final lanStatus = ref.watch(lanStatusProvider);
     final currentUser = ref.watch(currentUserProvider);
+    final isFullscreen = ref.watch(kdsFullscreenProvider);
+
+    final colors = context.pgColors;
     if (!_canAccessKds(currentUser)) {
-      final tokens = context.pgTokens;
       return Scaffold(
-        backgroundColor: tokens.canvas,
+        backgroundColor: colors.surface,
         body: const PgEmptyState(
           icon: LucideIcons.shieldAlert,
           title: 'Kitchen Display Restricted',
@@ -252,992 +502,339 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
 
     final canVoid = currentUser!.permissions.canVoidItem;
     final chime = _chime;
+    final now = _nowNotifier.value;
 
-    final filtered = allKots.where(_sourceFilter.matches).toList();
-    final newKots = _sortQueue(
-      filtered.where((k) => k.status == KotStatus.newOrder).toList(),
+    final tablesById = {for (final t in tables) t.id: t};
+    final sessionsById = {for (final s in sessions) s.sessionId: s};
+    final itemCategoryById = {for (final m in menuItems) m.id: m.categoryId};
+
+    final activeKots = [
+      for (final k in allKots)
+        if (k.isActiveOnKds)
+          k
+        else if (_exitingKots.containsKey(k.id))
+          _exitingKots[k.id]!,
+    ]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+    final historyKots =
+        allKots
+            .where(
+              (k) =>
+                  k.status == KotStatus.served || k.status == KotStatus.voided,
+            )
+            .toList()
+          ..sort((a, b) {
+            final aTime = a.servedAt ?? a.updatedAt;
+            final bTime = b.servedAt ?? b.updatedAt;
+            return bTime.compareTo(aTime);
+          });
+
+    final stationTabs = _buildStationTabs(
+      activeKots,
+      itemCategoryById,
+      menuCategories,
     );
-    final preparingKots = _sortQueue(
-      filtered.where((k) => k.status == KotStatus.preparing).toList(),
-    );
-    final readyKots = _sortQueue(
-      filtered.where((k) => k.status == KotStatus.ready).toList(),
-    );
-    final historyKots = _sortHistory(
-      allKots
-          .where(
-            (k) => k.status == KotStatus.served || k.status == KotStatus.voided,
-          )
-          .toList(),
+    final effectiveStationTabId =
+        stationTabs.any((t) => t.id == _selectedStationTabId)
+        ? _selectedStationTabId
+        : 'all';
+    final activeStationTab = stationTabs.firstWhere(
+      (t) => t.id == effectiveStationTabId,
+      orElse: () => stationTabs.first,
     );
 
-    final tokens = context.pgTokens;
-    return Scaffold(
-      key: _scaffoldKey,
-      backgroundColor: tokens.canvas,
-      endDrawer: _KdsHistoryDrawer(
-        historyKots: historyKots,
-        now: _nowNotifier.value,
-        onRecallToReady: (kot) => _changeStatus(kot, KotStatus.ready),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _KdsTopBar(
-              newCount: newKots.length,
-              preparingCount: preparingKots.length,
-              readyCount: readyKots.length,
-              historyCount: historyKots.length,
-              sourceFilter: _sourceFilter,
-              onSourceFilterChanged: (filter) =>
-                  setState(() => _sourceFilter = filter),
-              chime: chime,
-              lanStatus: lanStatus,
-              nowListenable: _nowNotifier,
-              onOpenHistory: () => _scaffoldKey.currentState?.openEndDrawer(),
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (layoutContext, constraints) {
-                  final isCompact =
-                      constraints.maxWidth < PgBreakpoints.tabletMin;
-                  if (isCompact) {
-                    return _buildPhoneBody(
-                      layoutContext,
-                      tokens: tokens,
-                      newKots: newKots,
-                      preparingKots: preparingKots,
-                      readyKots: readyKots,
-                      canVoid: canVoid,
-                    );
-                  }
-                  return _buildColumnsBody(
-                    layoutContext,
-                    availableWidth: constraints.maxWidth,
-                    newKots: newKots,
-                    preparingKots: preparingKots,
-                    readyKots: readyKots,
-                    canVoid: canVoid,
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+    final stationFiltered = activeKots
+        .where((k) => _matchesStationTab(k, effectiveStationTabId, itemCategoryById))
+        .toList();
+
+    final queuedCount = stationFiltered
+        .where((k) => k.status == KotStatus.newOrder)
+        .length;
+    final preparingCount = stationFiltered
+        .where((k) => k.status == KotStatus.preparing)
+        .length;
+    final readyCount = stationFiltered
+        .where((k) => k.status == KotStatus.ready)
+        .length;
+    final overdueCount = stationFiltered
+        .where((k) => _isOverdue(k, now))
+        .length;
+
+    final effectiveSpotlight =
+        (_selectedSpotlight == KdsStatusSpotlight.overdue && overdueCount == 0)
+        ? null
+        : _selectedSpotlight;
+
+    final displayedKots = stationFiltered.where((kot) {
+      return switch (effectiveSpotlight) {
+        null => true,
+        KdsStatusSpotlight.queued => kot.status == KotStatus.newOrder,
+        KdsStatusSpotlight.preparing => kot.status == KotStatus.preparing,
+        KdsStatusSpotlight.ready => kot.status == KotStatus.ready,
+        KdsStatusSpotlight.overdue => _isOverdue(kot, now),
+      };
+    }).toList();
+
+    final avgPrepMinutes = _computeAvgPrepMinutes(allKots, now);
+    final capacity = math.max(8, tables.length);
+    final loadPercent = ((activeKots.length / capacity) * 100).round().clamp(
+      0,
+      100,
     );
-  }
-
-  Widget _buildColumnsBody(
-    BuildContext dialogContext, {
-    required double availableWidth,
-    required List<KotOrder> newKots,
-    required List<KotOrder> preparingKots,
-    required List<KotOrder> readyKots,
-    required bool canVoid,
-  }) {
-    final outerPad = availableWidth < 760 ? AppSpacing.sm : AppSpacing.md;
-    final colGap = availableWidth < 760 ? AppSpacing.sm : AppSpacing.md;
-
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1540),
-        child: Padding(
-          padding: EdgeInsets.all(outerPad),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _KdsColumn(
-                  title: 'NEW',
-                  status: KotStatus.newOrder,
-                  kots: newKots,
-                  nowListenable: _nowNotifier,
-                  canVoid: canVoid,
-                  emptyMessage: 'No new tickets waiting.',
-                  onToggleItemDone: _toggleItemDone,
-                  onChangeStatus: _changeStatus,
-                  onVoidKot: (kot) => _voidKot(dialogContext, kot),
-                ),
-              ),
-              SizedBox(width: colGap),
-              Expanded(
-                child: _KdsColumn(
-                  title: 'PREPARING',
-                  status: KotStatus.preparing,
-                  kots: preparingKots,
-                  nowListenable: _nowNotifier,
-                  canVoid: canVoid,
-                  emptyMessage: 'Nothing currently on the flame.',
-                  onToggleItemDone: _toggleItemDone,
-                  onChangeStatus: _changeStatus,
-                  onVoidKot: (kot) => _voidKot(dialogContext, kot),
-                ),
-              ),
-              SizedBox(width: colGap),
-              Expanded(
-                child: _KdsColumn(
-                  title: 'READY',
-                  status: KotStatus.ready,
-                  kots: readyKots,
-                  nowListenable: _nowNotifier,
-                  canVoid: canVoid,
-                  emptyMessage: 'No tickets waiting for pickup.',
-                  onToggleItemDone: _toggleItemDone,
-                  onChangeStatus: _changeStatus,
-                  onVoidKot: (kot) => _voidKot(dialogContext, kot),
-                ),
-              ),
-            ],
+    final canRecall =
+        _recallStack.any(
+          (e) => allKots.any(
+            (k) => k.id == e.kotId && k.status == KotStatus.served,
           ),
-        ),
-      ),
-    );
-  }
+        ) ||
+        historyKots.any((k) => k.status == KotStatus.served);
 
-  Widget _buildPhoneBody(
-    BuildContext dialogContext, {
-    required PgDesignTokens tokens,
-    required List<KotOrder> newKots,
-    required List<KotOrder> preparingKots,
-    required List<KotOrder> readyKots,
-    required bool canVoid,
-  }) {
-    final activeList = switch (_mobileTab) {
-      KotStatus.newOrder => newKots,
-      KotStatus.preparing => preparingKots,
-      KotStatus.ready => readyKots,
-      _ => newKots,
+    void openHistory() {
+      unawaited(
+        showKdsHistorySheet(
+          context,
+          historyKots: historyKots,
+          tablesById: tablesById,
+          onRecallTicket: (kot) =>
+              _recallKot(kot.id, restoreStatus: KotStatus.ready),
+        ),
+      );
+    }
+
+    final shortcutMap = <ShortcutActivator, Intent>{
+      const SingleActivator(LogicalKeyboardKey.f11):
+          const _ToggleFullscreenIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyF):
+          const _ToggleFullscreenIntent(),
+      const SingleActivator(LogicalKeyboardKey.escape):
+          const _ExitFullscreenIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyZ, control: true):
+          const _RecallLastIntent(),
+      const SingleActivator(LogicalKeyboardKey.keyZ, meta: true):
+          const _RecallLastIntent(),
     };
 
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.sm,
-          ),
-          child: Container(
-            padding: const EdgeInsets.all(AppSpacing.xs),
-            decoration: BoxDecoration(
-              color: tokens.surfaceDefault,
-              borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: tokens.hairlineBorder),
-            ),
-            child: Row(
-              children: [
-                _MobileSegmentTab(
-                  key: const ValueKey('kds_tab_new'),
-                  label: 'NEW',
-                  count: newKots.length,
-                  accent: kdsStatusAccentFor(KotStatus.newOrder, tokens: tokens),
-                  selected: _mobileTab == KotStatus.newOrder,
-                  onTap: () => setState(() => _mobileTab = KotStatus.newOrder),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                _MobileSegmentTab(
-                  key: const ValueKey('kds_tab_preparing'),
-                  label: 'PREP',
-                  count: preparingKots.length,
-                  accent: kdsStatusAccentFor(
-                    KotStatus.preparing,
-                    tokens: tokens,
-                  ),
-                  selected: _mobileTab == KotStatus.preparing,
-                  onTap: () => setState(() => _mobileTab = KotStatus.preparing),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                _MobileSegmentTab(
-                  key: const ValueKey('kds_tab_ready'),
-                  label: 'READY',
-                  count: readyKots.length,
-                  accent: kdsStatusAccentFor(KotStatus.ready, tokens: tokens),
-                  selected: _mobileTab == KotStatus.ready,
-                  onTap: () => setState(() => _mobileTab = KotStatus.ready),
-                ),
-              ],
-            ),
-          ),
-        ),
-        Expanded(
-          child: activeList.isEmpty
-              ? PgEmptyState(
-                  icon: LucideIcons.chefHat,
-                  title: 'No ${_mobileTab.label} Tickets',
-                  message: 'Tickets matching the active filter appear here.',
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.xs,
-                    AppSpacing.md,
-                    AppSpacing.xl,
-                  ),
-                  itemCount: activeList.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppSpacing.md),
-                  itemBuilder: (context, index) {
-                    final kot = activeList[index];
-                    return PgFadeSlideIn(
-                      key: ValueKey('kds_phone_fade_${kot.id}'),
-                      index: index,
-                      beginOffset: const Offset(0, 10),
-                      child: KdsTicketCard(
-                        kot: kot,
-                        now: _nowNotifier.value,
-                        nowListenable: _nowNotifier,
-                        canVoid: canVoid,
-                        onToggleItemDone: (itemIdx) =>
-                            _toggleItemDone(kot, itemIdx),
-                        onChangeStatus: (status) => _changeStatus(kot, status),
-                        onVoidKot: () => _voidKot(dialogContext, kot),
-                      ),
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-}
-
-class _KdsTopBar extends StatelessWidget {
-  const _KdsTopBar({
-    required this.newCount,
-    required this.preparingCount,
-    required this.readyCount,
-    required this.historyCount,
-    required this.sourceFilter,
-    required this.onSourceFilterChanged,
-    required this.chime,
-    required this.lanStatus,
-    required this.nowListenable,
-    required this.onOpenHistory,
-  });
-
-  final int newCount;
-  final int preparingCount;
-  final int readyCount;
-  final int historyCount;
-  final KdsSourceFilter sourceFilter;
-  final ValueChanged<KdsSourceFilter> onSourceFilterChanged;
-  final KdsAudioChime chime;
-  final LanStatus lanStatus;
-  final ValueListenable<DateTime> nowListenable;
-  final VoidCallback onOpenHistory;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
-    final lanDotColor = lanStatus.isOnline
-        ? tokens.lanOnlineColor
-        : (lanStatus.mode == AppMode.offline
-              ? tokens.lanWarningColor
-              : tokens.lanOfflineColor);
-    final lanLabel = lanStatus.isOnline
-        ? 'LAN Online'
-        : (lanStatus.mode == AppMode.offline ? 'Standalone' : 'LAN Offline');
-
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        border: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
+    final actionMap = <Type, Action<Intent>>{
+      _ToggleFullscreenIntent: CallbackAction<_ToggleFullscreenIntent>(
+        onInvoke: (_) {
+          if (!_isScreenActiveRoute() || _isTextInputFocused()) return null;
+          _toggleFullscreen();
+          return null;
+        },
       ),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1540),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              AppSpacing.sm + 2,
-              AppSpacing.md,
-              AppSpacing.sm + 2,
-            ),
+      _ExitFullscreenIntent: CallbackAction<_ExitFullscreenIntent>(
+        onInvoke: (_) {
+          if (!_isScreenActiveRoute() || !isFullscreen) return null;
+          _toggleFullscreen(false);
+          return null;
+        },
+      ),
+      _RecallLastIntent: CallbackAction<_RecallLastIntent>(
+        onInvoke: (_) {
+          if (!_isScreenActiveRoute() || _isTextInputFocused() || !canRecall) {
+            return null;
+          }
+          unawaited(_recallLast(historyKots));
+          return null;
+        },
+      ),
+    };
+
+    return Shortcuts(
+      shortcuts: shortcutMap,
+      child: Actions(
+        actions: actionMap,
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: colors.surface,
+          body: SafeArea(
+            top: !isFullscreen,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: tokens.primaryTint,
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(
-                              color: tokens.primary.withValues(alpha: 0.48),
-                            ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            LucideIcons.chefHat,
-                            size: 18,
-                            color: tokens.primary,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm + 2),
-                        Flexible(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Kitchen Display',
-                                overflow: TextOverflow.ellipsis,
-                                style: AppTextStyles.h2.copyWith(
-                                  color: tokens.textPrimary,
+                KdsHeaderBar(
+                  activeStationLabel: activeStationTab.label,
+                  lanStatus: lanStatus,
+                  nowListenable: _nowNotifier,
+                  chime: chime,
+                  historyCount: historyKots.length,
+                  canRecall: canRecall,
+                  isFullscreen: isFullscreen,
+                  onRecallLast: () => _recallLast(historyKots),
+                  onOpenHistory: openHistory,
+                  onToggleFullscreen: () => _toggleFullscreen(),
+                ),
+                KdsStationMetricsBar(
+                  tabs: stationTabs,
+                  selectedTabId: effectiveStationTabId,
+                  onSelectTab: (tabId) => setState(() {
+                    _selectedStationTabId = tabId;
+                  }),
+                  queuedCount: queuedCount,
+                  preparingCount: preparingCount,
+                  readyCount: readyCount,
+                  overdueCount: overdueCount,
+                  selectedSpotlight: effectiveSpotlight,
+                  onSelectSpotlight: (spotlight) => setState(() {
+                    _selectedSpotlight = spotlight;
+                  }),
+                  avgPrepMinutes: avgPrepMinutes,
+                  loadPercent: loadPercent,
+                  isFullscreen: isFullscreen,
+                ),
+                Expanded(
+                  child: displayedKots.isEmpty
+                      ? LayoutBuilder(
+                          builder: (emptyContext, emptyConstraints) =>
+                              SingleChildScrollView(
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: emptyConstraints.maxHeight,
+                                  ),
+                                  child: PgEmptyState(
+                                    icon: LucideIcons.chefHat,
+                                    title: 'Kitchen Queue Clear',
+                                    message:
+                                        'New KOTs from Waiter POS, Table QR, and Direct Bill will appear here automatically.',
+                                    actionLabel: historyKots.isNotEmpty
+                                        ? 'View Completed History'
+                                        : null,
+                                    onAction: historyKots.isNotEmpty
+                                        ? openHistory
+                                        : null,
+                                  ),
                                 ),
                               ),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 7,
-                                    height: 7,
-                                    decoration: BoxDecoration(
-                                      color: lanDotColor,
-                                      shape: BoxShape.circle,
-                                      boxShadow: lanStatus.isOnline
-                                          ? tokens.subtleGlow(
-                                              lanDotColor,
-                                              intensity: 0.65,
-                                              reducedMotion: reducedMotion,
-                                            )
-                                          : null,
-                                    ),
-                                  ),
-                                  const SizedBox(width: AppSpacing.xs + 2),
-                                  Text(
-                                    lanLabel,
-                                    style: AppTextStyles.caption.copyWith(
-                                      color: tokens.textSecondary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: AppSpacing.xs + 2,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        _CountPill(
-                          label: 'NEW',
-                          count: newCount,
-                          color: kdsStatusAccentFor(
-                            KotStatus.newOrder,
-                            tokens: tokens,
-                          ),
-                        ),
-                        _CountPill(
-                          label: 'PREP',
-                          count: preparingCount,
-                          color: kdsStatusAccentFor(
-                            KotStatus.preparing,
-                            tokens: tokens,
-                          ),
-                        ),
-                        _CountPill(
-                          label: 'READY',
-                          count: readyCount,
-                          color: kdsStatusAccentFor(
-                            KotStatus.ready,
-                            tokens: tokens,
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm + 2,
-                            vertical: AppSpacing.xs + 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: tokens.surfaceLowest,
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(color: tokens.hairlineBorder),
-                          ),
-                          child: RepaintBoundary(
-                            child: ValueListenableBuilder<DateTime>(
-                              valueListenable: nowListenable,
-                              builder: (context, currentNow, _) {
-                                return Text(
-                                  PgFormatters.time24(currentNow),
-                                  style: AppTextStyles.monoSmall.copyWith(
-                                    color: tokens.textPrimary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                        ListenableBuilder(
-                          listenable: chime,
-                          builder: (context, _) => Tooltip(
-                            message: chime.isMuted
-                                ? 'Unmute chime'
-                                : 'Mute chime',
-                            child: _TopBarIconButton(
-                              key: const ValueKey('kds_mute_toggle'),
-                              icon: chime.isMuted
-                                  ? LucideIcons.volumeX
-                                  : LucideIcons.volume2,
-                              color: chime.isMuted
-                                  ? tokens.secondary
-                                  : tokens.primary,
-                              onPressed: chime.toggleMute,
-                            ),
-                          ),
-                        ),
-                        Tooltip(
-                          message: 'Served & voided history ($historyCount)',
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              _TopBarIconButton(
-                                key: const ValueKey('kds_history_toggle'),
-                                icon: LucideIcons.history,
-                                color: tokens.textPrimary,
-                                onPressed: onOpenHistory,
-                              ),
-                              if (historyCount > 0)
-                                Positioned(
-                                  right: 4,
-                                  top: 4,
-                                  child: IgnorePointer(
-                                    child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 5,
-                                        vertical: 1,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: tokens.secondary,
-                                        borderRadius: AppRadius.pillBorder,
-                                      ),
-                                      child: Text(
-                                        historyCount > 99
-                                            ? '99+'
-                                            : '$historyCount',
-                                        style: AppTextStyles.monoSmall.copyWith(
-                                          fontSize: 9,
-                                          color: tokens.onSecondary,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                        )
+                      : LayoutBuilder(
+                          builder: (gridContext, constraints) {
+                            final cols = _columnsForWidth(
+                              constraints.maxWidth,
+                              isFullscreen: isFullscreen,
+                            );
+                            final outerPad = constraints.maxWidth < 660
+                                ? AppSpacing.md
+                                : AppSpacing.lg;
+                            const gap = AppSpacing.lg;
+                            final rowCount =
+                                (displayedKots.length / cols).ceil();
+
+                            return Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: isFullscreen
+                                      ? double.infinity
+                                      : 1640,
                                 ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final filter in KdsSourceFilter.values) ...[
-                        _SourceFilterChip(
-                          key: ValueKey('kds_filter_${filter.name}'),
-                          label: filter.label,
-                          selected: sourceFilter == filter,
-                          highlightAccent:
-                              filter == KdsSourceFilter.customerSelfOrder,
-                          onTap: () => onSourceFilterChanged(filter),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+                                child: ListView.separated(
+                                  padding: EdgeInsets.all(outerPad),
+                                  itemCount: rowCount,
+                                  separatorBuilder: (_, _) =>
+                                      const SizedBox(height: gap),
+                                  itemBuilder: (context, rowIndex) {
+                                    final start = rowIndex * cols;
+                                    final rowItems = <KotOrder>[];
+                                    for (var c = 0; c < cols; c++) {
+                                      final idx = start + c;
+                                      if (idx < displayedKots.length) {
+                                        rowItems.add(displayedKots[idx]);
+                                      }
+                                    }
 
-class _TopBarIconButton extends StatelessWidget {
-  const _TopBarIconButton({
-    super.key,
-    required this.icon,
-    required this.color,
-    required this.onPressed,
-  });
+                                    if (cols == 1) {
+                                      final kot = rowItems.first;
+                                      return _buildAnimatedTicket(
+                                        gridContext,
+                                        kot: kot,
+                                        index: start,
+                                        tablesById: tablesById,
+                                        sessionsById: sessionsById,
+                                        canVoid: canVoid,
+                                      );
+                                    }
 
-  final IconData icon;
-  final Color color;
-  final FutureOr<void> Function() onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Material(
-      color: tokens.surfaceDefault,
-      borderRadius: AppRadius.controlBorder,
-      child: PgAsyncInkWell(
-        onTap: onPressed,
-        borderRadius: AppRadius.controlBorder,
-        showProgressBar: false,
-        child: Container(
-          width: AppSpacing.minTouchTarget,
-          height: AppSpacing.minTouchTarget,
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: tokens.hairlineBorder),
-          ),
-          alignment: Alignment.center,
-          child: Icon(icon, size: 18, color: color),
-        ),
-      ),
-    );
-  }
-}
-
-class _CountPill extends StatelessWidget {
-  const _CountPill({
-    required this.label,
-    required this.count,
-    required this.color,
-  });
-
-  final String label;
-  final int count;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.sm,
-        vertical: AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.14),
-        borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: color.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          Text(
-            '$label ',
-            style: AppTextStyles.label.copyWith(
-              color: color,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-          Text(
-            '$count',
-            style: AppTextStyles.monoSmall.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SourceFilterChip extends StatelessWidget {
-  const _SourceFilterChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.highlightAccent,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool highlightAccent;
-  final FutureOr<void> Function() onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final activeColor = highlightAccent ? tokens.secondary : tokens.primary;
-    return Material(
-      color: selected
-          ? activeColor.withValues(alpha: 0.18)
-          : tokens.surfaceDefault,
-      borderRadius: AppRadius.pillBorder,
-      child: PgAsyncInkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.pillBorder,
-        showProgressBar: false,
-        child: Container(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: selected ? activeColor : tokens.hairlineBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: AppTextStyles.caption.copyWith(
-              color: selected ? activeColor : tokens.textSecondary,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KdsColumn extends StatelessWidget {
-  const _KdsColumn({
-    required this.title,
-    required this.status,
-    required this.kots,
-    required this.nowListenable,
-    required this.canVoid,
-    required this.emptyMessage,
-    required this.onToggleItemDone,
-    required this.onChangeStatus,
-    required this.onVoidKot,
-  });
-
-  final String title;
-  final KotStatus status;
-  final List<KotOrder> kots;
-  final ValueListenable<DateTime> nowListenable;
-  final bool canVoid;
-  final String emptyMessage;
-  final FutureOr<void> Function(KotOrder kot, int itemIndex) onToggleItemDone;
-  final FutureOr<void> Function(KotOrder kot, KotStatus nextStatus)
-  onChangeStatus;
-  final FutureOr<void> Function(KotOrder kot) onVoidKot;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final accent = kdsStatusAccentFor(status, tokens: tokens);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: tokens.hairlineBorder),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(AppRadius.card - 1),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(height: 3, color: accent),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm + 2,
-              ),
-              decoration: BoxDecoration(
-                color: tokens.surfaceDefault,
-                border: Border(
-                  bottom: BorderSide(color: tokens.hairlineBorder),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      color: accent,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      title,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                        letterSpacing: 0.6,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.18),
-                      borderRadius: AppRadius.pillBorder,
-                    ),
-                    child: Text(
-                      '${kots.length}',
-                      style: AppTextStyles.monoSmall.copyWith(
-                        color: accent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: kots.isEmpty
-                  ? PgEmptyState(
-                      icon: LucideIcons.checkCheck,
-                      title: 'All Clear',
-                      message: emptyMessage,
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      itemCount: kots.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.md),
-                      itemBuilder: (context, index) {
-                        final kot = kots[index];
-                        return PgFadeSlideIn(
-                          key: ValueKey('kds_col_fade_${kot.id}'),
-                          index: index,
-                          beginOffset: const Offset(0, 10),
-                          child: AnimatedSize(
-                            duration: PgMotion.duration(context, PgMotion.medium),
-                            curve: PgMotion.emphasizedDecelerate,
-                            child: KdsTicketCard(
-                              kot: kot,
-                              now: nowListenable.value,
-                              nowListenable: nowListenable,
-                              canVoid: canVoid,
-                              onToggleItemDone: (itemIdx) =>
-                                  onToggleItemDone(kot, itemIdx),
-                              onChangeStatus: (next) =>
-                                  onChangeStatus(kot, next),
-                              onVoidKot: () => onVoidKot(kot),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MobileSegmentTab extends StatelessWidget {
-  const _MobileSegmentTab({
-    super.key,
-    required this.label,
-    required this.count,
-    required this.accent,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final Color accent;
-  final bool selected;
-  final FutureOr<void> Function() onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final selectedInk = accent == tokens.secondary
-        ? tokens.onSecondary
-        : (accent == tokens.info ? tokens.onInfo : tokens.onPrimary);
-    return Expanded(
-      child: Material(
-        color: selected
-            ? accent.withValues(alpha: 0.16)
-            : Colors.transparent,
-        borderRadius: AppRadius.controlBorder,
-        child: PgAsyncInkWell(
-          onTap: onTap,
-          borderRadius: AppRadius.controlBorder,
-          showProgressBar: false,
-          child: Container(
-            height: AppSpacing.minTouchTarget,
-            decoration: BoxDecoration(
-              borderRadius: AppRadius.controlBorder,
-              border: Border.all(
-                color: selected ? accent : Colors.transparent,
-                width: 1.5,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
-                    label,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.label.copyWith(
-                      color: selected ? accent : tokens.textSecondary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? accent : tokens.surfaceHigh,
-                    borderRadius: AppRadius.pillBorder,
-                  ),
-                  child: Text(
-                    '$count',
-                    style: AppTextStyles.monoSmall.copyWith(
-                      fontSize: 10,
-                      color: selected ? selectedInk : tokens.textSecondary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KdsHistoryDrawer extends StatelessWidget {
-  const _KdsHistoryDrawer({
-    required this.historyKots,
-    required this.now,
-    required this.onRecallToReady,
-  });
-
-  final List<KotOrder> historyKots;
-  final DateTime now;
-  final FutureOr<void> Function(KotOrder) onRecallToReady;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final drawerWidth = math.min(
-      340.0,
-      MediaQuery.sizeOf(context).width * 0.88,
-    );
-    return Drawer(
-      backgroundColor: tokens.canvas,
-      width: drawerWidth,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.lg),
-              decoration: BoxDecoration(
-                color: tokens.surfaceLow,
-                border: Border(
-                  bottom: BorderSide(color: tokens.hairlineBorder),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    LucideIcons.history,
-                    size: 18,
-                    color: tokens.primary,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Served & Voided History',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                  PgAsyncIconButton(
-                    tooltip: 'Close history',
-                    showSuccessFeedback: false,
-                    constraints: const BoxConstraints(
-                      minWidth: AppSpacing.minTouchTarget,
-                      minHeight: AppSpacing.minTouchTarget,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      LucideIcons.x,
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: historyKots.isEmpty
-                  ? const PgEmptyState(
-                      icon: LucideIcons.clock,
-                      title: 'No Completed Tickets',
-                      message: 'Served and voided KOTs will appear here.',
-                    )
-                  : ListView.separated(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      itemCount: historyKots.length,
-                      separatorBuilder: (_, _) =>
-                          const SizedBox(height: AppSpacing.md),
-                      itemBuilder: (context, index) {
-                        final kot = historyKots[index];
-                        return KdsTicketCard(
-                          kot: kot,
-                          now: now,
-                          onToggleItemDone: (_) {},
-                          onChangeStatus: (status) {
-                            if (status == KotStatus.ready) {
-                              onRecallToReady(kot);
-                              Navigator.of(context).pop();
-                            }
+                                    return Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        for (var c = 0; c < cols; c++) ...[
+                                          if (c > 0)
+                                            const SizedBox(width: gap),
+                                          Expanded(
+                                            child: c < rowItems.length
+                                                ? _buildAnimatedTicket(
+                                                    gridContext,
+                                                    kot: rowItems[c],
+                                                    index: start + c,
+                                                    tablesById: tablesById,
+                                                    sessionsById: sessionsById,
+                                                    canVoid: canVoid,
+                                                  )
+                                                : const SizedBox.shrink(),
+                                          ),
+                                        ],
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            );
                           },
-                        );
-                      },
-                    ),
+                        ),
+                ),
+              ],
             ),
-          ],
+          ),
+        ),
         ),
       ),
     );
   }
+
+  Widget _buildAnimatedTicket(
+    BuildContext dialogContext, {
+    required KotOrder kot,
+    required int index,
+    required Map<String, TableModel> tablesById,
+    required Map<String, TableSession> sessionsById,
+    required bool canVoid,
+  }) {
+    final isNew = _newlyArrivedKotIds.contains(kot.id);
+    final isExiting = _exitingKots.containsKey(kot.id);
+    final table = kot.tableId != null ? tablesById[kot.tableId] : null;
+    final session = kot.sessionId != null ? sessionsById[kot.sessionId] : null;
+
+    return PgFadeSlideIn(
+      key: ValueKey('kds_grid_fade_${kot.id}'),
+      index: index,
+      beginOffset: const Offset(0, 10),
+      child: KdsTicketCard(
+        kot: kot,
+        now: _nowNotifier.value,
+        nowListenable: _nowNotifier,
+        table: table,
+        session: session,
+        canVoid: canVoid,
+        isNewlyArrived: isNew,
+        isExiting: isExiting,
+        overdueThreshold: widget.overdueThreshold,
+        onToggleItemDone: (itemIdx) => _toggleItemDone(kot, itemIdx),
+        onChangeStatus: (next) => _changeStatus(kot, next),
+        onVoidKot: () => _voidKot(dialogContext, kot),
+      ),
+    );
+  }
+}
+
+class _ToggleFullscreenIntent extends Intent {
+  const _ToggleFullscreenIntent();
+}
+
+class _ExitFullscreenIntent extends Intent {
+  const _ExitFullscreenIntent();
+}
+
+class _RecallLastIntent extends Intent {
+  const _RecallLastIntent();
 }

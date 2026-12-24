@@ -15,7 +15,7 @@ class CategoryManagerDialog extends ConsumerStatefulWidget {
 
   /// Opens the category manager modal dialog.
   static Future<void> show(BuildContext context) {
-    return showDialog<void>(
+    return showPgModalDialog<void>(
       context: context,
       builder: (_) => const CategoryManagerDialog(),
     );
@@ -101,6 +101,13 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
         );
       }
       _newNameCtrl.clear();
+      if (mounted) {
+        PgToast.success(
+          context,
+          'Added category "${category.name}".',
+          dedupeKey: 'cat_created_${category.id}',
+        );
+      }
     } on LanMutationException catch (e) {
       if (mounted) setState(() => _newNameError = e.message);
     } finally {
@@ -157,7 +164,14 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           metadata: {'categoryId': category.id},
         );
       }
-      if (mounted) setState(() => _editingCategoryId = null);
+      if (mounted) {
+        setState(() => _editingCategoryId = null);
+        PgToast.success(
+          context,
+          'Renamed category to "$name".',
+          dedupeKey: 'cat_renamed_${category.id}',
+        );
+      }
     } on LanMutationException catch (e) {
       if (mounted) setState(() => _editNameError = e.message);
     } finally {
@@ -247,7 +261,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
         return;
       }
 
-      final targetId = await showDialog<String>(
+      final targetId = await showPgModalDialog<String>(
         context: context,
         builder: (_) => _ReassignDeleteDialog(
           category: category,
@@ -343,15 +357,20 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     final maxDialogHeight = (media.height * 0.82).clamp(320.0, 640.0);
 
     return Dialog(
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
       insetPadding: const EdgeInsets.all(AppSpacing.lg),
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: maxDialogWidth,
           maxHeight: maxDialogHeight,
         ),
-        child: Padding(
-          padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
-          child: Column(
+        child: ClipRRect(
+          borderRadius: AppRadius.cardBorder,
+          child: PgAsyncModalGuard(
+            isBusy: _isBusy,
+            child: Padding(
+              padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
+              child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -786,6 +805,8 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                 ],
               ),
             ],
+          ),
+        ),
           ),
         ),
       ),

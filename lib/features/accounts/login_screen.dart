@@ -535,10 +535,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     });
   }
 
-  void _toggleTheme() {
-    ref
-        .read(themeModeProvider.notifier)
-        .toggle(platformBrightness: MediaQuery.platformBrightnessOf(context));
+  void _toggleTheme({BuildContext? originContext}) {
+    final toggleCtx = originContext ?? context;
+    final platformBrightness = MediaQuery.platformBrightnessOf(toggleCtx);
+    void performToggle() {
+      ref
+          .read(themeModeProvider.notifier)
+          .toggle(platformBrightness: platformBrightness);
+    }
+
+    if (originContext != null) {
+      PgThemeReveal.trigger(originContext, onSwitchTheme: performToggle);
+    } else {
+      performToggle();
+    }
   }
 
   void _handleLanPillTap(LanStatus status) {
@@ -771,10 +781,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     Positioned(
                       top: AppSpacing.lg,
                       right: AppSpacing.xl,
-                      child: _ThemeTogglePill(
-                        key: const Key('login_theme_toggle_btn'),
-                        isDark: tokens.isDark,
-                        onTap: _toggleTheme,
+                      child: Builder(
+                        builder: (btnCtx) => _ThemeTogglePill(
+                          key: const Key('login_theme_toggle_btn'),
+                          isDark: tokens.isDark,
+                          onTap: () => _toggleTheme(originContext: btnCtx),
+                        ),
                       ),
                     ),
                   ],
@@ -1136,7 +1148,7 @@ class _ThemeTogglePill extends StatelessWidget {
               Icon(
                 isDark ? LucideIcons.sun : LucideIcons.moon,
                 size: 15,
-                color: isDark ? tokens.secondary : tokens.info,
+                color: isDark ? tokens.secondary : tokens.primary,
               ),
               const SizedBox(width: 6),
               Text(

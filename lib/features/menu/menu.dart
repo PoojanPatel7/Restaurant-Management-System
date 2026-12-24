@@ -1,3 +1,9 @@
 export 'category_manager_dialog.dart';
 export 'menu_item_dialog.dart';
 export 'menu_manager_screen.dart';
+export 'widgets/menu_bulk_action_bar.dart';
+export 'widgets/menu_catalog_header.dart';
+export 'widgets/menu_catalog_models.dart';
+export 'widgets/menu_category_rail.dart';
+export 'widgets/menu_item_bento_card.dart';
+export 'widgets/menu_item_inspector.dart';

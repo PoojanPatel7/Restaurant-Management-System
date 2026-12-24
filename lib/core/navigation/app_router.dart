@@ -582,10 +582,16 @@ class _ShellHost extends ConsumerWidget {
           '$activeTables of ${state.tables.length} Tables Active • $seatedGuests Guests';
     }
 
+    final isKdsRoute =
+        currentRoute == AppRoutes.kds ||
+        currentRoute.startsWith('${AppRoutes.kds}/');
+    final isKdsFullscreen = isKdsRoute && ref.watch(kdsFullscreenProvider);
+
     return AdaptiveShell(
       currentRoute: currentRoute,
       title: shellTitle,
       subtitle: shellSubtitle,
+      fullscreenFocusMode: isKdsFullscreen,
       navItems: navItems,
       currentUser: user,
       lanStatus: effectiveLanStatus,

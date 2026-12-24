@@ -724,3 +724,49 @@ class _PgAsyncSwitchState extends State<PgAsyncSwitch> {
     );
   }
 }
+
+/// Modal dialog/sheet guard that blocks accidental dismissal via [PopScope]
+/// while [isBusy] is `true`, optionally absorbs duplicate pointer interactions,
+/// and renders a top [PgLinearProcessingBar] while saving.
+class PgAsyncModalGuard extends StatelessWidget {
+  const PgAsyncModalGuard({
+    super.key,
+    required this.isBusy,
+    required this.child,
+    this.showProcessingBar = true,
+    this.absorbPointers = true,
+  });
+
+  final bool isBusy;
+  final Widget child;
+  final bool showProcessingBar;
+  final bool absorbPointers;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget content = absorbPointers
+        ? AbsorbPointer(absorbing: isBusy, child: child)
+        : child;
+
+    if (showProcessingBar) {
+      content = Stack(
+        fit: StackFit.passthrough,
+        children: [
+          content,
+          if (isBusy)
+            const Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: PgLinearProcessingBar(isProcessing: true),
+            ),
+        ],
+      );
+    }
+
+    return PopScope(
+      canPop: !isBusy,
+      child: content,
+    );
+  }
+}

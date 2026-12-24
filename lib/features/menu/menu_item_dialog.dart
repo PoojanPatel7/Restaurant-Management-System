@@ -41,7 +41,7 @@ class MenuItemDialog extends ConsumerStatefulWidget {
     MenuItem? existing,
     String? initialCategoryId,
   }) {
-    return showDialog<MenuItem>(
+    return showPgModalDialog<MenuItem>(
       context: context,
       barrierDismissible: false,
       builder: (_) => MenuItemDialog(
@@ -300,7 +300,16 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
           },
         );
       }
-      if (mounted) Navigator.of(context).pop(saved);
+      if (mounted) {
+        PgToast.success(
+          context,
+          _isEditing
+              ? 'Updated "${saved.name}".'
+              : 'Added "${saved.name}" to catalog.',
+          dedupeKey: 'menu_item_saved_${saved.id}',
+        );
+        Navigator.of(context).pop(saved);
+      }
     } on LanMutationException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
     } finally {
@@ -334,7 +343,14 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
           metadata: {'itemId': existing.id},
         );
       }
-      if (mounted) Navigator.of(context).pop(null);
+      if (mounted) {
+        PgToast.warning(
+          context,
+          'Deleted "${existing.name}".',
+          dedupeKey: 'menu_item_deleted_${existing.id}',
+        );
+        Navigator.of(context).pop(null);
+      }
     } on LanMutationException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
     } finally {
@@ -354,13 +370,18 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     final currentGst = double.tryParse(_gstCtrl.text.trim());
 
     return Dialog(
+      backgroundColor: Theme.of(context).colorScheme.surfaceContainerHigh,
       insetPadding: const EdgeInsets.all(AppSpacing.lg),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+        child: ClipRRect(
+          borderRadius: AppRadius.cardBorder,
+          child: PgAsyncModalGuard(
+            isBusy: _isSaving,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
             // Header
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -755,7 +776,9 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                 ],
               ),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
