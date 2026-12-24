@@ -817,7 +817,28 @@ void main() {
         expect(find.text('Customer Self-Order'), findsOneWidget);
         expect(find.text('₹315.00'), findsWidgets);
 
+        // KOT-0102 is still Ready (not Served) -> Settlement button MUST be hidden!
+        expect(find.text('Settle Bill & Free Table'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('settlement_unserved_banner')),
+          findsOneWidget,
+        );
+
+        // Mark KOT-0102 Served -> Settlement unlocks with ordered-items verification checkbox!
+        await tester.runAsync(() async {
+          await repo.updateKotStatus(customerKotId, KotStatus.served);
+        });
+        await tester.pumpAndSettle();
+        final verifyCheckbox = find.byKey(
+          const ValueKey('settlement_verify_items_checkbox'),
+        );
+        expect(verifyCheckbox, findsOneWidget);
+        await tester.ensureVisible(verifyCheckbox);
+        await tester.tap(verifyCheckbox);
+        await tester.pumpAndSettle();
+
         final settleBtn = find.text('Settle Bill & Free Table');
+        expect(settleBtn, findsOneWidget);
         await tester.ensureVisible(settleBtn);
         await tester.runAsync(() async {
           await tester.tap(settleBtn);
@@ -831,9 +852,20 @@ void main() {
               break;
             }
           }
-          await Future<void>.delayed(const Duration(milliseconds: 150));
+          await Future<void>.delayed(const Duration(milliseconds: 120));
         });
         await tester.pumpAndSettle();
+
+        // Settled table celebration animation appears first -> tap View & Print Bill -> Receipt Preview opens.
+        expect(find.text('Table ${targetTable.code} Settled!'), findsOneWidget);
+        await tester.runAsync(() async {
+          await tester.tap(
+            find.byKey(const ValueKey('settled_view_print_bill_btn')),
+          );
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        });
+        await tester.pumpAndSettle();
+        expect(find.text('Receipt Preview'), findsOneWidget);
 
         final state = container.read(appDataProvider);
         expect(state.bills.length, 1);
@@ -1056,7 +1088,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
 
-        // Kitchen user cannot tap Print Interim Bill or Settle Bill.
+        // Kitchen user cannot tap Print Interim Bill or Settle Bill (hidden while KOT unserved).
         final interimBtn = tester.widget<ElevatedButton>(
           find.ancestor(
             of: find.text('Print Interim Bill'),
@@ -1064,13 +1096,7 @@ void main() {
           ),
         );
         expect(interimBtn.onPressed, isNull);
-        final settleBtn = tester.widget<ElevatedButton>(
-          find.ancestor(
-            of: find.text('Settle Bill & Free Table'),
-            matching: find.byType(ElevatedButton),
-          ),
-        );
-        expect(settleBtn.onPressed, isNull);
+        expect(find.text('Settle Bill & Free Table'), findsNothing);
       },
     );
 
@@ -1179,6 +1205,121 @@ void main() {
         await tester.pump();
         expect(PlateGridShortcutBus.triggerSearch(), isFalse);
         expect(PlateGridShortcutBus.triggerPrint(), isFalse);
+      },
+    );
+
+    testWidgets(
+      'BillsHistoryScreen displays full bill details and supports Create, Edit, and Delete CRUD',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final container = (await tester.runAsync(
+          () => buildContainer(loginUsername: 'admin', loginPin: '1234'),
+        ))!;
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.dark(),
+              builder: (_, c) =>
+                  PgToastScope(child: c ?? const SizedBox.shrink()),
+              home: const Scaffold(body: BillsHistoryScreen()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // CREATE: click New Bill, add custom item, fill customer, save
+        await tester.tap(find.byKey(const ValueKey('bills_create_btn')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('bill_form_customer_name')),
+          'Aarav Mehta',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('bill_form_custom_name')),
+          'Tandoori Platter',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('bill_form_custom_price')),
+          '400',
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('bill_form_add_custom_btn')),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const ValueKey('bill_form_save_btn')));
+          for (var i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            if (container.read(billsProvider).isNotEmpty) break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pumpAndSettle();
+
+        expect(container.read(billsProvider).length, 1);
+        final createdBill = container.read(billsProvider).first;
+        // Full item info displayed directly on bills page
+        expect(find.textContaining('Tandoori Platter'), findsWidgets);
+        expect(find.textContaining('Aarav Mehta'), findsWidgets);
+
+        // EDIT: update customer name
+        await tester.ensureVisible(
+          find.byKey(ValueKey('bill_edit_${createdBill.id}')),
+        );
+        await tester.tap(find.byKey(ValueKey('bill_edit_${createdBill.id}')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('bill_form_customer_name')),
+          'Riya Sharma',
+        );
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const ValueKey('bill_form_save_btn')));
+          for (var i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            if (container.read(billsProvider).first.customerName ==
+                'Riya Sharma') {
+              break;
+            }
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pumpAndSettle();
+        expect(
+          container.read(billsProvider).first.customerName,
+          'Riya Sharma',
+        );
+
+        // DELETE: remove bill via confirm dialog
+        await tester.ensureVisible(
+          find.byKey(ValueKey('bill_delete_${createdBill.id}')),
+        );
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(ValueKey('bill_delete_${createdBill.id}')));
+        });
+        await tester.pumpAndSettle();
+        await tester.runAsync(() async {
+          await tester.tap(find.widgetWithText(ElevatedButton, 'Delete Bill'));
+          for (var i = 0; i < 60; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            if (container.read(billsProvider).isEmpty &&
+                container
+                    .read(logsProvider)
+                    .any((l) => l.action == 'BILL_DELETED')) {
+              break;
+            }
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        });
+        await tester.pumpAndSettle();
+        expect(container.read(billsProvider), isEmpty);
       },
     );
   });

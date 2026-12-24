@@ -425,10 +425,16 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                                 labelText: 'Full Name',
                                 hintText: 'e.g. Meera Iyer',
                               ),
-                              validator: (v) => PgValidators.required(
-                                v,
-                                label: 'Full name',
-                              ),
+                              validator: (v) =>
+                                  PgValidators.required(
+                                    v,
+                                    label: 'Full name',
+                                  ) ??
+                                  PgValidators.maxLength(
+                                    v,
+                                    80,
+                                    label: 'Full name',
+                                  ),
                             );
                             final usernameField = TextFormField(
                               key: const Key('account_username_field'),
@@ -636,6 +642,9 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                               validator: (v) {
                                 if (_isEditing && (v == null || v.isEmpty)) {
                                   return null;
+                                }
+                                if (v != null && v.trim().isEmpty) {
+                                  return 'Password cannot be only spaces';
                                 }
                                 return PgValidators.password(v);
                               },

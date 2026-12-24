@@ -997,6 +997,288 @@ void main() {
     },
   );
 
+  test(
+    'live HTTP + WS shift: validates KOT items, supports split-timing ready/serve endpoints, auto-completes partial void, and locks KOTs with 409 after bill settled & session closed',
+    () async {
+      final adminToken = await loginPinToken('admin', '1234');
+      final waiterToken = await loginPinToken('waiter', '3333');
+      final firstItem = hostDb.menuItems.first;
+      final secondItem = hostDb.menuItems[1];
+
+      // Connect a live staff WebSocket listener to observe real-time KOT_UPDATED pushes.
+      final ws = await WebSocket.connect(
+        wsUrl,
+        headers: {'Authorization': 'Bearer $waiterToken'},
+      );
+      final wsEvents = <WsEvent>[];
+      final wsSub = ws.listen((raw) {
+        final decoded = jsonDecode(raw.toString()) as Map<String, dynamic>;
+        wsEvents.add(WsEvent.fromJson(decoded));
+      });
+      addTearDown(() async {
+        await wsSub.cancel();
+        await ws.close();
+      });
+
+      Future<void> waitForWs(bool Function(WsEvent) predicate) async {
+        final deadline = DateTime.now().add(const Duration(seconds: 3));
+        while (DateTime.now().isBefore(deadline)) {
+          if (wsEvents.any(predicate)) return;
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+        }
+        fail('Timed out waiting for expected WebSocket event');
+      }
+
+      // 1. Backend validation rejects empty KOT items (400).
+      final emptyKotRes = await postJson(
+        '/api/v1/kots',
+        {'tableId': 'tbl-t04', 'tableCode': 'T04', 'items': <dynamic>[]},
+        bearerToken: waiterToken,
+      );
+      expect(emptyKotRes.statusCode, 400);
+
+      // 2. Open an active table session on T04 and fire a 2-item KOT.
+      final sessRes = await postJson(
+        '/api/v1/sessions',
+        {
+          'sessionId': 'sess-split-live',
+          'tableId': 'tbl-t04',
+          'tableCode': 'T04',
+          'status': 'waiterVerified',
+          'guestCount': 2,
+        },
+        bearerToken: waiterToken,
+      );
+      expect(sessRes.statusCode, 201);
+
+      final kotRes = await postJson(
+        '/api/v1/kots',
+        {
+          'sessionId': 'sess-split-live',
+          'tableId': 'tbl-t04',
+          'tableCode': 'T04',
+          'status': 'preparing',
+          'items': [
+            {
+              'menuItemId': firstItem.id,
+              'name': firstItem.name,
+              'qty': 1,
+              'unitPrice': firstItem.price,
+              'gstPercent': firstItem.gstPercent,
+            },
+            {
+              'menuItemId': secondItem.id,
+              'name': secondItem.name,
+              'qty': 2,
+              'unitPrice': secondItem.price,
+              'gstPercent': secondItem.gstPercent,
+            },
+          ],
+        },
+        bearerToken: waiterToken,
+      );
+      expect(kotRes.statusCode, 201);
+      final kot = jsonDecode(kotRes.body) as Map<String, dynamic>;
+      final kotId = kot['id'] as String;
+
+      // 3. Early item #0 marked Ready -> still preparing, WS broadcasts KOT_UPDATED.
+      wsEvents.clear();
+      final ready0Res = await postJson(
+        '/api/v1/kots/$kotId/items/0/ready',
+        {},
+        bearerToken: adminToken,
+      );
+      expect(ready0Res.statusCode, 200);
+      final ready0Kot = jsonDecode(ready0Res.body) as Map<String, dynamic>;
+      expect(ready0Kot['status'], 'preparing');
+      expect(((ready0Kot['items'] as List)[0] as Map)['isDone'], isTrue);
+      expect(((ready0Kot['items'] as List)[0] as Map)['readyAt'], isNotNull);
+      expect(((ready0Kot['items'] as List)[1] as Map)['isDone'], isFalse);
+      await waitForWs(
+        (e) =>
+            e.type == WsEventType.kotUpdated && e.payload['id'] == kotId,
+      );
+
+      // 4. Waiter serves only the ready item(s) -> item #0 served, item #1 still cooking.
+      final serveReadyRes = await postJson(
+        '/api/v1/kots/$kotId/serve-ready',
+        {},
+        bearerToken: waiterToken,
+      );
+      expect(serveReadyRes.statusCode, 200);
+      final serveReadyKot =
+          jsonDecode(serveReadyRes.body) as Map<String, dynamic>;
+      expect(serveReadyKot['status'], 'preparing');
+      expect(((serveReadyKot['items'] as List)[0] as Map)['isServed'], isTrue);
+      expect(((serveReadyKot['items'] as List)[1] as Map)['isServed'], isFalse);
+
+      // 5. Slow item #1 marked Ready -> auto-promotes KOT to ready.
+      final ready1Res = await postJson(
+        '/api/v1/kots/$kotId/items/1/ready',
+        {},
+        bearerToken: adminToken,
+      );
+      expect(ready1Res.statusCode, 200);
+      final ready1Kot = jsonDecode(ready1Res.body) as Map<String, dynamic>;
+      expect(ready1Kot['status'], 'ready');
+
+      // 6. Serve slow item #1 -> KOT auto-transitions to served.
+      final serve1Res = await postJson(
+        '/api/v1/kots/$kotId/items/1/serve',
+        {},
+        bearerToken: waiterToken,
+      );
+      expect(serve1Res.statusCode, 200);
+      final serve1Kot = jsonDecode(serve1Res.body) as Map<String, dynamic>;
+      expect(serve1Kot['status'], 'served');
+
+      // 7. Partial void auto-completion test on a second KOT in the same open session.
+      final kot2Res = await postJson(
+        '/api/v1/kots',
+        {
+          'sessionId': 'sess-split-live',
+          'tableId': 'tbl-t04',
+          'tableCode': 'T04',
+          'status': 'preparing',
+          'items': [
+            {
+              'menuItemId': firstItem.id,
+              'name': firstItem.name,
+              'qty': 1,
+              'unitPrice': firstItem.price,
+              'gstPercent': firstItem.gstPercent,
+            },
+            {
+              'menuItemId': secondItem.id,
+              'name': secondItem.name,
+              'qty': 1,
+              'unitPrice': secondItem.price,
+              'gstPercent': secondItem.gstPercent,
+            },
+          ],
+        },
+        bearerToken: waiterToken,
+      );
+      expect(kot2Res.statusCode, 201);
+      final kot2 = jsonDecode(kot2Res.body) as Map<String, dynamic>;
+      final kot2Id = kot2['id'] as String;
+      await postJson('/api/v1/kots/$kot2Id/items/0/serve', {}, bearerToken: waiterToken);
+      final kot2Items = List<Map<String, dynamic>>.from(
+        (kot2['items'] as List).map((e) => Map<String, dynamic>.from(e as Map)),
+      );
+      kot2Items[0]['isServed'] = true;
+      kot2Items[0]['isDone'] = true;
+      kot2Items[1]['isVoided'] = true;
+      kot2Items[1]['voidReason'] = 'Out of stock';
+      final voidPartialRes = await putJson(
+        '/api/v1/kots/$kot2Id',
+        {'items': kot2Items},
+        bearerToken: adminToken,
+      );
+      expect(voidPartialRes.statusCode, 200);
+      expect((jsonDecode(voidPartialRes.body) as Map)['status'], 'served');
+
+      // 8. Settle bill & close session -> ALL undo/modify/add-KOT attempts return 409!
+      final billSubtotal = firstItem.price + secondItem.price * 2;
+      final billTax = billSubtotal * (firstItem.gstPercent / 100);
+      final billRes = await postJson(
+        '/api/v1/bills',
+        {
+          'orderType': 'table',
+          'sessionId': 'sess-split-live',
+          'tableId': 'tbl-t04',
+          'tableCode': 'T04',
+          'items': [
+            {
+              'menuItemId': firstItem.id,
+              'name': firstItem.name,
+              'qty': 1,
+              'unitPrice': firstItem.price,
+              'gstPercent': firstItem.gstPercent,
+            },
+            {
+              'menuItemId': secondItem.id,
+              'name': secondItem.name,
+              'qty': 2,
+              'unitPrice': secondItem.price,
+              'gstPercent': secondItem.gstPercent,
+            },
+          ],
+          'subtotal': billSubtotal,
+          'cgst': billTax / 2,
+          'sgst': billTax / 2,
+          'taxTotal': billTax,
+          'grandTotal': billSubtotal + billTax,
+          'paymentMode': 'cash',
+          'cashReceived': billSubtotal + billTax,
+        },
+        bearerToken: adminToken,
+      );
+      expect(billRes.statusCode, 201);
+
+      final closeRes = await postJson(
+        '/api/v1/sessions/sess-split-live/close',
+        {'reason': 'Bill settled'},
+        bearerToken: adminToken,
+      );
+      expect(closeRes.statusCode, 200);
+
+      expect(
+        (await postJson(
+          '/api/v1/kots/$kotId/status',
+          {'status': 'ready'},
+          bearerToken: adminToken,
+        )).statusCode,
+        409,
+      );
+      expect(
+        (await postJson(
+          '/api/v1/kots/$kotId/items/0/serve',
+          {},
+          bearerToken: adminToken,
+        )).statusCode,
+        409,
+      );
+      expect(
+        (await postJson(
+          '/api/v1/kots/$kotId/items/0/ready',
+          {},
+          bearerToken: adminToken,
+        )).statusCode,
+        409,
+      );
+      expect(
+        (await putJson(
+          '/api/v1/kots/$kotId',
+          {'notes': 'tamper after close'},
+          bearerToken: adminToken,
+        )).statusCode,
+        409,
+      );
+      expect(
+        (await postJson(
+          '/api/v1/kots',
+          {
+            'sessionId': 'sess-split-live',
+            'tableId': 'tbl-t04',
+            'tableCode': 'T04',
+            'items': [
+              {
+                'menuItemId': firstItem.id,
+                'name': firstItem.name,
+                'qty': 1,
+                'unitPrice': firstItem.price,
+                'gstPercent': firstItem.gstPercent,
+              },
+            ],
+          },
+          bearerToken: waiterToken,
+        )).statusCode,
+        409,
+      );
+    },
+  );
+
   });
 
   group('LanManagementScreen RBAC & Responsive UI', () {

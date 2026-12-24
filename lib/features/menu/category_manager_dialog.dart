@@ -62,7 +62,9 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
   Future<void> _addCategory(List<MenuCategory> existing) async {
     if (!_canEditMenu()) return;
     final name = _newNameCtrl.text.trim();
-    final err = PgValidators.required(name, label: 'Category name');
+    final err =
+        PgValidators.required(name, label: 'Category name') ??
+        PgValidators.maxLength(name, 50, label: 'Category name');
     if (err != null) {
       setState(() => _newNameError = err);
       return;
@@ -129,7 +131,9 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
   ) async {
     if (!_canEditMenu()) return;
     final name = _editNameCtrl.text.trim();
-    final err = PgValidators.required(name, label: 'Category name');
+    final err =
+        PgValidators.required(name, label: 'Category name') ??
+        PgValidators.maxLength(name, 50, label: 'Category name');
     if (err != null) {
       setState(() => _editNameError = err);
       return;

@@ -357,6 +357,8 @@ abstract final class WsEventType {
   static const String sessionVerified = 'SESSION_VERIFIED';
   static const String sessionClosed = 'SESSION_CLOSED';
   static const String billCreated = 'BILL_CREATED';
+  static const String billUpdated = 'BILL_UPDATED';
+  static const String billDeleted = 'BILL_DELETED';
   static const String tableUpdated = 'TABLE_UPDATED';
   static const String menuUpdated = 'MENU_UPDATED';
   static const String deviceListUpdated = 'DEVICE_LIST_UPDATED';

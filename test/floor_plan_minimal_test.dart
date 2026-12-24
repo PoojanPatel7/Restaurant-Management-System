@@ -365,8 +365,11 @@ void main() {
         await tester.pumpAndSettle();
         expect(addedOrderTable?.code, 'T02');
 
-        // Print KOT shows PgToast feedback
-        await tester.tap(find.text('Print KOT'));
+        // Print KOT shows PgToast feedback (run inside runAsync so logs.json write finishes cleanly)
+        await tester.runAsync(() async {
+          await tester.tap(find.text('Print KOT'));
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        });
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Printed KOT for Table T02'), findsOneWidget);
@@ -375,7 +378,29 @@ void main() {
         await tester.pump(const Duration(seconds: 4));
         await tester.pumpAndSettle();
 
-        // PAY & SETTLE
+        // PAY & SETTLE is LOCKED while KOT is still preparing
+        expect(find.textContaining('PAY & SETTLE'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('table_settle_locked_tbl-t02')),
+          findsOneWidget,
+        );
+
+        // Serve the item directly from Table Inspector -> unlocks PAY & SETTLE!
+        await tester.runAsync(() async {
+          await tester.tap(find.textContaining('Tap to Serve'));
+          for (var i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            final kot = container
+                .read(kotsProvider)
+                .where((k) => k.id == 'kot-act-2')
+                .firstOrNull;
+            if (kot != null && kot.areAllItemsServed) break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+        });
+        await tester.pumpAndSettle();
+        expect(find.text('Served ✓'), findsOneWidget);
+        expect(find.textContaining('PAY & SETTLE'), findsOneWidget);
         await tester.tap(find.textContaining('PAY & SETTLE'));
         await tester.pumpAndSettle();
         expect(settledTable?.code, 'T02');

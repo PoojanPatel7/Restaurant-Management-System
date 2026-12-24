@@ -592,10 +592,14 @@ class LanHostServer implements LanSyncDelegate {
     router.post('/api/v1/bills', _handleCreateBill);
     router.post('/api/v1/bills/<id>/void', _handleVoidBill);
     router.put('/api/v1/bills/<id>', _handleUpdateBill);
+    router.delete('/api/v1/bills/<id>', _handleDeleteBill);
 
-    // KOTs
+    // KOTs (specific item/lifecycle routes BEFORE /<id>)
     router.get('/api/v1/kots', _handleGetKots);
     router.post('/api/v1/kots', _handleCreateKot);
+    router.post('/api/v1/kots/<id>/items/<itemIndex>/ready', _handleToggleKotItemReady);
+    router.post('/api/v1/kots/<id>/items/<itemIndex>/serve', _handleToggleKotItemServed);
+    router.post('/api/v1/kots/<id>/serve-ready', _handleServeReadyKotItems);
     router.post('/api/v1/kots/<id>/status', _handleUpdateKotStatus);
     router.put('/api/v1/kots/<id>', _handleUpdateKot);
 
@@ -2858,8 +2862,32 @@ class LanHostServer implements LanSyncDelegate {
       user: check.user,
       metadata: {'billId': id},
     );
-    await _syncAndBroadcast(WsEventType.billCreated, updated.toJson());
+    await _syncAndBroadcast(WsEventType.billUpdated, updated.toJson());
     return _jsonResponse(200, updated.toJson());
+  }
+
+  Future<Response> _handleDeleteBill(Request request, String id) async {
+    final check = _requireAuth(
+      request,
+      allow: (u) => u.role == UserRole.admin || u.permissions.canVoidItem,
+    );
+    if (check.error != null) return check.error!;
+    final existing = _db.bills.where((b) => b.id == id).firstOrNull;
+    if (existing == null) {
+      return _jsonResponse(404, {'error': 'Bill not found.'});
+    }
+    final next = _db.bills.where((b) => b.id != id).toList();
+    await _db.saveBills(next);
+    await _appendLog(
+      category: AuditCategory.billing,
+      severity: AuditSeverity.critical,
+      action: 'BILL_DELETED',
+      message: 'Deleted bill ${existing.billNumber}.',
+      user: check.user,
+      metadata: {'billId': id, 'billNumber': existing.billNumber},
+    );
+    await _syncAndBroadcast(WsEventType.billDeleted, {'deletedId': id});
+    return _jsonResponse(200, {'deletedId': id});
   }
 
   Future<Response> _handleVoidBill(Request request, String id) async {
@@ -2915,32 +2943,42 @@ class LanHostServer implements LanSyncDelegate {
     final now = DateTime.now().toUtc();
     final rawId = (body['id'] ?? '').toString().trim();
 
-    late final KotOrder kot;
+    KotOrder? kot;
+    ({int statusCode, String message})? validationErr;
     TableSession? updatedSession;
 
     await _db.runExclusive(() async {
-      final kotNumber = await _db.allocateNextKotNumber();
-      kot = KotOrder.fromJson({
+      final preview = KotOrder.fromJson({
         ...body,
         'id': rawId.isNotEmpty ? rawId : 'kot-${_uuid.v4().substring(0, 8)}',
-        'kotNumber': kotNumber,
+        'kotNumber': 'PENDING',
         'createdByUserId': actor.id,
         'createdByName': actor.displayName,
         'createdAt': now.toIso8601String(),
         'updatedAt': now.toIso8601String(),
       });
-      final nextKots = _upsertById(_db.kots, kot, (k) => k.id, prepend: true);
+      validationErr = KotWorkflow.validateNewKot(
+        preview,
+        sessions: _db.sessions,
+        bills: _db.bills,
+      );
+      if (validationErr != null) return;
+
+      final kotNumber = await _db.allocateNextKotNumber();
+      final created = preview.copyWith(kotNumber: kotNumber);
+      kot = created;
+      final nextKots = _upsertById(_db.kots, created, (k) => k.id, prepend: true);
       await _db.saveKots(nextKots);
 
       // Atomically link KOT into active TableSession so concurrent multi-waiter orders never collide.
-      final sid = kot.sessionId?.trim();
+      final sid = created.sessionId?.trim();
       if (sid != null && sid.isNotEmpty) {
         final session = _db.sessions
             .where((s) => s.sessionId == sid && s.isOpen)
             .firstOrNull;
-        if (session != null && !session.kotIds.contains(kot.id)) {
+        if (session != null && !session.kotIds.contains(created.id)) {
           updatedSession = session.copyWith(
-            kotIds: [...session.kotIds, kot.id],
+            kotIds: [...session.kotIds, created.id],
           );
           await _db.saveSessions(
             _upsertById(_db.sessions, updatedSession!, (s) => s.sessionId),
@@ -2949,15 +2987,22 @@ class LanHostServer implements LanSyncDelegate {
       }
     });
 
+    if (validationErr != null) {
+      return _jsonResponse(validationErr!.statusCode, {
+        'error': validationErr!.message,
+      });
+    }
+    final createdKot = kot!;
+
     await _appendLog(
       category: AuditCategory.ordersKot,
       action: 'KOT_CREATED',
       message:
-          'Created ${kot.kotNumber} (${kot.source.label}) for ${kot.tableCode ?? 'Counter'}.',
+          'Created ${createdKot.kotNumber} (${createdKot.source.label}) for ${createdKot.tableCode ?? 'Counter'}.',
       user: actor,
-      metadata: {'kotId': kot.id, 'kotNumber': kot.kotNumber},
+      metadata: {'kotId': createdKot.id, 'kotNumber': createdKot.kotNumber},
     );
-    await _syncAndBroadcast(WsEventType.kotCreated, kot.toJson());
+    await _syncAndBroadcast(WsEventType.kotCreated, createdKot.toJson());
     if (updatedSession != null) {
       await broadcastEvent(
         WsEvent(
@@ -2968,7 +3013,7 @@ class LanHostServer implements LanSyncDelegate {
         ),
       );
     }
-    return _jsonResponse(201, kot.toJson());
+    return _jsonResponse(201, createdKot.toJson());
   }
 
   Future<Response> _handleUpdateKot(Request request, String id) async {
@@ -2981,7 +3026,7 @@ class LanHostServer implements LanSyncDelegate {
       return _jsonResponse(404, {'error': 'KOT not found.'});
     }
     final now = DateTime.now().toUtc();
-    final updated = KotOrder.fromJson({
+    final incoming = KotOrder.fromJson({
       ...existing.toJson(),
       ...body,
       'id': id,
@@ -2990,10 +3035,10 @@ class LanHostServer implements LanSyncDelegate {
     });
 
     final newlyVoidedKot =
-        updated.status == KotStatus.voided &&
+        incoming.status == KotStatus.voided &&
         existing.status != KotStatus.voided;
     final prevVoidedCount = existing.items.where((i) => i.isVoided).length;
-    final nextVoidedCount = updated.items.where((i) => i.isVoided).length;
+    final nextVoidedCount = incoming.items.where((i) => i.isVoided).length;
     if ((newlyVoidedKot || nextVoidedCount > prevVoidedCount) &&
         check.user!.role != UserRole.admin &&
         !check.user!.permissions.canVoidItem) {
@@ -3002,15 +3047,203 @@ class LanHostServer implements LanSyncDelegate {
       });
     }
 
+    final outcome = KotWorkflow.validateAndNormalizeUpsert(
+      existing: existing,
+      incoming: incoming,
+      now: now,
+      sessions: _db.sessions,
+      bills: _db.bills,
+    );
+    if (!outcome.isOk) {
+      return _jsonResponse(outcome.statusCode, {
+        'error': outcome.errorMessage,
+      });
+    }
+    final updated = outcome.kot!;
+
     final next = _upsertById(_db.kots, updated, (k) => k.id);
     await _db.saveKots(next);
     await _appendLog(
       category: AuditCategory.ordersKot,
-      severity: newlyVoidedKot ? AuditSeverity.warning : AuditSeverity.info,
-      action: newlyVoidedKot ? 'KOT_VOIDED' : 'KOT_UPDATED',
+      severity: (newlyVoidedKot || updated.status == KotStatus.voided)
+          ? AuditSeverity.warning
+          : AuditSeverity.info,
+      action: (newlyVoidedKot || updated.status == KotStatus.voided)
+          ? 'KOT_VOIDED'
+          : 'KOT_UPDATED',
       message: 'Updated ${updated.kotNumber} (${updated.status.label}).',
       user: check.user,
       metadata: {'kotId': id, 'status': updated.status.wireValue},
+    );
+    await _syncAndBroadcast(WsEventType.kotUpdated, updated.toJson());
+    return _jsonResponse(200, updated.toJson());
+  }
+
+  Future<Response> _handleToggleKotItemReady(
+    Request request,
+    String id,
+    String itemIndexRaw,
+  ) async {
+    final check = _requireAuth(request);
+    if (check.error != null) return check.error!;
+    final itemIndex = int.tryParse(itemIndexRaw);
+    if (itemIndex == null) {
+      return _jsonResponse(400, {'error': 'Invalid item index.'});
+    }
+    final now = DateTime.now().toUtc();
+    KotOrder? updatedKot;
+    KotWorkflowOutcome? outcome;
+    var notFound = false;
+
+    await _db.runExclusive(() async {
+      final existing = _db.kots.where((k) => k.id == id).firstOrNull;
+      if (existing == null) {
+        notFound = true;
+        return;
+      }
+      outcome = KotWorkflow.applyToggleItemReady(
+        existing,
+        itemIndex,
+        now,
+        sessions: _db.sessions,
+        bills: _db.bills,
+      );
+      if (!outcome!.isOk) return;
+      updatedKot = outcome!.kot!;
+      await _db.saveKots(_upsertById(_db.kots, updatedKot!, (k) => k.id));
+    });
+
+    if (notFound) return _jsonResponse(404, {'error': 'KOT not found.'});
+    if (!outcome!.isOk) {
+      return _jsonResponse(outcome!.statusCode, {
+        'error': outcome!.errorMessage,
+      });
+    }
+    final updated = updatedKot!;
+    final item = updated.items[itemIndex];
+    await _appendLog(
+      category: AuditCategory.ordersKot,
+      action: 'KOT_ITEM_READY',
+      message:
+          '${updated.kotNumber}${updated.tableCode != null ? ' (Table ${updated.tableCode})' : ''}: ${item.name} marked ${item.isDone ? 'Ready' : 'Cooking'}.',
+      user: check.user,
+      metadata: {
+        'kotId': id,
+        'itemIndex': itemIndex,
+        'isDone': item.isDone,
+        'status': updated.status.wireValue,
+      },
+    );
+    await _syncAndBroadcast(WsEventType.kotUpdated, updated.toJson());
+    return _jsonResponse(200, updated.toJson());
+  }
+
+  Future<Response> _handleToggleKotItemServed(
+    Request request,
+    String id,
+    String itemIndexRaw,
+  ) async {
+    final check = _requireAuth(request);
+    if (check.error != null) return check.error!;
+    final itemIndex = int.tryParse(itemIndexRaw);
+    if (itemIndex == null) {
+      return _jsonResponse(400, {'error': 'Invalid item index.'});
+    }
+    final now = DateTime.now().toUtc();
+    KotOrder? updatedKot;
+    KotWorkflowOutcome? outcome;
+    var notFound = false;
+
+    await _db.runExclusive(() async {
+      final existing = _db.kots.where((k) => k.id == id).firstOrNull;
+      if (existing == null) {
+        notFound = true;
+        return;
+      }
+      outcome = KotWorkflow.applyToggleItemServed(
+        existing,
+        itemIndex,
+        now,
+        sessions: _db.sessions,
+        bills: _db.bills,
+      );
+      if (!outcome!.isOk) return;
+      updatedKot = outcome!.kot!;
+      await _db.saveKots(_upsertById(_db.kots, updatedKot!, (k) => k.id));
+    });
+
+    if (notFound) return _jsonResponse(404, {'error': 'KOT not found.'});
+    if (!outcome!.isOk) {
+      return _jsonResponse(outcome!.statusCode, {
+        'error': outcome!.errorMessage,
+      });
+    }
+    final updated = updatedKot!;
+    final item = updated.items[itemIndex];
+    await _appendLog(
+      category: AuditCategory.ordersKot,
+      action: 'KOT_ITEM_SERVED',
+      message:
+          '${updated.kotNumber}${updated.tableCode != null ? ' (Table ${updated.tableCode})' : ''}: ${item.name} marked ${item.isServed ? 'Served' : 'Processing'}.',
+      user: check.user,
+      metadata: {
+        'kotId': id,
+        'itemIndex': itemIndex,
+        'isServed': item.isServed,
+        'status': updated.status.wireValue,
+      },
+    );
+    await _syncAndBroadcast(WsEventType.kotUpdated, updated.toJson());
+    return _jsonResponse(200, updated.toJson());
+  }
+
+  Future<Response> _handleServeReadyKotItems(
+    Request request,
+    String id,
+  ) async {
+    final check = _requireAuth(request);
+    if (check.error != null) return check.error!;
+    final now = DateTime.now().toUtc();
+    KotOrder? updatedKot;
+    KotWorkflowOutcome? outcome;
+    var notFound = false;
+
+    await _db.runExclusive(() async {
+      final existing = _db.kots.where((k) => k.id == id).firstOrNull;
+      if (existing == null) {
+        notFound = true;
+        return;
+      }
+      outcome = KotWorkflow.applyServeReadyItems(
+        existing,
+        now,
+        sessions: _db.sessions,
+        bills: _db.bills,
+      );
+      if (!outcome!.isOk) return;
+      updatedKot = outcome!.kot!;
+      await _db.saveKots(_upsertById(_db.kots, updatedKot!, (k) => k.id));
+    });
+
+    if (notFound) return _jsonResponse(404, {'error': 'KOT not found.'});
+    if (!outcome!.isOk) {
+      return _jsonResponse(outcome!.statusCode, {
+        'error': outcome!.errorMessage,
+      });
+    }
+    final updated = updatedKot!;
+    await _appendLog(
+      category: AuditCategory.ordersKot,
+      action: 'KOT_READY_ITEMS_SERVED',
+      message:
+          'Served ready items on ${updated.kotNumber}${updated.tableCode != null ? ' (Table ${updated.tableCode})' : ''}.',
+      user: check.user,
+      metadata: {
+        'kotId': id,
+        'servedLines': updated.servedItemLineCount,
+        'cookingLines': updated.cookingItemLineCount,
+        'status': updated.status.wireValue,
+      },
     );
     await _syncAndBroadcast(WsEventType.kotUpdated, updated.toJson());
     return _jsonResponse(200, updated.toJson());
@@ -3021,10 +3254,6 @@ class LanHostServer implements LanSyncDelegate {
     if (check.error != null) return check.error!;
     final body = await _readJsonBody(request, maxBytes: 16 * 1024);
     if (body == null) return _jsonResponse(400, {'error': 'Invalid JSON body'});
-    final existing = _db.kots.where((k) => k.id == id).firstOrNull;
-    if (existing == null) {
-      return _jsonResponse(404, {'error': 'KOT not found.'});
-    }
     final statusRaw = body['status']?.toString();
     if (statusRaw == null || statusRaw.isEmpty) {
       return _jsonResponse(400, {'error': 'Status is required.'});
@@ -3038,21 +3267,35 @@ class LanHostServer implements LanSyncDelegate {
       });
     }
     final now = DateTime.now().toUtc();
-    final updated = existing.copyWith(
-      status: status,
-      updatedAt: now,
-      preparedAt: status == KotStatus.preparing
-          ? (existing.preparedAt ?? now)
-          : existing.preparedAt,
-      readyAt: status == KotStatus.ready
-          ? (existing.readyAt ?? now)
-          : existing.readyAt,
-      servedAt: status == KotStatus.served
-          ? (existing.servedAt ?? now)
-          : existing.servedAt,
-    );
-    final next = _upsertById(_db.kots, updated, (k) => k.id);
-    await _db.saveKots(next);
+    KotOrder? updatedKot;
+    KotWorkflowOutcome? outcome;
+    var notFound = false;
+
+    await _db.runExclusive(() async {
+      final existing = _db.kots.where((k) => k.id == id).firstOrNull;
+      if (existing == null) {
+        notFound = true;
+        return;
+      }
+      outcome = KotWorkflow.applyStatusChange(
+        existing,
+        status,
+        now,
+        sessions: _db.sessions,
+        bills: _db.bills,
+      );
+      if (!outcome!.isOk) return;
+      updatedKot = outcome!.kot!;
+      await _db.saveKots(_upsertById(_db.kots, updatedKot!, (k) => k.id));
+    });
+
+    if (notFound) return _jsonResponse(404, {'error': 'KOT not found.'});
+    if (!outcome!.isOk) {
+      return _jsonResponse(outcome!.statusCode, {
+        'error': outcome!.errorMessage,
+      });
+    }
+    final updated = updatedKot!;
     await _appendLog(
       category: AuditCategory.ordersKot,
       severity: status == KotStatus.voided

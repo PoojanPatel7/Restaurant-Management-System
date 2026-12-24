@@ -117,12 +117,102 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     }
     final targetItem = latest.items[itemIndex];
     if (targetItem.isVoided) return;
-    final nextItems = List<OrderLineItem>.from(latest.items);
-    nextItems[itemIndex] = targetItem.copyWith(isDone: !targetItem.isDone);
+    final wasReady = latest.isItemEffectivelyReadyForPickup(targetItem);
     try {
       await ref
           .read(appDataProvider.notifier)
-          .upsertKot(latest.copyWith(items: nextItems));
+          .toggleKotItemReady(latest.id, itemIndex);
+      if (mounted && !wasReady) {
+        PgToast.info(
+          context,
+          '🔔 ${targetItem.name} marked Ready${latest.tableCode != null ? ' for Table ${latest.tableCode}' : ''} (Waiter notified)',
+          dedupeKey: 'kds_ready_${latest.id}_$itemIndex',
+        );
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
+      }
+    }
+  }
+
+  Future<void> _runSafeUndo(KotOrder kot, Future<void> Function() action) async {
+    final current = ref
+        .read(kotsProvider)
+        .where((k) => k.id == kot.id)
+        .firstOrNull;
+    if (current != null &&
+        ref.read(appDataProvider).isKotLockedAfterSettlement(current)) {
+      if (mounted) {
+        PgToast.warning(
+          context,
+          'Cannot undo — bill is settled and table is free.',
+          dedupeKey: 'kds_undo_locked',
+        );
+      }
+      return;
+    }
+    try {
+      await action();
+    } on LanMutationException catch (e) {
+      if (mounted) {
+        PgToast.warning(
+          context,
+          e.message,
+          dedupeKey: 'kds_undo_locked',
+        );
+      }
+    }
+  }
+
+  Future<void> _toggleItemServed(KotOrder kot, int itemIndex) async {
+    if (!_canAccessKds(ref.read(currentUserProvider))) return;
+    final latest = ref
+        .read(kotsProvider)
+        .where((k) => k.id == kot.id)
+        .firstOrNull;
+    if (latest == null || itemIndex < 0 || itemIndex >= latest.items.length) {
+      return;
+    }
+    final targetItem = latest.items[itemIndex];
+    if (targetItem.isVoided) return;
+    final wasServed = latest.isItemEffectivelyServed(targetItem);
+    try {
+      await ref
+          .read(appDataProvider.notifier)
+          .toggleKotItemServed(latest.id, itemIndex);
+      if (!mounted) return;
+      final refreshed = ref
+          .read(kotsProvider)
+          .where((k) => k.id == latest.id)
+          .firstOrNull;
+      final kotBecameServed =
+          !wasServed && refreshed?.status == KotStatus.served;
+      final isLockedNow =
+          refreshed != null &&
+          ref.read(appDataProvider).isKotLockedAfterSettlement(refreshed);
+      PgToast.info(
+        context,
+        wasServed
+            ? '${targetItem.name} returned to Processing'
+            : (kotBecameServed
+                  ? 'All items on ${latest.kotNumber} marked Served'
+                  : 'Marked ${targetItem.name} as Served (others still processing)'),
+        dedupeKey: 'kds_serve_${latest.id}_$itemIndex',
+        actionLabel: isLockedNow ? null : 'Undo',
+        onAction: isLockedNow
+            ? null
+            : () {
+                unawaited(
+                  _runSafeUndo(
+                    latest,
+                    () => ref
+                        .read(appDataProvider.notifier)
+                        .toggleKotItemServed(latest.id, itemIndex),
+                  ),
+                );
+              },
+      );
     } on LanMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
@@ -139,18 +229,30 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           .updateKotStatus(kot.id, nextStatus);
       if (mounted &&
           (nextStatus == KotStatus.ready || nextStatus == KotStatus.served)) {
+        final refreshed = ref
+            .read(kotsProvider)
+            .where((k) => k.id == kot.id)
+            .firstOrNull;
+        final isLockedNow =
+            refreshed != null &&
+            ref.read(appDataProvider).isKotLockedAfterSettlement(refreshed);
         PgToast.info(
           context,
           '${kot.kotNumber} marked ${nextStatus.label}',
           dedupeKey: 'kds_bump_${kot.id}',
-          actionLabel: 'Undo',
-          onAction: () {
-            unawaited(
-              ref
-                  .read(appDataProvider.notifier)
-                  .updateKotStatus(kot.id, previousStatus),
-            );
-          },
+          actionLabel: isLockedNow ? null : 'Undo',
+          onAction: isLockedNow
+              ? null
+              : () {
+                  unawaited(
+                    _runSafeUndo(
+                      kot,
+                      () => ref
+                          .read(appDataProvider.notifier)
+                          .updateKotStatus(kot.id, previousStatus),
+                    ),
+                  );
+                },
         );
       }
     } on LanMutationException catch (e) {
@@ -234,9 +336,10 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
   Widget build(BuildContext context) {
     ref.listen<List<KotOrder>>(kotsProvider, _handleKotsChanged);
 
-    final allKots = ref.watch(kotsProvider);
-    final lanStatus = ref.watch(lanStatusProvider);
-    final currentUser = ref.watch(currentUserProvider);
+    final appState = ref.watch(appDataProvider);
+    final allKots = appState.kots;
+    final lanStatus = appState.lanStatus;
+    final currentUser = appState.currentUser;
     if (!_canAccessKds(currentUser)) {
       final tokens = context.pgTokens;
       return Scaffold(
@@ -278,6 +381,8 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
       endDrawer: _KdsHistoryDrawer(
         historyKots: historyKots,
         now: _nowNotifier.value,
+        isSettledLocked: appState.isKotLockedAfterSettlement,
+        onToggleItemServed: _toggleItemServed,
         onRecallToReady: (kot) => _changeStatus(kot, KotStatus.ready),
       ),
       body: SafeArea(
@@ -309,6 +414,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                       preparingKots: preparingKots,
                       readyKots: readyKots,
                       canVoid: canVoid,
+                      isSettledLocked: appState.isKotLockedAfterSettlement,
                     );
                   }
                   return _buildColumnsBody(
@@ -318,6 +424,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                     preparingKots: preparingKots,
                     readyKots: readyKots,
                     canVoid: canVoid,
+                    isSettledLocked: appState.isKotLockedAfterSettlement,
                   );
                 },
               ),
@@ -335,6 +442,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     required List<KotOrder> preparingKots,
     required List<KotOrder> readyKots,
     required bool canVoid,
+    required bool Function(KotOrder) isSettledLocked,
   }) {
     final outerPad = availableWidth < 760 ? AppSpacing.sm : AppSpacing.md;
     final colGap = availableWidth < 760 ? AppSpacing.sm : AppSpacing.md;
@@ -355,8 +463,10 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                   kots: newKots,
                   nowListenable: _nowNotifier,
                   canVoid: canVoid,
+                  isSettledLocked: isSettledLocked,
                   emptyMessage: 'No new tickets waiting.',
                   onToggleItemDone: _toggleItemDone,
+                  onToggleItemServed: _toggleItemServed,
                   onChangeStatus: _changeStatus,
                   onVoidKot: (kot) => _voidKot(dialogContext, kot),
                 ),
@@ -369,8 +479,10 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                   kots: preparingKots,
                   nowListenable: _nowNotifier,
                   canVoid: canVoid,
+                  isSettledLocked: isSettledLocked,
                   emptyMessage: 'Nothing currently on the flame.',
                   onToggleItemDone: _toggleItemDone,
+                  onToggleItemServed: _toggleItemServed,
                   onChangeStatus: _changeStatus,
                   onVoidKot: (kot) => _voidKot(dialogContext, kot),
                 ),
@@ -383,8 +495,10 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                   kots: readyKots,
                   nowListenable: _nowNotifier,
                   canVoid: canVoid,
+                  isSettledLocked: isSettledLocked,
                   emptyMessage: 'No tickets waiting for pickup.',
                   onToggleItemDone: _toggleItemDone,
+                  onToggleItemServed: _toggleItemServed,
                   onChangeStatus: _changeStatus,
                   onVoidKot: (kot) => _voidKot(dialogContext, kot),
                 ),
@@ -403,6 +517,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     required List<KotOrder> preparingKots,
     required List<KotOrder> readyKots,
     required bool canVoid,
+    required bool Function(KotOrder) isSettledLocked,
   }) {
     final activeList = switch (_mobileTab) {
       KotStatus.newOrder => newKots,
@@ -490,8 +605,11 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                         now: _nowNotifier.value,
                         nowListenable: _nowNotifier,
                         canVoid: canVoid,
+                        isSettledLocked: isSettledLocked(kot),
                         onToggleItemDone: (itemIdx) =>
                             _toggleItemDone(kot, itemIdx),
+                        onToggleItemServed: (itemIdx) =>
+                            _toggleItemServed(kot, itemIdx),
                         onChangeStatus: (status) => _changeStatus(kot, status),
                         onVoidKot: () => _voidKot(dialogContext, kot),
                       ),
@@ -934,8 +1052,10 @@ class _KdsColumn extends StatelessWidget {
     required this.kots,
     required this.nowListenable,
     required this.canVoid,
+    required this.isSettledLocked,
     required this.emptyMessage,
     required this.onToggleItemDone,
+    required this.onToggleItemServed,
     required this.onChangeStatus,
     required this.onVoidKot,
   });
@@ -945,8 +1065,10 @@ class _KdsColumn extends StatelessWidget {
   final List<KotOrder> kots;
   final ValueListenable<DateTime> nowListenable;
   final bool canVoid;
+  final bool Function(KotOrder) isSettledLocked;
   final String emptyMessage;
   final void Function(KotOrder kot, int itemIndex) onToggleItemDone;
+  final void Function(KotOrder kot, int itemIndex) onToggleItemServed;
   final void Function(KotOrder kot, KotStatus nextStatus) onChangeStatus;
   final void Function(KotOrder kot) onVoidKot;
 
@@ -1044,8 +1166,11 @@ class _KdsColumn extends StatelessWidget {
                               now: nowListenable.value,
                               nowListenable: nowListenable,
                               canVoid: canVoid,
+                              isSettledLocked: isSettledLocked(kot),
                               onToggleItemDone: (itemIdx) =>
                                   onToggleItemDone(kot, itemIdx),
+                              onToggleItemServed: (itemIdx) =>
+                                  onToggleItemServed(kot, itemIdx),
                               onChangeStatus: (next) =>
                                   onChangeStatus(kot, next),
                               onVoidKot: () => onVoidKot(kot),
@@ -1147,11 +1272,15 @@ class _KdsHistoryDrawer extends StatelessWidget {
   const _KdsHistoryDrawer({
     required this.historyKots,
     required this.now,
+    required this.isSettledLocked,
+    required this.onToggleItemServed,
     required this.onRecallToReady,
   });
 
   final List<KotOrder> historyKots;
   final DateTime now;
+  final bool Function(KotOrder) isSettledLocked;
+  final void Function(KotOrder kot, int itemIndex) onToggleItemServed;
   final ValueChanged<KotOrder> onRecallToReady;
 
   @override
@@ -1224,7 +1353,10 @@ class _KdsHistoryDrawer extends StatelessWidget {
                         return KdsTicketCard(
                           kot: kot,
                           now: now,
+                          isSettledLocked: isSettledLocked(kot),
                           onToggleItemDone: (_) {},
+                          onToggleItemServed: (itemIdx) =>
+                              onToggleItemServed(kot, itemIdx),
                           onChangeStatus: (status) {
                             if (status == KotStatus.ready) {
                               onRecallToReady(kot);

@@ -10,3 +10,4 @@ export 'pg_search_field.dart';
 export 'pg_stat_tile.dart';
 export 'pg_toast.dart';
 export 'pg_veg_indicator.dart';
+export 'ready_pickup_dialog.dart';

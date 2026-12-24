@@ -7,6 +7,7 @@ import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
+import 'package:plategrid_local/features/billing/bill_calculator.dart';
 import 'package:plategrid_local/features/kds/kds.dart';
 import 'package:plategrid_local/features/waiter_orders/waiter_orders.dart';
 
@@ -417,6 +418,76 @@ void main() {
             .firstWhere((k) => k.id == 'k-flow');
         expect(persisted.status, KotStatus.served);
         expect(persisted.servedAt, isNotNull);
+      },
+    );
+
+    testWidgets(
+      'supports partial per-item serving in one KOT (one item served, other still processing)',
+      (tester) async {
+        await setViewport(tester, const Size(1440, 900));
+        final container = makeContainer();
+        addTearDown(container.dispose);
+
+        final kot = makeKot(
+          id: 'k-partial',
+          kotNumber: 'KOT #055',
+          status: KotStatus.preparing,
+          age: const Duration(minutes: 4),
+        );
+        await tester.runAsync(
+          () => container.read(appDataProvider.notifier).upsertKot(kot),
+        );
+
+        final chime = KdsAudioChime(enablePlatformFeedback: false);
+        addTearDown(chime.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.darkKds(),
+              home: KdsScreen(chime: chime, clock: () => fixedNow),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Mark ONLY item #0 (Paneer Tikka) as Served; item #1 (Garlic Naan) stays Processing.
+        await tester.tap(find.byKey(const ValueKey('kds_item_serve_k-partial_0')));
+        await waitUntil(
+          tester,
+          () => container
+              .read(kotsProvider)
+              .firstWhere((k) => k.id == 'k-partial')
+              .items[0]
+              .isServed,
+        );
+        await tester.pump();
+
+        var persisted = container
+            .read(kotsProvider)
+            .firstWhere((k) => k.id == 'k-partial');
+        expect(persisted.status, KotStatus.preparing);
+        expect(persisted.isPartiallyServed, isTrue);
+        expect(persisted.servedItemLineCount, 1);
+        expect(persisted.unservedItemLineCount, 1);
+        expect(find.text('1/2 Served · 1 Processing'), findsOneWidget);
+
+        // Now mark item #1 (Garlic Naan) Served -> KOT auto-transitions to Served!
+        await tester.tap(find.byKey(const ValueKey('kds_item_serve_k-partial_1')));
+        await waitUntil(
+          tester,
+          () =>
+              container
+                  .read(kotsProvider)
+                  .firstWhere((k) => k.id == 'k-partial')
+                  .status ==
+              KotStatus.served,
+        );
+        persisted = container
+            .read(kotsProvider)
+            .firstWhere((k) => k.id == 'k-partial');
+        expect(persisted.areAllItemsServed, isTrue);
       },
     );
 
@@ -1302,6 +1373,280 @@ void main() {
         expect(
           delegate.mutations.any((m) => m.path == '/api/sessions'),
           isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'split-timing order notifies waiter per table as early items become ready while slow items keep cooking',
+      (tester) async {
+        await setViewport(tester, const Size(1440, 900));
+        final container = makeContainer();
+        addTearDown(container.dispose);
+
+        final repo = container.read(appDataProvider.notifier);
+        final table = db.tables.firstWhere((t) => t.code == 'T04');
+        await tester.runAsync(() async {
+          await repo.upsertTable(
+            table.copyWith(
+              status: TableStatus.activeSession,
+              currentSessionId: 'sess-split-ui',
+            ),
+          );
+          await repo.upsertSession(
+            TableSession(
+              sessionId: 'sess-split-ui',
+              tableId: table.id,
+              tableCode: table.code,
+              status: SessionStatus.waiterVerified,
+              token: 'tok-split-ui',
+              kotIds: const ['k-split-ui'],
+              createdAt: fixedNow.subtract(const Duration(minutes: 10)),
+              verifiedAt: fixedNow.subtract(const Duration(minutes: 9)),
+            ),
+          );
+          await repo.upsertKot(
+            makeKot(
+              id: 'k-split-ui',
+              kotNumber: 'KOT #701',
+              status: KotStatus.preparing,
+              tableId: table.id,
+              tableCode: table.code,
+              sessionId: 'sess-split-ui',
+              age: const Duration(minutes: 5),
+            ),
+          );
+        });
+
+        final chime = KdsAudioChime(enablePlatformFeedback: false);
+        addTearDown(chime.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.light(),
+              home: WaiterOrdersScreen(chime: chime, clock: () => fixedNow),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byKey(const ValueKey('waiter_ready_banner')), findsNothing);
+
+        // 1. Kitchen marks ONLY item #0 (Paneer Tikka) ready early -> waiter gets notified for T04!
+        await tester.runAsync(() => repo.toggleKotItemReady('k-split-ui', 0));
+        await tester.pump();
+
+        var kot = container
+            .read(kotsProvider)
+            .firstWhere((k) => k.id == 'k-split-ui');
+        expect(kot.status, KotStatus.preparing);
+        expect(kot.hasItemsReadyForPickup, isTrue);
+        expect(find.byKey(const ValueKey('waiter_ready_banner')), findsOneWidget);
+        expect(find.textContaining('Ready: 2× Paneer Tikka'), findsOneWidget);
+        expect(find.textContaining('still cooking'), findsOneWidget);
+        expect(chime.playCount, 1);
+
+        // 2. Waiter taps Serve Ready (1) -> item #0 served, item #1 still cooking.
+        await tester.runAsync(() async {
+          await tester.tap(
+            find.byKey(const ValueKey('waiter_mark_served_k-split-ui')),
+          );
+          for (var i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            final k = container
+                .read(kotsProvider)
+                .firstWhere((x) => x.id == 'k-split-ui');
+            if (k.items[0].isServed) break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        });
+        await tester.pumpAndSettle();
+
+        kot = container
+            .read(kotsProvider)
+            .firstWhere((k) => k.id == 'k-split-ui');
+        expect(kot.status, KotStatus.preparing);
+        expect(kot.items[0].isServed, isTrue);
+        expect(kot.items[1].isDone, isFalse);
+        expect(kot.items[1].isServed, isFalse);
+        expect(find.byKey(const ValueKey('waiter_ready_banner')), findsNothing);
+
+        // 3. Kitchen marks slow item #1 (Garlic Naan) ready -> auto-promotes to READY & alerts waiter again!
+        await tester.runAsync(() => repo.toggleKotItemReady('k-split-ui', 1));
+        await tester.pump();
+
+        kot = container
+            .read(kotsProvider)
+            .firstWhere((k) => k.id == 'k-split-ui');
+        expect(kot.status, KotStatus.ready);
+        expect(chime.playCount, 2);
+        expect(find.byKey(const ValueKey('waiter_ready_banner')), findsOneWidget);
+        expect(find.textContaining('Ready: 3× Garlic Naan'), findsOneWidget);
+
+        // 4. Waiter serves final item -> KOT transitions to Served & all items served.
+        await tester.runAsync(() async {
+          await tester.tap(
+            find.byKey(const ValueKey('waiter_mark_served_k-split-ui')),
+          );
+          for (var i = 0; i < 40; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            final k = container
+                .read(kotsProvider)
+                .firstWhere((x) => x.id == 'k-split-ui');
+            if (k.status == KotStatus.served) break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        });
+        await tester.pumpAndSettle();
+
+        kot = container
+            .read(kotsProvider)
+            .firstWhere((k) => k.id == 'k-split-ui');
+        expect(kot.status, KotStatus.served);
+        expect(kot.areAllItemsServed, isTrue);
+      },
+    );
+
+    testWidgets(
+      'locks served KOT items on KDS History and blocks all undo/recall mutations after bill is settled and table is freed',
+      (tester) async {
+        await setViewport(tester, const Size(1440, 900));
+        final container = makeContainer();
+        addTearDown(container.dispose);
+
+        final repo = container.read(appDataProvider.notifier);
+        final admin = db.accounts.firstWhere((a) => a.role == UserRole.admin);
+        final table = db.tables.firstWhere((t) => t.code == 'T02');
+
+        await tester.runAsync(() async {
+          await repo.upsertTable(
+            table.copyWith(
+              status: TableStatus.activeSession,
+              currentSessionId: 'sess-locked-1',
+            ),
+          );
+          await repo.upsertSession(
+            TableSession(
+              sessionId: 'sess-locked-1',
+              tableId: table.id,
+              tableCode: table.code,
+              status: SessionStatus.waiterVerified,
+              token: 'tok-locked-1',
+              kotIds: const ['k-locked-1'],
+              createdAt: fixedNow.subtract(const Duration(minutes: 20)),
+              verifiedAt: fixedNow.subtract(const Duration(minutes: 19)),
+            ),
+          );
+          final kot = makeKot(
+            id: 'k-locked-1',
+            kotNumber: 'KOT #808',
+            status: KotStatus.preparing,
+            tableId: table.id,
+            tableCode: table.code,
+            sessionId: 'sess-locked-1',
+            age: const Duration(minutes: 12),
+          );
+          await repo.upsertKot(kot);
+          await repo.updateKotStatus(kot.id, KotStatus.served);
+
+          final servedKot = container
+              .read(kotsProvider)
+              .firstWhere((k) => k.id == 'k-locked-1');
+          final comp = BillCalculator.compute(
+            items: BillCalculator.mergeKots([servedKot]),
+            gstEnabled: true,
+            discountType: DiscountType.none,
+            paymentMode: PaymentMode.cash,
+            cashReceived: 1000,
+          );
+          final bill = BillCalculator.buildBill(
+            id: 'bill-locked-1',
+            billNumber: await repo.allocateNextBillNumber(),
+            orderType: OrderType.table,
+            computation: comp,
+            createdByUserId: admin.id,
+            createdByName: admin.displayName,
+            sessionId: 'sess-locked-1',
+            tableId: table.id,
+            tableCode: table.code,
+          );
+          await repo.createBill(bill);
+          await repo.closeSession('sess-locked-1');
+        });
+
+        final chime = KdsAudioChime(enablePlatformFeedback: false);
+        addTearDown(chime.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.darkKds(),
+              home: KdsScreen(chime: chime, clock: () => fixedNow),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Open KDS History Drawer -> Recall to Ready and item serve toggle MUST be hidden/locked.
+        await tester.tap(find.byKey(const ValueKey('kds_history_toggle')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('kds_settled_locked_k-locked-1')),
+          findsOneWidget,
+        );
+        expect(find.text('Settled & Table Freed · Locked'), findsOneWidget);
+        expect(find.text('Recall to Ready'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('kds_item_serve_k-locked-1_0')),
+          findsNothing,
+        );
+
+        // Backend repository MUST throw 409 LanMutationException on every undo/edit attempt.
+        final lockedKot = container
+            .read(kotsProvider)
+            .firstWhere((k) => k.id == 'k-locked-1');
+        await expectLater(
+          repo.toggleKotItemServed(lockedKot.id, 0),
+          throwsA(
+            isA<LanMutationException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              409,
+            ),
+          ),
+        );
+        await expectLater(
+          repo.toggleKotItemReady(lockedKot.id, 0),
+          throwsA(
+            isA<LanMutationException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              409,
+            ),
+          ),
+        );
+        await expectLater(
+          repo.updateKotStatus(lockedKot.id, KotStatus.ready),
+          throwsA(
+            isA<LanMutationException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              409,
+            ),
+          ),
+        );
+        await expectLater(
+          repo.upsertKot(lockedKot.copyWith(notes: 'try modify')),
+          throwsA(
+            isA<LanMutationException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              409,
+            ),
+          ),
         );
       },
     );

@@ -424,7 +424,8 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                         controller: _nameCtrl,
                         textCapitalization: TextCapitalization.words,
                         validator: (v) =>
-                            PgValidators.required(v, label: 'Table name'),
+                            PgValidators.required(v, label: 'Table name') ??
+                            PgValidators.maxLength(v, 50, label: 'Table name'),
                         decoration: const InputDecoration(
                           labelText: 'Display Name *',
                           hintText: 'e.g., Window Booth 09',
@@ -435,7 +436,8 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                         controller: _zoneCtrl,
                         textCapitalization: TextCapitalization.words,
                         validator: (v) =>
-                            PgValidators.required(v, label: 'Zone'),
+                            PgValidators.required(v, label: 'Zone') ??
+                            PgValidators.maxLength(v, 40, label: 'Zone'),
                         decoration: const InputDecoration(
                           labelText: 'Floor Zone *',
                           hintText: 'e.g., Main Hall, Outdoor, Rooftop',
@@ -488,6 +490,11 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                       const SizedBox(height: AppSpacing.lg),
                       TextFormField(
                         controller: _headlineCtrl,
+                        validator: (v) => PgValidators.maxLength(
+                          v,
+                          80,
+                          label: 'QR headline',
+                        ),
                         decoration: const InputDecoration(
                           labelText: 'QR Tent Headline',
                           hintText: 'Scan to Browse & Order',
@@ -496,6 +503,11 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                       const SizedBox(height: AppSpacing.md),
                       TextFormField(
                         controller: _wifiCtrl,
+                        validator: (v) => PgValidators.maxLength(
+                          v,
+                          120,
+                          label: 'Wi-Fi helper note',
+                        ),
                         decoration: const InputDecoration(
                           labelText: 'QR Wi-Fi Helper Note',
                           hintText: 'Wi-Fi: Cafe_LAN · Pass: welcome123',

@@ -10,6 +10,7 @@ import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
 import 'bill_calculator.dart';
 import 'bill_printer_service.dart';
@@ -59,6 +60,8 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
   double _splitCard = 0;
   bool _sendTakeawayKot = false;
   bool _isGenerating = false;
+  String? _customerNameError;
+  String? _customerPhoneError;
 
   final List<OrderLineItem> _cart = [];
   VoidCallback? _unregisterSearchShortcut;
@@ -166,6 +169,8 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       _splitCard = 0;
       _sendTakeawayKot = false;
       _gstEnabled = config.gstEnabledByDefault;
+      _customerNameError = null;
+      _customerPhoneError = null;
     });
   }
 
@@ -216,6 +221,24 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     if (_isGenerating) return;
 
     final computation = _compute(user);
+    final nameErr = PgValidators.personNameOptional(
+      _customerNameController.text,
+    );
+    final phoneErr = PgValidators.phoneOptional(_customerPhoneController.text);
+    if (nameErr != null || phoneErr != null) {
+      setState(() {
+        _customerNameError = nameErr;
+        _customerPhoneError = phoneErr;
+      });
+      if (mounted) {
+        PgToast.warning(
+          context,
+          nameErr ?? phoneErr!,
+          dedupeKey: 'direct_bill_contact_validation',
+        );
+      }
+      return;
+    }
     if (!computation.canFinalize) {
       if (mounted) {
         PgToast.warning(
@@ -901,6 +924,10 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                     child: TextField(
                       controller: _customerNameController,
                       maxLength: 80,
+                      onChanged: (v) => setState(
+                        () => _customerNameError =
+                            PgValidators.personNameOptional(v),
+                      ),
                       buildCounter: (
                         _, {
                         required currentLength,
@@ -910,10 +937,11 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                       style: AppTextStyles.caption.copyWith(
                         color: tokens.textPrimary,
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Customer (opt)',
+                        errorText: _customerNameError,
                         isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.md,
                           vertical: AppSpacing.md,
                         ),
@@ -926,6 +954,10 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                       controller: _customerPhoneController,
                       keyboardType: TextInputType.phone,
                       maxLength: 20,
+                      onChanged: (v) => setState(
+                        () => _customerPhoneError =
+                            PgValidators.phoneOptional(v),
+                      ),
                       buildCounter: (
                         _, {
                         required currentLength,
@@ -940,10 +972,11 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
                       style: AppTextStyles.monoSmall.copyWith(
                         color: tokens.textPrimary,
                       ),
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Phone (opt)',
+                        errorText: _customerPhoneError,
                         isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
+                        contentPadding: const EdgeInsets.symmetric(
                           horizontal: AppSpacing.md,
                           vertical: AppSpacing.md,
                         ),

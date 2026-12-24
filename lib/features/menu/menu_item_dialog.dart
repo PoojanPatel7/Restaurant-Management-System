@@ -212,10 +212,14 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
       final name = _variants[i].nameCtrl.text.trim();
       final priceRaw = _variants[i].priceCtrl.text.trim();
       final price = double.tryParse(priceRaw);
-      if (name.isEmpty || price == null || !price.isFinite || price < 0) {
+      if (name.isEmpty ||
+          price == null ||
+          !price.isFinite ||
+          price < 0 ||
+          price > 1000000) {
         setState(
           () => _optionsError =
-              'Variant #${i + 1} needs a name and valid non-negative price.',
+              'Variant #${i + 1} needs a name and valid price (0–10,00,000).',
         );
         return;
       }
@@ -235,10 +239,14 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
       final name = _addOns[i].nameCtrl.text.trim();
       final priceRaw = _addOns[i].priceCtrl.text.trim();
       final price = double.tryParse(priceRaw);
-      if (name.isEmpty || price == null || !price.isFinite || price < 0) {
+      if (name.isEmpty ||
+          price == null ||
+          !price.isFinite ||
+          price < 0 ||
+          price > 1000000) {
         setState(
           () => _optionsError =
-              'Add-on #${i + 1} needs a name and valid non-negative price.',
+              'Add-on #${i + 1} needs a name and valid price (0–10,00,000).',
         );
         return;
       }
@@ -254,6 +262,34 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
 
     final existing = widget.existing;
     final items = ref.read(menuItemsProvider);
+    final normalizedName = _nameCtrl.text.trim().toLowerCase();
+    final duplicateName = items.any(
+      (i) =>
+          i.id != existing?.id &&
+          i.categoryId == _categoryId &&
+          i.name.trim().toLowerCase() == normalizedName,
+    );
+    if (duplicateName) {
+      setState(
+        () => _optionsError =
+            'An item named "${_nameCtrl.text.trim()}" already exists in this category.',
+      );
+      return;
+    }
+    final normalizedSku = _skuCtrl.text.trim().toUpperCase();
+    if (normalizedSku.isNotEmpty) {
+      final duplicateSku = items.any(
+        (i) =>
+            i.id != existing?.id &&
+            i.sku.trim().toUpperCase() == normalizedSku,
+      );
+      if (duplicateSku) {
+        setState(
+          () => _optionsError = 'SKU "$normalizedSku" is already used by another dish.',
+        );
+        return;
+      }
+    }
     final currencySymbol = ref.read(restaurantConfigProvider).currencySymbol;
     final nextSort =
         existing?.sortOrder ??
@@ -793,7 +829,12 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     controller: _priceCtrl,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     style: AppTextStyles.mono,
-    validator: (v) => PgValidators.nonNegativeAmount(v, label: 'Base price'),
+    validator: (v) => PgValidators.moneyRange(
+      v,
+      label: 'Base price',
+      min: 0,
+      max: 1000000,
+    ),
     decoration: InputDecoration(
       labelText: 'Base Price ($currencySymbol) *',
       prefixText: '$currencySymbol ',
@@ -806,6 +847,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     keyboardType: TextInputType.number,
     inputFormatters: [FilteringTextInputFormatter.digitsOnly],
     style: AppTextStyles.mono,
+    validator: PgValidators.prepMinutes,
     decoration: const InputDecoration(
       labelText: 'Prep Time',
       suffixText: 'min',

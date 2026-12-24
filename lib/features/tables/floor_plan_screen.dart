@@ -119,6 +119,55 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
     return ordered;
   }
 
+  Future<void> _toggleKotItemServed(String kotId, int itemIndex) async {
+    try {
+      await ref
+          .read(appDataProvider.notifier)
+          .toggleKotItemServed(kotId, itemIndex);
+    } on LanMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _serveReadyForTable(TableLiveSnapshot snapshot) async {
+    final repo = ref.read(appDataProvider.notifier);
+    try {
+      for (final kot in snapshot.linkedKots) {
+        if (kot.hasItemsReadyForPickup) {
+          await repo.serveReadyItemsForKot(kot.id);
+        }
+      }
+      if (mounted) {
+        PgToast.success(
+          context,
+          'Served ready items for Table ${snapshot.table.code}.',
+          dedupeKey: 'floor_served_ready_${snapshot.table.id}',
+        );
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _serveReadyForAlert(ReadyPickupAlert alert) async {
+    try {
+      await ref
+          .read(appDataProvider.notifier)
+          .serveReadyItemsForKot(alert.kot.id);
+      if (mounted) {
+        PgToast.success(
+          context,
+          alert.cookingItems.isNotEmpty
+              ? 'Served ready items for ${alert.tableLabel} (${alert.cookingItems.length} still cooking).'
+              : 'Served ${alert.tableLabel} (${alert.kot.kotNumber}).',
+          dedupeKey: 'floor_alert_served_${alert.kot.id}',
+        );
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
   void _handleTableTap(
     TableLiveSnapshot snapshot, {
     required bool useBottomSheet,
@@ -225,6 +274,9 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                   Navigator.of(sheetCtx).pop();
                   unawaited(_confirmDeleteTable(latestSnap));
                 },
+                onToggleItemServed: (kotId, itemIdx) =>
+                    unawaited(_toggleKotItemServed(kotId, itemIdx)),
+                onServeAllReady: () => unawaited(_serveReadyForTable(latestSnap)),
               );
             },
           ),
@@ -543,79 +595,196 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
               ),
               Divider(height: 1, color: tokens.hairlineBorder),
               Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.all(AppSpacing.lg),
-                  itemCount: snapshot.linkedKots.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppSpacing.md),
-                  itemBuilder: (_, idx) {
-                    final kot = snapshot.linkedKots[idx];
-                    return Container(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceDefault,
-                        borderRadius: AppRadius.controlBorder,
-                        border: Border.all(color: tokens.hairlineBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                child: Consumer(
+                  builder: (_, dialogRef, _) {
+                    final allKots = dialogRef.watch(kotsProvider);
+                    final targetIds =
+                        snapshot.linkedKots.map((k) => k.id).toSet();
+                    final liveKots = allKots
+                        .where((k) => targetIds.contains(k.id))
+                        .toList()
+                      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+                    return ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      itemCount: liveKots.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(height: AppSpacing.md),
+                      itemBuilder: (_, idx) {
+                        final kot = liveKots[idx];
+                        return Container(
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceDefault,
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(color: tokens.hairlineBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                kot.kotNumber,
-                                style: AppTextStyles.monoSmall.copyWith(
-                                  color: tokens.electricApricot,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              PgBadge(label: kot.status.label),
-                            ],
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'By ${kot.createdByName} • ${PgFormatters.time(kot.createdAt)}',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textMuted,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                          for (final line in kot.items)
-                            Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 2),
-                              child: Row(
+                              Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Expanded(
-                                    child: Text(
-                                      '${line.qty}× ${line.name}',
-                                      style: AppTextStyles.caption.copyWith(
-                                        color: line.isVoided
-                                            ? tokens.dangerRed
-                                            : tokens.textPrimary,
-                                        decoration: line.isVoided
-                                            ? TextDecoration.lineThrough
-                                            : null,
-                                      ),
+                                  Text(
+                                    kot.kotNumber,
+                                    style: AppTextStyles.monoSmall.copyWith(
+                                      color: tokens.electricApricot,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  Text(
-                                    PgFormatters.inr(
-                                      line.lineSubtotal,
-                                      symbol: currencySymbol,
-                                    ),
-                                    style: AppTextStyles.monoSmall.copyWith(
-                                      color: tokens.textSecondary,
-                                    ),
+                                  PgBadge(
+                                    label: kot.areAllItemsServed
+                                        ? 'Served'
+                                        : '${kot.servedItemLineCount}/${kot.activeItems.length} Served',
+                                    tone: kot.areAllItemsServed
+                                        ? PgBadgeTone.success
+                                        : PgBadgeTone.warning,
                                   ),
                                 ],
                               ),
-                            ),
-                        ],
-                      ),
+                              const SizedBox(height: AppSpacing.xs),
+                              Text(
+                                'By ${kot.createdByName} • ${PgFormatters.time(kot.createdAt)}',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: tokens.textMuted,
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              for (var i = 0; i < kot.items.length; i++)
+                                Builder(
+                                  builder: (_) {
+                                    final line = kot.items[i];
+                                    final served = kot
+                                        .isItemEffectivelyServed(line);
+                                    final badgeColor = line.isVoided
+                                        ? tokens.dangerRed
+                                        : (served
+                                              ? tokens.neonCyan
+                                              : tokens.amberWarn);
+                                    return Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 3,
+                                      ),
+                                      child: Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${line.qty}× ${line.name}',
+                                              style: AppTextStyles.caption
+                                                  .copyWith(
+                                                    color: line.isVoided
+                                                        ? tokens.dangerRed
+                                                        : tokens.textPrimary,
+                                                    decoration: line.isVoided
+                                                        ? TextDecoration
+                                                              .lineThrough
+                                                        : null,
+                                                  ),
+                                            ),
+                                          ),
+                                          if (!line.isVoided)
+                                            ref
+                                                .read(appDataProvider)
+                                                .isKotLockedAfterSettlement(kot)
+                                                ? Container(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          horizontal: 8,
+                                                          vertical: 4,
+                                                        ),
+                                                    decoration: BoxDecoration(
+                                                      color: badgeColor
+                                                          .withValues(
+                                                            alpha: 0.14,
+                                                          ),
+                                                      borderRadius:
+                                                          AppRadius.pillBorder,
+                                                      border: Border.all(
+                                                        color: badgeColor
+                                                            .withValues(
+                                                              alpha: 0.45,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                    child: Text(
+                                                      served
+                                                          ? 'Served ✓ · Locked'
+                                                          : 'Locked',
+                                                      style: AppTextStyles.label
+                                                          .copyWith(
+                                                            color: badgeColor,
+                                                            fontSize: 10,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                    ),
+                                                  )
+                                                : InkWell(
+                                                    borderRadius:
+                                                        AppRadius.pillBorder,
+                                                    onTap: () => unawaited(
+                                                      _toggleKotItemServed(
+                                                        kot.id,
+                                                        i,
+                                                      ),
+                                                    ),
+                                                    child: Container(
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                            horizontal: 8,
+                                                            vertical: 4,
+                                                          ),
+                                                      decoration: BoxDecoration(
+                                                        color: badgeColor
+                                                            .withValues(
+                                                              alpha: 0.16,
+                                                            ),
+                                                        borderRadius:
+                                                            AppRadius.pillBorder,
+                                                        border: Border.all(
+                                                          color: badgeColor
+                                                              .withValues(
+                                                                alpha: 0.55,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      child: Text(
+                                                        served
+                                                            ? 'Served ✓'
+                                                            : '${kot.itemStageLabel(line)} · Serve',
+                                                        style: AppTextStyles
+                                                            .label
+                                                            .copyWith(
+                                                              color: badgeColor,
+                                                              fontSize: 10,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w700,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            PgFormatters.inr(
+                                              line.lineSubtotal,
+                                              symbol: currencySymbol,
+                                            ),
+                                            style: AppTextStyles.monoSmall
+                                                .copyWith(
+                                                  color: tokens.textSecondary,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
+                          ),
+                        );
+                      },
                     );
                   },
                 ),
@@ -820,6 +989,31 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
     final actor = ref.read(currentUserProvider);
     try {
       if (snapshot.session != null && snapshot.session!.isOpen) {
+        // Void abandoned active KDS tickets before closing so ghost tickets
+        // never remain stranded in the kitchen display.
+        final now = DateTime.now().toUtc();
+        for (final kot in snapshot.linkedKots) {
+          if (kot.isActiveOnKds &&
+              !currentState.isKotLockedAfterSettlement(kot)) {
+            final voidedItems = kot.items
+                .map(
+                  (i) => i.isVoided
+                      ? i
+                      : i.copyWith(
+                          isVoided: true,
+                          voidReason: 'Table reset to Free',
+                        ),
+                )
+                .toList();
+            await repo.upsertKot(
+              kot.copyWith(
+                status: KotStatus.voided,
+                items: voidedItems,
+                updatedAt: now,
+              ),
+            );
+          }
+        }
         final stateToken = ref.read(authTokenProvider);
         final token = (stateToken != null && stateToken.trim().isNotEmpty)
             ? stateToken.trim()
@@ -1056,6 +1250,141 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                       onAddTable: () =>
                           TableFormDialog.show(context, suggestedZones: zones),
                     ),
+                    Builder(
+                      builder: (context) {
+                        final tableReadyAlerts = ref
+                            .watch(readyPickupAlertsProvider)
+                            .where(
+                              (a) =>
+                                  a.tableId != null ||
+                                  (a.tableCode != null &&
+                                      a.tableCode!.trim().isNotEmpty),
+                            )
+                            .toList();
+                        if (tableReadyAlerts.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        final tokens = context.pgTokens;
+                        return Padding(
+                          padding: const EdgeInsets.only(top: 10),
+                          child: Container(
+                            key: const ValueKey('floor_ready_pickup_strip'),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.neonCyan.withValues(alpha: 0.12),
+                              borderRadius: AppRadius.controlBorder,
+                              border: Border.all(
+                                color: tokens.neonCyan.withValues(alpha: 0.5),
+                              ),
+                            ),
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    LucideIcons.bellRing,
+                                    size: 14,
+                                    color: tokens.neonCyan,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'READY TO SERVE:',
+                                    style: AppTextStyles.label.copyWith(
+                                      color: tokens.neonCyan,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  for (final alert in tableReadyAlerts) ...[
+                                    Material(
+                                      color: tokens.surfaceDefault,
+                                      borderRadius: AppRadius.pillBorder,
+                                      child: InkWell(
+                                        borderRadius: AppRadius.pillBorder,
+                                        onTap: () {
+                                          if (alert.tableId != null) {
+                                            setState(
+                                              () => _selectedTableId =
+                                                  alert.tableId,
+                                            );
+                                          }
+                                        },
+                                        child: Container(
+                                          padding: const EdgeInsets.only(
+                                            left: 10,
+                                            right: 4,
+                                            top: 4,
+                                            bottom: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius: AppRadius.pillBorder,
+                                            border: Border.all(
+                                              color: tokens.neonCyan.withValues(
+                                                alpha: 0.5,
+                                              ),
+                                            ),
+                                          ),
+                                          child: Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                '${alert.tableLabel}: ${alert.readyItemsSummary}',
+                                                style: AppTextStyles.caption
+                                                    .copyWith(
+                                                      color: tokens.textPrimary,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                    ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              InkWell(
+                                                borderRadius:
+                                                    AppRadius.pillBorder,
+                                                onTap: () => unawaited(
+                                                  _serveReadyForAlert(alert),
+                                                ),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 8,
+                                                        vertical: 3,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: tokens.neonCyan,
+                                                    borderRadius:
+                                                        AppRadius.pillBorder,
+                                                  ),
+                                                  child: Text(
+                                                    'Serve',
+                                                    style: AppTextStyles.label
+                                                        .copyWith(
+                                                          color: AppColors
+                                                              .carbonInk,
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     const SizedBox(height: 14),
                     Expanded(
                       child: Row(
@@ -1191,6 +1520,15 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                     );
                                   }
                                 },
+                                onToggleItemServed: (kotId, itemIdx) =>
+                                    unawaited(
+                                      _toggleKotItemServed(kotId, itemIdx),
+                                    ),
+                                onServeAllReady: selectedSnap == null
+                                    ? null
+                                    : () => unawaited(
+                                        _serveReadyForTable(selectedSnap),
+                                      ),
                               ),
                             ),
                           ],

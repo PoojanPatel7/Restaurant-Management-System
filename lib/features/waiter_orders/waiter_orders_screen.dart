@@ -7,7 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
-import '../../core/utils/formatters.dart';
+import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../kds/kds_audio_chime.dart';
 import 'waiter_add_order_sheet.dart';
@@ -52,8 +52,8 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
   late DateTime _now;
   bool _pulseOn = true;
   bool _showAllTables = false;
-  Set<String> _knownReadyKotIds = <String>{};
-  final Set<String> _dismissedReadyKotIds = <String>{};
+  Set<String> _knownReadySignatures = <String>{};
+  final Set<String> _dismissedReadySignatures = <String>{};
 
   KdsAudioChime get _chime => widget.chime ?? ref.read(kdsAudioChimeProvider);
   DateTime _readClock() => widget.clock?.call() ?? DateTime.now();
@@ -62,10 +62,10 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
   void initState() {
     super.initState();
     _now = _readClock();
-    _knownReadyKotIds = ref
-        .read(kotsProvider)
-        .where((k) => k.status == KotStatus.ready)
-        .map((k) => k.id)
+    _knownReadySignatures = ref
+        .read(appDataProvider)
+        .readyPickupAlerts
+        .map((a) => a.signature)
         .toSet();
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
@@ -82,18 +82,18 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     super.dispose();
   }
 
-  void _handleKotsChanged(List<KotOrder>? previous, List<KotOrder> next) {
-    final nextReadyIds = next
-        .where((k) => k.status == KotStatus.ready)
-        .map((k) => k.id)
-        .toSet();
-    final newlyReady = nextReadyIds.difference(_knownReadyKotIds);
-    _knownReadyKotIds = nextReadyIds;
-    // Prune dismissed IDs for tickets that are no longer ready.
-    _dismissedReadyKotIds.removeWhere((id) => !nextReadyIds.contains(id));
+  void _handleReadyAlertsChanged(
+    List<ReadyPickupAlert>? previous,
+    List<ReadyPickupAlert> next,
+  ) {
+    final nextSigs = next.map((a) => a.signature).toSet();
+    final newlyReady = nextSigs.difference(_knownReadySignatures);
+    _knownReadySignatures = nextSigs;
+    // Prune dismissed signatures that are no longer ready.
+    _dismissedReadySignatures.removeWhere((s) => !nextSigs.contains(s));
     if (newlyReady.isNotEmpty) {
-      // Ensure newly ready tickets show prominently in the banner.
-      _dismissedReadyKotIds.removeAll(newlyReady);
+      // Ensure newly ready items surface prominently in the banner.
+      _dismissedReadySignatures.removeAll(newlyReady);
       unawaited(_chime.playReadyAlert());
     }
   }
@@ -106,17 +106,19 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
         user.permissions.canVerifyCustomerSession;
   }
 
-  Future<void> _markKotServed(KotOrder kot) async {
+  Future<void> _serveReadyForAlert(ReadyPickupAlert alert) async {
     if (!_canAccessWaiterPos(ref.read(currentUserProvider))) return;
     try {
       await ref
           .read(appDataProvider.notifier)
-          .updateKotStatus(kot.id, KotStatus.served);
+          .serveReadyItemsForKot(alert.kot.id);
       if (!mounted) return;
       PgToast.success(
         context,
-        '${kot.kotNumber}${kot.tableCode != null ? ' (Table ${kot.tableCode})' : ''} marked Served.',
-        dedupeKey: 'kot_served_${kot.id}',
+        alert.cookingItems.isNotEmpty
+            ? 'Served ready items for ${alert.tableLabel} (${alert.cookingItems.length} still cooking in kitchen).'
+            : '${alert.kot.kotNumber}${alert.tableCode != null ? ' (Table ${alert.tableCode})' : ''} marked Served.',
+        dedupeKey: 'kot_served_${alert.kot.id}',
         duration: const Duration(seconds: 2),
       );
     } on LanMutationException catch (e) {
@@ -234,7 +236,10 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<List<KotOrder>>(kotsProvider, _handleKotsChanged);
+    ref.listen<List<ReadyPickupAlert>>(
+      readyPickupAlertsProvider,
+      _handleReadyAlertsChanged,
+    );
     final tokens = context.pgTokens;
 
     final currentUser = ref.watch(currentUserProvider);
@@ -262,16 +267,11 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     final kots = ref.watch(kotsProvider);
     final chime = _chime;
 
-    final readyKots = kots.where((k) => k.status == KotStatus.ready).toList()
-      ..sort((a, b) {
-        final aTime = a.readyAt ?? a.updatedAt;
-        final bTime = b.readyAt ?? b.updatedAt;
-        return aTime.compareTo(bTime);
-      });
-    final visibleReadyKots = readyKots
-        .where((k) => !_dismissedReadyKotIds.contains(k.id))
+    final readyAlerts = ref.watch(readyPickupAlertsProvider);
+    final visibleReadyAlerts = readyAlerts
+        .where((a) => !_dismissedReadySignatures.contains(a.signature))
         .toList();
-    final hiddenReadyCount = readyKots.length - visibleReadyKots.length;
+    final hiddenReadyCount = readyAlerts.length - visibleReadyAlerts.length;
 
     final draftSessions =
         sessions.where((s) => s.status == SessionStatus.draftQr).toList()
@@ -296,7 +296,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
             _buildHeader(
               activeCount: activeTables.length,
               draftCount: draftSessions.length,
-              readyCount: readyKots.length,
+              readyCount: readyAlerts.length,
               chime: chime,
               canVerifyQr: canVerifyQr,
             ),
@@ -315,14 +315,14 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              if (visibleReadyKots.isNotEmpty) ...[
+                              if (visibleReadyAlerts.isNotEmpty) ...[
                                 _ReadyAlertsBanner(
-                                  readyKots: visibleReadyKots,
+                                  alerts: visibleReadyAlerts,
                                   now: _now,
-                                  onMarkServed: _markKotServed,
+                                  onServeReady: _serveReadyForAlert,
                                   onDismissAll: () => setState(() {
-                                    _dismissedReadyKotIds.addAll(
-                                      visibleReadyKots.map((k) => k.id),
+                                    _dismissedReadySignatures.addAll(
+                                      visibleReadyAlerts.map((a) => a.signature),
                                     );
                                   }),
                                 ),
@@ -338,7 +338,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                     child: InkWell(
                                       borderRadius: AppRadius.pillBorder,
                                       onTap: () => setState(
-                                        () => _dismissedReadyKotIds.clear(),
+                                        () => _dismissedReadySignatures.clear(),
                                       ),
                                       child: Container(
                                         constraints: const BoxConstraints(
@@ -718,15 +718,15 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
 
 class _ReadyAlertsBanner extends StatelessWidget {
   const _ReadyAlertsBanner({
-    required this.readyKots,
+    required this.alerts,
     required this.now,
-    required this.onMarkServed,
+    required this.onServeReady,
     required this.onDismissAll,
   });
 
-  final List<KotOrder> readyKots;
+  final List<ReadyPickupAlert> alerts;
   final DateTime now;
-  final ValueChanged<KotOrder> onMarkServed;
+  final ValueChanged<ReadyPickupAlert> onServeReady;
   final VoidCallback onDismissAll;
 
   @override
@@ -765,7 +765,7 @@ class _ReadyAlertsBanner extends StatelessWidget {
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
-                      'READY TO SERVE (${readyKots.length})',
+                      'READY TO SERVE (${alerts.length})',
                       style: AppTextStyles.label.copyWith(
                         color: AppColors.carbonInk,
                         fontWeight: FontWeight.w700,
@@ -796,11 +796,11 @@ class _ReadyAlertsBanner extends StatelessWidget {
                 spacing: AppSpacing.sm,
                 runSpacing: AppSpacing.sm,
                 children: [
-                  for (final kot in readyKots)
+                  for (final alert in alerts)
                     _ReadyKotChip(
-                      kot: kot,
+                      alert: alert,
                       now: now,
-                      onMarkServed: () => onMarkServed(kot),
+                      onServeReady: () => onServeReady(alert),
                     ),
                 ],
               ),
@@ -814,31 +814,34 @@ class _ReadyAlertsBanner extends StatelessWidget {
 
 class _ReadyKotChip extends StatelessWidget {
   const _ReadyKotChip({
-    required this.kot,
+    required this.alert,
     required this.now,
-    required this.onMarkServed,
+    required this.onServeReady,
   });
 
-  final KotOrder kot;
+  final ReadyPickupAlert alert;
   final DateTime now;
-  final VoidCallback onMarkServed;
+  final VoidCallback onServeReady;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final itemCount = kot.items
-        .where((i) => !i.isVoided)
-        .fold<int>(0, (sum, i) => sum + i.qty);
-    final sinceReady = now.difference(kot.readyAt ?? kot.updatedAt);
+    final kot = alert.kot;
+    final hasCooking = alert.cookingItems.isNotEmpty;
+    final sinceReady = now.difference(alert.readySince);
+    final actionLabel = hasCooking
+        ? 'Serve Ready (${alert.readyItems.length})'
+        : 'Mark Served';
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final compact = constraints.maxWidth < 330;
-        final maxCardWidth = constraints.maxWidth < 400
+        final compact = constraints.maxWidth < 380;
+        final maxCardWidth = constraints.maxWidth < 420
             ? constraints.maxWidth
-            : 340.0;
+            : 380.0;
         final infoRow = Row(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Container(
               padding: const EdgeInsets.symmetric(
@@ -863,22 +866,50 @@ class _ReadyKotChip extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    kot.kotNumber,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        kot.kotNumber,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.monoSmall.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        '• ${PgFormatters.elapsed(sinceReady.isNegative ? Duration.zero : sinceReady)}',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.neonCyan,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
+                  const SizedBox(height: 2),
                   Text(
-                    '$itemCount item${itemCount == 1 ? '' : 's'} • ${PgFormatters.elapsed(sinceReady)}',
-                    maxLines: 1,
+                    'Ready: ${alert.readyItemsSummary}',
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.caption.copyWith(
-                      color: tokens.textSecondary,
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
+                  if (hasCooking) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      '⏳ ${alert.cookingItems.length} item${alert.cookingItems.length == 1 ? '' : 's'} still cooking',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.amberWarn,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -886,10 +917,10 @@ class _ReadyKotChip extends StatelessWidget {
               const SizedBox(width: AppSpacing.sm),
               PgButton(
                 key: ValueKey('waiter_mark_served_${kot.id}'),
-                label: 'Mark Served',
+                label: actionLabel,
                 variant: PgButtonVariant.secondary,
                 compact: true,
-                onPressed: onMarkServed,
+                onPressed: onServeReady,
               ),
             ],
           ],
@@ -898,7 +929,7 @@ class _ReadyKotChip extends StatelessWidget {
         return Container(
           key: ValueKey('waiter_ready_kot_${kot.id}'),
           constraints: BoxConstraints(
-            minWidth: compact ? 0 : 220,
+            minWidth: compact ? 0 : 240,
             maxWidth: maxCardWidth,
           ),
           padding: const EdgeInsets.all(AppSpacing.sm + 2),
@@ -918,11 +949,11 @@ class _ReadyKotChip extends StatelessWidget {
                     const SizedBox(height: AppSpacing.sm),
                     PgButton(
                       key: ValueKey('waiter_mark_served_${kot.id}'),
-                      label: 'Mark Served',
+                      label: actionLabel,
                       variant: PgButtonVariant.secondary,
                       compact: true,
                       expand: true,
-                      onPressed: onMarkServed,
+                      onPressed: onServeReady,
                     ),
                   ],
                 )
@@ -1188,6 +1219,22 @@ class _WaiterTableCard extends StatelessWidget {
       ),
     );
 
+    final totalTrackedLines = sessionKots.fold<int>(
+      0,
+      (s, k) => s + k.activeItems.length,
+    );
+    final servedLines = sessionKots.fold<int>(
+      0,
+      (s, k) => s + k.servedItemLineCount,
+    );
+    final readyLines = sessionKots.fold<int>(
+      0,
+      (s, k) => s + k.readyItemLineCount,
+    );
+    final unservedLines = totalTrackedLines - servedLines;
+    final allItemsServed =
+        sessionKots.isNotEmpty && totalTrackedLines > 0 && unservedLines == 0;
+
     final elapsed = hasActiveSession
         ? now.difference(session!.verifiedAt ?? session!.createdAt)
         : Duration.zero;
@@ -1198,14 +1245,14 @@ class _WaiterTableCard extends StatelessWidget {
         color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
         border: Border.all(
-          color: readyCount > 0
+          color: (readyCount > 0 || readyLines > 0)
               ? tokens.neonCyan
               : (hasDraftOnly
                     ? tokens.amberWarn
                     : (table.status == TableStatus.billPrinted
                           ? tokens.cyberViolet
                           : tokens.hairlineBorder)),
-          width: readyCount > 0 || hasDraftOnly ||
+          width: readyCount > 0 || readyLines > 0 || hasDraftOnly ||
                   table.status == TableStatus.billPrinted
               ? 1.5
               : 1,
@@ -1216,7 +1263,7 @@ class _WaiterTableCard extends StatelessWidget {
                 intensity: 0.4,
                 reducedMotion: PgMotion.reduced(context),
               )
-            : (readyCount > 0
+            : ((readyCount > 0 || readyLines > 0)
                   ? tokens.glowShadow(
                       tokens.neonCyan,
                       intensity: 0.35,
@@ -1317,6 +1364,41 @@ class _WaiterTableCard extends StatelessWidget {
                         ],
                       ),
                     ],
+                    if (totalTrackedLines > 0) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      PgBadge(
+                        label: allItemsServed
+                            ? 'All $totalTrackedLines Served ✓'
+                            : '$servedLines/$totalTrackedLines Served • $unservedLines Processing',
+                        tone: allItemsServed
+                            ? PgBadgeTone.success
+                            : PgBadgeTone.warning,
+                        monospace: true,
+                      ),
+                    ],
+                    if (readyLines > 0) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.neonCyan.withValues(alpha: 0.14),
+                          borderRadius: AppRadius.controlBorder,
+                          border: Border.all(
+                            color: tokens.neonCyan.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Text(
+                          '🔔 $readyLines item${readyLines == 1 ? '' : 's'} ready for pickup!',
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.neonCyan,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: AppSpacing.md),
                     Divider(height: 1, color: tokens.hairlineBorder),
                     const SizedBox(height: AppSpacing.sm),
@@ -1339,7 +1421,7 @@ class _WaiterTableCard extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    if (canCloseSession)
+                    if (canCloseSession && allItemsServed)
                       Row(
                         children: [
                           Expanded(
@@ -1364,7 +1446,7 @@ class _WaiterTableCard extends StatelessWidget {
                           ),
                         ],
                       )
-                    else
+                    else ...[
                       PgButton(
                         key: ValueKey('waiter_add_items_${table.id}'),
                         label: 'Add Items',
@@ -1373,6 +1455,45 @@ class _WaiterTableCard extends StatelessWidget {
                         expand: true,
                         onPressed: () => onAddItems(session),
                       ),
+                      if (canCloseSession && !allItemsServed) ...[
+                        const SizedBox(height: AppSpacing.xs + 2),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xs + 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.amberWarn.withValues(alpha: 0.14),
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(
+                              color: tokens.amberWarn.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                LucideIcons.clock,
+                                size: 13,
+                                color: tokens.amberWarn,
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  sessionKots.isEmpty
+                                      ? 'Fire & serve KOT items to unlock billing'
+                                      : 'Waiting for $unservedLines item${unservedLines == 1 ? '' : 's'} to be served',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.amberWarn,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
                     if (sessionKots.isNotEmpty && onInspectKots != null) ...[
                       const SizedBox(height: AppSpacing.sm),
                       PgButton(
@@ -1689,6 +1810,9 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                     itemBuilder: (context, idx) {
                       final kot = tableKots[idx];
                       final isVoided = kot.status == KotStatus.voided;
+                      final isLocked = ref
+                          .watch(appDataProvider)
+                          .isKotLockedAfterSettlement(kot);
                       return Container(
                         padding: const EdgeInsets.all(AppSpacing.md),
                         decoration: BoxDecoration(
@@ -1739,7 +1863,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                     ),
                                   ],
                                 ),
-                                if (canVoid && !isVoided)
+                                if (canVoid && !isVoided && !isLocked)
                                   PgButton(
                                     key: ValueKey('waiter_void_kot_${kot.id}'),
                                     label: 'Void KOT',
@@ -1813,8 +1937,123 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                             : tokens.textPrimary,
                                       ),
                                     ),
+                                    if (!isVoided && !kot.items[i].isVoided) ...[
+                                      const SizedBox(width: AppSpacing.xs),
+                                      isLocked
+                                          ? Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 8,
+                                                    vertical: 5,
+                                                  ),
+                                              decoration: BoxDecoration(
+                                                color: tokens.neonCyan
+                                                    .withValues(alpha: 0.14),
+                                                borderRadius:
+                                                    AppRadius.pillBorder,
+                                                border: Border.all(
+                                                  color: tokens.neonCyan
+                                                      .withValues(alpha: 0.45),
+                                                ),
+                                              ),
+                                              child: Text(
+                                                kot.isItemEffectivelyServed(
+                                                  kot.items[i],
+                                                )
+                                                    ? 'Served ✓ · Locked'
+                                                    : 'Locked',
+                                                style: AppTextStyles.label
+                                                    .copyWith(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: tokens.neonCyan,
+                                                    ),
+                                              ),
+                                            )
+                                          : InkWell(
+                                              key: ValueKey(
+                                                'waiter_serve_item_${kot.id}_$i',
+                                              ),
+                                              borderRadius:
+                                                  AppRadius.pillBorder,
+                                              onTap: () => unawaited(() async {
+                                                try {
+                                                  await ref
+                                                      .read(
+                                                        appDataProvider
+                                                            .notifier,
+                                                      )
+                                                      .toggleKotItemServed(
+                                                        kot.id,
+                                                        i,
+                                                      );
+                                                } on LanMutationException catch (
+                                                  e
+                                                ) {
+                                                  if (context.mounted) {
+                                                    PgToast.error(
+                                                      context,
+                                                      e.message,
+                                                    );
+                                                  }
+                                                }
+                                              }()),
+                                              child: Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 5,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: (kot
+                                                          .isItemEffectivelyServed(
+                                                            kot.items[i],
+                                                          )
+                                                      ? tokens.neonCyan
+                                                      : tokens.electricApricot)
+                                                      .withValues(alpha: 0.16),
+                                                  borderRadius:
+                                                      AppRadius.pillBorder,
+                                                  border: Border.all(
+                                                    color: (kot
+                                                            .isItemEffectivelyServed(
+                                                              kot.items[i],
+                                                            )
+                                                        ? tokens.neonCyan
+                                                        : tokens
+                                                              .electricApricot)
+                                                        .withValues(
+                                                          alpha: 0.55,
+                                                        ),
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  kot.isItemEffectivelyServed(
+                                                    kot.items[i],
+                                                  )
+                                                      ? 'Served ✓'
+                                                      : 'Serve',
+                                                  style: AppTextStyles.label
+                                                      .copyWith(
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: kot
+                                                                .isItemEffectivelyServed(
+                                                                  kot.items[i],
+                                                                )
+                                                            ? tokens.neonCyan
+                                                            : tokens
+                                                                  .electricApricot,
+                                                      ),
+                                                ),
+                                              ),
+                                            ),
+                                    ],
                                     if (canVoid &&
                                         !isVoided &&
+                                        !isLocked &&
                                         !kot.items[i].isVoided) ...[
                                       const SizedBox(width: AppSpacing.xs),
                                       IconButton(
