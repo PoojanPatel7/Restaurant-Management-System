@@ -615,11 +615,14 @@ class _ShellHost extends ConsumerWidget {
           : null,
       onSearchShortcut: () => PlateGridShortcutBus.triggerSearch(),
       onPrintShortcut: () => PlateGridShortcutBus.triggerPrint(),
+      themeMode: ref.watch(themeModeProvider),
+      onSelectThemeMode: (mode) {
+        ref.read(themeModeProvider.notifier).setThemeMode(mode);
+      },
       onToggleTheme: () {
-        final current = ref.read(themeModeProvider);
-        ref.read(themeModeProvider.notifier).state = current == ThemeMode.dark
-            ? ThemeMode.light
-            : ThemeMode.dark;
+        ref
+            .read(themeModeProvider.notifier)
+            .toggle(platformBrightness: MediaQuery.platformBrightnessOf(context));
       },
       child: child,
     );

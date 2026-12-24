@@ -108,8 +108,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final snap = widget.snapshot;
-    final surfaceBg =
-        tokens.isDark ? const Color(0xFF151D2C) : tokens.surfaceDefault;
+    final surfaceBg = tokens.surfaceDefault;
 
     final Widget body;
     if (snap == null) {
@@ -153,17 +152,17 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
               width: 52,
               height: 52,
               decoration: BoxDecoration(
-                color: tokens.electricApricot.withValues(alpha: 0.14),
+                color: tokens.primaryTint,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: tokens.electricApricot.withValues(alpha: 0.32),
+                  color: tokens.primary.withValues(alpha: 0.32),
                 ),
               ),
               alignment: Alignment.center,
               child: Icon(
                 LucideIcons.armchair,
                 size: 22,
-                color: tokens.electricApricot,
+                color: tokens.primary,
               ),
             ),
           ),
@@ -186,7 +185,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: tokens.isDark ? const Color(0xFF111827) : tokens.surfaceLow,
+              color: tokens.surfaceLow,
               borderRadius: AppRadius.controlBorder,
               border: Border.all(color: tokens.hairlineBorder),
             ),
@@ -196,7 +195,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                 _MiniStat(
                   label: 'Active',
                   value: '$activeCount',
-                  color: tokens.electricApricot,
+                  color: tokens.secondary,
                 ),
                 Container(
                   width: 1,
@@ -206,7 +205,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                 _MiniStat(
                   label: 'Free',
                   value: '${freeTables.length}',
-                  color: tokens.neonCyan,
+                  color: tokens.primary,
                 ),
               ],
             ),
@@ -251,9 +250,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                   style: AppTextStyles.h2.copyWith(
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
-                    color: tokens.isDark
-                        ? const Color(0xFFEBEFF4)
-                        : tokens.textPrimary,
+                    color: tokens.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 3),
@@ -263,9 +260,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.caption.copyWith(
                     fontSize: 12,
-                    color: tokens.isDark
-                        ? const Color(0xFF94A3B8)
-                        : tokens.textSecondary,
+                    color: tokens.textSecondary,
                     fontFeatures: AppTextStyles.tabular,
                   ),
                 ),
@@ -392,7 +387,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
             child: _MenuEntry(
               icon: LucideIcons.rotateCcw,
               label: 'Clear / Free Table',
-              color: tokens.amberWarn,
+              color: tokens.secondary,
             ),
           ),
         if (!isActive && widget.canManageTables)
@@ -401,7 +396,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
             child: _MenuEntry(
               icon: LucideIcons.trash2,
               label: 'Delete Table',
-              color: tokens.dangerRed,
+              color: tokens.danger,
             ),
           ),
       ],
@@ -424,9 +419,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
               child: Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
-                  color: tokens.isDark
-                      ? const Color(0xFF111827)
-                      : tokens.surfaceLow,
+                  color: tokens.surfaceLow,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: tokens.hairlineBorder),
                 ),
@@ -455,9 +448,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                         vertical: 10,
                       ),
                       decoration: BoxDecoration(
-                        color: tokens.isDark
-                            ? const Color(0xFF151D2C)
-                            : tokens.surfaceDefault,
+                        color: tokens.surfaceDefault,
                         borderRadius: BorderRadius.circular(12),
                         border: Border.all(color: tokens.hairlineBorder),
                       ),
@@ -490,7 +481,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                                 child: Text(
                                   '$selectedGuests',
                                   style: AppTextStyles.monoMedium.copyWith(
-                                    color: tokens.electricApricot,
+                                    color: tokens.primary,
                                     fontWeight: FontWeight.w700,
                                     fontFeatures: AppTextStyles.tabular,
                                   ),
@@ -517,13 +508,22 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                       onPressed: () => widget.onAddOrder(selectedGuests),
                     ),
                     const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: () => widget.onSeatOnly(selectedGuests),
-                      child: Text(
-                        'Seat guests without ordering yet',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textSecondary,
-                          fontWeight: FontWeight.w600,
+                    PgAsyncInkWell(
+                      borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
+                      onTap: () => widget.onSeatOnly(selectedGuests),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        child: Text(
+                          'Seat guests without ordering yet',
+                          textAlign: TextAlign.center,
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
@@ -585,9 +585,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.9,
-                  color: tokens.isDark
-                      ? const Color(0xFF64748B)
-                      : tokens.textMuted,
+                  color: tokens.textMuted,
                 ),
               ),
               const SizedBox(width: 8),
@@ -647,9 +645,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                     'Total',
                     style: AppTextStyles.bodyMedium.copyWith(
                       fontSize: 15,
-                      color: tokens.isDark
-                          ? const Color(0xFF94A3B8)
-                          : tokens.textSecondary,
+                      color: tokens.textSecondary,
                     ),
                   ),
                   PgAnimatedNumber(
@@ -661,9 +657,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                     style: AppTextStyles.h2.copyWith(
                       fontSize: 20,
                       fontWeight: FontWeight.w700,
-                      color: tokens.isDark
-                          ? const Color(0xFFFFFFFF)
-                          : tokens.textPrimary,
+                      color: tokens.textPrimary,
                       fontFeatures: AppTextStyles.tabular,
                     ),
                   ),
@@ -736,8 +730,7 @@ class _OrderLineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final primaryTextColor =
-        tokens.isDark ? const Color(0xFFEBEFF4) : tokens.textPrimary;
+    final primaryTextColor = tokens.textPrimary;
 
     final modifierParts = <String>[
       if (item.variantName != null && item.variantName!.trim().isNotEmpty)
@@ -917,12 +910,12 @@ class _SecondaryDockButton extends StatelessWidget {
   });
 
   final String label;
-  final VoidCallback onPressed;
+  final FutureOr<void> Function() onPressed;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final bg = tokens.isDark ? const Color(0xFF1C2638) : tokens.surfaceHigh;
+    final bg = tokens.surfaceHigh;
 
     return PgPressable(
       passThroughPointers: true,
@@ -931,7 +924,7 @@ class _SecondaryDockButton extends StatelessWidget {
       child: Material(
         color: bg,
         borderRadius: BorderRadius.circular(12),
-        child: InkWell(
+        child: PgAsyncInkWell(
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
           child: Container(
@@ -967,7 +960,7 @@ class _PrimaryApricotCta extends StatefulWidget {
   });
 
   final String label;
-  final VoidCallback onPressed;
+  final FutureOr<void> Function() onPressed;
   final IconData? icon;
 
   @override
@@ -981,7 +974,7 @@ class _PrimaryApricotCtaState extends State<_PrimaryApricotCta> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final reduced = PgMotion.reduced(context);
-    final bg = tokens.electricApricot;
+    final bg = tokens.primary;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -998,22 +991,17 @@ class _PrimaryApricotCtaState extends State<_PrimaryApricotCta> {
           decoration: BoxDecoration(
             color: bg,
             borderRadius: BorderRadius.circular(12),
-            boxShadow: (_hovered && tokens.isDark && !reduced)
-                ? [
-                    BoxShadow(
-                      color: bg.withValues(alpha: 0.35),
-                      blurRadius: 16,
-                      spreadRadius: 1,
-                    ),
-                  ]
+            boxShadow: _hovered && !reduced
+                ? tokens.subtleGlow(bg, intensity: 0.9, reducedMotion: reduced)
                 : const [],
           ),
           child: Material(
             color: Colors.transparent,
             borderRadius: BorderRadius.circular(12),
-            child: InkWell(
+            child: PgAsyncInkWell(
               onTap: widget.onPressed,
               borderRadius: BorderRadius.circular(12),
+              progressColor: tokens.onPrimary,
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1025,7 +1013,7 @@ class _PrimaryApricotCtaState extends State<_PrimaryApricotCta> {
                         Icon(
                           widget.icon,
                           size: 16,
-                          color: const Color(0xFFFFFFFF),
+                          color: tokens.onPrimary,
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -1037,7 +1025,7 @@ class _PrimaryApricotCtaState extends State<_PrimaryApricotCta> {
                           style: AppTextStyles.bodyMedium.copyWith(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: const Color(0xFFFFFFFF),
+                            color: tokens.onPrimary,
                             fontFeatures: AppTextStyles.tabular,
                           ),
                         ),
@@ -1066,8 +1054,9 @@ class _StepperButton extends StatelessWidget {
     return Material(
       color: tokens.surfaceHigh,
       borderRadius: BorderRadius.circular(8),
-      child: InkWell(
+      child: PgAsyncInkWell(
         borderRadius: BorderRadius.circular(8),
+        showProgressBar: false,
         onTap: onPressed,
         child: Container(
           width: 34,

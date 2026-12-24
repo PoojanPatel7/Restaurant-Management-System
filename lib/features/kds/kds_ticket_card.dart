@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -11,9 +13,9 @@ import '../../core/widgets/widgets.dart';
 enum KdsTimerSeverity { normal, warning, overdue }
 
 /// Returns the timer urgency bucket:
-/// - `< 10 min` -> [KdsTimerSeverity.normal] (`#94A3B8`)
-/// - `10–18 min` -> [KdsTimerSeverity.warning] (`#FFB020`)
-/// - `> 18 min` -> [KdsTimerSeverity.overdue] (`#FF3B5C`)
+/// - `< 10 min` -> [KdsTimerSeverity.normal]
+/// - `10–18 min` -> [KdsTimerSeverity.warning]
+/// - `> 18 min` -> [KdsTimerSeverity.overdue]
 KdsTimerSeverity kdsTimerSeverityFor(Duration elapsed) {
   if (elapsed > const Duration(minutes: 18)) {
     return KdsTimerSeverity.overdue;
@@ -24,29 +26,30 @@ KdsTimerSeverity kdsTimerSeverityFor(Duration elapsed) {
   return KdsTimerSeverity.normal;
 }
 
-/// Returns the canonical Theme 04 color for a timer severity.
-Color kdsTimerColorFor(KdsTimerSeverity severity) {
+/// Returns the canonical semantic color for a timer severity.
+Color kdsTimerColorFor(KdsTimerSeverity severity, {PgDesignTokens? tokens}) {
+  final t = tokens ?? PgDesignTokens.dark;
   return switch (severity) {
-    KdsTimerSeverity.normal => AppColors.textDarkSecondary,
-    KdsTimerSeverity.warning => AppColors.warmAmber,
-    KdsTimerSeverity.overdue => AppColors.crimson,
+    KdsTimerSeverity.normal => t.textSecondary,
+    KdsTimerSeverity.warning => t.secondary,
+    KdsTimerSeverity.overdue => t.danger,
   };
 }
 
-/// Returns the canonical Theme 04 accent color for a [KotStatus] column.
+/// Returns the canonical semantic accent color for a [KotStatus] column.
 Color kdsStatusAccentFor(KotStatus status, {PgDesignTokens? tokens}) {
   final t = tokens ?? PgDesignTokens.dark;
   return switch (status) {
-    KotStatus.newOrder => t.neonCyan,
-    KotStatus.preparing => t.electricApricot,
-    KotStatus.ready => t.neonCyan,
+    KotStatus.newOrder => t.info,
+    KotStatus.preparing => t.secondary,
+    KotStatus.ready => t.primary,
     KotStatus.served => t.textSecondary,
-    KotStatus.voided => t.dangerRed,
+    KotStatus.voided => t.danger,
   };
 }
 
-/// Carbon Ink KDS ticket card with `3px` status strip, `RepaintBoundary`-isolated
-/// per-second elapsed timer, Cyber Violet rush/overdue glow, and `48dp` item rows.
+/// KDS ticket card with `3px` status strip, `RepaintBoundary`-isolated
+/// per-second elapsed timer, Crimson rush/overdue alert, and `48dp` item rows.
 class KdsTicketCard extends StatefulWidget {
   const KdsTicketCard({
     super.key,
@@ -62,9 +65,9 @@ class KdsTicketCard extends StatefulWidget {
   final KotOrder kot;
   final DateTime now;
   final ValueListenable<DateTime>? nowListenable;
-  final ValueChanged<int> onToggleItemDone;
-  final ValueChanged<KotStatus> onChangeStatus;
-  final VoidCallback? onVoidKot;
+  final FutureOr<void> Function(int itemIndex) onToggleItemDone;
+  final FutureOr<void> Function(KotStatus nextStatus) onChangeStatus;
+  final FutureOr<void> Function()? onVoidKot;
   final bool canVoid;
 
   @override
@@ -129,7 +132,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
     final severity = _severity;
     final statusAccent = kdsStatusAccentFor(kot.status, tokens: tokens);
     final isOverdue = isActive && severity == KdsTimerSeverity.overdue;
-    final stripColor = isOverdue ? tokens.cyberViolet : statusAccent;
+    final stripColor = isOverdue ? tokens.danger : statusAccent;
 
     final activeItems = kot.items.where((i) => !i.isVoided).toList();
     final doneCount = activeItems.where((i) => i.isDone).length;
@@ -137,14 +140,14 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
     final progress = totalActive == 0 ? 0.0 : doneCount / totalActive;
 
     final borderColor = switch (severity) {
-      KdsTimerSeverity.overdue => tokens.cyberViolet,
-      KdsTimerSeverity.warning => tokens.amberWarn.withValues(alpha: 0.65),
+      KdsTimerSeverity.overdue => tokens.danger,
+      KdsTimerSeverity.warning => tokens.secondary.withValues(alpha: 0.65),
       KdsTimerSeverity.normal =>
         kot.source == KotSource.customerSelfOrder &&
                 kot.status == KotStatus.newOrder
-            ? tokens.electricApricot.withValues(alpha: 0.62)
+            ? tokens.secondary.withValues(alpha: 0.62)
             : (kot.status == KotStatus.ready
-                  ? tokens.neonCyan.withValues(alpha: 0.45)
+                  ? tokens.primary.withValues(alpha: 0.45)
                   : tokens.hairlineBorder),
     };
 
@@ -153,15 +156,17 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
       duration: PgMotion.duration(context, PgMotion.medium),
       curve: PgMotion.standardEasing,
       decoration: BoxDecoration(
-        color: tokens.surfaceDefault,
+        color: kot.status == KotStatus.voided
+            ? tokens.surfaceLow
+            : tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
         border: Border.all(
           color: borderColor,
           width: isOverdue ? 1.5 : 1,
         ),
         boxShadow: isOverdue
-            ? tokens.glowShadow(
-                tokens.statusRushGlow,
+            ? tokens.subtleGlow(
+                tokens.danger,
                 intensity: 0.85,
                 reducedMotion: reducedMotion,
               )
@@ -272,7 +277,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
     final severity = kot.isActiveOnKds
         ? kdsTimerSeverityFor(elapsed)
         : KdsTimerSeverity.normal;
-    final timerColor = kdsTimerColorFor(severity);
+    final timerColor = kdsTimerColorFor(severity, tokens: tokens);
     final showWarningIcon =
         severity == KdsTimerSeverity.warning ||
         severity == KdsTimerSeverity.overdue;
@@ -328,10 +333,10 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
               vertical: AppSpacing.xs,
             ),
             decoration: BoxDecoration(
-              color: tokens.cyberViolet,
+              color: tokens.danger,
               borderRadius: AppRadius.pillBorder,
-              boxShadow: tokens.glowShadow(
-                tokens.statusRushGlow,
+              boxShadow: tokens.subtleGlow(
+                tokens.danger,
                 intensity: 0.55,
                 reducedMotion: reducedMotion,
               ),
@@ -339,7 +344,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
             child: Text(
               'OVERDUE',
               style: AppTextStyles.label.copyWith(
-                color: tokens.statusRushInk,
+                color: tokens.onDanger,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -359,9 +364,9 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
           KotSource.customerSelfOrder => _SourcePill(
             label: 'Customer Self-Order',
             icon: LucideIcons.qrCode,
-            background: tokens.electricApricot.withValues(alpha: 0.18),
-            foreground: tokens.electricApricot,
-            border: tokens.electricApricot.withValues(alpha: 0.55),
+            background: tokens.secondaryTint,
+            foreground: tokens.secondary,
+            border: tokens.secondary.withValues(alpha: 0.55),
           ),
           KotSource.takeawayDirectBill => _SourcePill(
             label: 'Takeaway Direct Bill',
@@ -420,7 +425,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
     double progress,
     Color accent,
   ) {
-    final fillColor = doneCount == totalActive ? tokens.neonCyan : accent;
+    final fillColor = doneCount == totalActive ? tokens.primary : accent;
     return Row(
       children: [
         Expanded(
@@ -439,7 +444,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
           '$doneCount/$totalActive',
           style: AppTextStyles.monoSmall.copyWith(
             color: doneCount == totalActive
-                ? tokens.neonCyan
+                ? tokens.primary
                 : tokens.textSecondary,
             fontWeight: FontWeight.w600,
           ),
@@ -455,9 +460,9 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: tokens.amberWarn.withValues(alpha: 0.14),
+        color: tokens.secondaryTint,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.amberWarn.withValues(alpha: 0.45)),
+        border: Border.all(color: tokens.secondary.withValues(alpha: 0.45)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -467,7 +472,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
             child: Icon(
               LucideIcons.messageSquare,
               size: 14,
-              color: tokens.amberWarn,
+              color: tokens.secondary,
             ),
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -475,7 +480,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
             child: Text(
               note,
               style: AppTextStyles.caption.copyWith(
-                color: tokens.amberWarn,
+                color: tokens.secondary,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -544,7 +549,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
               key: ValueKey('kds_bump_back_${kot.id}'),
               icon: LucideIcons.undo2,
               tooltip: 'Bump back to Preparing',
-              color: tokens.amberWarn,
+              color: tokens.secondary,
               onPressed: () => widget.onChangeStatus(KotStatus.preparing),
             ),
           if (showVoid)
@@ -552,7 +557,7 @@ class _KdsTicketCardState extends State<KdsTicketCard> {
               key: ValueKey('kds_void_${kot.id}'),
               icon: LucideIcons.ban,
               tooltip: 'Void KOT',
-              color: tokens.dangerRed,
+              color: tokens.danger,
               onPressed: widget.onVoidKot!,
             ),
         ];
@@ -607,7 +612,7 @@ class _FooterIconButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final Color color;
-  final VoidCallback onPressed;
+  final FutureOr<void> Function() onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -616,9 +621,10 @@ class _FooterIconButton extends StatelessWidget {
       child: Material(
         color: color.withValues(alpha: 0.14),
         borderRadius: AppRadius.controlBorder,
-        child: InkWell(
+        child: PgAsyncInkWell(
           onTap: onPressed,
           borderRadius: AppRadius.controlBorder,
+          progressColor: color,
           child: Container(
             constraints: const BoxConstraints(
               minWidth: AppSpacing.minTouchTarget,
@@ -696,7 +702,7 @@ class _KdsItemRow extends StatelessWidget {
 
   final OrderLineItem item;
   final bool interactive;
-  final VoidCallback onTap;
+  final FutureOr<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -722,14 +728,14 @@ class _KdsItemRow extends StatelessWidget {
                 height: 22,
                 decoration: BoxDecoration(
                   color: item.isVoided
-                      ? tokens.dangerRed.withValues(alpha: 0.2)
-                      : (item.isDone ? tokens.neonCyan : Colors.transparent),
+                      ? tokens.danger.withValues(alpha: 0.2)
+                      : (item.isDone ? tokens.primary : Colors.transparent),
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
                     color: item.isVoided
-                        ? tokens.dangerRed
+                        ? tokens.danger
                         : (item.isDone
-                              ? tokens.neonCyan
+                              ? tokens.primary
                               : tokens.textSecondary),
                     width: 1.5,
                   ),
@@ -739,13 +745,13 @@ class _KdsItemRow extends StatelessWidget {
                     ? Icon(
                         LucideIcons.x,
                         size: 13,
-                        color: tokens.dangerRed,
+                        color: tokens.danger,
                       )
                     : (item.isDone
-                          ? const Icon(
+                          ? Icon(
                               LucideIcons.check,
                               size: 14,
-                              color: AppColors.carbonInk,
+                              color: tokens.onPrimary,
                             )
                           : null),
               ),
@@ -759,7 +765,7 @@ class _KdsItemRow extends StatelessWidget {
             Text(
               '${item.qty}x',
               style: AppTextStyles.mono.copyWith(
-                color: struck ? tokens.textSecondary : tokens.electricApricot,
+                color: struck ? tokens.textSecondary : tokens.secondary,
                 fontWeight: FontWeight.w700,
                 decoration: struck ? TextDecoration.lineThrough : null,
                 decorationColor: tokens.textSecondary,
@@ -803,13 +809,13 @@ class _KdsItemRow extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: tokens.amberWarn.withValues(alpha: 0.16),
+                        color: tokens.secondaryTint,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
                         item.notes.trim(),
                         style: AppTextStyles.caption.copyWith(
-                          color: tokens.amberWarn,
+                          color: tokens.secondary,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -820,7 +826,7 @@ class _KdsItemRow extends StatelessWidget {
                     Text(
                       'Voided: ${item.voidReason.trim()}',
                       style: AppTextStyles.caption.copyWith(
-                        color: tokens.dangerRed,
+                        color: tokens.danger,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -838,9 +844,10 @@ class _KdsItemRow extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       borderRadius: AppRadius.controlBorder,
-      child: InkWell(
+      child: PgAsyncInkWell(
         onTap: onTap,
         borderRadius: AppRadius.controlBorder,
+        progressColor: tokens.primary,
         child: rowContent,
       ),
     );

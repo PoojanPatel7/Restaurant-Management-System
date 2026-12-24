@@ -348,18 +348,22 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
               label: 'Manage Categories',
               icon: LucideIcons.layers,
               variant: PgButtonVariant.outline,
-              onPressed: () => CategoryManagerDialog.show(context),
+              onPressed: () {
+                CategoryManagerDialog.show(context);
+              },
             ),
             if (canEditMenu)
               PgButton(
                 label: 'Add Item',
                 icon: LucideIcons.plus,
-                onPressed: () => MenuItemDialog.show(
-                  context,
-                  initialCategoryId: activeCategoryId == 'all'
-                      ? null
-                      : activeCategoryId,
-                ),
+                onPressed: () {
+                  MenuItemDialog.show(
+                    context,
+                    initialCategoryId: activeCategoryId == 'all'
+                        ? null
+                        : activeCategoryId,
+                  );
+                },
               ),
           ],
         ),
@@ -383,28 +387,28 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         value: total.toString(),
         subtitle: 'Catalog dishes',
         icon: LucideIcons.utensilsCrossed,
-        accentColor: tokens.cyberViolet,
+        accentColor: tokens.info,
       ),
       PgStatTile(
         label: 'Available',
         value: available.toString(),
         subtitle: 'Live on POS & QR',
         icon: LucideIcons.checkCircle2,
-        accentColor: tokens.neonCyan,
+        accentColor: tokens.primary,
       ),
       PgStatTile(
         label: 'Out of Stock',
         value: outOfStock.toString(),
         subtitle: 'Paused from ordering',
         icon: LucideIcons.pauseCircle,
-        accentColor: outOfStock > 0 ? tokens.dangerRed : tokens.textMuted,
+        accentColor: outOfStock > 0 ? tokens.danger : tokens.textMuted,
       ),
       PgStatTile(
         label: 'Categories',
         value: categoriesCount.toString(),
         subtitle: 'Menu sections',
         icon: LucideIcons.layers,
-        accentColor: tokens.electricApricot,
+        accentColor: tokens.secondary,
       ),
     ];
 
@@ -476,9 +480,9 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                     label: f.label,
                     selected: _availabilityFilter == f,
                     accentColor: switch (f) {
-                      _AvailabilityFilter.all => tokens.electricApricot,
-                      _AvailabilityFilter.inStock => tokens.neonCyan,
-                      _AvailabilityFilter.outOfStock => tokens.dangerRed,
+                      _AvailabilityFilter.all => tokens.primary,
+                      _AvailabilityFilter.inStock => tokens.primary,
+                      _AvailabilityFilter.outOfStock => tokens.danger,
                     },
                     onTap: () => setState(() => _availabilityFilter = f),
                   );
@@ -573,7 +577,7 @@ class _MenuItemCard extends StatelessWidget {
     return PgCard(
       borderColor: isInStock
           ? tokens.hairlineBorder
-          : tokens.dangerRed.withValues(alpha: 0.40),
+          : tokens.danger.withValues(alpha: 0.40),
       backgroundColor: isInStock
           ? tokens.surfaceDefault
           : tokens.surfaceLow,
@@ -715,7 +719,7 @@ class _MenuItemCard extends StatelessWidget {
               final statusGroup = Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Switch.adaptive(
+                  PgAsyncSwitch(
                     value: isInStock,
                     onChanged: canEditMenu ? onToggleStock : null,
                   ),
@@ -736,9 +740,12 @@ class _MenuItemCard extends StatelessWidget {
                   ? Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        IconButton(
+                        PgAsyncIconButton(
                           tooltip: 'Edit ${item.name}',
-                          onPressed: onEdit,
+                          showSuccessFeedback: false,
+                          onPressed: () {
+                            onEdit();
+                          },
                           icon: Icon(
                             LucideIcons.pencil,
                             size: 17,
@@ -749,13 +756,15 @@ class _MenuItemCard extends StatelessWidget {
                             minHeight: AppSpacing.minTouchTarget,
                           ),
                         ),
-                        IconButton(
+                        PgAsyncIconButton(
                           tooltip: 'Delete ${item.name}',
-                          onPressed: onDelete,
+                          onPressed: () {
+                            onDelete();
+                          },
                           icon: Icon(
                             LucideIcons.trash2,
                             size: 17,
-                            color: tokens.dangerRed,
+                            color: tokens.danger,
                           ),
                           constraints: const BoxConstraints(
                             minWidth: AppSpacing.minTouchTarget,
@@ -793,9 +802,9 @@ class _MenuItemCard extends StatelessWidget {
   }
 }
 
-Color _menuChipContrastInk(Color bg) {
+Color _menuChipContrastInk(Color bg, PgDesignTokens tokens) {
   return bg.computeLuminance() > 0.179
-      ? AppColors.carbonInk
+      ? tokens.onPrimary
       : const Color(0xFFFFFFFF);
 }
 
@@ -817,10 +826,11 @@ class _FilterChipButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final active = accentColor ?? tokens.electricApricot;
-    final selectedInk = _menuChipContrastInk(active);
-    return InkWell(
+    final active = accentColor ?? tokens.primary;
+    final selectedInk = _menuChipContrastInk(active, tokens);
+    return PgAsyncInkWell(
       borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
       onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
@@ -871,9 +881,9 @@ class _CategoryTabChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final colors = context.pgColors;
-    return InkWell(
+    return PgAsyncInkWell(
       borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
       onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
@@ -882,10 +892,10 @@ class _CategoryTabChip extends StatelessWidget {
           vertical: AppSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: selected ? tokens.electricApricot : tokens.surfaceHigh,
+          color: selected ? tokens.primary : tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
+            color: selected ? tokens.primary : tokens.hairlineBorder,
           ),
         ),
         child: Row(
@@ -895,7 +905,7 @@ class _CategoryTabChip extends StatelessWidget {
               muted ? '$label (Hidden)' : label,
               style: AppTextStyles.bodyMedium.copyWith(
                 color: selected
-                    ? colors.onPrimary
+                    ? tokens.onPrimary
                     : (muted ? tokens.textMuted : tokens.textPrimary),
                 fontWeight: FontWeight.w600,
               ),
@@ -905,14 +915,14 @@ class _CategoryTabChip extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
                 color: selected
-                    ? colors.onPrimary.withValues(alpha: 0.18)
+                    ? tokens.onPrimary.withValues(alpha: 0.18)
                     : tokens.surfaceHighest,
                 borderRadius: AppRadius.pillBorder,
               ),
               child: Text(
                 count.toString(),
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: selected ? colors.onPrimary : tokens.textSecondary,
+                  color: selected ? tokens.onPrimary : tokens.textSecondary,
                 ),
               ),
             ),

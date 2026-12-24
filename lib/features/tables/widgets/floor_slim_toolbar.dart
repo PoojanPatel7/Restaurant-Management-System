@@ -182,22 +182,18 @@ class _ZonePill extends StatelessWidget {
     final tokens = context.pgTokens;
     final duration = PgMotion.duration(context, PgMotion.fast);
 
-    final bg = selected
-        ? tokens.electricApricot
-        : (tokens.isDark ? const Color(0xFF151D2C) : tokens.surfaceDefault);
-    final borderColor =
-        selected ? tokens.electricApricot : tokens.hairlineBorder;
-    final textColor = selected
-        ? const Color(0xFFFFFFFF)
-        : tokens.textSecondary;
+    final bg = selected ? tokens.primary : tokens.surfaceDefault;
+    final borderColor = selected ? tokens.primary : tokens.hairlineBorder;
+    final textColor = selected ? tokens.onPrimary : tokens.textSecondary;
 
     return PgPressable(
       passThroughPointers: true,
       pressedScale: 0.96,
       borderRadius: AppRadius.pillBorder,
       enableHoverTint: false,
-      child: InkWell(
+      child: PgAsyncInkWell(
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         onTap: onTap,
         child: AnimatedContainer(
           duration: duration,
@@ -243,8 +239,9 @@ class _StatusDotFilter extends StatelessWidget {
       message: selected
           ? 'Clear ${state.label} filter'
           : 'Spotlight ${state.label} tables',
-      child: InkWell(
+      child: PgAsyncInkWell(
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         onTap: onTap,
         child: AnimatedContainer(
           duration: duration,
@@ -335,8 +332,7 @@ class _CompactTableSearchState extends State<_CompactTableSearch> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final fillColor =
-        tokens.isDark ? const Color(0xFF0F1623) : tokens.surfaceDefault;
+    final fillColor = tokens.surfaceDefault;
     final hasText = widget.controller.text.isNotEmpty;
 
     return SizedBox(
@@ -373,8 +369,9 @@ class _CompactTableSearchState extends State<_CompactTableSearch> {
             minHeight: 36,
           ),
           suffixIcon: hasText
-              ? IconButton(
+              ? PgAsyncIconButton(
                   tooltip: 'Clear search',
+                  showSuccessFeedback: false,
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(
                     minWidth: 30,
@@ -401,7 +398,7 @@ class _CompactTableSearchState extends State<_CompactTableSearch> {
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(color: tokens.electricApricot, width: 1.4),
+            borderSide: BorderSide(color: tokens.primary, width: 1.4),
           ),
         ),
       ),
@@ -417,7 +414,7 @@ class _AddTableButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final bg = tokens.isDark ? const Color(0xFF151D2C) : tokens.surfaceDefault;
+    final bg = tokens.surfaceDefault;
 
     return PgPressable(
       passThroughPointers: true,
@@ -426,8 +423,9 @@ class _AddTableButton extends StatelessWidget {
       child: Material(
         color: bg,
         borderRadius: BorderRadius.circular(10),
-        child: InkWell(
+        child: PgAsyncInkWell(
           onTap: onPressed,
+          showProgressBar: false,
           borderRadius: BorderRadius.circular(10),
           child: Container(
             height: 38,
@@ -442,7 +440,7 @@ class _AddTableButton extends StatelessWidget {
                 Icon(
                   LucideIcons.plus,
                   size: 15,
-                  color: tokens.electricApricot,
+                  color: tokens.primary,
                 ),
                 const SizedBox(width: 6),
                 Text(

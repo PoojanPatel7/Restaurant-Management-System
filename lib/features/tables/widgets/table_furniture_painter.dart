@@ -277,14 +277,18 @@ class PgArchitecturalTablePainter extends CustomPainter {
       height: outerH - 10,
     );
     final sofaFill = isVacant
-        ? (isDark ? const Color(0xFF1D2636) : const Color(0xFFDCE3EC))
+        ? (isDark
+              ? AppColors.darkSurfaceElevated
+              : AppColors.lightSurfaceElevated)
         : Color.lerp(
-            isDark ? const Color(0xFF232F46) : const Color(0xFFEDF0F5),
+            isDark
+                ? AppColors.darkSurfaceHover
+                : AppColors.lightSurfaceElevated,
             accentColor,
             0.22,
           )!;
     final sofaStroke = isVacant
-        ? (isDark ? const Color(0xFF33435E) : const Color(0xFF94A3B8))
+        ? (isDark ? AppColors.darkBorderStrong : AppColors.lightBorderStrong)
         : accentColor.withValues(alpha: 0.65);
 
     final sofaPaint = Paint()
@@ -323,7 +327,7 @@ class PgArchitecturalTablePainter extends CustomPainter {
     // Subtle stitched cushion lines along the top banquette.
     final stitchPaint = Paint()
       ..color = isVacant
-          ? (isDark ? const Color(0xFF2C3A52) : const Color(0xFFCBD5E1))
+          ? (isDark ? AppColors.darkBorder : AppColors.lightBorder)
           : accentColor.withValues(alpha: 0.35)
       ..strokeWidth = 1.0;
     for (final frac in [0.33, 0.66]) {
@@ -447,9 +451,11 @@ class PgArchitecturalTablePainter extends CustomPainter {
     }
 
     final fillColor = isVacant
-        ? (isDark ? const Color(0xFF161F2E) : const Color(0xFFEDF0F5))
+        ? (isDark
+              ? AppColors.darkSurfaceElevated
+              : AppColors.lightSurfaceElevated)
         : Color.lerp(
-            isDark ? const Color(0xFF111927) : const Color(0xFFEDF0F5),
+            isDark ? AppColors.darkSurfaceCard : AppColors.lightSurfaceCard,
             accentColor,
             isDark ? 0.22 : 0.16,
           )!;
@@ -458,8 +464,10 @@ class PgArchitecturalTablePainter extends CustomPainter {
 
     final borderColor = isVacant
         ? (isHovered
-              ? (isDark ? const Color(0xFF475C7E) : const Color(0xFF64748B))
-              : (isDark ? const Color(0xFF2A374E) : const Color(0xFFCBD5E1)))
+              ? (isDark
+                    ? AppColors.darkBorderStrong
+                    : AppColors.lightBorderStrong)
+              : (isDark ? AppColors.darkBorder : AppColors.lightBorder))
         : accentColor;
 
     canvas.drawPath(
@@ -477,7 +485,9 @@ class PgArchitecturalTablePainter extends CustomPainter {
         RRect.fromRectAndRadius(insetRect, const Radius.circular(6)),
         Paint()
           ..color = (isVacant
-                  ? (isDark ? Colors.white : AppColors.carbonInk)
+                  ? (isDark
+                        ? AppColors.darkTextPrimary
+                        : AppColors.lightTextPrimary)
                   : accentColor)
               .withValues(alpha: isVacant ? 0.05 : 0.16)
           ..style = PaintingStyle.stroke
@@ -498,14 +508,18 @@ class PgArchitecturalTablePainter extends CustomPainter {
 
     final seatColor = isOccupied
         ? Color.lerp(
-            isDark ? const Color(0xFF243147) : const Color(0xFFEDF0F5),
+            isDark
+                ? AppColors.darkSurfaceHover
+                : AppColors.lightSurfaceElevated,
             accentColor,
             0.24,
           )!
-        : (isDark ? const Color(0xFF1D2636) : const Color(0xFFDCE3EC));
+        : (isDark
+              ? AppColors.darkSurfaceElevated
+              : AppColors.lightSurfaceElevated);
     final strokeColor = isOccupied
         ? accentColor.withValues(alpha: 0.72)
-        : (isDark ? const Color(0xFF2E3C54) : const Color(0xFF94A3B8));
+        : (isDark ? AppColors.darkBorderStrong : AppColors.lightBorderStrong);
 
     final seatRect = RRect.fromRectAndRadius(
       Rect.fromCenter(center: Offset.zero, width: 20, height: 12),
@@ -530,7 +544,7 @@ class PgArchitecturalTablePainter extends CustomPainter {
       Paint()
         ..color = isOccupied
             ? accentColor.withValues(alpha: 0.75)
-            : (isDark ? const Color(0xFF28354B) : const Color(0xFFCBD5E1)),
+            : (isDark ? AppColors.darkBorderStrong : AppColors.lightBorder),
     );
 
     canvas.restore();
@@ -543,14 +557,18 @@ class PgArchitecturalTablePainter extends CustomPainter {
   }) {
     final fillColor = isOccupied
         ? Color.lerp(
-            isDark ? const Color(0xFF243147) : const Color(0xFFEDF0F5),
+            isDark
+                ? AppColors.darkSurfaceHover
+                : AppColors.lightSurfaceElevated,
             accentColor,
             0.28,
           )!
-        : (isDark ? const Color(0xFF1D2636) : const Color(0xFFDCE3EC));
+        : (isDark
+              ? AppColors.darkSurfaceElevated
+              : AppColors.lightSurfaceElevated);
     final strokeColor = isOccupied
         ? accentColor.withValues(alpha: 0.78)
-        : (isDark ? const Color(0xFF2E3C54) : const Color(0xFF94A3B8));
+        : (isDark ? AppColors.darkBorderStrong : AppColors.lightBorderStrong);
 
     canvas.drawCircle(pos, 8.2, Paint()..color = fillColor);
     canvas.drawCircle(
@@ -582,7 +600,8 @@ class PgArchitecturalTablePainter extends CustomPainter {
     canvas.rotate(angleRad);
 
     final r = compact ? 4.6 : 5.6;
-    final plateInk = isDark ? AppColors.lightAsh : const Color(0xFF1E293B);
+    final plateInk =
+        isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary;
     final plateFill = Paint()..color = plateInk.withValues(alpha: 0.10);
     final plateRim = Paint()
       ..color = plateInk.withValues(alpha: 0.62)
@@ -610,7 +629,7 @@ class PgArchitecturalTablePainter extends CustomPainter {
         Offset(r + 2.2, -5.0),
         2.1,
         Paint()
-          ..color = (isDark ? AppColors.neonCyan : AppColors.neonCyanPressed)
+          ..color = (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
               .withValues(alpha: 0.55)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 0.8,
@@ -625,9 +644,11 @@ class PgArchitecturalTablePainter extends CustomPainter {
       Rect.fromLTWH(2, 2, size.width - 4, size.height - 4),
       const Radius.circular(14),
     );
+    final primaryAccent =
+        isDark ? AppColors.darkPrimary : AppColors.lightPrimary;
     final haloColor = isVacant
-        ? AppColors.electricApricot
-        : (isDark ? AppColors.lightAsh : AppColors.carbonInk);
+        ? primaryAccent
+        : (isDark ? AppColors.darkTextPrimary : AppColors.lightTextPrimary);
     canvas.drawRRect(
       haloRect,
       Paint()
@@ -638,7 +659,7 @@ class PgArchitecturalTablePainter extends CustomPainter {
 
     // 4 architectural corner bracket ticks.
     final bracketPaint = Paint()
-      ..color = AppColors.electricApricot
+      ..color = primaryAccent
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2
       ..strokeCap = StrokeCap.round;

@@ -519,7 +519,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                     Icon(
                       LucideIcons.chefHat,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
@@ -530,7 +530,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    PgAsyncIconButton(
+                      showSuccessFeedback: false,
                       onPressed: () => Navigator.of(ctx).pop(),
                       icon: Icon(
                         LucideIcons.x,
@@ -567,7 +568,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                               Text(
                                 kot.kotNumber,
                                 style: AppTextStyles.monoSmall.copyWith(
-                                  color: tokens.electricApricot,
+                                  color: tokens.primary,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -594,7 +595,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                       '${line.qty}× ${line.name}',
                                       style: AppTextStyles.caption.copyWith(
                                         color: line.isVoided
-                                            ? tokens.dangerRed
+                                            ? tokens.danger
                                             : tokens.textPrimary,
                                         decoration: line.isVoided
                                             ? TextDecoration.lineThrough
@@ -665,7 +666,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                     Icon(
                       LucideIcons.arrowLeftRight,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -676,7 +677,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    PgAsyncIconButton(
+                      showSuccessFeedback: false,
                       onPressed: () => Navigator.of(ctx).pop(null),
                       icon: Icon(
                         LucideIcons.x,
@@ -699,8 +701,9 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                     return Material(
                       color: tokens.surfaceDefault,
                       borderRadius: AppRadius.controlBorder,
-                      child: InkWell(
+                      child: PgAsyncInkWell(
                         borderRadius: AppRadius.controlBorder,
+                        showProgressBar: false,
                         onTap: () => Navigator.of(ctx).pop(target),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -1028,9 +1031,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                             '$activeTablesCount of ${tables.length} Tables Active • $seatedGuestsCount Guests',
                             style: AppTextStyles.caption.copyWith(
                               fontSize: 12,
-                              color: tokens.isDark
-                                  ? const Color(0xFF94A3B8)
-                                  : tokens.textSecondary,
+                              color: tokens.textSecondary,
                               fontFeatures: AppTextStyles.tabular,
                             ),
                           ),

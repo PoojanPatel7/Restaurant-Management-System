@@ -175,11 +175,11 @@ class _FloorCanvasViewState extends State<FloorCanvasView> {
 
     return Container(
       decoration: BoxDecoration(
-        color: tokens.isDark ? const Color(0xFF0D131F) : tokens.surfaceLow,
+        color: tokens.surfaceLowest,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: widget.isEditMode
-              ? tokens.neonCyan.withValues(alpha: 0.65)
+              ? tokens.primary.withValues(alpha: 0.65)
               : tokens.hairlineBorder,
           width: widget.isEditMode ? 1.5 : 1.0,
         ),
@@ -216,9 +216,9 @@ class _FloorCanvasViewState extends State<FloorCanvasView> {
         vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
-        color: tokens.neonCyan.withValues(alpha: 0.12),
+        color: tokens.primaryTint,
         border: Border(
-          bottom: BorderSide(color: tokens.neonCyan.withValues(alpha: 0.35)),
+          bottom: BorderSide(color: tokens.primary.withValues(alpha: 0.35)),
         ),
       ),
       child: Wrap(
@@ -230,7 +230,7 @@ class _FloorCanvasViewState extends State<FloorCanvasView> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(LucideIcons.compass, size: 16, color: tokens.neonCyan),
+              Icon(LucideIcons.compass, size: 16, color: tokens.primary),
               const SizedBox(width: AppSpacing.sm),
               Flexible(
                 child: Text(
@@ -532,15 +532,17 @@ class _BlueprintGridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final gridColor = isEditMode
-        ? AppColors.neonCyan.withValues(alpha: 0.18)
+        ? (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
+              .withValues(alpha: 0.18)
         : (isDark
-              ? const Color(0xFF1E293B).withValues(alpha: 0.45)
-              : const Color(0xFFCBD5E1).withValues(alpha: 0.55));
+              ? AppColors.darkBorder.withValues(alpha: 0.55)
+              : AppColors.lightBorder.withValues(alpha: 0.65));
     final majorGridColor = isEditMode
-        ? AppColors.neonCyan.withValues(alpha: 0.28)
+        ? (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
+              .withValues(alpha: 0.28)
         : (isDark
-              ? const Color(0xFF1E293B).withValues(alpha: 0.72)
-              : const Color(0xFF94A3B8).withValues(alpha: 0.35));
+              ? AppColors.darkBorderStrong.withValues(alpha: 0.65)
+              : AppColors.lightBorderStrong.withValues(alpha: 0.45));
 
     const step = 20.0;
     const majorEvery = 5;
@@ -576,7 +578,7 @@ class _BlueprintGridPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(frameRect, const Radius.circular(12)),
       Paint()
-        ..color = (isDark ? const Color(0xFF243044) : const Color(0xFFCBD5E1))
+        ..color = (isDark ? AppColors.darkBorderStrong : AppColors.lightBorder)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.4,
     );
@@ -586,14 +588,16 @@ class _BlueprintGridPainter extends CustomPainter {
       canvas,
       'KITCHEN PASS',
       Offset(size.width / 2, 16),
-      AppColors.electricApricot.withValues(alpha: 0.55),
+      (isDark ? AppColors.darkSecondary : AppColors.lightSecondary)
+          .withValues(alpha: 0.55),
       isDark,
     );
     _drawArchMarker(
       canvas,
       'MAIN ENTRANCE',
       Offset(size.width / 2, size.height - 16),
-      AppColors.neonCyan.withValues(alpha: 0.45),
+      (isDark ? AppColors.darkPrimary : AppColors.lightPrimary)
+          .withValues(alpha: 0.45),
       isDark,
     );
 
@@ -606,7 +610,7 @@ class _BlueprintGridPainter extends CustomPainter {
           fontSize: 13,
           fontWeight: FontWeight.w700,
           letterSpacing: 3.2,
-          color: (isDark ? AppColors.subtleAsh : AppColors.lightInkMuted)
+          color: (isDark ? AppColors.darkTextMuted : AppColors.lightTextMuted)
               .withValues(alpha: 0.25),
         ),
       ),
@@ -619,13 +623,15 @@ class _BlueprintGridPainter extends CustomPainter {
       canvas.drawRRect(
         RRect.fromRectAndRadius(wing.bounds, const Radius.circular(14)),
         Paint()
-          ..color = (isDark ? const Color(0xFF151D2C) : Colors.white)
+          ..color = (isDark
+                  ? AppColors.darkSurfaceCard
+                  : AppColors.lightSurfaceCard)
               .withValues(alpha: 0.36),
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(wing.bounds, const Radius.circular(14)),
         Paint()
-          ..color = (isDark ? const Color(0xFF2A374E) : const Color(0xFFCBD5E1))
+          ..color = (isDark ? AppColors.darkBorderStrong : AppColors.lightBorder)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.1,
       );
@@ -647,7 +653,9 @@ class _BlueprintGridPainter extends CustomPainter {
           fontSize: 9.5,
           fontWeight: FontWeight.w700,
           letterSpacing: 1.6,
-          color: isDark ? AppColors.mutedAsh : AppColors.lightInkSecondary,
+          color: isDark
+              ? AppColors.darkTextSecondary
+              : AppColors.lightTextSecondary,
         ),
       ),
       textDirection: TextDirection.ltr,
@@ -659,7 +667,10 @@ class _BlueprintGridPainter extends CustomPainter {
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(pillRect, const Radius.circular(9)),
-      Paint()..color = isDark ? const Color(0xFF0F1623) : Colors.white,
+      Paint()
+        ..color = isDark
+            ? AppColors.darkSurfaceCard
+            : AppColors.lightSurfaceCard,
     );
     canvas.drawRRect(
       RRect.fromRectAndRadius(pillRect, const Radius.circular(9)),
@@ -728,8 +739,9 @@ class _ViewportControlPill extends StatelessWidget {
               icon: LucideIcons.minus,
               onPressed: onZoomOut,
             ),
-            InkWell(
+            PgAsyncInkWell(
               borderRadius: AppRadius.pillBorder,
+              showProgressBar: false,
               onTap: onFitAll,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -755,8 +767,9 @@ class _ViewportControlPill extends StatelessWidget {
               color: tokens.hairlineBorder,
             ),
           ],
-          InkWell(
+          PgAsyncInkWell(
             borderRadius: AppRadius.pillBorder,
+            showProgressBar: false,
             onTap: onToggleMode,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -766,7 +779,7 @@ class _ViewportControlPill extends StatelessWidget {
                   Icon(
                     isCanvas ? LucideIcons.layoutGrid : LucideIcons.compass,
                     size: 14,
-                    color: tokens.electricApricot,
+                    color: tokens.primary,
                   ),
                   const SizedBox(width: 6),
                   Text(
@@ -800,8 +813,9 @@ class _ControlIconBtn extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return IconButton(
+    return PgAsyncIconButton(
       tooltip: tooltip,
+      showSuccessFeedback: false,
       onPressed: onPressed,
       icon: Icon(icon, size: 15, color: tokens.textPrimary),
       visualDensity: VisualDensity.compact,
@@ -832,7 +846,7 @@ class _EditQuickToolbar extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceDefault.withValues(alpha: 0.96),
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: tokens.neonCyan.withValues(alpha: 0.6)),
+        border: Border.all(color: tokens.primary.withValues(alpha: 0.6)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -840,7 +854,7 @@ class _EditQuickToolbar extends StatelessWidget {
           Text(
             table.code,
             style: AppTextStyles.monoSmall.copyWith(
-              color: tokens.neonCyan,
+              color: tokens.primary,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -882,8 +896,9 @@ class _MiniToolChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return InkWell(
+    return PgAsyncInkWell(
       borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
@@ -955,13 +970,13 @@ class _CompactGridTableCard extends StatelessWidget {
             borderRadius: AppRadius.cardBorder,
             border: Border.all(
               color: isSelected
-                  ? tokens.electricApricot
+                  ? tokens.primary
                   : (isVacant ? tokens.hairlineBorder : accent),
               width: isSelected ? 2.0 : (isVacant ? 1.0 : 1.5),
             ),
             boxShadow: isVacant
                 ? const []
-                : tokens.glowShadow(
+                : tokens.subtleGlow(
                     accent,
                     intensity: 0.45,
                     reducedMotion: reduced,

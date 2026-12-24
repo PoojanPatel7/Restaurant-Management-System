@@ -47,8 +47,8 @@ class LoginTerminalPanel extends StatelessWidget {
         : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp);
 
     final statusColor = lanStatus.isOnline
-        ? tokens.lanSyncColor
-        : tokens.dangerRed;
+        ? tokens.lanOnlineColor
+        : tokens.lanOfflineColor;
 
     final String statusHeadline;
     final String statusSublabel;
@@ -69,15 +69,12 @@ class LoginTerminalPanel extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceLow,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.hairlineBorder),
-        boxShadow: [
-          BoxShadow(
-            color: (tokens.isDark ? Colors.black : const Color(0xFF0F172A))
-                .withValues(alpha: tokens.isDark ? 0.34 : 0.06),
-            blurRadius: 28,
-            offset: const Offset(0, 14),
-          ),
-        ],
+        border: Border.all(color: tokens.border),
+        boxShadow: tokens.subtleGlow(
+          tokens.borderStrong,
+          intensity: tokens.isDark ? 0.45 : 0.7,
+          reducedMotion: PgMotion.reduced(context),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -90,10 +87,10 @@ class LoginTerminalPanel extends StatelessWidget {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: tokens.electricApricot,
+                  color: tokens.primary,
                   borderRadius: BorderRadius.circular(14),
-                  boxShadow: tokens.glowShadow(
-                    tokens.electricApricot,
+                  boxShadow: tokens.subtleGlow(
+                    tokens.primary,
                     intensity: 0.32,
                     reducedMotion: PgMotion.reduced(context),
                   ),
@@ -102,7 +99,7 @@ class LoginTerminalPanel extends StatelessWidget {
                 child: Icon(
                   LucideIcons.utensilsCrossed,
                   size: 24,
-                  color: tokens.isDark ? AppColors.carbonInk : Colors.white,
+                  color: tokens.onPrimary,
                 ),
               ),
               const SizedBox(width: AppSpacing.md),
@@ -113,7 +110,7 @@ class LoginTerminalPanel extends StatelessWidget {
                     Text(
                       'PlateGrid Local',
                       style: AppTextStyles.label.copyWith(
-                        color: tokens.electricApricot,
+                        color: tokens.primary,
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.1,
@@ -198,7 +195,7 @@ class LoginTerminalPanel extends StatelessWidget {
                         child: Text(
                           'Inspect',
                           style: AppTextStyles.caption.copyWith(
-                            color: tokens.electricApricot,
+                            color: tokens.primary,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -218,7 +215,7 @@ class LoginTerminalPanel extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: statusColor,
                           shape: BoxShape.circle,
-                          boxShadow: tokens.glowShadow(
+                          boxShadow: tokens.subtleGlow(
                             statusColor,
                             intensity: 0.55,
                             reducedMotion: PgMotion.reduced(context),
@@ -258,17 +255,17 @@ class LoginTerminalPanel extends StatelessWidget {
                   children: [
                     _TelemetryPill(
                       label: '$activeTablesCount/$totalTablesCount Tables Live',
-                      color: tokens.electricApricot,
+                      color: tokens.secondary,
                     ),
                     _TelemetryPill(
                       label: '$openKotsCount Open KOTs',
-                      color: tokens.neonCyan,
+                      color: tokens.primary,
                     ),
                     _TelemetryPill(
                       label: isClientConnected
                           ? 'Host Sync Active'
                           : 'Offline DB Synced',
-                      color: tokens.cyberViolet,
+                      color: tokens.info,
                     ),
                   ],
                 ),
@@ -384,14 +381,14 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: tokens.electricApricot,
+                  color: tokens.primary,
                   borderRadius: AppRadius.controlBorder,
                 ),
                 alignment: Alignment.center,
                 child: Icon(
                   LucideIcons.utensilsCrossed,
                   size: 19,
-                  color: tokens.isDark ? AppColors.carbonInk : Colors.white,
+                  color: tokens.onPrimary,
                 ),
               ),
               const SizedBox(width: AppSpacing.md),
@@ -402,7 +399,7 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                     Text(
                       'PlateGrid Local',
                       style: AppTextStyles.label.copyWith(
-                        color: tokens.electricApricot,
+                        color: tokens.primary,
                         fontSize: 10.5,
                       ),
                     ),
@@ -418,16 +415,18 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              IconButton(
+              PgAsyncIconButton(
                 key: const Key('login_theme_toggle_btn'),
                 onPressed: onToggleTheme,
+                debounceCooldown: Duration.zero,
+                showSuccessFeedback: false,
                 tooltip: tokens.isDark
-                    ? 'Switch to Off-White Theme'
-                    : 'Switch to Dark Theme',
+                    ? 'Switch to Light Mode'
+                    : 'Switch to Dark Mode',
                 icon: Icon(
                   tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
                   size: 18,
-                  color: tokens.textPrimary,
+                  color: tokens.isDark ? tokens.secondary : tokens.info,
                 ),
               ),
             ],
@@ -447,11 +446,11 @@ class LoginCompactTerminalHeader extends StatelessWidget {
               ),
               _TelemetryPill(
                 label: '$activeTablesCount/$totalTablesCount Live',
-                color: tokens.electricApricot,
+                color: tokens.secondary,
               ),
               _TelemetryPill(
                 label: '$openKotsCount Open KOTs',
-                color: tokens.neonCyan,
+                color: tokens.primary,
               ),
             ],
           ),
@@ -482,13 +481,13 @@ class LoginConnectedHostBanner extends StatelessWidget {
         vertical: AppSpacing.sm + 2,
       ),
       decoration: BoxDecoration(
-        color: tokens.neonCyan.withValues(alpha: 0.10),
+        color: tokens.primaryTint,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.neonCyan.withValues(alpha: 0.40)),
+        border: Border.all(color: tokens.primary.withValues(alpha: 0.40)),
       ),
       child: Row(
         children: [
-          Icon(LucideIcons.server, size: 16, color: tokens.neonCyan),
+          Icon(LucideIcons.server, size: 16, color: tokens.primary),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
@@ -496,7 +495,7 @@ class LoginConnectedHostBanner extends StatelessWidget {
               children: [
                 Text(
                   'Connected to Counter Host',
-                  style: AppTextStyles.label.copyWith(color: tokens.neonCyan),
+                  style: AppTextStyles.label.copyWith(color: tokens.primary),
                 ),
                 Text(
                   endpoint,
@@ -584,7 +583,7 @@ class _LoginShiftClockState extends State<LoginShiftClock> {
             shadows: tokens.isDark
                 ? [
                     Shadow(
-                      color: tokens.electricApricot.withValues(alpha: 0.22),
+                      color: tokens.primary.withValues(alpha: 0.22),
                       blurRadius: 18,
                     ),
                   ]
@@ -640,8 +639,8 @@ class _TerminalModeBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final (label, color) = switch (lanStatus.mode) {
-      AppMode.host => ('Host Mode', tokens.neonCyan),
-      AppMode.client => ('Client Mode', tokens.cyberViolet),
+      AppMode.host => ('Host Mode', tokens.primary),
+      AppMode.client => ('Client Mode', tokens.info),
       AppMode.offline => ('Local Mode', tokens.textSecondary),
     };
     return Container(

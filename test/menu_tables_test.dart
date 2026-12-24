@@ -83,8 +83,15 @@ void main() {
   });
 
   tearDown(() async {
-    if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+        break;
+      } on PathAccessException {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
     }
   });
 
@@ -496,8 +503,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(expectedSignedUrl), findsOneWidget);
 
-        // Select Deep Teal swatch (#0F766E)
-        final tealSwatch = find.byKey(const ValueKey<String>('qr-swatch-#0F766E'));
+        // Select Agave Teal swatch (#008771)
+        final tealSwatch = find.byKey(const ValueKey<String>('qr-swatch-#008771'));
         await tester.ensureVisible(tealSwatch);
         await tester.tap(tealSwatch);
         await tester.pumpAndSettle();
@@ -523,14 +530,14 @@ void main() {
                   .read(tablesProvider)
                   .firstWhere((t) => t.id == 'tbl-t01')
                   .qrAccentColorHex ==
-              '#0F766E',
+              '#008771',
         );
         await _flushIo(tester);
 
         final saved = container
             .read(tablesProvider)
             .firstWhere((t) => t.id == 'tbl-t01');
-        expect(saved.qrAccentColorHex, '#0F766E');
+        expect(saved.qrAccentColorHex, '#008771');
         expect(saved.qrHeadline, 'Order Fresh at T01');
       },
     );

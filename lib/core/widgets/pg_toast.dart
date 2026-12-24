@@ -876,42 +876,40 @@ class _PgToastCardState extends State<_PgToastCard>
     final (Color accent, Color actionInk, Color softBg, String semanticPrefix) =
         switch (entry.variant) {
           PgToastVariant.success => (
-            tokens.neonCyan,
-            lightPill ? const Color(0xFF047864) : tokens.neonCyan,
-            tokens.neonCyan.withValues(alpha: lightPill ? 0.18 : 0.22),
+            tokens.primary,
+            lightPill ? AppColors.lightPrimary : tokens.primary,
+            tokens.primary.withValues(alpha: lightPill ? 0.16 : 0.20),
             'Success',
           ),
           PgToastVariant.error => (
-            tokens.dangerRed,
-            lightPill ? const Color(0xFFC81E3E) : tokens.dangerRed,
-            tokens.dangerRed.withValues(alpha: lightPill ? 0.14 : 0.22),
+            tokens.danger,
+            lightPill ? AppColors.lightDanger : tokens.danger,
+            tokens.danger.withValues(alpha: lightPill ? 0.14 : 0.20),
             'Error',
           ),
           PgToastVariant.warning => (
-            tokens.electricApricot,
-            lightPill ? AppColors.electricApricotPressed : tokens.electricApricot,
-            tokens.electricApricot.withValues(alpha: lightPill ? 0.15 : 0.22),
+            tokens.secondary,
+            lightPill ? AppColors.lightSecondary : tokens.secondary,
+            tokens.secondary.withValues(alpha: lightPill ? 0.16 : 0.20),
             'Warning',
           ),
           PgToastVariant.info => (
-            tokens.cyberViolet,
-            lightPill ? AppColors.cyberVioletPressed : const Color(0xFFD6C2FF),
-            tokens.cyberViolet.withValues(alpha: lightPill ? 0.14 : 0.24),
+            tokens.info,
+            lightPill ? AppColors.lightInfo : tokens.info,
+            tokens.info.withValues(alpha: lightPill ? 0.15 : 0.20),
             'Info',
           ),
           PgToastVariant.loading => (
-            tokens.electricApricot,
-            lightPill ? AppColors.electricApricotPressed : tokens.electricApricot,
-            tokens.electricApricot.withValues(alpha: lightPill ? 0.15 : 0.22),
+            tokens.primary,
+            lightPill ? AppColors.lightPrimary : tokens.primary,
+            tokens.primary.withValues(alpha: lightPill ? 0.15 : 0.20),
             'Loading',
           ),
         };
 
     final borderColor = entry.variant == PgToastVariant.error
         ? accent.withValues(alpha: 0.55)
-        : (lightPill
-              ? const Color(0xFFCBD5E1)
-              : tokens.hairlineBorder);
+        : (lightPill ? AppColors.lightBorder : tokens.border);
 
     final dismissDirection = widget.isWide
         ? DismissDirection.horizontal
@@ -930,7 +928,7 @@ class _PgToastCardState extends State<_PgToastCard>
         border: Border.all(color: borderColor),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.14),
+            color: AppColors.darkCanvas.withValues(alpha: isDark ? 0.42 : 0.14),
             blurRadius: 20,
             offset: const Offset(0, 8),
           ),

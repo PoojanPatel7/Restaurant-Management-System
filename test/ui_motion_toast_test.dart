@@ -368,7 +368,7 @@ void main() {
     );
   });
 
-  group('Theme 04 Neon Apricot & Carbon Ink & Responsive Metrics', () {
+  group('Agave Teal & Antique Brass Dual-Mode Theme & Responsive Metrics', () {
     testWidgets('PlateGridTheme.dark resolves PgDesignTokens and M3 colors', (
       tester,
     ) async {
@@ -389,20 +389,58 @@ void main() {
       );
 
       expect(tokens.isDark, isTrue);
-      expect(tokens.canvas, const Color(0xFF0A0F18));
-      expect(tokens.electricApricot, const Color(0xFFFF5E25));
-      expect(tokens.neonCyan, const Color(0xFF00D8B4));
-      expect(tokens.cyberViolet, const Color(0xFF7D38FF));
-      expect(tokens.toastSurface, const Color(0xFFF1F5F9));
-      expect(scheme.surface, const Color(0xFF0A0F18));
-      expect(scheme.primary, const Color(0xFFFF5E25));
-      expect(scheme.secondary, const Color(0xFF00D8B4));
-      expect(scheme.tertiary, const Color(0xFF7D38FF));
+      expect(tokens.canvas, const Color(0xFF0A120E));
+      expect(tokens.surfaceCard, const Color(0xFF131E19));
+      expect(tokens.primary, const Color(0xFF00D6B4));
+      expect(tokens.onPrimary, const Color(0xFF061A15));
+      expect(tokens.secondary, const Color(0xFFDCA52E));
+      expect(tokens.info, const Color(0xFF4EA8DE));
+      expect(tokens.danger, const Color(0xFFF43F5E));
+      expect(tokens.toastSurface, const Color(0xFFEDF5F0));
+      expect(scheme.surface, const Color(0xFF0A120E));
+      expect(scheme.primary, const Color(0xFF00D6B4));
+      expect(scheme.secondary, const Color(0xFFDCA52E));
+      expect(scheme.tertiary, const Color(0xFF4EA8DE));
+      expect(scheme.error, const Color(0xFFF43F5E));
       expect(
-        tokens.glowShadow(tokens.electricApricot, reducedMotion: true),
+        tokens.subtleGlow(tokens.primary, reducedMotion: true),
         isEmpty,
       );
-      expect(tokens.glowShadow(tokens.electricApricot), hasLength(2));
+      expect(tokens.subtleGlow(tokens.primary), hasLength(2));
+    });
+
+    testWidgets('PlateGridTheme.light resolves 60-30-10 Alabaster & Agave Teal tokens', (
+      tester,
+    ) async {
+      late PgDesignTokens tokens;
+      late ColorScheme scheme;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: PlateGridTheme.light(),
+          home: Builder(
+            builder: (context) {
+              tokens = context.pgTokens;
+              scheme = context.pgColors;
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+
+      expect(tokens.isDark, isFalse);
+      expect(tokens.canvas, const Color(0xFFF6F9F6));
+      expect(tokens.surfaceLowest, const Color(0xFFECF2EC));
+      expect(tokens.surfaceCard, const Color(0xFFFFFFFF));
+      expect(tokens.primary, const Color(0xFF008771));
+      expect(tokens.onPrimary, const Color(0xFFFFFFFF));
+      expect(tokens.secondary, const Color(0xFFB68524));
+      expect(tokens.info, const Color(0xFF1B6B93));
+      expect(tokens.danger, const Color(0xFFC81E3A));
+      expect(scheme.surface, const Color(0xFFF6F9F6));
+      expect(scheme.primary, const Color(0xFF008771));
+      expect(scheme.secondary, const Color(0xFFB68524));
+      expect(tokens.subtleGlow(tokens.primary), hasLength(2));
     });
 
     test('PgBreakpoints and PgScreenMetrics scale from phone to wide PC', () {

@@ -601,8 +601,9 @@ class _WaiterVerificationScreenState
     return Row(
       children: [
         if (showBackToLookup) ...[
-          IconButton(
+          PgAsyncIconButton(
             tooltip: 'Back to Waiting Carts',
+            showSuccessFeedback: false,
             constraints: const BoxConstraints(
               minWidth: AppSpacing.minTouchTarget,
               minHeight: AppSpacing.minTouchTarget,
@@ -658,28 +659,29 @@ class _WaiterVerificationScreenState
         vertical: AppSpacing.md,
       ),
       decoration: BoxDecoration(
-        color: tokens.dangerRed.withValues(alpha: 0.14),
+        color: tokens.danger.withValues(alpha: 0.14),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.dangerRed.withValues(alpha: 0.45)),
+        border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
           Icon(
             LucideIcons.circleAlert,
             size: 18,
-            color: tokens.dangerRed,
+            color: tokens.danger,
           ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Text(
               message,
               style: AppTextStyles.bodyMedium.copyWith(
-                color: tokens.dangerRed,
+                color: tokens.danger,
               ),
             ),
           ),
-          IconButton(
+          PgAsyncIconButton(
             tooltip: 'Dismiss',
+            showSuccessFeedback: false,
             constraints: const BoxConstraints(
               minWidth: AppSpacing.minTouchTarget,
               minHeight: AppSpacing.minTouchTarget,
@@ -688,7 +690,7 @@ class _WaiterVerificationScreenState
             icon: Icon(
               LucideIcons.x,
               size: 18,
-              color: tokens.dangerRed,
+              color: tokens.danger,
             ),
           ),
         ],
@@ -711,7 +713,7 @@ class _WaiterVerificationScreenState
                   Icon(
                     LucideIcons.qrCode,
                     size: 18,
-                    color: tokens.electricApricot,
+                    color: tokens.primary,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
@@ -812,7 +814,7 @@ class _WaiterVerificationScreenState
                     size: 18,
                     color: tokens.textSecondary,
                   ),
-                  suffixIcon: IconButton(
+                  suffixIcon: PgAsyncIconButton(
                     tooltip: 'Load Session',
                     constraints: const BoxConstraints(
                       minWidth: AppSpacing.minTouchTarget,
@@ -820,7 +822,7 @@ class _WaiterVerificationScreenState
                     ),
                     icon: Icon(
                       LucideIcons.arrowRight,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                     onPressed: () => _handleLookupInput(_lookupCtrl.text),
                   ),
@@ -840,7 +842,7 @@ class _WaiterVerificationScreenState
                   Icon(
                     LucideIcons.clock,
                     size: 18,
-                    color: tokens.amberWarn,
+                    color: tokens.secondary,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
@@ -888,10 +890,10 @@ class _WaiterVerificationScreenState
 
                     return Material(
                       color: isSelected
-                          ? tokens.electricApricot.withValues(alpha: 0.14)
+                          ? tokens.primaryTint
                           : tokens.surfaceLowest,
                       borderRadius: AppRadius.controlBorder,
-                      child: InkWell(
+                      child: PgAsyncInkWell(
                         onTap: () => _loadSession(s),
                         borderRadius: AppRadius.controlBorder,
                         child: Container(
@@ -903,7 +905,7 @@ class _WaiterVerificationScreenState
                             borderRadius: AppRadius.controlBorder,
                             border: Border.all(
                               color: isSelected
-                                  ? tokens.electricApricot
+                                  ? tokens.primary
                                   : tokens.hairlineBorder,
                               width: isSelected ? 1.5 : 1,
                             ),
@@ -914,12 +916,10 @@ class _WaiterVerificationScreenState
                                 width: 46,
                                 height: 46,
                                 decoration: BoxDecoration(
-                                  color: tokens.electricApricot.withValues(
-                                    alpha: 0.14,
-                                  ),
+                                  color: tokens.primaryTint,
                                   borderRadius: AppRadius.controlBorder,
                                   border: Border.all(
-                                    color: tokens.electricApricot.withValues(
+                                    color: tokens.primary.withValues(
                                       alpha: 0.45,
                                     ),
                                   ),
@@ -928,7 +928,7 @@ class _WaiterVerificationScreenState
                                 child: Text(
                                   s.tableCode,
                                   style: AppTextStyles.monoSmall.copyWith(
-                                    color: tokens.electricApricot,
+                                    color: tokens.primary,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -956,7 +956,7 @@ class _WaiterVerificationScreenState
                                           PgFormatters.elapsed(wait),
                                           style: AppTextStyles.monoSmall
                                               .copyWith(
-                                            color: tokens.amberWarn,
+                                            color: tokens.secondary,
                                           ),
                                         ),
                                       ],
@@ -1100,7 +1100,11 @@ class _WaiterVerificationScreenState
                             icon: LucideIcons.plus,
                             variant: PgButtonVariant.outline,
                             compact: true,
-                            onPressed: _isBusy ? null : _openAddMenuItemSheet,
+                            onPressed: _isBusy
+                                ? null
+                                : () {
+                                    _openAddMenuItemSheet();
+                                  },
                           ),
                         ],
                       ),
@@ -1148,7 +1152,7 @@ class _WaiterVerificationScreenState
                                   '${_checkedIndices.length} of ${_editableItems.length} dishes read aloud & confirmed',
                                   style: AppTextStyles.caption.copyWith(
                                     color: allChecked
-                                        ? tokens.neonCyan
+                                        ? tokens.primary
                                         : tokens.textSecondary,
                                   ),
                                 ),
@@ -1174,8 +1178,8 @@ class _WaiterVerificationScreenState
                               : _checkedIndices.length / _editableItems.length,
                           backgroundColor: tokens.surfaceHighest,
                           color: allChecked
-                              ? tokens.neonCyan
-                              : tokens.electricApricot,
+                              ? tokens.primary
+                              : tokens.secondary,
                         ),
                       ),
                       const SizedBox(height: AppSpacing.md),
@@ -1186,7 +1190,9 @@ class _WaiterVerificationScreenState
                           message:
                               'Add a menu item or cancel this draft cart to free the table.',
                           actionLabel: 'Add Menu Item',
-                          onAction: _openAddMenuItemSheet,
+                          onAction: () {
+                            _openAddMenuItemSheet();
+                          },
                         )
                       else
                         ListView.separated(
@@ -1307,7 +1313,7 @@ class _WaiterVerificationScreenState
                             symbol: config.currencySymbol,
                           ),
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.electricApricot,
+                            color: tokens.primary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1376,8 +1382,8 @@ class _WaiterVerificationScreenState
       height: AppSpacing.minTouchTarget,
       child: Checkbox(
         value: checked,
-        activeColor: tokens.neonCyan,
-        checkColor: AppColors.carbonInk,
+        activeColor: tokens.primary,
+        checkColor: tokens.onPrimary,
         side: BorderSide(
           color: tokens.textMuted,
           width: 1.5,
@@ -1397,8 +1403,9 @@ class _WaiterVerificationScreenState
       ),
     );
 
-    final details = InkWell(
+    final details = PgAsyncInkWell(
       borderRadius: AppRadius.controlBorder,
+      showProgressBar: false,
       onTap: () {
         setState(() {
           if (checked) {
@@ -1449,7 +1456,7 @@ class _WaiterVerificationScreenState
                 child: Text(
                   'Note: ${item.notes}',
                   style: AppTextStyles.caption.copyWith(
-                    color: tokens.amberWarn,
+                    color: tokens.secondary,
                   ),
                 ),
               ),
@@ -1493,8 +1500,9 @@ class _WaiterVerificationScreenState
           icon: LucideIcons.plus,
           onTap: () => _updateItemQty(index, 1),
         ),
-        IconButton(
+        PgAsyncIconButton(
           tooltip: 'Remove item',
+          showSuccessFeedback: false,
           constraints: const BoxConstraints(
             minWidth: AppSpacing.minTouchTarget,
             minHeight: AppSpacing.minTouchTarget,
@@ -1502,7 +1510,7 @@ class _WaiterVerificationScreenState
           icon: Icon(
             LucideIcons.trash2,
             size: 18,
-            color: tokens.dangerRed,
+            color: tokens.danger,
           ),
           onPressed: () => _removeItemAt(index),
         ),
@@ -1515,11 +1523,11 @@ class _WaiterVerificationScreenState
         return Container(
           decoration: BoxDecoration(
             color: checked
-                ? tokens.neonCyan.withValues(alpha: 0.10)
+                ? tokens.primaryTint
                 : Colors.transparent,
             borderRadius: AppRadius.controlBorder,
             border: checked
-                ? Border.all(color: tokens.neonCyan.withValues(alpha: 0.35))
+                ? Border.all(color: tokens.primary.withValues(alpha: 0.35))
                 : null,
           ),
           padding: const EdgeInsets.symmetric(
@@ -1564,21 +1572,26 @@ class _WaiterVerificationScreenState
     required VoidCallback onTap,
   }) {
     final tokens = context.pgTokens;
-    return IconButton(
-      tooltip: tooltip,
-      constraints: const BoxConstraints(
-        minWidth: AppSpacing.minTouchTarget,
-        minHeight: AppSpacing.minTouchTarget,
-      ),
-      style: IconButton.styleFrom(
-        backgroundColor: tokens.surfaceHigh,
-        side: BorderSide(color: tokens.hairlineBorder),
-        shape: const RoundedRectangleBorder(
-          borderRadius: AppRadius.controlBorder,
+    return PgAsyncInkWell(
+      onTap: onTap,
+      borderRadius: AppRadius.controlBorder,
+      showProgressBar: false,
+      child: Tooltip(
+        message: tooltip,
+        child: Container(
+          constraints: const BoxConstraints(
+            minWidth: AppSpacing.minTouchTarget,
+            minHeight: AppSpacing.minTouchTarget,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surfaceHigh,
+            borderRadius: AppRadius.controlBorder,
+            border: Border.all(color: tokens.hairlineBorder),
+          ),
+          alignment: Alignment.center,
+          child: Icon(icon, size: 16, color: tokens.textPrimary),
         ),
       ),
-      icon: Icon(icon, size: 16, color: tokens.textPrimary),
-      onPressed: onTap,
     );
   }
 
@@ -1627,13 +1640,13 @@ class _WaiterVerificationScreenState
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: tokens.neonCyan.withValues(alpha: 0.16),
+                      color: tokens.primaryTint,
                       shape: BoxShape.circle,
                       border: Border.all(
-                        color: tokens.neonCyan.withValues(alpha: 0.45),
+                        color: tokens.primary.withValues(alpha: 0.45),
                       ),
-                      boxShadow: tokens.glowShadow(
-                        tokens.neonCyan,
+                      boxShadow: tokens.subtleGlow(
+                        tokens.primary,
                         intensity: 0.65,
                         reducedMotion: reducedMotion,
                       ),
@@ -1642,7 +1655,7 @@ class _WaiterVerificationScreenState
                     child: Icon(
                       LucideIcons.checkCircle2,
                       size: 32,
-                      color: tokens.neonCyan,
+                      color: tokens.primary,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -1682,7 +1695,7 @@ class _WaiterVerificationScreenState
                         Text(
                           result.kot.kotNumber,
                           style: AppTextStyles.monoLarge.copyWith(
-                            color: tokens.neonCyan,
+                            color: tokens.primary,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.sm),
@@ -1812,7 +1825,7 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
                             for (final v in item.variants)
                               RadioListTile<MenuVariant>(
                                 value: v,
-                                activeColor: tokens.electricApricot,
+                                activeColor: tokens.primary,
                                 contentPadding: EdgeInsets.zero,
                                 title: Text(
                                   v.name,
@@ -1846,8 +1859,8 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
                       for (final a in item.addOns)
                         CheckboxListTile(
                           value: chosenAddOns.any((x) => x.name == a.name),
-                          activeColor: tokens.neonCyan,
-                          checkColor: AppColors.carbonInk,
+                          activeColor: tokens.primary,
+                          checkColor: tokens.onPrimary,
                           contentPadding: EdgeInsets.zero,
                           title: Text(
                             a.name,
@@ -1986,8 +1999,9 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    PgAsyncIconButton(
                       tooltip: 'Close',
+                      showSuccessFeedback: false,
                       constraints: const BoxConstraints(
                         minWidth: AppSpacing.minTouchTarget,
                         minHeight: AppSpacing.minTouchTarget,
@@ -2084,7 +2098,7 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
                               ),
                               trailing: Icon(
                                 LucideIcons.plusCircle,
-                                color: tokens.electricApricot,
+                                color: tokens.primary,
                               ),
                               onTap: () => _selectItem(item),
                             );
@@ -2101,8 +2115,9 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
 
   Widget _filterChip(String label, bool selected, VoidCallback onTap) {
     final tokens = context.pgTokens;
-    return InkWell(
+    return PgAsyncInkWell(
       borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
       onTap: onTap,
       child: Container(
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
@@ -2112,16 +2127,16 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? tokens.electricApricot : tokens.surfaceDefault,
+          color: selected ? tokens.primary : tokens.surfaceDefault,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
+            color: selected ? tokens.primary : tokens.hairlineBorder,
           ),
         ),
         child: Text(
           label,
           style: AppTextStyles.caption.copyWith(
-            color: selected ? AppColors.carbonInk : tokens.textPrimary,
+            color: selected ? tokens.onPrimary : tokens.textPrimary,
             fontWeight: FontWeight.w600,
           ),
         ),

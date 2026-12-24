@@ -90,7 +90,7 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
 
     return Container(
       decoration: BoxDecoration(
-        color: tokens.isDark ? const Color(0xFF121A28) : tokens.surfaceLow,
+        color: tokens.surfaceLow,
         borderRadius: widget.isModalSheet
             ? const BorderRadius.vertical(top: Radius.circular(20))
             : BorderRadius.circular(16),
@@ -123,17 +123,17 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
             width: 52,
             height: 52,
             decoration: BoxDecoration(
-              color: tokens.electricApricot.withValues(alpha: 0.14),
+              color: tokens.primaryTint,
               borderRadius: AppRadius.cardBorder,
               border: Border.all(
-                color: tokens.electricApricot.withValues(alpha: 0.35),
+                color: tokens.primary.withValues(alpha: 0.35),
               ),
             ),
             alignment: Alignment.center,
             child: Icon(
               LucideIcons.armchair,
               size: 24,
-              color: tokens.electricApricot,
+              color: tokens.primary,
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
@@ -164,7 +164,7 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                 _MetricLine(
                   label: 'Available Tables',
                   value: '${freeTables.length}',
-                  valueColor: tokens.neonCyan,
+                  valueColor: tokens.primary,
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 _MetricLine(
@@ -173,7 +173,7 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                     runningSales,
                     symbol: widget.currencySymbol,
                   ),
-                  valueColor: tokens.electricApricot,
+                  valueColor: tokens.secondary,
                 ),
               ],
             ),
@@ -229,7 +229,7 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                           Icon(
                             LucideIcons.checkCircle2,
                             size: 16,
-                            color: tokens.neonCyan,
+                            color: tokens.primary,
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
@@ -281,7 +281,7 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                                 child: Text(
                                   '$_vacantGuestCount',
                                   style: AppTextStyles.monoMedium.copyWith(
-                                    color: tokens.electricApricot,
+                                    color: tokens.primary,
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
@@ -526,7 +526,7 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                                 Text(
                                   '${line.qty}×',
                                   style: AppTextStyles.monoSmall.copyWith(
-                                    color: tokens.electricApricot,
+                                    color: tokens.primary,
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -614,7 +614,7 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                         symbol: widget.currencySymbol,
                       ),
                       style: AppTextStyles.monoMedium.copyWith(
-                        color: tokens.electricApricot,
+                        color: tokens.primary,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -698,22 +698,94 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                 alignment: WrapAlignment.spaceBetween,
                 children: [
                   if (widget.canManageTables)
-                    TextButton.icon(
-                      onPressed: widget.onViewQr,
-                      icon: const Icon(LucideIcons.qrCode, size: 14),
-                      label: const Text('View QR Tent'),
+                    PgAsyncInkWell(
+                      borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
+                      onTap: widget.onViewQr,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.qrCode,
+                              size: 14,
+                              color: tokens.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'View QR Tent',
+                              style: AppTextStyles.caption.copyWith(
+                                color: tokens.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   if (widget.canCloseSession || widget.canManageTables)
-                    TextButton.icon(
-                      onPressed: widget.onFreeTable,
-                      icon: const Icon(LucideIcons.rotateCcw, size: 14),
-                      label: const Text('Reset Free'),
+                    PgAsyncInkWell(
+                      borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
+                      onTap: widget.onFreeTable,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.rotateCcw,
+                              size: 14,
+                              color: tokens.secondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Reset Free',
+                              style: AppTextStyles.caption.copyWith(
+                                color: tokens.secondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   if (widget.canManageTables)
-                    TextButton.icon(
-                      onPressed: widget.onEditTable,
-                      icon: const Icon(LucideIcons.pencil, size: 14),
-                      label: const Text('Edit'),
+                    PgAsyncInkWell(
+                      borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
+                      onTap: widget.onEditTable,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.pencil,
+                              size: 14,
+                              color: tokens.textSecondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Edit',
+                              style: AppTextStyles.caption.copyWith(
+                                color: tokens.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -763,8 +835,9 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
               ],
             ),
           ),
-          IconButton(
+          PgAsyncIconButton(
             tooltip: 'Close Inspector',
+            showSuccessFeedback: false,
             onPressed: widget.onClearSelection,
             icon: Icon(LucideIcons.x, size: 18, color: tokens.textSecondary),
             constraints: const BoxConstraints(
@@ -825,8 +898,9 @@ class _StepIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return InkWell(
+    return PgAsyncInkWell(
       borderRadius: AppRadius.controlBorder,
+      showProgressBar: false,
       onTap: onPressed,
       child: Container(
         width: 34,

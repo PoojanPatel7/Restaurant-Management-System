@@ -607,11 +607,10 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     required bool vertical,
   }) {
     final tokens = context.pgTokens;
-    final toggleAllButton = TextButton.icon(
-      style: TextButton.styleFrom(
-        minimumSize: const Size(0, AppSpacing.minTouchTarget),
-      ),
-      onPressed: () {
+    final toggleAllButton = PgAsyncInkWell(
+      borderRadius: AppRadius.controlBorder,
+      showProgressBar: false,
+      onTap: () {
         setState(() {
           if (allSelected) {
             _selectedExportIds.clear();
@@ -620,11 +619,34 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           }
         });
       },
-      icon: Icon(
-        allSelected ? LucideIcons.checkSquare : LucideIcons.square,
-        size: 15,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.xs,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                allSelected ? LucideIcons.checkSquare : LucideIcons.square,
+                size: 15,
+                color: tokens.primary,
+              ),
+              const SizedBox(width: AppSpacing.xs + 2),
+              Text(
+                allSelected ? 'Clear All' : 'Select All',
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: tokens.primary,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      label: Text(allSelected ? 'Clear All' : 'Select All'),
     );
 
     if (!vertical) {
@@ -649,8 +671,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                   final isChecked = _selectedExportIds.contains(table.id);
                   return Padding(
                     padding: const EdgeInsets.only(right: AppSpacing.sm),
-                    child: InkWell(
+                    child: PgAsyncInkWell(
                       borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
                       onTap: () => _selectTable(table, config),
                       child: Container(
                         constraints: const BoxConstraints(
@@ -662,12 +685,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                         ),
                         decoration: BoxDecoration(
                           color: isActive
-                              ? tokens.electricApricot.withValues(alpha: 0.16)
+                              ? tokens.primaryTint
                               : tokens.surfaceLow,
                           borderRadius: AppRadius.controlBorder,
                           border: Border.all(
                             color: isActive
-                                ? tokens.electricApricot
+                                ? tokens.primary
                                 : tokens.hairlineBorder,
                           ),
                         ),
@@ -677,7 +700,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                             Checkbox(
                               value: isChecked,
                               visualDensity: VisualDensity.compact,
-                              activeColor: tokens.electricApricot,
+                              activeColor: tokens.primary,
                               onChanged: (v) {
                                 setState(() {
                                   if (v == true) {
@@ -692,7 +715,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                               table.code,
                               style: AppTextStyles.monoSmall.copyWith(
                                 color: isActive
-                                    ? tokens.electricApricot
+                                    ? tokens.primary
                                     : tokens.textPrimary,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -731,8 +754,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           const Divider(),
           const SizedBox(height: AppSpacing.sm),
           for (final table in tables) ...[
-            InkWell(
+            PgAsyncInkWell(
               borderRadius: AppRadius.controlBorder,
+              showProgressBar: false,
               onTap: () => _selectTable(table, config),
               child: Container(
                 constraints: const BoxConstraints(
@@ -744,12 +768,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 ),
                 decoration: BoxDecoration(
                   color: table.id == activeTable.id
-                      ? tokens.electricApricot.withValues(alpha: 0.14)
+                      ? tokens.primaryTint
                       : Colors.transparent,
                   borderRadius: AppRadius.controlBorder,
                   border: table.id == activeTable.id
                       ? Border.all(
-                          color: tokens.electricApricot.withValues(alpha: 0.35),
+                          color: tokens.primary.withValues(alpha: 0.35),
                         )
                       : null,
                 ),
@@ -758,7 +782,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                     Checkbox(
                       value: _selectedExportIds.contains(table.id),
                       visualDensity: VisualDensity.compact,
-                      activeColor: tokens.electricApricot,
+                      activeColor: tokens.primary,
                       onChanged: (v) {
                         setState(() {
                           if (v == true) {
@@ -777,7 +801,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                             table.code,
                             style: AppTextStyles.monoSmall.copyWith(
                               color: table.id == activeTable.id
-                                  ? tokens.electricApricot
+                                  ? tokens.primary
                                   : tokens.textPrimary,
                               fontWeight: FontWeight.w700,
                             ),
@@ -840,7 +864,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
               Icon(
                 LucideIcons.slidersHorizontal,
                 size: 18,
-                color: tokens.electricApricot,
+                color: tokens.primary,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -870,12 +894,31 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                TextButton(
-                  style: TextButton.styleFrom(
-                    minimumSize: const Size(0, AppSpacing.minTouchTarget),
+                PgAsyncInkWell(
+                  borderRadius: AppRadius.controlBorder,
+                  showProgressBar: false,
+                  onTap: () => _useDetectedEndpoint(lanStatus, config),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minHeight: AppSpacing.minTouchTarget,
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: AppSpacing.xs,
+                      ),
+                      child: Center(
+                        child: Text(
+                          'Use Detected',
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            color: tokens.primary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                  onPressed: () => _useDetectedEndpoint(lanStatus, config),
-                  child: const Text('Use Detected'),
                 ),
               ],
             ),
@@ -936,9 +979,10 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                   swatch.hex.toUpperCase() == _selectedColorHex.toUpperCase();
               return Tooltip(
                 message: '${swatch.name} (${swatch.hex})',
-                child: InkWell(
+                child: PgAsyncInkWell(
                   key: ValueKey<String>('qr-swatch-${swatch.hex}'),
                   borderRadius: AppRadius.controlBorder,
+                  showProgressBar: false,
                   onTap: () => setState(() => _selectedColorHex = swatch.hex),
                   child: Container(
                     constraints: const BoxConstraints(
@@ -1022,7 +1066,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                       width: 48,
                       height: 48,
                       decoration: BoxDecoration(
-                        color: AppColors.lightSurface,
+                        color: AppColors.lightSurfaceCard,
                         borderRadius: AppRadius.controlBorder,
                         border: Border.all(color: tokens.hairlineBorder),
                       ),
@@ -1035,7 +1079,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                               errorBuilder: (_, _, _) => Icon(
                                 LucideIcons.imageOff,
                                 size: 20,
-                                color: tokens.dangerRed,
+                                color: tokens.danger,
                               ),
                             )
                           : Icon(
@@ -1119,8 +1163,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             decoration: InputDecoration(
               labelText: 'Wi-Fi Helper Text',
               hintText: 'Wi-Fi: Cafe_LAN · Pass: welcome123',
-              suffixIcon: IconButton(
+              suffixIcon: PgAsyncIconButton(
                 tooltip: 'Auto-fill from Settings',
+                showSuccessFeedback: false,
                 constraints: const BoxConstraints(
                   minWidth: AppSpacing.minTouchTarget,
                   minHeight: AppSpacing.minTouchTarget,
@@ -1142,7 +1187,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
               children: [
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
-                  activeThumbColor: tokens.electricApricot,
+                  activeThumbColor: tokens.primary,
                   title: Text(
                     'Show Cafe Name',
                     style: AppTextStyles.bodyMedium.copyWith(
@@ -1161,7 +1206,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 ),
                 SwitchListTile.adaptive(
                   contentPadding: EdgeInsets.zero,
-                  activeThumbColor: tokens.neonCyan,
+                  activeThumbColor: tokens.primary,
                   title: Text(
                     'Hide Raw IP on Printed Tent',
                     style: AppTextStyles.bodyMedium.copyWith(
@@ -1202,8 +1247,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 runSpacing: AppSpacing.xs,
                 children: [
                   for (final count in const [2, 4])
-                    InkWell(
+                    PgAsyncInkWell(
                       borderRadius: AppRadius.pillBorder,
+                      showProgressBar: false,
                       onTap: () => setState(() => _tentsPerPage = count),
                       child: Container(
                         constraints: const BoxConstraints(
@@ -1216,12 +1262,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: _tentsPerPage == count
-                              ? tokens.electricApricot
+                              ? tokens.primary
                               : tokens.surfaceLow,
                           borderRadius: AppRadius.pillBorder,
                           border: Border.all(
                             color: _tentsPerPage == count
-                                ? tokens.electricApricot
+                                ? tokens.primary
                                 : tokens.hairlineBorder,
                           ),
                         ),
@@ -1229,7 +1275,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                           '$count / A4',
                           style: AppTextStyles.monoSmall.copyWith(
                             color: _tentsPerPage == count
-                                ? AppColors.carbonInk
+                                ? tokens.onPrimary
                                 : tokens.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
@@ -1308,7 +1354,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             constraints: const BoxConstraints(maxWidth: 380),
             child: Container(
               decoration: BoxDecoration(
-                color: AppColors.lightSurface,
+                color: AppColors.lightSurfaceCard,
                 borderRadius: AppRadius.cardBorder,
                 border: Border.all(color: tokens.hairlineBorder, width: 1.5),
               ),
@@ -1339,13 +1385,13 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                             vertical: AppSpacing.xs + 2,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.carbonInk,
+                            color: AppColors.darkCanvas,
                             borderRadius: AppRadius.pillBorder,
                           ),
                           child: Text(
                             '${activeTable.code} · ${activeTable.zone}',
                             style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.lightAsh,
+                              color: AppColors.darkTextPrimary,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -1355,7 +1401,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                           headline,
                           textAlign: TextAlign.center,
                           style: AppTextStyles.h1.copyWith(
-                            color: AppColors.lightInkPrimary,
+                            color: AppColors.lightTextPrimary,
                           ),
                         ),
                         const SizedBox(height: AppSpacing.lg),
@@ -1364,9 +1410,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                         Container(
                           padding: const EdgeInsets.all(AppSpacing.md),
                           decoration: BoxDecoration(
-                            color: AppColors.lightSurface,
+                            color: AppColors.lightSurfaceCard,
                             borderRadius: AppRadius.cardBorder,
-                            border: Border.all(color: AppColors.lightHairline),
+                            border: Border.all(color: AppColors.lightBorder),
                           ),
                           child: Stack(
                             alignment: Alignment.center,
@@ -1375,7 +1421,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                                 data: orderUrl,
                                 version: QrVersions.auto,
                                 size: 204,
-                                backgroundColor: AppColors.lightSurface,
+                                backgroundColor: AppColors.lightSurfaceCard,
                                 errorCorrectionLevel: QrErrorCorrectLevel.H,
                                 eyeStyle: QrEyeStyle(
                                   eyeShape: QrEyeShape.square,
@@ -1392,10 +1438,10 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                                   height: 48,
                                   padding: const EdgeInsets.all(4),
                                   decoration: BoxDecoration(
-                                    color: AppColors.lightSurface,
+                                    color: AppColors.lightSurfaceCard,
                                     borderRadius: AppRadius.controlBorder,
                                     border: Border.all(
-                                      color: AppColors.lightHairline,
+                                      color: AppColors.lightBorder,
                                     ),
                                   ),
                                   clipBehavior: Clip.antiAlias,
@@ -1405,7 +1451,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                                     errorBuilder: (_, _, _) => Icon(
                                       LucideIcons.imageOff,
                                       size: 20,
-                                      color: tokens.dangerRed,
+                                      color: tokens.danger,
                                     ),
                                   ),
                                 ),
@@ -1422,15 +1468,15 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                             vertical: AppSpacing.sm,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.lightSurfaceAlt,
+                            color: AppColors.lightSurfaceElevated,
                             borderRadius: AppRadius.controlBorder,
-                            border: Border.all(color: AppColors.lightHairline),
+                            border: Border.all(color: AppColors.lightBorder),
                           ),
                           child: Text(
                             tentPreviewItem.effectivePrintedCaption,
                             textAlign: TextAlign.center,
                             style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.lightInkSecondary,
+                              color: AppColors.lightTextSecondary,
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -1446,9 +1492,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                               vertical: AppSpacing.sm,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.lightSurfaceAlt,
+                              color: AppColors.lightSurfaceElevated,
                               borderRadius: AppRadius.controlBorder,
-                              border: Border.all(color: AppColors.lightHairline),
+                              border: Border.all(color: AppColors.lightBorder),
                             ),
                             child: Row(
                               mainAxisAlignment: MainAxisAlignment.center,
@@ -1456,7 +1502,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                                 const Icon(
                                   LucideIcons.wifi,
                                   size: 14,
-                                  color: AppColors.neonCyanPressed,
+                                  color: AppColors.lightPrimary,
                                 ),
                                 const SizedBox(width: AppSpacing.xs),
                                 Flexible(
@@ -1464,7 +1510,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                                     wifiText,
                                     textAlign: TextAlign.center,
                                     style: AppTextStyles.monoSmall.copyWith(
-                                      color: AppColors.lightInkPrimary,
+                                      color: AppColors.lightTextPrimary,
                                       fontWeight: FontWeight.w600,
                                     ),
                                     maxLines: 1,
@@ -1507,17 +1553,43 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                       ),
                     ),
                     if (config.maskHostIpInUi)
-                      TextButton.icon(
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                        ),
-                        onPressed: () =>
+                      PgAsyncInkWell(
+                        borderRadius: AppRadius.controlBorder,
+                        showProgressBar: false,
+                        onTap: () =>
                             setState(() => _revealRawUrl = !_revealRawUrl),
-                        icon: Icon(
-                          _revealRawUrl ? LucideIcons.eyeOff : LucideIcons.eye,
-                          size: 14,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minHeight: AppSpacing.minTouchTarget,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm,
+                              vertical: AppSpacing.xs,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _revealRawUrl
+                                      ? LucideIcons.eyeOff
+                                      : LucideIcons.eye,
+                                  size: 14,
+                                  color: tokens.primary,
+                                ),
+                                const SizedBox(width: AppSpacing.xs + 2),
+                                Text(
+                                  _revealRawUrl ? 'Mask URL' : 'Reveal URL',
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    color: tokens.primary,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
-                        label: Text(_revealRawUrl ? 'Mask URL' : 'Reveal URL'),
                       ),
                   ],
                 ),
@@ -1546,7 +1618,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
-                      IconButton(
+                      PgAsyncIconButton(
                         tooltip: 'Copy Signed URL',
                         onPressed: () => _copyUrl(orderUrl),
                         icon: const Icon(LucideIcons.copy, size: 15),

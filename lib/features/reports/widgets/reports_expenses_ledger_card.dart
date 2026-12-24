@@ -59,7 +59,7 @@ class _ReportsExpensesLedgerCardState extends State<ReportsExpensesLedgerCard> {
                 Icon(
                   LucideIcons.wallet,
                   size: 17,
-                  color: tokens.cyberViolet,
+                  color: tokens.secondary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
@@ -71,61 +71,62 @@ class _ReportsExpensesLedgerCardState extends State<ReportsExpensesLedgerCard> {
                   ),
                 ),
                 if (expenses.length > 5) ...[
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(0, 32),
+                  PgAsyncInkWell(
+                    borderRadius: AppRadius.controlBorder,
+                    showProgressBar: false,
+                    onTap: () => setState(() => _showAll = !_showAll),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 32),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 4,
                       ),
-                    ),
-                    onPressed: () => setState(() => _showAll = !_showAll),
-                    child: Text(
-                      _showAll ? 'Show Latest' : 'View All (${expenses.length})',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: AppTextStyles.tabular,
+                      alignment: Alignment.center,
+                      child: Text(
+                        _showAll ? 'Show Latest' : 'View All (${expenses.length})',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: AppTextStyles.tabular,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 4),
                 ],
-                Material(
-                  color: tokens.electricApricot.withValues(alpha: 0.12),
+                PgAsyncInkWell(
+                  onTap: widget.onAddExpense,
                   borderRadius: AppRadius.controlBorder,
-                  child: InkWell(
-                    onTap: widget.onAddExpense,
-                    borderRadius: AppRadius.controlBorder,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
+                  showProgressBar: false,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.primaryTint,
+                      borderRadius: AppRadius.controlBorder,
+                      border: Border.all(
+                        color: tokens.primary.withValues(alpha: 0.65),
                       ),
-                      decoration: BoxDecoration(
-                        borderRadius: AppRadius.controlBorder,
-                        border: Border.all(
-                          color: tokens.electricApricot.withValues(alpha: 0.65),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.plus,
+                          size: 13,
+                          color: tokens.primary,
                         ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.plus,
-                            size: 13,
-                            color: tokens.electricApricot,
+                        const SizedBox(width: 4),
+                        Text(
+                          'Log Expense',
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.primary,
+                            fontWeight: FontWeight.w700,
                           ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Log Expense',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.electricApricot,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
@@ -229,15 +230,15 @@ class _LedgerExpenseRow extends StatelessWidget {
   Color _categoryColor(PgDesignTokens tokens, String category) {
     final c = category.trim().toLowerCase();
     if (c.contains('ingredient') || c.contains('dairy') || c.contains('produce')) {
-      return tokens.electricApricot;
+      return tokens.secondary;
     }
     if (c.contains('packag')) {
-      return tokens.neonCyan;
+      return tokens.primary;
     }
     if (c.contains('utilit') || c.contains('maint')) {
-      return tokens.cyberViolet;
+      return tokens.info;
     }
-    return tokens.amberWarn;
+    return tokens.textSecondary;
   }
 
   @override
@@ -323,8 +324,9 @@ class _LedgerExpenseRow extends StatelessWidget {
             ],
           ),
           const SizedBox(width: 2),
-          IconButton(
+          PgAsyncIconButton(
             tooltip: 'Edit expense',
+            showSuccessFeedback: false,
             constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             padding: EdgeInsets.zero,
             onPressed: onEdit,
@@ -334,15 +336,16 @@ class _LedgerExpenseRow extends StatelessWidget {
               color: tokens.textSecondary,
             ),
           ),
-          IconButton(
+          PgAsyncIconButton(
             tooltip: 'Delete expense',
+            showSuccessFeedback: false,
             constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
             padding: EdgeInsets.zero,
             onPressed: onDelete,
             icon: Icon(
               LucideIcons.trash2,
               size: 16,
-              color: tokens.dangerRed,
+              color: tokens.danger,
             ),
           ),
         ],

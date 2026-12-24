@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/plategrid_theme.dart';
 
-enum PgBadgeTone { neutral, brand, success, warning, danger, rush }
+enum PgBadgeTone { neutral, brand, success, warning, danger, info, rush }
 
 /// Pill status badge (`999px` radius) with optional leading indicator dot.
 class PgBadge extends StatelessWidget {
@@ -29,35 +29,30 @@ class PgBadge extends StatelessWidget {
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
     final (Color bg, Color fg, Color border) = switch (tone) {
-      PgBadgeTone.brand => (
-        tokens.electricApricot.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
-        tokens.electricApricot,
-        tokens.electricApricot.withValues(alpha: 0.42),
-      ),
-      PgBadgeTone.success => (
-        tokens.neonCyan.withValues(alpha: tokens.isDark ? 0.16 : 0.12),
-        tokens.neonCyan,
-        tokens.neonCyan.withValues(alpha: 0.40),
+      PgBadgeTone.brand || PgBadgeTone.success => (
+        tokens.primaryTint,
+        tokens.primary,
+        tokens.primary.withValues(alpha: 0.40),
       ),
       PgBadgeTone.warning => (
-        tokens.amberWarn.withValues(alpha: tokens.isDark ? 0.18 : 0.14),
-        tokens.amberWarn,
-        tokens.amberWarn.withValues(alpha: 0.42),
+        tokens.secondaryTint,
+        tokens.secondary,
+        tokens.secondary.withValues(alpha: 0.42),
       ),
-      PgBadgeTone.danger => (
-        tokens.dangerRed.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
-        tokens.dangerRed,
-        tokens.dangerRed.withValues(alpha: 0.42),
+      PgBadgeTone.danger || PgBadgeTone.rush => (
+        tokens.danger.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
+        tokens.danger,
+        tokens.danger.withValues(alpha: 0.44),
       ),
-      PgBadgeTone.rush => (
-        tokens.cyberViolet.withValues(alpha: tokens.isDark ? 0.24 : 0.12),
-        tokens.isDark ? const Color(0xFFD6C2FF) : tokens.cyberViolet,
-        tokens.cyberViolet.withValues(alpha: 0.55),
+      PgBadgeTone.info => (
+        tokens.info.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
+        tokens.info,
+        tokens.info.withValues(alpha: 0.42),
       ),
       PgBadgeTone.neutral => (
-        tokens.surfaceHigh,
+        tokens.surfaceElevated,
         tokens.textSecondary,
-        tokens.hairlineBorder,
+        tokens.border,
       ),
     };
 

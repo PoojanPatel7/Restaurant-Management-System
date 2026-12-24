@@ -74,44 +74,25 @@ class MinimalTableNode extends StatelessWidget {
     final List<BoxShadow> shadows;
 
     if (isVacant) {
-      surfaceColor =
-          tokens.isDark ? const Color(0xFF151D2C) : tokens.surfaceDefault;
-      borderColor = isSelected
-          ? tokens.electricApricot
-          : (tokens.isDark ? const Color(0xFF243044) : tokens.hairlineBorder);
+      surfaceColor = tokens.tableFreeBg;
+      borderColor = isSelected ? tokens.primary : tokens.tableFreeBorder;
       borderWidth = isSelected ? 2.0 : 1.0;
-      shadows = isSelected && tokens.isDark && !reduced
-          ? [
-              BoxShadow(
-                color: tokens.electricApricot.withValues(alpha: 0.20),
-                blurRadius: 14,
-                spreadRadius: 1,
-              ),
-            ]
+      shadows = isSelected && !reduced
+          ? tokens.subtleGlow(tokens.primary, intensity: 0.7, reducedMotion: reduced)
           : const [];
     } else {
-      final baseDark =
-          tokens.isDark ? const Color(0xFF111827) : tokens.surfaceDefault;
       surfaceColor = Color.alphaBlend(
-        statusColor.withValues(alpha: 0.10),
-        baseDark,
+        statusColor.withValues(alpha: tokens.isDark ? 0.12 : 0.08),
+        tokens.surfaceDefault,
       );
       borderColor = statusColor;
       borderWidth = isSelected ? 2.2 : 1.6;
-      shadows = (tokens.isDark && !reduced)
-          ? [
-              BoxShadow(
-                color: statusColor.withValues(alpha: 0.28),
-                blurRadius: 20,
-                spreadRadius: 1,
-              ),
-              if (isSelected)
-                BoxShadow(
-                  color: statusColor.withValues(alpha: 0.22),
-                  blurRadius: 6,
-                  spreadRadius: 3,
-                ),
-            ]
+      shadows = !reduced
+          ? tokens.subtleGlow(
+              statusColor,
+              intensity: isSelected ? 1.0 : 0.65,
+              reducedMotion: reduced,
+            )
           : const [];
     }
 
@@ -141,12 +122,8 @@ class MinimalTableNode extends StatelessWidget {
                       isVacant: isVacant,
                       statusColor: statusColor,
                       isDark: tokens.isDark,
-                      vacantFill: tokens.isDark
-                          ? const Color(0xFF151D2C)
-                          : tokens.surfaceDefault,
-                      vacantStroke: tokens.isDark
-                          ? const Color(0xFF263348)
-                          : tokens.hairlineBorder,
+                      vacantFill: tokens.tableFreeBg,
+                      vacantStroke: tokens.tableFreeBorder,
                     ),
                   ),
                 ),
@@ -195,7 +172,7 @@ class MinimalTableNode extends StatelessWidget {
           style: AppTextStyles.h3.copyWith(
             fontSize: 16,
             fontWeight: FontWeight.w600,
-            color: tokens.isDark ? const Color(0xFFEBEFF4) : tokens.textPrimary,
+            color: tokens.textPrimary,
           ),
         ),
         const SizedBox(height: 4),
@@ -206,7 +183,7 @@ class MinimalTableNode extends StatelessWidget {
           textAlign: TextAlign.center,
           style: AppTextStyles.caption.copyWith(
             fontSize: 12,
-            color: tokens.isDark ? const Color(0xFF64748B) : tokens.textMuted,
+            color: tokens.textMuted,
             fontFeatures: AppTextStyles.tabular,
           ),
         ),
@@ -249,9 +226,7 @@ class MinimalTableNode extends StatelessWidget {
             style: AppTextStyles.h2.copyWith(
               fontSize: 20,
               fontWeight: FontWeight.w700,
-              color: tokens.isDark
-                  ? const Color(0xFFFFFFFF)
-                  : tokens.textPrimary,
+              color: tokens.textPrimary,
               fontFeatures: AppTextStyles.tabular,
               height: 1.15,
             ),
@@ -262,9 +237,7 @@ class MinimalTableNode extends StatelessWidget {
           guestCount: snapshot.activeGuestCount,
           startedAt: snapshot.startedAt,
           fallbackElapsed: snapshot.elapsed,
-          textColor: tokens.isDark
-              ? const Color(0xFF94A3B8)
-              : tokens.textSecondary,
+          textColor: tokens.textSecondary,
         ),
       ],
     );

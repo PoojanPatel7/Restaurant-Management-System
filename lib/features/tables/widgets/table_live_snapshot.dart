@@ -19,12 +19,11 @@ enum FloorVisualState {
 
   Color accentColor(PgDesignTokens tokens) {
     return switch (this) {
-      FloorVisualState.vacant =>
-        tokens.isDark ? const Color(0xFF64748B) : tokens.textMuted,
-      FloorVisualState.live => tokens.electricApricot,
-      FloorVisualState.dining => tokens.neonCyan,
-      FloorVisualState.billing => tokens.amberWarn,
-      FloorVisualState.rush => tokens.cyberViolet,
+      FloorVisualState.vacant => tokens.textMuted,
+      FloorVisualState.live => tokens.tableSeatedColor,
+      FloorVisualState.dining => tokens.tableDiningColor,
+      FloorVisualState.billing => tokens.tableBillingColor,
+      FloorVisualState.rush => tokens.tableOverdueColor,
     };
   }
 }

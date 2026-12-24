@@ -207,7 +207,7 @@ void main() {
       );
       expect(
         kdsTimerColorFor(KdsTimerSeverity.normal),
-        AppColors.textDarkSecondary,
+        AppColors.darkTextSecondary,
       );
 
       expect(
@@ -220,7 +220,7 @@ void main() {
       );
       expect(
         kdsTimerColorFor(KdsTimerSeverity.warning),
-        AppColors.warmAmber,
+        AppColors.darkSecondary,
       );
 
       expect(
@@ -229,7 +229,7 @@ void main() {
       );
       expect(
         kdsTimerColorFor(KdsTimerSeverity.overdue),
-        AppColors.crimson,
+        AppColors.darkDanger,
       );
     });
 
@@ -299,9 +299,9 @@ void main() {
         final normalText = tester.widget<Text>(find.text('05:00'));
         final warningText = tester.widget<Text>(find.text('14:00'));
         final overdueText = tester.widget<Text>(find.text('22:00'));
-        expect(normalText.style?.color, AppColors.textDarkSecondary);
-        expect(warningText.style?.color, AppColors.warmAmber);
-        expect(overdueText.style?.color, AppColors.crimson);
+        expect(normalText.style?.color, AppColors.darkTextSecondary);
+        expect(warningText.style?.color, AppColors.darkSecondary);
+        expect(overdueText.style?.color, AppColors.darkDanger);
 
         // Overdue badge only on k-overdue
         expect(find.byKey(const ValueKey('kds_overdue_k-normal')), findsNothing);

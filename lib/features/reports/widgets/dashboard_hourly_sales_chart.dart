@@ -75,7 +75,7 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                     Icon(
                       LucideIcons.trendingUp,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.chartPrimary,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Flexible(
@@ -95,7 +95,7 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                     _MetaPill(
                       icon: LucideIcons.clock,
                       label: 'Peak Hour: ${snap.peakHourLabel}',
-                      accent: tokens.electricApricot,
+                      accent: tokens.chartPrimary,
                     ),
                     _MetaPill(
                       label:
@@ -105,7 +105,7 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                     _MetaPill(
                       label:
                           'Digital: ${PgFormatters.inrCompact(snap.digitalSalesToday, symbol: widget.currencySymbol)}',
-                      accent: tokens.neonCyan,
+                      accent: tokens.chartSecondary,
                     ),
                   ],
                 ),
@@ -117,11 +117,11 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
               runSpacing: AppSpacing.xs,
               children: [
                 _LegendDot(
-                  color: tokens.electricApricot,
+                  color: tokens.chartPrimary,
                   label: 'Total Hourly Sales',
                 ),
                 _LegendDot(
-                  color: tokens.neonCyan,
+                  color: tokens.chartSecondary,
                   label: 'Digital / UPI & Card',
                 ),
               ],
@@ -167,8 +167,8 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                                 painter: _HourlySalesPainter(
                                   buckets: buckets,
                                   currencySymbol: widget.currencySymbol,
-                                  primaryColor: tokens.electricApricot,
-                                  secondaryColor: tokens.neonCyan,
+                                  primaryColor: tokens.chartPrimary,
+                                  secondaryColor: tokens.chartSecondary,
                                   gridColor: tokens.hairlineBorder,
                                   labelColor: tokens.textMuted,
                                   peakIndex: snap.peakHourIndex,
@@ -215,9 +215,10 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                                       textAlign: TextAlign.center,
                                     ),
                                     if (widget.onOpenDirectBill != null)
-                                      InkWell(
+                                      PgAsyncInkWell(
                                         onTap: widget.onOpenDirectBill,
                                         borderRadius: AppRadius.pillBorder,
+                                        showProgressBar: false,
                                         child: Padding(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 6,
@@ -227,7 +228,7 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                                             'Open Direct Bill (F2)',
                                             style: AppTextStyles.caption
                                                 .copyWith(
-                                              color: tokens.electricApricot,
+                                              color: tokens.primary,
                                               fontWeight: FontWeight.w700,
                                             ),
                                           ),
@@ -363,7 +364,10 @@ class _ChartHoverTooltip extends StatelessWidget {
             border: Border.all(color: tokens.focusBorder),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.28),
+                color: (tokens.isDark
+                        ? AppColors.darkCanvas
+                        : AppColors.lightTextPrimary)
+                    .withValues(alpha: tokens.isDark ? 0.28 : 0.10),
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
@@ -385,7 +389,7 @@ class _ChartHoverTooltip extends StatelessWidget {
               Text(
                 'Total: ${PgFormatters.inr(bucket.totalSales, symbol: currencySymbol, trimZeroDecimals: true)}',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.electricApricot,
+                  color: tokens.chartPrimary,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                 ),
@@ -393,7 +397,7 @@ class _ChartHoverTooltip extends StatelessWidget {
               Text(
                 'Digital: ${PgFormatters.inr(bucket.digitalSales, symbol: currencySymbol, trimZeroDecimals: true)}',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.neonCyan,
+                  color: tokens.chartSecondary,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                 ),

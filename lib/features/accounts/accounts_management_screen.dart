@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -101,7 +103,7 @@ class _AccountsManagementScreenState
               Icon(
                 LucideIcons.shieldAlert,
                 size: 20,
-                color: tokens.dangerRed,
+                color: tokens.danger,
               ),
               const SizedBox(width: AppSpacing.sm),
               const Expanded(child: Text('Action Blocked')),
@@ -176,7 +178,7 @@ class _AccountsManagementScreenState
               Icon(
                 LucideIcons.shieldAlert,
                 size: 20,
-                color: tokens.dangerRed,
+                color: tokens.danger,
               ),
               const SizedBox(width: AppSpacing.sm),
               const Expanded(child: Text('Cannot Delete Last Admin')),
@@ -258,7 +260,7 @@ class _AccountsManagementScreenState
             child: Padding(
               padding: const EdgeInsets.all(AppSpacing.xl),
               child: PgCard(
-                borderColor: tokens.dangerRed.withValues(alpha: 0.55),
+                borderColor: tokens.danger.withValues(alpha: 0.55),
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 child: const PgEmptyState(
                   icon: LucideIcons.shieldAlert,
@@ -315,7 +317,9 @@ class _AccountsManagementScreenState
                     key: const Key('accounts_new_btn'),
                     label: 'New Staff Account',
                     icon: LucideIcons.userPlus,
-                    onPressed: _openCreateDialog,
+                    onPressed: () {
+                      _openCreateDialog();
+                    },
                   );
                   if (isCompact) {
                     return Column(
@@ -368,7 +372,7 @@ class _AccountsManagementScreenState
                           value: '$activeCount',
                           subtitle: 'Can sign in now',
                           icon: LucideIcons.userCheck,
-                          accentColor: tokens.neonCyan,
+                          accentColor: tokens.primary,
                         ),
                       ),
                       SizedBox(
@@ -378,7 +382,7 @@ class _AccountsManagementScreenState
                           value: '$adminCount',
                           subtitle: 'Min 1 required',
                           icon: LucideIcons.shieldCheck,
-                          accentColor: tokens.electricApricot,
+                          accentColor: tokens.secondary,
                         ),
                       ),
                       SizedBox(
@@ -390,7 +394,7 @@ class _AccountsManagementScreenState
                               ? 'All staff active'
                               : 'Sign-in blocked',
                           icon: LucideIcons.userX,
-                          accentColor: tokens.dangerRed,
+                          accentColor: tokens.danger,
                         ),
                       ),
                     ],
@@ -420,7 +424,8 @@ class _AccountsManagementScreenState
                         _FilterPill(
                           label: 'All (${accounts.length})',
                           selected: _roleFilter == null,
-                          accentColor: tokens.electricApricot,
+                          accentColor: tokens.primary,
+                          selectedInkColor: tokens.onPrimary,
                           onTap: () => setState(() => _roleFilter = null),
                         ),
                         for (final role in UserRole.values)
@@ -429,7 +434,7 @@ class _AccountsManagementScreenState
                                 '${shortRoleLabel(role)} (${accounts.where((a) => a.role == role).length})',
                             selected: _roleFilter == role,
                             accentColor: staffRoleColor(role, tokens),
-                            selectedInkColor: staffRoleInkColor(role),
+                            selectedInkColor: staffRoleInkColor(role, tokens),
                             onTap: () => setState(
                               () => _roleFilter = _roleFilter == role
                                   ? null
@@ -490,11 +495,18 @@ class _AccountsManagementScreenState
                                 account,
                               ),
                               isSelf: currentUser.id == account.id,
-                              onEdit: () => _openEditDialog(account),
-                              onResetCredentials: () =>
-                                  _openResetDialog(account),
-                              onToggleActive: () => _toggleActive(account),
-                              onDelete: () => _deleteAccount(account),
+                              onEdit: () {
+                                _openEditDialog(account);
+                              },
+                              onResetCredentials: () {
+                                _openResetDialog(account);
+                              },
+                              onToggleActive: () {
+                                _toggleActive(account);
+                              },
+                              onDelete: () {
+                                _deleteAccount(account);
+                              },
                             ),
                           ),
                       ],
@@ -523,10 +535,10 @@ class _AccountCard extends StatelessWidget {
   final UserAccount account;
   final bool isProtectedLastAdmin;
   final bool isSelf;
-  final VoidCallback onEdit;
-  final VoidCallback onResetCredentials;
-  final VoidCallback onToggleActive;
-  final VoidCallback onDelete;
+  final FutureOr<void> Function() onEdit;
+  final FutureOr<void> Function() onResetCredentials;
+  final FutureOr<void> Function() onToggleActive;
+  final FutureOr<void> Function() onDelete;
 
   List<String> _permissionChips() {
     final p = account.permissions;
@@ -553,16 +565,16 @@ class _AccountCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final roleColor = staffRoleColor(account.role, tokens);
-    final roleInk = staffRoleInkColor(account.role);
+    final roleInk = staffRoleInkColor(account.role, tokens);
     final chips = _permissionChips();
     final visibleChips = chips.take(5).toList();
     final extraCount = chips.length - visibleChips.length;
 
     return PgCard(
       borderColor: !account.isActive
-          ? tokens.dangerRed.withValues(alpha: 0.4)
+          ? tokens.danger.withValues(alpha: 0.4)
           : (isProtectedLastAdmin
-                ? tokens.electricApricot.withValues(alpha: 0.45)
+                ? tokens.secondary.withValues(alpha: 0.45)
                 : null),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -699,14 +711,14 @@ class _AccountCard extends StatelessWidget {
                       vertical: AppSpacing.xs,
                     ),
                     decoration: BoxDecoration(
-                      color: tokens.electricApricot.withValues(alpha: 0.16),
+                      color: tokens.secondary.withValues(alpha: 0.16),
                       borderRadius: AppRadius.pillBorder,
                     ),
                     child: Text(
                       '+$extraCount more',
                       style: AppTextStyles.monoSmall.copyWith(
                         fontSize: 11,
-                        color: tokens.electricApricot,
+                        color: tokens.secondary,
                       ),
                     ),
                   ),
@@ -726,50 +738,36 @@ class _AccountCard extends StatelessWidget {
           Divider(color: tokens.hairlineBorder),
           const SizedBox(height: AppSpacing.xs),
 
-          // Actions row (min 48dp touch targets)
+          // Actions row (min 48dp touch targets + anti-double-click guards)
           Wrap(
             spacing: AppSpacing.xs,
             runSpacing: AppSpacing.xs,
             alignment: WrapAlignment.spaceBetween,
             children: [
-              TextButton.icon(
+              _CardActionButton(
                 key: Key('account_edit_${account.id}'),
-                onPressed: onEdit,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  foregroundColor: tokens.textPrimary,
-                ),
-                icon: const Icon(LucideIcons.pencil, size: 15),
-                label: const Text('Edit'),
+                icon: LucideIcons.pencil,
+                label: 'Edit',
+                color: tokens.textPrimary,
+                onTap: onEdit,
               ),
-              TextButton.icon(
+              _CardActionButton(
                 key: Key('account_reset_${account.id}'),
-                onPressed: onResetCredentials,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  foregroundColor: tokens.amberWarn,
-                ),
-                icon: const Icon(LucideIcons.keyRound, size: 15),
-                label: const Text('PIN/Pwd'),
+                icon: LucideIcons.keyRound,
+                label: 'PIN/Pwd',
+                color: tokens.secondary,
+                onTap: onResetCredentials,
               ),
-              TextButton.icon(
+              _CardActionButton(
                 key: Key('account_toggle_${account.id}'),
-                onPressed: onToggleActive,
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, AppSpacing.minTouchTarget),
-                  foregroundColor: account.isActive
-                      ? tokens.textSecondary
-                      : tokens.neonCyan,
-                ),
-                icon: Icon(
-                  account.isActive
-                      ? LucideIcons.userX
-                      : LucideIcons.userCheck,
-                  size: 15,
-                ),
-                label: Text(account.isActive ? 'Disable' : 'Enable'),
+                icon: account.isActive
+                    ? LucideIcons.userX
+                    : LucideIcons.userCheck,
+                label: account.isActive ? 'Disable' : 'Enable',
+                color: account.isActive ? tokens.textSecondary : tokens.primary,
+                onTap: onToggleActive,
               ),
-              IconButton(
+              PgAsyncIconButton(
                 key: Key('account_delete_${account.id}'),
                 tooltip: isProtectedLastAdmin
                     ? 'Cannot delete last active Admin'
@@ -784,12 +782,60 @@ class _AccountCard extends StatelessWidget {
                   size: 17,
                   color: isProtectedLastAdmin
                       ? tokens.textMuted
-                      : tokens.dangerRed,
+                      : tokens.danger,
                 ),
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CardActionButton extends StatelessWidget {
+  const _CardActionButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final FutureOr<void> Function() onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PgAsyncInkWell(
+      onTap: onTap,
+      borderRadius: AppRadius.controlBorder,
+      progressColor: color,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.xs,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: color),
+              const SizedBox(width: AppSpacing.xs + 2),
+              Text(
+                label,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  color: color,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -801,12 +847,12 @@ class _FilterPill extends StatelessWidget {
     required this.selected,
     required this.onTap,
     required this.accentColor,
-    this.selectedInkColor = AppColors.carbonInk,
+    required this.selectedInkColor,
   });
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final FutureOr<void> Function() onTap;
   final Color accentColor;
   final Color selectedInkColor;
 
@@ -816,9 +862,10 @@ class _FilterPill extends StatelessWidget {
     return Material(
       color: selected ? accentColor : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
-      child: InkWell(
+      child: PgAsyncInkWell(
         onTap: onTap,
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         child: Container(
           constraints: const BoxConstraints(
             minHeight: AppSpacing.minTouchTarget,

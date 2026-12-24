@@ -65,7 +65,7 @@ class _FloorDotCanvasState extends State<FloorDotCanvas> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final canvasBg = tokens.isDark ? const Color(0xFF0D131F) : tokens.surfaceLow;
+    final canvasBg = tokens.surfaceLowest;
     final query = widget.searchQuery.trim().toLowerCase();
     final filtered = widget.snapshots
         .where((s) => _matchesSearch(s, query))
@@ -294,9 +294,10 @@ class _FloorDotCanvasState extends State<FloorDotCanvas> {
             ),
           ),
           const SizedBox(width: 10),
-          InkWell(
+          PgAsyncInkWell(
             onTap: widget.onClearFilters,
             borderRadius: AppRadius.pillBorder,
+            showProgressBar: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
               child: Text(
@@ -466,8 +467,8 @@ class _DotGridPainter extends CustomPainter {
     const spacing = 24.0;
     const dotRadius = 0.75; // 1.5px diameter
     final dotColor = isDark
-        ? const Color(0xFF1E293B).withValues(alpha: 0.55)
-        : const Color(0xFF94A3B8).withValues(alpha: 0.35);
+        ? AppColors.darkBorderStrong.withValues(alpha: 0.6)
+        : AppColors.lightBorderStrong.withValues(alpha: 0.55);
 
     final paint = Paint()
       ..color = dotColor

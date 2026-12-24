@@ -257,14 +257,14 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: tokens.electricApricot.withValues(alpha: 0.16),
+                      color: tokens.primaryTint,
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       _isEditing ? LucideIcons.pencil : LucideIcons.layoutGrid,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -278,8 +278,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                       ),
                     ),
                   ),
-                  IconButton(
+                  PgAsyncIconButton(
                     tooltip: 'Close',
+                    showSuccessFeedback: false,
                     onPressed: _isSaving
                         ? null
                         : () => Navigator.of(context).pop(null),
@@ -336,8 +337,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                             ),
                           ),
                           for (final seats in _seatPresets)
-                            InkWell(
+                            PgAsyncInkWell(
                               borderRadius: AppRadius.pillBorder,
+                              showProgressBar: false,
                               onTap: () => setState(() {
                                 _capacityCtrl.text = seats.toString();
                               }),
@@ -348,12 +350,12 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                                 ),
                                 decoration: BoxDecoration(
                                   color: _previewCapacity == seats
-                                      ? tokens.electricApricot
+                                      ? tokens.primary
                                       : tokens.surfaceDefault,
                                   borderRadius: AppRadius.pillBorder,
                                   border: Border.all(
                                     color: _previewCapacity == seats
-                                        ? tokens.electricApricot
+                                        ? tokens.primary
                                         : tokens.hairlineBorder,
                                   ),
                                 ),
@@ -361,7 +363,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                                   '${seats}p',
                                   style: AppTextStyles.monoSmall.copyWith(
                                     color: _previewCapacity == seats
-                                        ? AppColors.carbonInk
+                                        ? tokens.onPrimary
                                         : tokens.textPrimary,
                                     fontWeight: FontWeight.w700,
                                   ),
@@ -386,8 +388,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                         runSpacing: AppSpacing.xs + 2,
                         children: PgTableShape.values.map((shape) {
                           final selected = _selectedShape == shape;
-                          return InkWell(
+                          return PgAsyncInkWell(
                             borderRadius: AppRadius.pillBorder,
+                            showProgressBar: false,
                             onTap: () => setState(() => _selectedShape = shape),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -396,12 +399,12 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                               ),
                               decoration: BoxDecoration(
                                 color: selected
-                                    ? tokens.neonCyan.withValues(alpha: 0.18)
+                                    ? tokens.primaryTint
                                     : tokens.surfaceDefault,
                                 borderRadius: AppRadius.pillBorder,
                                 border: Border.all(
                                   color: selected
-                                      ? tokens.neonCyan
+                                      ? tokens.primary
                                       : tokens.hairlineBorder,
                                 ),
                               ),
@@ -409,7 +412,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                                 shape.label,
                                 style: AppTextStyles.caption.copyWith(
                                   color: selected
-                                      ? tokens.neonCyan
+                                      ? tokens.primary
                                       : tokens.textPrimary,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -449,8 +452,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                           final selected =
                               _zoneCtrl.text.trim().toLowerCase() ==
                               zone.toLowerCase();
-                          return InkWell(
+                          return PgAsyncInkWell(
                             borderRadius: AppRadius.pillBorder,
+                            showProgressBar: false,
                             onTap: () => setState(() => _zoneCtrl.text = zone),
                             child: Container(
                               constraints: const BoxConstraints(
@@ -463,12 +467,12 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: selected
-                                    ? tokens.electricApricot
+                                    ? tokens.primary
                                     : tokens.surfaceDefault,
                                 borderRadius: AppRadius.pillBorder,
                                 border: Border.all(
                                   color: selected
-                                      ? tokens.electricApricot
+                                      ? tokens.primary
                                       : tokens.hairlineBorder,
                                 ),
                               ),
@@ -476,7 +480,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                                 zone,
                                 style: AppTextStyles.caption.copyWith(
                                   color: selected
-                                      ? AppColors.carbonInk
+                                      ? tokens.onPrimary
                                       : tokens.textPrimary,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -561,7 +565,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
       height: 124,
       padding: const EdgeInsets.all(AppSpacing.sm),
       decoration: BoxDecoration(
-        color: tokens.isDark ? const Color(0xFF0D131F) : tokens.surfaceLow,
+        color: tokens.surfaceLowest,
         borderRadius: AppRadius.cardBorder,
         border: Border.all(color: tokens.hairlineBorder),
       ),
@@ -583,7 +587,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                             shape: _selectedShape,
                             capacity: cap,
                             isVacant: false,
-                            accentColor: tokens.electricApricot,
+                            accentColor: tokens.primary,
                             isSelected: false,
                             isHovered: false,
                             guestCount: cap,
@@ -598,13 +602,14 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                           vertical: 3,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.carbonInk.withValues(alpha: 0.72),
+                          color: tokens.canvas.withValues(alpha: 0.86),
                           borderRadius: AppRadius.pillBorder,
+                          border: Border.all(color: tokens.border),
                         ),
                         child: Text(
                           '$codeText • ${cap}p',
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: AppColors.lightAsh,
+                            color: tokens.textPrimary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -638,7 +643,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
               Text(
                 '$cap seats • ${footprint.width.round()}×${footprint.height.round()}',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.neonCyan,
+                  color: tokens.primary,
                 ),
               ),
             ],

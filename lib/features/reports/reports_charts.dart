@@ -86,7 +86,7 @@ class _RevenueProfitTrendChartState extends State<RevenueProfitTrendChart> {
                       Icon(
                         LucideIcons.trendingUp,
                         size: 17,
-                        color: tokens.electricApricot,
+                        color: tokens.chartPrimary,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Flexible(
@@ -104,17 +104,17 @@ class _RevenueProfitTrendChartState extends State<RevenueProfitTrendChart> {
                     runSpacing: AppSpacing.xs,
                     children: [
                       _TrendLegendItem(
-                        color: tokens.electricApricot,
+                        color: tokens.chartPrimary,
                         label:
                             'Net Sales (${PgFormatters.inrCompact(widget.summary.netSales, symbol: c)})',
                       ),
                       _TrendLegendItem(
-                        color: tokens.neonCyan,
+                        color: tokens.chartSecondary,
                         label:
                             'Net Profit (${PgFormatters.inrCompact(widget.summary.netProfit, symbol: c)})',
                       ),
                       _TrendLegendItem(
-                        color: tokens.cyberViolet,
+                        color: tokens.chartDanger,
                         isSquare: true,
                         label:
                             'Expenses (${PgFormatters.inrCompact(widget.summary.totalExpenses, symbol: c)})',
@@ -166,9 +166,9 @@ class _RevenueProfitTrendChartState extends State<RevenueProfitTrendChart> {
                                   painter: _PnlTrendPainter(
                                     buckets: buckets,
                                     currencySymbol: c,
-                                    salesColor: tokens.electricApricot,
-                                    profitColor: tokens.neonCyan,
-                                    expenseColor: tokens.cyberViolet,
+                                    salesColor: tokens.chartPrimary,
+                                    profitColor: tokens.chartSecondary,
+                                    expenseColor: tokens.chartDanger,
                                     gridColor: tokens.hairlineBorder,
                                     labelColor: tokens.textMuted,
                                     hoveredIndex: activeIdx,
@@ -304,7 +304,10 @@ class _TrendTooltipCard extends StatelessWidget {
             border: Border.all(color: tokens.focusBorder),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.30),
+                color: (tokens.isDark
+                        ? AppColors.darkCanvas
+                        : AppColors.lightTextPrimary)
+                    .withValues(alpha: tokens.isDark ? 0.30 : 0.10),
                 blurRadius: 14,
                 offset: const Offset(0, 4),
               ),
@@ -327,7 +330,7 @@ class _TrendTooltipCard extends StatelessWidget {
               Text(
                 '• Net Sales: ${PgFormatters.inr(bucket.netSales, symbol: currencySymbol, trimZeroDecimals: true)}',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.electricApricot,
+                  color: tokens.chartPrimary,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: AppTextStyles.tabular,
@@ -337,8 +340,8 @@ class _TrendTooltipCard extends StatelessWidget {
                 '• Profit: ${PgFormatters.inr(bucket.netProfit, symbol: currencySymbol, trimZeroDecimals: true)}',
                 style: AppTextStyles.monoSmall.copyWith(
                   color: bucket.netProfit >= 0
-                      ? tokens.neonCyan
-                      : tokens.dangerRed,
+                      ? tokens.chartSecondary
+                      : tokens.danger,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: AppTextStyles.tabular,
@@ -347,7 +350,7 @@ class _TrendTooltipCard extends StatelessWidget {
               Text(
                 '• Exp: ${PgFormatters.inr(bucket.expenses, symbol: currencySymbol, trimZeroDecimals: true)}',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.cyberViolet,
+                  color: tokens.chartDanger,
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   fontFeatures: AppTextStyles.tabular,
@@ -627,7 +630,7 @@ class _PnlTrendPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.0,
         );
-        canvas.drawCircle(pt, 2.2, Paint()..color = Colors.white);
+        canvas.drawCircle(pt, 2.2, Paint()..color = AppColors.lightSurfaceCard);
       }
     }
   }
@@ -669,21 +672,21 @@ class ChannelPaymentMixCard extends StatelessWidget {
         count: channels.tableCount,
         amount: channels.tableTotal,
         sharePercent: channels.tableSharePercent,
-        color: tokens.electricApricot,
+        color: tokens.chartPrimary,
       ),
       _MixSegment(
         label: 'Direct',
         count: channels.directCounterCount,
         amount: channels.directCounterTotal,
         sharePercent: channels.directCounterSharePercent,
-        color: tokens.neonCyan,
+        color: tokens.chartSecondary,
       ),
       _MixSegment(
         label: 'Takeaway',
         count: channels.takeawayCount,
         amount: channels.takeawayTotal,
         sharePercent: channels.takeawaySharePercent,
-        color: tokens.cyberViolet,
+        color: tokens.chartTertiary,
       ),
     ];
 
@@ -693,21 +696,21 @@ class ChannelPaymentMixCard extends StatelessWidget {
         count: breakdown.upiBillCount,
         amount: breakdown.upi,
         sharePercent: breakdown.upiSharePercent,
-        color: tokens.electricApricot,
+        color: tokens.chartPrimary,
       ),
       _MixSegment(
         label: 'Cash',
         count: breakdown.cashBillCount,
         amount: breakdown.cash,
         sharePercent: breakdown.cashSharePercent,
-        color: tokens.neonCyan,
+        color: tokens.chartSecondary,
       ),
       _MixSegment(
         label: 'Card',
         count: breakdown.cardBillCount,
         amount: breakdown.card,
         sharePercent: breakdown.cardSharePercent,
-        color: tokens.cyberViolet,
+        color: tokens.chartTertiary,
       ),
     ];
 
@@ -737,7 +740,7 @@ class ChannelPaymentMixCard extends StatelessWidget {
                       Icon(
                         LucideIcons.pieChart,
                         size: 17,
-                        color: tokens.neonCyan,
+                        color: tokens.primary,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(

@@ -146,14 +146,11 @@ class _BentoKpiShellState extends State<_BentoKpiShell> {
 
     final interactive = widget.onTap == null
         ? card
-        : Material(
-            color: Colors.transparent,
+        : PgAsyncInkWell(
+            onTap: widget.onTap,
             borderRadius: BorderRadius.circular(16),
-            child: InkWell(
-              onTap: widget.onTap,
-              borderRadius: BorderRadius.circular(16),
-              child: card,
-            ),
+            showProgressBar: false,
+            child: card,
           );
 
     return PgFadeSlideIn(
@@ -186,7 +183,7 @@ class _NetProfitKpiCard extends StatelessWidget {
     final isPositive = summary.netProfit >= 0;
     final pillColor = margin == null
         ? tokens.textSecondary
-        : (isPositive ? tokens.neonCyan : tokens.dangerRed);
+        : (isPositive ? tokens.primary : tokens.danger);
     final pillText = margin == null
         ? '— Margin'
         : '${margin.toStringAsFixed(1)}% Margin';
@@ -251,8 +248,8 @@ class _NetProfitKpiCard extends StatelessWidget {
                     painter: _CyanSparklinePainter(
                       values: profitValues,
                       lineColor: isPositive
-                          ? tokens.neonCyan
-                          : tokens.dangerRed,
+                          ? tokens.primary
+                          : tokens.danger,
                       baselineColor: tokens.hairlineBorder,
                     ),
                   ),
@@ -293,7 +290,7 @@ class _SalesMomentumKpiCard extends StatelessWidget {
     final isPositive = (delta ?? 0) >= 0;
     final pillColor = delta == null
         ? tokens.textSecondary
-        : (isPositive ? tokens.neonCyan : tokens.dangerRed);
+        : (isPositive ? tokens.primary : tokens.danger);
     final pillText = delta == null
         ? 'No prior baseline'
         : '${isPositive ? '+' : ''}${delta.toStringAsFixed(1)}% vs ${summary.previousPeriodLabel}';
@@ -359,7 +356,7 @@ class _SalesMomentumKpiCard extends StatelessWidget {
                   child: CustomPaint(
                     painter: _ApricotMiniBarsPainter(
                       values: salesValues,
-                      barColor: tokens.electricApricot,
+                      barColor: tokens.chartSecondary,
                       trackColor: tokens.hairlineBorder,
                     ),
                   ),
@@ -427,7 +424,7 @@ class _TaxAovKpiCard extends StatelessWidget {
                   Icon(
                     LucideIcons.fileText,
                     size: 15,
-                    color: tokens.cyberViolet,
+                    color: tokens.info,
                   ),
                 ],
               ),
@@ -453,10 +450,10 @@ class _TaxAovKpiCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: tokens.neonCyan.withValues(alpha: 0.10),
+                  color: tokens.primaryTint,
                   borderRadius: AppRadius.pillBorder,
                   border: Border.all(
-                    color: tokens.neonCyan.withValues(alpha: 0.24),
+                    color: tokens.primary.withValues(alpha: 0.24),
                   ),
                 ),
                 child: Text(
@@ -515,16 +512,16 @@ class _CashDrawerKpiCard extends StatelessWidget {
     final Color statusColor;
     final String statusLabel;
     if (isNegativeExpected || (hasVariance && variance < 0)) {
-      statusColor = tokens.dangerRed;
+      statusColor = tokens.danger;
       statusLabel = hasVariance
           ? 'Short ${PgFormatters.inr(variance.abs(), symbol: currencySymbol, trimZeroDecimals: true)}'
           : 'Check Count';
     } else if (hasVariance) {
-      statusColor = tokens.amberWarn;
+      statusColor = tokens.secondary;
       statusLabel =
           'Over +${PgFormatters.inr(variance, symbol: currencySymbol, trimZeroDecimals: true)}';
     } else {
-      statusColor = tokens.neonCyan;
+      statusColor = tokens.primary;
       statusLabel = 'Balanced';
     }
 
@@ -553,7 +550,7 @@ class _CashDrawerKpiCard extends StatelessWidget {
                   Icon(
                     LucideIcons.calculator,
                     size: 15,
-                    color: tokens.electricApricot,
+                    color: tokens.primary,
                   ),
                 ],
               ),
@@ -623,7 +620,7 @@ class _CashDrawerKpiCard extends StatelessWidget {
                   Text(
                     'Adjust',
                     style: AppTextStyles.caption.copyWith(
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),

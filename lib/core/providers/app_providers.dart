@@ -1745,5 +1745,56 @@ final lanStatusProvider = Provider<LanStatus>(
   (ref) => ref.watch(appDataProvider.select((s) => s.lanStatus)),
 );
 
-/// Active app appearance mode (Dark Carbon Ink or White/Light architectural surface).
-final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.dark);
+/// Persisted ThemeMode controller for Light, Dark, and System appearance modes.
+class ThemeModeController extends StateNotifier<ThemeMode> {
+  ThemeModeController({JsonDatabase? database})
+    : _database = database,
+      super(_initialMode(database));
+
+  final JsonDatabase? _database;
+
+  static ThemeMode _initialMode(JsonDatabase? db) {
+    final saved = db?.loadUiThemeModeSync();
+    return switch (saved) {
+      'light' => ThemeMode.light,
+      'system' => ThemeMode.system,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.dark,
+    };
+  }
+
+  void setThemeMode(ThemeMode mode) {
+    if (state == mode) return;
+    state = mode;
+    final wire = switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    };
+    final db = _database;
+    if (db != null) {
+      unawaited(db.saveUiThemeMode(wire));
+    }
+  }
+
+  void toggle({Brightness? platformBrightness}) {
+    final currentlyDark = switch (state) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system => platformBrightness != Brightness.light,
+    };
+    setThemeMode(currentlyDark ? ThemeMode.light : ThemeMode.dark);
+  }
+}
+
+/// Active app appearance mode (Light Alabaster, Dark Deep Ink, or System)
+/// persisted in `ui_prefs.json` outside the 9 POS data collections.
+final themeModeProvider = StateNotifierProvider<ThemeModeController, ThemeMode>(
+  (ref) {
+    JsonDatabase? db;
+    try {
+      db = ref.watch(jsonDatabaseProvider);
+    } catch (_) {}
+    return ThemeModeController(database: db);
+  },
+);

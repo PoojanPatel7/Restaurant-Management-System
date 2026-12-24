@@ -536,10 +536,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   }
 
   void _toggleTheme() {
-    final current = ref.read(themeModeProvider);
-    ref.read(themeModeProvider.notifier).state = current == ThemeMode.dark
-        ? ThemeMode.light
-        : ThemeMode.dark;
+    ref
+        .read(themeModeProvider.notifier)
+        .toggle(platformBrightness: MediaQuery.platformBrightnessOf(context));
   }
 
   void _handleLanPillTap(LanStatus status) {
@@ -558,7 +557,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             Icon(
               status.isOnline ? LucideIcons.wifi : LucideIcons.wifiOff,
               size: 20,
-              color: status.isOnline ? tokens.neonCyan : tokens.amberWarn,
+              color: status.isOnline
+                  ? tokens.lanOnlineColor
+                  : tokens.lanWarningColor,
             ),
             const SizedBox(width: AppSpacing.sm),
             const Expanded(child: Text('Local Network Status')),
@@ -846,14 +847,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         color: tokens.surfaceDefault,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: tokens.hairlineBorder),
-        boxShadow: [
-          BoxShadow(
-            color: (tokens.isDark ? Colors.black : const Color(0xFF0F172A))
-                .withValues(alpha: tokens.isDark ? 0.36 : 0.08),
-            blurRadius: 30,
-            offset: const Offset(0, 16),
-          ),
-        ],
+        boxShadow: tokens.subtleGlow(
+          tokens.borderStrong,
+          intensity: tokens.isDark ? 0.50 : 0.75,
+          reducedMotion: PgMotion.reduced(context),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -891,7 +889,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     vertical: 5,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.neonCyan.withValues(alpha: 0.14),
+                    color: tokens.primaryTint,
                     borderRadius: AppRadius.pillBorder,
                   ),
                   child: Row(
@@ -900,13 +898,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       Icon(
                         LucideIcons.check,
                         size: 14,
-                        color: tokens.neonCyan,
+                        color: tokens.primary,
                       ),
                       const SizedBox(width: 4),
                       Text(
                         'Unlocked',
                         style: AppTextStyles.caption.copyWith(
-                          color: tokens.neonCyan,
+                          color: tokens.primary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1067,9 +1065,7 @@ class _ModeTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final fg = selected
-        ? (tokens.isDark ? AppColors.carbonInk : Colors.white)
-        : tokens.textSecondary;
+    final fg = selected ? tokens.onPrimary : tokens.textSecondary;
 
     return InkWell(
       onTap: onTap,
@@ -1078,7 +1074,7 @@ class _ModeTabButton extends StatelessWidget {
         duration: PgMotion.duration(context, PgMotion.fast),
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
         decoration: BoxDecoration(
-          color: selected ? tokens.electricApricot : Colors.transparent,
+          color: selected ? tokens.primary : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
         ),
         child: FittedBox(
@@ -1118,19 +1114,21 @@ class _ThemeTogglePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     return Tooltip(
-      message: isDark ? 'Switch to Off-White Theme' : 'Switch to Dark Theme',
-      child: InkWell(
+      message: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+      child: PgAsyncInkWell(
         onTap: onTap,
+        debounceCooldown: Duration.zero,
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         child: Container(
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: 8,
           ),
           decoration: BoxDecoration(
-            color: tokens.surfaceDefault,
+            color: tokens.surfaceCard,
             borderRadius: AppRadius.pillBorder,
-            border: Border.all(color: tokens.hairlineBorder),
+            border: Border.all(color: tokens.border),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -1138,11 +1136,11 @@ class _ThemeTogglePill extends StatelessWidget {
               Icon(
                 isDark ? LucideIcons.sun : LucideIcons.moon,
                 size: 15,
-                color: isDark ? tokens.amberWarn : tokens.cyberViolet,
+                color: isDark ? tokens.secondary : tokens.info,
               ),
               const SizedBox(width: 6),
               Text(
-                isDark ? 'Off-White Theme' : 'Dark Theme',
+                isDark ? 'Light Mode' : 'Dark Mode',
                 style: AppTextStyles.caption.copyWith(
                   color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
@@ -1279,16 +1277,14 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(
-                        color: tokens.neonCyan,
+                        color: tokens.primary,
                         borderRadius: AppRadius.controlBorder,
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         LucideIcons.wifi,
                         size: 18,
-                        color: tokens.isDark
-                            ? AppColors.carbonInk
-                            : Colors.white,
+                        color: tokens.onPrimary,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -1311,8 +1307,9 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                         ],
                       ),
                     ),
-                    IconButton(
+                    PgAsyncIconButton(
                       tooltip: 'Close',
+                      showSuccessFeedback: false,
                       constraints: const BoxConstraints(
                         minWidth: AppSpacing.minTouchTarget,
                         minHeight: AppSpacing.minTouchTarget,

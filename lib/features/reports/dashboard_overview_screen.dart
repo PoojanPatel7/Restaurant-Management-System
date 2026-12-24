@@ -84,7 +84,7 @@ class _DashboardOverviewScreenState
           label: 'Direct Bill',
           subtitle: 'F2',
           icon: LucideIcons.receipt,
-          color: tokens.electricApricot,
+          color: tokens.primary,
           route: AppRoutes.directBill,
         ),
       if (canTables)
@@ -92,7 +92,7 @@ class _DashboardOverviewScreenState
           label: 'Live Floor Plan',
           subtitle: '${snapshot.activeTables}/${snapshot.totalTables} active',
           icon: LucideIcons.grid,
-          color: tokens.neonCyan,
+          color: tokens.tableDiningColor,
           route: AppRoutes.tables,
         ),
       if (canVerify)
@@ -103,8 +103,8 @@ class _DashboardOverviewScreenState
               : 'Queue clear',
           icon: LucideIcons.scanLine,
           color: snapshot.pendingQrDraftsCount > 0
-              ? tokens.electricApricot
-              : tokens.amberWarn,
+              ? tokens.primary
+              : tokens.secondary,
           route: AppRoutes.waiterVerify,
           needsAttention: snapshot.pendingQrDraftsCount > 0,
         ),
@@ -113,7 +113,7 @@ class _DashboardOverviewScreenState
           label: 'Kitchen KDS',
           subtitle: '${snapshot.openKotsCount} active',
           icon: LucideIcons.chefHat,
-          color: tokens.electricApricot,
+          color: tokens.secondary,
           route: AppRoutes.kds,
         ),
       if (canQrStudio)
@@ -121,7 +121,7 @@ class _DashboardOverviewScreenState
           label: 'QR Studio',
           subtitle: 'Print tents',
           icon: LucideIcons.qrCode,
-          color: tokens.neonCyan,
+          color: tokens.primary,
           route: AppRoutes.qrStudio,
         ),
       if (canLan)
@@ -129,7 +129,7 @@ class _DashboardOverviewScreenState
           label: 'LAN & Backup',
           subtitle: state.lanStatus.isOnline ? 'Active' : 'Setup',
           icon: LucideIcons.wifi,
-          color: tokens.lanSyncColor,
+          color: tokens.lanOnlineColor,
           route: AppRoutes.lan,
         ),
       if (canReports)
@@ -140,7 +140,7 @@ class _DashboardOverviewScreenState
             symbol: currency,
           ),
           icon: LucideIcons.barChart3,
-          color: tokens.cyberViolet,
+          color: tokens.info,
           route: AppRoutes.reports,
         ),
     ];
@@ -264,7 +264,7 @@ class _DashboardOverviewScreenState
             ),
             child: PgCard(
               backgroundColor: tokens.surfaceDefault,
-              borderColor: tokens.amberWarn.withValues(alpha: 0.72),
+              borderColor: tokens.secondary.withValues(alpha: 0.72),
               onTap: canVerify ? () => _go(AppRoutes.waiterVerify) : null,
               child: Row(
                 children: [
@@ -272,14 +272,14 @@ class _DashboardOverviewScreenState
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: tokens.amberWarn.withValues(alpha: 0.16),
+                      color: tokens.secondaryTint,
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       LucideIcons.scanLine,
                       size: 18,
-                      color: tokens.amberWarn,
+                      color: tokens.secondary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -297,7 +297,7 @@ class _DashboardOverviewScreenState
                         Text(
                           'Tables: ${draftSessions.map((s) => s.tableCode).join(', ')}',
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.amberWarn,
+                            color: tokens.secondary,
                           ),
                         ),
                       ],
@@ -320,7 +320,7 @@ class _DashboardOverviewScreenState
             ),
             child: PgCard(
               backgroundColor: tokens.surfaceDefault,
-              borderColor: tokens.neonCyan.withValues(alpha: 0.72),
+              borderColor: tokens.primary.withValues(alpha: 0.72),
               onTap: canWaiter ? () => _go(AppRoutes.waiter) : null,
               child: Row(
                 children: [
@@ -328,14 +328,14 @@ class _DashboardOverviewScreenState
                     width: 36,
                     height: 36,
                     decoration: BoxDecoration(
-                      color: tokens.neonCyan.withValues(alpha: 0.16),
+                      color: tokens.primaryTint,
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       LucideIcons.bellRing,
                       size: 18,
-                      color: tokens.neonCyan,
+                      color: tokens.primary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -346,7 +346,7 @@ class _DashboardOverviewScreenState
                         Text(
                           '${readyKots.length} KOT${readyKots.length == 1 ? '' : 's'} Ready to Serve',
                           style: AppTextStyles.bodyMedium.copyWith(
-                            color: tokens.neonCyan,
+                            color: tokens.primary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -362,7 +362,7 @@ class _DashboardOverviewScreenState
                   Icon(
                     LucideIcons.chevronRight,
                     size: 18,
-                    color: tokens.neonCyan,
+                    color: tokens.primary,
                   ),
                 ],
               ),

@@ -562,11 +562,11 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                       horizontal: AppSpacing.lg,
                       vertical: AppSpacing.sm,
                     ),
-                    color: tokens.dangerRed.withValues(alpha: 0.14),
+                    color: tokens.danger.withValues(alpha: 0.14),
                     child: Text(
                       _errorMessage!,
                       style: AppTextStyles.caption.copyWith(
-                        color: tokens.dangerRed,
+                        color: tokens.danger,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -647,14 +647,14 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: tokens.electricApricot.withValues(alpha: 0.16),
+              color: tokens.primaryTint,
               borderRadius: AppRadius.controlBorder,
             ),
             alignment: Alignment.center,
             child: Text(
               widget.table.code,
               style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.electricApricot,
+                color: tokens.primary,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -706,8 +706,9 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
               ],
             ),
           ),
-          IconButton(
+          PgAsyncIconButton(
             tooltip: 'Close',
+            showSuccessFeedback: false,
             onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
             icon: Icon(
               LucideIcons.x,
@@ -777,10 +778,10 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                   label: d.label,
                   selected: _dietaryFilter == d,
                   toneColor: switch (d) {
-                    _DietaryFilter.veg => tokens.neonCyan,
-                    _DietaryFilter.nonVeg => tokens.dangerRed,
-                    _DietaryFilter.egg => tokens.amberWarn,
-                    _DietaryFilter.all => tokens.electricApricot,
+                    _DietaryFilter.veg => tokens.primary,
+                    _DietaryFilter.nonVeg => tokens.danger,
+                    _DietaryFilter.egg => tokens.secondary,
+                    _DietaryFilter.all => tokens.primary,
                   },
                   onTap: () => setState(() => _dietaryFilter = d),
                 ),
@@ -847,8 +848,9 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
             child: Row(
               children: [
                 if (isFullMobileView) ...[
-                  IconButton(
+                  PgAsyncIconButton(
                     tooltip: 'Back to menu',
+                    showSuccessFeedback: false,
                     constraints: const BoxConstraints(
                       minWidth: AppSpacing.minTouchTarget,
                       minHeight: AppSpacing.minTouchTarget,
@@ -860,7 +862,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                 Icon(
                   LucideIcons.clipboardList,
                   size: 18,
-                  color: tokens.electricApricot,
+                  color: tokens.primary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
@@ -872,19 +874,26 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                   ),
                 ),
                 if (_cart.isNotEmpty)
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: const Size(
-                        AppSpacing.minTouchTarget,
-                        AppSpacing.minTouchTarget,
+                  PgAsyncInkWell(
+                    borderRadius: AppRadius.controlBorder,
+                    showProgressBar: false,
+                    onTap: () => setState(() => _cart.clear()),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: AppSpacing.minTouchTarget,
+                        minHeight: AppSpacing.minTouchTarget,
                       ),
-                    ),
-                    onPressed: () => setState(() => _cart.clear()),
-                    child: Text(
-                      'Clear',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.dangerRed,
-                        fontWeight: FontWeight.w600,
+                      child: Center(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Text(
+                            'Clear',
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.danger,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
@@ -1105,8 +1114,9 @@ class _MenuItemTile extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                IconButton(
+                PgAsyncIconButton(
                   tooltip: 'Customize / Note',
+                  showSuccessFeedback: false,
                   onPressed: onCustomize,
                   icon: Icon(
                     LucideIcons.slidersHorizontal,
@@ -1127,12 +1137,13 @@ class _MenuItemTile extends StatelessWidget {
                 else
                   Material(
                     color: qtyInCart > 0
-                        ? tokens.electricApricot
-                        : tokens.electricApricot.withValues(alpha: 0.16),
+                        ? tokens.primary
+                        : tokens.primaryTint,
                     borderRadius: AppRadius.controlBorder,
-                    child: InkWell(
+                    child: PgAsyncInkWell(
                       onTap: onAdd,
                       borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
                       child: Container(
                         constraints: const BoxConstraints(
                           minWidth: AppSpacing.minTouchTarget,
@@ -1146,8 +1157,8 @@ class _MenuItemTile extends StatelessWidget {
                           qtyInCart > 0 ? '+ Add ($qtyInCart)' : '+ Add',
                           style: AppTextStyles.caption.copyWith(
                             color: qtyInCart > 0
-                                ? AppColors.carbonInk
-                                : tokens.electricApricot,
+                                ? tokens.onPrimary
+                                : tokens.primary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1217,7 +1228,7 @@ class _CartLineTile extends StatelessWidget {
                   child: Text(
                     'Note: ${item.notes.trim()}',
                     style: AppTextStyles.caption.copyWith(
-                      color: tokens.amberWarn,
+                      color: tokens.secondary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1233,21 +1244,37 @@ class _CartLineTile extends StatelessWidget {
                     onDecrement: onDecrement,
                     onIncrement: onIncrement,
                   ),
-                  TextButton.icon(
-                    onPressed: onEditNote,
-                    style: TextButton.styleFrom(
+                  PgAsyncInkWell(
+                    onTap: onEditNote,
+                    borderRadius: AppRadius.controlBorder,
+                    showProgressBar: false,
+                    child: Container(
+                      constraints: const BoxConstraints(
+                        minWidth: AppSpacing.minTouchTarget,
+                        minHeight: AppSpacing.minTouchTarget,
+                      ),
                       padding: const EdgeInsets.symmetric(
                         horizontal: AppSpacing.sm,
                       ),
-                      minimumSize: const Size(
-                        AppSpacing.minTouchTarget,
-                        AppSpacing.minTouchTarget,
+                      alignment: Alignment.center,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.messageSquare,
+                            size: 13,
+                            color: tokens.primary,
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Text(
+                            item.notes.isEmpty ? 'Note' : 'Edit',
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
-                    ),
-                    icon: const Icon(LucideIcons.messageSquare, size: 13),
-                    label: Text(
-                      item.notes.isEmpty ? 'Note' : 'Edit',
-                      style: AppTextStyles.caption,
                     ),
                   ),
                 ],
@@ -1291,9 +1318,10 @@ class _InlineStepper extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          InkWell(
+          PgAsyncInkWell(
             onTap: onDecrement,
             borderRadius: AppRadius.controlBorder,
+            showProgressBar: false,
             child: SizedBox(
               width: AppSpacing.minTouchTarget,
               height: AppSpacing.minTouchTarget,
@@ -1325,16 +1353,17 @@ class _InlineStepper extends StatelessWidget {
               ),
             ),
           ),
-          InkWell(
+          PgAsyncInkWell(
             onTap: onIncrement,
             borderRadius: AppRadius.controlBorder,
+            showProgressBar: false,
             child: SizedBox(
               width: AppSpacing.minTouchTarget,
               height: AppSpacing.minTouchTarget,
               child: Icon(
                 LucideIcons.plus,
                 size: 15,
-                color: tokens.electricApricot,
+                color: tokens.primary,
               ),
             ),
           ),
@@ -1360,15 +1389,16 @@ class _FilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final activeColor = toneColor ?? tokens.electricApricot;
+    final activeColor = toneColor ?? tokens.primary;
     return Material(
       color: selected
           ? activeColor.withValues(alpha: 0.16)
           : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
-      child: InkWell(
+      child: PgAsyncInkWell(
         onTap: onTap,
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         child: Container(
           constraints: const BoxConstraints(
             minHeight: AppSpacing.minTouchTarget,
@@ -1426,7 +1456,7 @@ class _SummaryRow extends StatelessWidget {
           value,
           style: (emphasized ? AppTextStyles.monoMedium : AppTextStyles.mono)
               .copyWith(
-                color: emphasized ? tokens.electricApricot : tokens.textPrimary,
+                color: emphasized ? tokens.primary : tokens.textPrimary,
                 fontWeight: emphasized ? FontWeight.w700 : FontWeight.w600,
               ),
         ),
@@ -1506,9 +1536,10 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 for (final v in widget.item.variants)
-                  InkWell(
+                  PgAsyncInkWell(
                     onTap: () => setState(() => _selectedVariant = v),
                     borderRadius: AppRadius.controlBorder,
+                    showProgressBar: false,
                     child: Container(
                       constraints: const BoxConstraints(
                         minHeight: AppSpacing.minTouchTarget,
@@ -1524,7 +1555,7 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
                                 : LucideIcons.circle,
                             size: 18,
                             color: _selectedVariant?.name == v.name
-                                ? tokens.electricApricot
+                                ? tokens.primary
                                 : tokens.textMuted,
                           ),
                           const SizedBox(width: AppSpacing.sm),
@@ -1551,7 +1582,7 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
                   CheckboxListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    activeColor: tokens.electricApricot,
+                    activeColor: tokens.primary,
                     value: _selectedAddOnNames.contains(addOn.name),
                     onChanged: (checked) {
                       setState(() {

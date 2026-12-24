@@ -164,17 +164,17 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                       width: 40,
                       height: 40,
                       decoration: BoxDecoration(
-                        color: tokens.electricApricot.withValues(alpha: 0.16),
+                        color: tokens.primaryTint,
                         borderRadius: AppRadius.controlBorder,
                         border: Border.all(
-                          color: tokens.electricApricot.withValues(alpha: 0.45),
+                          color: tokens.primary.withValues(alpha: 0.45),
                         ),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         LucideIcons.wallet,
                         size: 18,
-                        color: tokens.electricApricot,
+                        color: tokens.primary,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -186,8 +186,9 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    PgAsyncIconButton(
                       tooltip: 'Close',
+                      showSuccessFeedback: false,
                       constraints: const BoxConstraints(
                         minWidth: AppSpacing.minTouchTarget,
                         minHeight: AppSpacing.minTouchTarget,
@@ -235,11 +236,9 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                         selected:
                             _categoryCtrl.text.trim().toLowerCase() ==
                             cat.toLowerCase(),
-                        selectedBg: tokens.electricApricot.withValues(
-                          alpha: 0.18,
-                        ),
-                        selectedFg: tokens.electricApricot,
-                        selectedBorder: tokens.electricApricot,
+                        selectedBg: tokens.primaryTint,
+                        selectedFg: tokens.primary,
+                        selectedBorder: tokens.primary,
                         onTap: () {
                           setState(() => _categoryCtrl.text = cat);
                         },
@@ -274,9 +273,10 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                         return null;
                       },
                     );
-                    final dateField = InkWell(
+                    final dateField = PgAsyncInkWell(
                       onTap: _pickDate,
                       borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
                       child: InputDecorator(
                         decoration: InputDecoration(
                           labelText: 'Date',
@@ -332,9 +332,9 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                       _ExpenseChoicePill(
                         label: mode.label,
                         selected: _paymentMode == mode,
-                        selectedBg: tokens.neonCyan.withValues(alpha: 0.16),
-                        selectedFg: tokens.neonCyan,
-                        selectedBorder: tokens.neonCyan,
+                        selectedBg: tokens.secondaryTint,
+                        selectedFg: tokens.secondary,
+                        selectedBorder: tokens.secondary,
                         onTap: () => setState(() => _paymentMode = mode),
                       ),
                   ],
@@ -413,38 +413,36 @@ class _ExpenseChoicePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return Material(
-      color: selected ? selectedBg : tokens.surfaceDefault,
+    return PgAsyncInkWell(
+      onTap: onTap,
       borderRadius: AppRadius.pillBorder,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.pillBorder,
-        child: Container(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
+      showProgressBar: false,
+      child: Container(
+        constraints: const BoxConstraints(
+          minHeight: AppSpacing.minTouchTarget,
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: selected ? selectedBg : tokens.surfaceDefault,
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(
+            color: selected ? selectedBorder : tokens.hairlineBorder,
           ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: selected ? selectedBorder : tokens.hairlineBorder,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                label,
-                style: AppTextStyles.caption.copyWith(
-                  color: selected ? selectedFg : tokens.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: AppTextStyles.caption.copyWith(
+                color: selected ? selectedFg : tokens.textSecondary,
+                fontWeight: FontWeight.w600,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

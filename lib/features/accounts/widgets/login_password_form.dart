@@ -80,7 +80,7 @@ class LoginPasswordForm extends StatelessWidget {
               focusedBorder: OutlineInputBorder(
                 borderRadius: AppRadius.controlBorder,
                 borderSide: BorderSide(
-                  color: tokens.electricApricot,
+                  color: tokens.primary,
                   width: 1.5,
                 ),
               ),
@@ -128,7 +128,7 @@ class LoginPasswordForm extends StatelessWidget {
               focusedBorder: OutlineInputBorder(
                 borderRadius: AppRadius.controlBorder,
                 borderSide: BorderSide(
-                  color: tokens.electricApricot,
+                  color: tokens.primary,
                   width: 1.5,
                 ),
               ),

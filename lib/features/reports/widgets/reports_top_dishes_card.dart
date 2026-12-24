@@ -52,7 +52,7 @@ class _ReportsTopDishesCardState extends State<ReportsTopDishesCard> {
                   Icon(
                     LucideIcons.flame,
                     size: 17,
-                    color: tokens.electricApricot,
+                    color: tokens.primary,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
@@ -69,20 +69,23 @@ class _ReportsTopDishesCardState extends State<ReportsTopDishesCard> {
                   ),
                   if (dishes.length > 5) ...[
                     const SizedBox(width: AppSpacing.sm),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(0, 32),
+                    PgAsyncInkWell(
+                      borderRadius: AppRadius.controlBorder,
+                      showProgressBar: false,
+                      onTap: () => setState(() => _showAll = !_showAll),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 32),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
                           vertical: 4,
                         ),
-                      ),
-                      onPressed: () => setState(() => _showAll = !_showAll),
-                      child: Text(
-                        _showAll ? 'Show Top 5' : 'Show All',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.electricApricot,
-                          fontWeight: FontWeight.w700,
+                        alignment: Alignment.center,
+                        child: Text(
+                          _showAll ? 'Show Top 5' : 'Show All',
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
@@ -154,7 +157,7 @@ class _DishLeaderboardRow extends StatelessWidget {
                 '#$rank',
                 style: AppTextStyles.monoSmall.copyWith(
                   color: isTopThree
-                      ? tokens.electricApricot
+                      ? tokens.primary
                       : tokens.textSecondary,
                   fontWeight: FontWeight.w700,
                   fontFeatures: AppTextStyles.tabular,
@@ -218,7 +221,7 @@ class _DishLeaderboardRow extends StatelessWidget {
                     widthFactor: animatedRatio,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: tokens.electricApricot,
+                        color: tokens.chartPrimary,
                         borderRadius: AppRadius.pillBorder,
                       ),
                     ),

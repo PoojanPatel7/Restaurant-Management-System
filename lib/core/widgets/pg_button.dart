@@ -1,13 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme/plategrid_theme.dart';
+import 'pg_async_action.dart';
 import 'pg_motion_widgets.dart';
 
 enum PgButtonVariant { primary, secondary, outline, danger, ghost }
 
-/// Standard PlateGrid button (`10px` radius, min `48dp` touch target)
-/// with spring press detent and `idle -> loading -> success` morphing.
-class PgButton extends StatelessWidget {
+/// Standard PlateGrid button (`12px` radius, min `48dp` touch target) with
+/// spring press detent, system-wide anti-double-click protection, and
+/// `idle -> processing -> success` visual morphing.
+class PgButton extends StatefulWidget {
   const PgButton({
     super.key,
     required this.label,
@@ -20,10 +24,16 @@ class PgButton extends StatelessWidget {
     this.expand = false,
     this.compact = false,
     this.enableHaptics = false,
+    this.antiDoubleClick = true,
+    this.debounceCooldown = const Duration(milliseconds: 250),
+    this.showSuccessFeedback = true,
+    this.loadingLabel,
+    this.guard,
+    this.guardKey,
   });
 
   final String label;
-  final VoidCallback? onPressed;
+  final FutureOr<void> Function()? onPressed;
   final PgButtonVariant variant;
   final IconData? icon;
   final IconData? trailingIcon;
@@ -32,179 +42,272 @@ class PgButton extends StatelessWidget {
   final bool expand;
   final bool compact;
   final bool enableHaptics;
+  final bool antiDoubleClick;
+  final Duration debounceCooldown;
+  final bool showSuccessFeedback;
+  final String? loadingLabel;
+  final PgActionGuard? guard;
+  final Object? guardKey;
+
+  @override
+  State<PgButton> createState() => _PgButtonState();
+}
+
+class _PgButtonState extends State<PgButton> {
+  PgActionGuard? _ownedGuard;
+
+  PgActionGuard get _guard => widget.guard ?? (_ownedGuard ??= PgActionGuard());
+
+  @override
+  void didUpdateWidget(covariant PgButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.guard == null && widget.guard != null) {
+      _ownedGuard?.dispose();
+      _ownedGuard = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ownedGuard?.dispose();
+    super.dispose();
+  }
+
+  void _handleTap() {
+    final cb = widget.onPressed;
+    if (cb == null) return;
+    if (!widget.antiDoubleClick) {
+      cb();
+      return;
+    }
+    _guard.run<void>(
+      cb,
+      key: widget.guardKey,
+      debounceCooldown: widget.debounceCooldown,
+      showSuccessState: widget.showSuccessFeedback,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final colors = context.pgColors;
     final reducedMotion = PgMotion.reduced(context);
-    final effectiveOnPressed = (isLoading || isSuccess) ? null : onPressed;
-    final animDuration = PgMotion.duration(context, PgMotion.fast);
+    final guard = _guard;
 
-    Color bg;
-    Color pressedBg;
-    Color fg;
-    BorderSide side = BorderSide.none;
+    return ListenableBuilder(
+      listenable: guard,
+      builder: (context, _) {
+        final isMine =
+            widget.guardKey == null || guard.activeKey == widget.guardKey;
+        final guardProcessing = guard.isProcessing && isMine;
+        final guardSuccess =
+            widget.showSuccessFeedback && guard.isSuccess && isMine;
+        final effectiveLoading = widget.isLoading || guardProcessing;
+        final effectiveSuccess =
+            !effectiveLoading && (widget.isSuccess || guardSuccess);
+        final locked =
+            effectiveLoading ||
+            effectiveSuccess ||
+            (widget.antiDoubleClick && guard.isLockedForKey(widget.guardKey));
+        final effectiveOnPressed =
+            (widget.onPressed == null || locked) ? null : _handleTap;
+        final animDuration = PgMotion.duration(context, PgMotion.fast);
 
-    final buttonFg = tokens.isDark ? AppColors.carbonInk : const Color(0xFFFFFFFF);
-    switch (variant) {
-      case PgButtonVariant.primary:
-        bg = tokens.electricApricot;
-        pressedBg = AppColors.electricApricotPressed;
-        fg = buttonFg;
-      case PgButtonVariant.secondary:
-        bg = tokens.neonCyan;
-        pressedBg = AppColors.neonCyanPressed;
-        fg = buttonFg;
-      case PgButtonVariant.danger:
-        bg = tokens.dangerRed;
-        pressedBg = const Color(0xFFD62445);
-        fg = const Color(0xFFFFFFFF);
-      case PgButtonVariant.outline:
-        bg = tokens.surfaceDefault;
-        pressedBg = tokens.surfaceHigh;
-        fg = tokens.textPrimary;
-        side = BorderSide(color: tokens.hairlineBorder);
-      case PgButtonVariant.ghost:
-        bg = Colors.transparent;
-        pressedBg = tokens.surfaceHigh;
-        fg = tokens.textSecondary;
-    }
+        Color bg;
+        Color pressedBg;
+        Color fg;
+        BorderSide side = BorderSide.none;
 
-    if (isSuccess && variant != PgButtonVariant.secondary) {
-      bg = tokens.neonCyan;
-      fg = buttonFg;
-      side = BorderSide.none;
-    }
+        switch (widget.variant) {
+          case PgButtonVariant.primary:
+            bg = tokens.primary;
+            pressedBg = tokens.primaryPressed;
+            fg = tokens.onPrimary;
+          case PgButtonVariant.secondary:
+            bg = tokens.secondary;
+            pressedBg = tokens.secondaryPressed;
+            fg = tokens.onSecondary;
+          case PgButtonVariant.danger:
+            bg = tokens.danger;
+            pressedBg = tokens.dangerPressed;
+            fg = tokens.onDanger;
+          case PgButtonVariant.outline:
+            bg = tokens.surfaceCard;
+            pressedBg = tokens.surfaceElevated;
+            fg = tokens.textPrimary;
+            side = BorderSide(
+              color: effectiveLoading ? tokens.primary : tokens.border,
+              width: effectiveLoading ? 1.5 : 1,
+            );
+          case PgButtonVariant.ghost:
+            bg = Colors.transparent;
+            pressedBg = tokens.surfaceElevated;
+            fg = tokens.textSecondary;
+            if (effectiveLoading) {
+              side = BorderSide(color: tokens.primary.withValues(alpha: 0.45));
+            }
+        }
 
-    final style = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(
-        Size(expand ? double.infinity : 0, AppSpacing.minTouchTarget),
-      ),
-      padding: WidgetStatePropertyAll(
-        EdgeInsets.symmetric(
-          horizontal: compact ? AppSpacing.md : AppSpacing.lg,
-          vertical: AppSpacing.md,
-        ),
-      ),
-      elevation: const WidgetStatePropertyAll(0),
-      animationDuration: animDuration,
-      shape: WidgetStateProperty.resolveWith((states) {
-        final focused = states.contains(WidgetState.focused);
-        return RoundedRectangleBorder(
-          borderRadius: AppRadius.controlBorder,
-          side: focused
-              ? BorderSide(
-                  color: variant == PgButtonVariant.primary
-                      ? colors.onSurface
-                      : tokens.electricApricot,
-                  width: 2,
-                )
-              : side,
+        if (effectiveSuccess && widget.variant != PgButtonVariant.secondary) {
+          bg = tokens.primary;
+          fg = tokens.onPrimary;
+          side = BorderSide.none;
+        }
+
+        final style = ButtonStyle(
+          minimumSize: WidgetStatePropertyAll(
+            Size(widget.expand ? double.infinity : 0, AppSpacing.minTouchTarget),
+          ),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(
+              horizontal: widget.compact ? AppSpacing.md : AppSpacing.lg,
+              vertical: AppSpacing.md,
+            ),
+          ),
+          elevation: const WidgetStatePropertyAll(0),
+          animationDuration: animDuration,
+          shape: WidgetStateProperty.resolveWith((states) {
+            final focused = states.contains(WidgetState.focused);
+            return RoundedRectangleBorder(
+              borderRadius: AppRadius.controlBorder,
+              side: focused
+                  ? BorderSide(
+                      color: widget.variant == PgButtonVariant.primary
+                          ? colors.onSurface
+                          : tokens.primary,
+                      width: 2,
+                    )
+                  : side,
+            );
+          }),
+          overlayColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.hovered)) {
+              return fg.withValues(alpha: 0.09);
+            }
+            if (states.contains(WidgetState.focused)) {
+              return fg.withValues(alpha: 0.14);
+            }
+            return null;
+          }),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled) &&
+                !effectiveLoading &&
+                !effectiveSuccess) {
+              return tokens.surfaceHover;
+            }
+            if (effectiveLoading) {
+              return (widget.variant == PgButtonVariant.outline ||
+                      widget.variant == PgButtonVariant.ghost)
+                  ? tokens.primaryTint
+                  : bg.withValues(alpha: 0.88);
+            }
+            if (states.contains(WidgetState.pressed)) return pressedBg;
+            return bg;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled) &&
+                !effectiveLoading &&
+                !effectiveSuccess) {
+              return tokens.textMuted;
+            }
+            return fg;
+          }),
+          shadowColor: WidgetStatePropertyAll(
+            widget.variant == PgButtonVariant.primary && !reducedMotion
+                ? tokens.primary.withValues(alpha: 0.28)
+                : Colors.transparent,
+          ),
+          textStyle: WidgetStatePropertyAll(
+            AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w700),
+          ),
         );
-      }),
-      overlayColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.hovered)) {
-          return fg.withValues(alpha: 0.09);
-        }
-        if (states.contains(WidgetState.focused)) {
-          return fg.withValues(alpha: 0.14);
-        }
-        return null;
-      }),
-      backgroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled) && !isLoading && !isSuccess) {
-          return tokens.surfaceHighest;
-        }
-        if (states.contains(WidgetState.pressed)) return pressedBg;
-        return bg;
-      }),
-      foregroundColor: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.disabled) && !isLoading && !isSuccess) {
-          return tokens.textMuted;
-        }
-        return fg;
-      }),
-      shadowColor: WidgetStatePropertyAll(
-        variant == PgButtonVariant.primary && !reducedMotion
-            ? tokens.electricApricot.withValues(alpha: 0.32)
-            : Colors.transparent,
-      ),
-      textStyle: WidgetStatePropertyAll(
-        AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w700),
-      ),
-    );
 
-    final Widget leadingWidget;
-    if (isLoading) {
-      leadingWidget = SizedBox(
-        key: const ValueKey('pg_btn_loading'),
-        width: 18,
-        height: 18,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          valueColor: AlwaysStoppedAnimation<Color>(fg),
-        ),
-      );
-    } else if (isSuccess) {
-      leadingWidget = PgAnimatedCheckmark(
-        key: const ValueKey('pg_btn_success'),
-        color: fg,
-        size: 18,
-        strokeWidth: 2.3,
-      );
-    } else if (icon != null) {
-      leadingWidget = Icon(
-        icon,
-        key: ValueKey('pg_btn_icon_${icon!.codePoint}'),
-        size: 18,
-      );
-    } else {
-      leadingWidget = const SizedBox.shrink(key: ValueKey('pg_btn_empty'));
-    }
+        final Widget leadingWidget;
+        if (effectiveLoading) {
+          leadingWidget = SizedBox(
+            key: const ValueKey('pg_btn_loading'),
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              valueColor: AlwaysStoppedAnimation<Color>(fg),
+            ),
+          );
+        } else if (effectiveSuccess) {
+          leadingWidget = PgAnimatedCheckmark(
+            key: const ValueKey('pg_btn_success'),
+            color: fg,
+            size: 18,
+            strokeWidth: 2.3,
+          );
+        } else if (widget.icon != null) {
+          leadingWidget = Icon(
+            widget.icon,
+            key: ValueKey('pg_btn_icon_${widget.icon!.codePoint}'),
+            size: 18,
+          );
+        } else {
+          leadingWidget = const SizedBox.shrink(key: ValueKey('pg_btn_empty'));
+        }
 
-    final hasLeading = isLoading || isSuccess || icon != null;
+        final hasLeading =
+            effectiveLoading || effectiveSuccess || widget.icon != null;
+        final displayLabel =
+            (effectiveLoading && widget.loadingLabel != null)
+            ? widget.loadingLabel!
+            : widget.label;
 
-    final content = AnimatedSize(
-      duration: animDuration,
-      curve: PgMotion.emphasizedDecelerate,
-      child: Row(
-        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          AnimatedSwitcher(
-            duration: PgMotion.duration(context, PgMotion.instant),
-            child: hasLeading
-                ? Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.sm),
-                    child: leadingWidget,
-                  )
-                : const SizedBox.shrink(),
+        final content = AnimatedSize(
+          duration: animDuration,
+          curve: PgMotion.emphasizedDecelerate,
+          child: Row(
+            mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedSwitcher(
+                duration: PgMotion.duration(context, PgMotion.instant),
+                child: hasLeading
+                    ? Padding(
+                        padding: const EdgeInsets.only(right: AppSpacing.sm),
+                        child: leadingWidget,
+                      )
+                    : const SizedBox.shrink(),
+              ),
+              Flexible(
+                child: Text(
+                  displayLabel,
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
+                ),
+              ),
+              if (!effectiveLoading &&
+                  !effectiveSuccess &&
+                  widget.trailingIcon != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                Icon(widget.trailingIcon, size: 18),
+              ],
+            ],
           ),
-          Flexible(
-            child: Text(label, overflow: TextOverflow.ellipsis, maxLines: 1),
+        );
+
+        final button = PgPressable(
+          enabled: effectiveOnPressed != null,
+          passThroughPointers: true,
+          enableHoverTint: false,
+          enableHaptics: widget.enableHaptics,
+          borderRadius: AppRadius.controlBorder,
+          child: ElevatedButton(
+            onPressed: effectiveOnPressed,
+            style: style,
+            child: content,
           ),
-          if (!isLoading && !isSuccess && trailingIcon != null) ...[
-            const SizedBox(width: AppSpacing.sm),
-            Icon(trailingIcon, size: 18),
-          ],
-        ],
-      ),
-    );
+        );
 
-    final button = PgPressable(
-      enabled: effectiveOnPressed != null,
-      passThroughPointers: true,
-      enableHoverTint: false,
-      enableHaptics: enableHaptics,
-      borderRadius: AppRadius.controlBorder,
-      child: ElevatedButton(
-        onPressed: effectiveOnPressed,
-        style: style,
-        child: content,
-      ),
+        return widget.expand
+            ? SizedBox(width: double.infinity, child: button)
+            : button;
+      },
     );
-
-    return expand ? SizedBox(width: double.infinity, child: button) : button;
   }
 }

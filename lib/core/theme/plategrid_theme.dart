@@ -2,344 +2,420 @@ import 'package:flutter/material.dart';
 
 export 'pg_motion.dart';
 
-/// PlateGrid Local Theme 04 — "Neon Apricot & Carbon Ink" color palette.
+/// PlateGrid Local Dual-Mode 60-30-10 Palette — "Agave Teal & Antique Brass".
 ///
-/// Dark-first cyber-hospitality tokens with WCAG AA+ contrast pairs.
-/// Legacy token names (`burntSaffron`, `deepTeal`, `warmIvory`, etc.) are mapped
-/// to the new Theme 04 palette so existing imports migrate cleanly without any
-/// legacy orange or cream canvas leaking into the UI.
+/// Strictly eliminates all oranges and purples across Light (Alabaster White)
+/// and Dark (Deep Ink) modes while maintaining WCAG AA/AAA contrast pairs.
 abstract final class AppColors {
-  // Core Canvas & Tonal Elevation Ladder (Dark-First)
-  static const Color carbonInk = Color(0xFF0A0F18);
-  static const Color surfaceLowest = Color(0xFF070B12);
-  static const Color surfaceLow = Color(0xFF0F1623);
-  static const Color surfaceDefault = Color(0xFF151D2C);
-  static const Color surfaceHigh = Color(0xFF1C2638);
-  static const Color surfaceHighest = Color(0xFF243147);
-  static const Color hairlineBorder = Color(0xFF243044);
-  static const Color focusBorder = Color(0xFF3B4D6B);
+  // --- LIGHT MODE (60% Alabaster / 30% Crisp White & Forest Slate / 10% Agave & Brass) ---
+  static const Color lightCanvas = Color(0xFFF6F9F6);
+  static const Color lightSurfaceLowest = Color(0xFFECF2EC);
+  static const Color lightSurfaceLow = Color(0xFFF1F6F2);
+  static const Color lightSurfaceCard = Color(0xFFFFFFFF);
+  static const Color lightSurfaceElevated = Color(0xFFF0F5F1);
+  static const Color lightSurfaceHover = Color(0xFFE4ECE6);
+  static const Color lightBorder = Color(0xFFD8E2DC);
+  static const Color lightBorderStrong = Color(0xFFB7C8BE);
+  static const Color lightTextPrimary = Color(0xFF14221A);
+  static const Color lightTextSecondary = Color(0xFF4B6356);
+  static const Color lightTextMuted = Color(0xFF6E8578);
 
-  // Brand & Semantic Accents
-  static const Color electricApricot = Color(0xFFFF5E25);
-  static const Color electricApricotPressed = Color(0xFFD9410C);
-  static const Color electricApricotSoft = Color(0xFF2A1817);
+  static const Color lightPrimary = Color(0xFF008771);
+  static const Color lightPrimaryPressed = Color(0xFF006D5B);
+  static const Color lightOnPrimary = Color(0xFFFFFFFF);
+  static const Color lightPrimaryContainer = Color(0xFFDDF3EE);
+  static const Color lightOnPrimaryContainer = Color(0xFF004F42);
 
-  static const Color neonCyan = Color(0xFF00D8B4);
-  static const Color neonCyanPressed = Color(0xFF00A88C);
-  static const Color neonCyanSoft = Color(0xFF0D282C);
+  static const Color lightSecondary = Color(0xFFB68524);
+  static const Color lightSecondaryPressed = Color(0xFF966D1B);
+  static const Color lightOnSecondary = Color(0xFFFFFFFF);
+  static const Color lightSecondaryContainer = Color(0xFFF7EEDB);
+  static const Color lightOnSecondaryContainer = Color(0xFF684A0C);
 
-  static const Color cyberViolet = Color(0xFF7D38FF);
-  static const Color cyberVioletPressed = Color(0xFF6222DC);
-  static const Color cyberVioletSoft = Color(0xFF1E1638);
+  static const Color lightInfo = Color(0xFF1B6B93);
+  static const Color lightOnInfo = Color(0xFFFFFFFF);
+  static const Color lightInfoContainer = Color(0xFFDFEFF6);
+  static const Color lightOnInfoContainer = Color(0xFF0F445F);
 
-  static const Color dangerRed = Color(0xFFFF3B5C);
-  static const Color dangerRedSoft = Color(0xFF2E1421);
+  static const Color lightDanger = Color(0xFFC81E3A);
+  static const Color lightDangerPressed = Color(0xFFA3162D);
+  static const Color lightOnDanger = Color(0xFFFFFFFF);
+  static const Color lightDangerContainer = Color(0xFFFCE6EA);
+  static const Color lightOnDangerContainer = Color(0xFF881125);
 
-  static const Color amberWarn = Color(0xFFFFB020);
-  static const Color amberWarnSoft = Color(0xFF2C2214);
+  static const Color lightToastSurface = Color(0xFF14221A);
+  static const Color lightToastOnSurface = Color(0xFFF6F9F6);
+  static const Color lightToastSubtleInk = Color(0xFF95ADA0);
 
-  // Typography & High-Contrast Surfaces
-  static const Color lightAsh = Color(0xFFEBEFF4);
-  static const Color mutedAsh = Color(0xFF94A3B8);
-  static const Color subtleAsh = Color(0xFF64748B);
-  static const Color toastSurface = Color(0xFFF1F5F9);
-  static const Color toastOnSurface = Color(0xFF0A0F18);
-  static const Color toastSubtleInk = Color(0xFF475569);
+  // --- DARK MODE (60% Deep Ink / 30% Forest Slate Surfaces / 10% Bright Agave & Brass) ---
+  static const Color darkCanvas = Color(0xFF0A120E);
+  static const Color darkSurfaceLowest = Color(0xFF070D0A);
+  static const Color darkSurfaceLow = Color(0xFF0F1813);
+  static const Color darkSurfaceCard = Color(0xFF131E19);
+  static const Color darkSurfaceElevated = Color(0xFF1A2922);
+  static const Color darkSurfaceHover = Color(0xFF22352C);
+  static const Color darkBorder = Color(0xFF23352C);
+  static const Color darkBorderStrong = Color(0xFF344E41);
+  static const Color darkTextPrimary = Color(0xFFEDF5F0);
+  static const Color darkTextSecondary = Color(0xFF95ADA0);
+  static const Color darkTextMuted = Color(0xFF6B8275);
 
-  // Clean Eye-Friendly Off-White Matte Counterpart Tokens
-  static const Color lightCanvas = Color(0xFFE4E8EE);
-  static const Color lightSurface = Color(0xFFF0F3F7);
-  static const Color lightSurfaceAlt = Color(0xFFE3E8F0);
-  static const Color lightInkPrimary = Color(0xFF131A24);
-  static const Color lightInkSecondary = Color(0xFF435166);
-  static const Color lightInkMuted = Color(0xFF607087);
-  static const Color lightHairline = Color(0xFFC8D1DE);
+  static const Color darkPrimary = Color(0xFF00D6B4);
+  static const Color darkPrimaryPressed = Color(0xFF00B396);
+  static const Color darkOnPrimary = Color(0xFF061A15);
+  static const Color darkPrimaryContainer = Color(0xFF0A2E27);
+  static const Color darkOnPrimaryContainer = Color(0xFF00D6B4);
 
-  // Unified Semantic Aliases (maintains symbol compatibility while purging orange/cream)
-  static const Color obsidianSlate = carbonInk;
-  static const Color elevatedObsidian = surfaceDefault;
-  static const Color warmIvory = carbonInk;
-  static const Color pureSurface = lightSurface;
+  static const Color darkSecondary = Color(0xFFDCA52E);
+  static const Color darkSecondaryPressed = Color(0xFFB9881E);
+  static const Color darkOnSecondary = Color(0xFF1A1405);
+  static const Color darkSecondaryContainer = Color(0xFF2B220B);
+  static const Color darkOnSecondaryContainer = Color(0xFFDCA52E);
 
-  static const Color burntSaffron = electricApricot;
-  static const Color burntSaffronPressed = electricApricotPressed;
-  static const Color burntSaffronSoft = electricApricotSoft;
+  static const Color darkInfo = Color(0xFF4EA8DE);
+  static const Color darkOnInfo = Color(0xFF061926);
+  static const Color darkInfoContainer = Color(0xFF102837);
+  static const Color darkOnInfoContainer = Color(0xFF4EA8DE);
 
-  static const Color deepTeal = neonCyan;
-  static const Color deepTealSoft = neonCyanSoft;
+  static const Color darkDanger = Color(0xFFF43F5E);
+  static const Color darkDangerPressed = Color(0xFFD62445);
+  static const Color darkOnDanger = Color(0xFFFFFFFF);
+  static const Color darkDangerContainer = Color(0xFF32111B);
+  static const Color darkOnDangerContainer = Color(0xFFF43F5E);
 
-  static const Color warmAmber = amberWarn;
-  static const Color warmAmberSoft = amberWarnSoft;
-
-  static const Color crimson = dangerRed;
-  static const Color crimsonSoft = dangerRedSoft;
-
-  static const Color textLightPrimary = lightAsh;
-  static const Color textLightSecondary = mutedAsh;
-  static const Color textLightMuted = subtleAsh;
-
-  static const Color textDarkPrimary = lightAsh;
-  static const Color textDarkSecondary = mutedAsh;
-
-  static const Color borderLight = hairlineBorder;
-  static const Color borderDark = hairlineBorder;
-
-  static const Color subtleLightFill = surfaceHigh;
-  static const Color subtleDarkFill = surfaceHigh;
+  static const Color darkToastSurface = Color(0xFFEDF5F0);
+  static const Color darkToastOnSurface = Color(0xFF0A120E);
+  static const Color darkToastSubtleInk = Color(0xFF4B6356);
 }
 
-/// Strongly typed design tokens attached as a Material [ThemeExtension].
+/// Strongly typed dual-mode 60-30-10 design tokens exposed via [ThemeExtension].
 @immutable
 class PgDesignTokens extends ThemeExtension<PgDesignTokens> {
   const PgDesignTokens({
     required this.canvas,
     required this.surfaceLowest,
     required this.surfaceLow,
-    required this.surfaceDefault,
-    required this.surfaceHigh,
-    required this.surfaceHighest,
-    required this.hairlineBorder,
-    required this.focusBorder,
+    required this.surfaceCard,
+    required this.surfaceElevated,
+    required this.surfaceHover,
+    required this.border,
+    required this.borderStrong,
     required this.textPrimary,
     required this.textSecondary,
     required this.textMuted,
-    required this.electricApricot,
-    required this.neonCyan,
-    required this.cyberViolet,
-    required this.amberWarn,
-    required this.dangerRed,
-    required this.statusVacantBg,
-    required this.statusVacantBorder,
-    required this.statusLiveBg,
-    required this.statusLiveInk,
-    required this.statusLiveGlow,
-    required this.statusDiningBg,
-    required this.statusDiningInk,
-    required this.statusDiningGlow,
-    required this.statusRushBg,
-    required this.statusRushInk,
-    required this.statusRushGlow,
-    required this.lanSyncColor,
+    required this.primary,
+    required this.onPrimary,
+    required this.primaryPressed,
+    required this.primaryTint,
+    required this.secondary,
+    required this.onSecondary,
+    required this.secondaryPressed,
+    required this.secondaryTint,
+    required this.info,
+    required this.onInfo,
+    required this.danger,
+    required this.dangerPressed,
+    required this.onDanger,
     required this.toastSurface,
     required this.toastOnSurface,
     required this.toastSubtleInk,
-    required this.chartRevenue,
-    required this.chartOrders,
-    required this.chartCategory,
+    required this.tableFreeBg,
+    required this.tableFreeBorder,
+    required this.tableSeatedColor,
+    required this.tableDiningColor,
+    required this.tableBillingColor,
+    required this.tableOverdueColor,
+    required this.lanOnlineColor,
+    required this.lanWarningColor,
+    required this.lanOfflineColor,
+    required this.chartPrimary,
+    required this.chartSecondary,
+    required this.chartTertiary,
+    required this.chartDanger,
     required this.isDark,
   });
 
   final Color canvas;
   final Color surfaceLowest;
   final Color surfaceLow;
-  final Color surfaceDefault;
-  final Color surfaceHigh;
-  final Color surfaceHighest;
-  final Color hairlineBorder;
-  final Color focusBorder;
+  final Color surfaceCard;
+  final Color surfaceElevated;
+  final Color surfaceHover;
+  final Color border;
+  final Color borderStrong;
   final Color textPrimary;
   final Color textSecondary;
   final Color textMuted;
-  final Color electricApricot;
-  final Color neonCyan;
-  final Color cyberViolet;
-  final Color amberWarn;
-  final Color dangerRed;
-  final Color statusVacantBg;
-  final Color statusVacantBorder;
-  final Color statusLiveBg;
-  final Color statusLiveInk;
-  final Color statusLiveGlow;
-  final Color statusDiningBg;
-  final Color statusDiningInk;
-  final Color statusDiningGlow;
-  final Color statusRushBg;
-  final Color statusRushInk;
-  final Color statusRushGlow;
-  final Color lanSyncColor;
+
+  final Color primary;
+  final Color onPrimary;
+  final Color primaryPressed;
+  final Color primaryTint;
+
+  final Color secondary;
+  final Color onSecondary;
+  final Color secondaryPressed;
+  final Color secondaryTint;
+
+  final Color info;
+  final Color onInfo;
+
+  final Color danger;
+  final Color dangerPressed;
+  final Color onDanger;
+
   final Color toastSurface;
   final Color toastOnSurface;
   final Color toastSubtleInk;
-  final Color chartRevenue;
-  final Color chartOrders;
-  final Color chartCategory;
+
+  // Semantic POS Floor, LAN, and Analytics Roles
+  final Color tableFreeBg;
+  final Color tableFreeBorder;
+  final Color tableSeatedColor;
+  final Color tableDiningColor;
+  final Color tableBillingColor;
+  final Color tableOverdueColor;
+
+  final Color lanOnlineColor;
+  final Color lanWarningColor;
+  final Color lanOfflineColor;
+
+  final Color chartPrimary;
+  final Color chartSecondary;
+  final Color chartTertiary;
+  final Color chartDanger;
+
   final bool isDark;
 
-  static const PgDesignTokens dark = PgDesignTokens(
-    canvas: AppColors.carbonInk,
-    surfaceLowest: AppColors.surfaceLowest,
-    surfaceLow: AppColors.surfaceLow,
-    surfaceDefault: AppColors.surfaceDefault,
-    surfaceHigh: AppColors.surfaceHigh,
-    surfaceHighest: AppColors.surfaceHighest,
-    hairlineBorder: AppColors.hairlineBorder,
-    focusBorder: AppColors.focusBorder,
-    textPrimary: AppColors.lightAsh,
-    textSecondary: AppColors.mutedAsh,
-    textMuted: AppColors.subtleAsh,
-    electricApricot: AppColors.electricApricot,
-    neonCyan: AppColors.neonCyan,
-    cyberViolet: AppColors.cyberViolet,
-    amberWarn: AppColors.amberWarn,
-    dangerRed: AppColors.dangerRed,
-    statusVacantBg: AppColors.surfaceDefault,
-    statusVacantBorder: Color(0xFF2A374E),
-    statusLiveBg: AppColors.electricApricot,
-    statusLiveInk: AppColors.carbonInk,
-    statusLiveGlow: AppColors.electricApricot,
-    statusDiningBg: AppColors.neonCyan,
-    statusDiningInk: AppColors.carbonInk,
-    statusDiningGlow: AppColors.neonCyan,
-    statusRushBg: AppColors.cyberViolet,
-    statusRushInk: Color(0xFFFFFFFF),
-    statusRushGlow: AppColors.cyberViolet,
-    lanSyncColor: AppColors.neonCyan,
-    toastSurface: AppColors.toastSurface,
-    toastOnSurface: AppColors.toastOnSurface,
-    toastSubtleInk: AppColors.toastSubtleInk,
-    chartRevenue: AppColors.neonCyan,
-    chartOrders: AppColors.electricApricot,
-    chartCategory: AppColors.cyberViolet,
-    isDark: true,
-  );
+  // Surface elevation aliases
+  Color get surfaceDefault => surfaceCard;
+  Color get surfaceHigh => surfaceElevated;
+  Color get surfaceHighest => surfaceHover;
+  Color get hairlineBorder => border;
+  Color get focusBorder => borderStrong;
 
-  static const PgDesignTokens light = PgDesignTokens(
+  static final PgDesignTokens light = PgDesignTokens(
     canvas: AppColors.lightCanvas,
-    surfaceLowest: Color(0xFFE7ECF2),
-    surfaceLow: Color(0xFFEBEEF3),
-    surfaceDefault: AppColors.lightSurface,
-    surfaceHigh: AppColors.lightSurfaceAlt,
-    surfaceHighest: Color(0xFFD5DDE8),
-    hairlineBorder: AppColors.lightHairline,
-    focusBorder: Color(0xFF8896AA),
-    textPrimary: AppColors.lightInkPrimary,
-    textSecondary: AppColors.lightInkSecondary,
-    textMuted: AppColors.lightInkMuted,
-    electricApricot: AppColors.electricApricotPressed,
-    neonCyan: AppColors.neonCyanPressed,
-    cyberViolet: AppColors.cyberVioletPressed,
-    amberWarn: Color(0xFFD97706),
-    dangerRed: Color(0xFFE11D48),
-    statusVacantBg: AppColors.lightSurface,
-    statusVacantBorder: AppColors.lightHairline,
-    statusLiveBg: AppColors.electricApricotPressed,
-    statusLiveInk: Color(0xFFF8FAFC),
-    statusLiveGlow: AppColors.electricApricotPressed,
-    statusDiningBg: AppColors.neonCyanPressed,
-    statusDiningInk: Color(0xFFF8FAFC),
-    statusDiningGlow: AppColors.neonCyanPressed,
-    statusRushBg: AppColors.cyberVioletPressed,
-    statusRushInk: Color(0xFFF8FAFC),
-    statusRushGlow: AppColors.cyberVioletPressed,
-    lanSyncColor: AppColors.neonCyanPressed,
-    toastSurface: AppColors.surfaceDefault,
-    toastOnSurface: AppColors.lightAsh,
-    toastSubtleInk: AppColors.mutedAsh,
-    chartRevenue: AppColors.neonCyanPressed,
-    chartOrders: AppColors.electricApricotPressed,
-    chartCategory: AppColors.cyberVioletPressed,
+    surfaceLowest: AppColors.lightSurfaceLowest,
+    surfaceLow: AppColors.lightSurfaceLow,
+    surfaceCard: AppColors.lightSurfaceCard,
+    surfaceElevated: AppColors.lightSurfaceElevated,
+    surfaceHover: AppColors.lightSurfaceHover,
+    border: AppColors.lightBorder,
+    borderStrong: AppColors.lightBorderStrong,
+    textPrimary: AppColors.lightTextPrimary,
+    textSecondary: AppColors.lightTextSecondary,
+    textMuted: AppColors.lightTextMuted,
+    primary: AppColors.lightPrimary,
+    onPrimary: AppColors.lightOnPrimary,
+    primaryPressed: AppColors.lightPrimaryPressed,
+    primaryTint: AppColors.lightPrimary.withValues(alpha: 0.10),
+    secondary: AppColors.lightSecondary,
+    onSecondary: AppColors.lightOnSecondary,
+    secondaryPressed: AppColors.lightSecondaryPressed,
+    secondaryTint: AppColors.lightSecondary.withValues(alpha: 0.12),
+    info: AppColors.lightInfo,
+    onInfo: AppColors.lightOnInfo,
+    danger: AppColors.lightDanger,
+    dangerPressed: AppColors.lightDangerPressed,
+    onDanger: AppColors.lightOnDanger,
+    toastSurface: AppColors.lightToastSurface,
+    toastOnSurface: AppColors.lightToastOnSurface,
+    toastSubtleInk: AppColors.lightToastSubtleInk,
+    tableFreeBg: AppColors.lightSurfaceCard,
+    tableFreeBorder: AppColors.lightBorder,
+    tableSeatedColor: AppColors.lightSecondary,
+    tableDiningColor: AppColors.lightPrimary,
+    tableBillingColor: AppColors.lightInfo,
+    tableOverdueColor: AppColors.lightDanger,
+    lanOnlineColor: AppColors.lightPrimary,
+    lanWarningColor: AppColors.lightSecondary,
+    lanOfflineColor: AppColors.lightDanger,
+    chartPrimary: AppColors.lightPrimary,
+    chartSecondary: AppColors.lightSecondary,
+    chartTertiary: AppColors.lightInfo,
+    chartDanger: AppColors.lightDanger,
     isDark: false,
   );
 
-  /// Controlled dual-layer semantic glow for live statuses and primary CTA hover.
+  static final PgDesignTokens dark = PgDesignTokens(
+    canvas: AppColors.darkCanvas,
+    surfaceLowest: AppColors.darkSurfaceLowest,
+    surfaceLow: AppColors.darkSurfaceLow,
+    surfaceCard: AppColors.darkSurfaceCard,
+    surfaceElevated: AppColors.darkSurfaceElevated,
+    surfaceHover: AppColors.darkSurfaceHover,
+    border: AppColors.darkBorder,
+    borderStrong: AppColors.darkBorderStrong,
+    textPrimary: AppColors.darkTextPrimary,
+    textSecondary: AppColors.darkTextSecondary,
+    textMuted: AppColors.darkTextMuted,
+    primary: AppColors.darkPrimary,
+    onPrimary: AppColors.darkOnPrimary,
+    primaryPressed: AppColors.darkPrimaryPressed,
+    primaryTint: AppColors.darkPrimary.withValues(alpha: 0.13),
+    secondary: AppColors.darkSecondary,
+    onSecondary: AppColors.darkOnSecondary,
+    secondaryPressed: AppColors.darkSecondaryPressed,
+    secondaryTint: AppColors.darkSecondary.withValues(alpha: 0.14),
+    info: AppColors.darkInfo,
+    onInfo: AppColors.darkOnInfo,
+    danger: AppColors.darkDanger,
+    dangerPressed: AppColors.darkDangerPressed,
+    onDanger: AppColors.darkOnDanger,
+    toastSurface: AppColors.darkToastSurface,
+    toastOnSurface: AppColors.darkToastOnSurface,
+    toastSubtleInk: AppColors.darkToastSubtleInk,
+    tableFreeBg: AppColors.darkSurfaceCard,
+    tableFreeBorder: AppColors.darkBorder,
+    tableSeatedColor: AppColors.darkSecondary,
+    tableDiningColor: AppColors.darkPrimary,
+    tableBillingColor: AppColors.darkInfo,
+    tableOverdueColor: AppColors.darkDanger,
+    lanOnlineColor: AppColors.darkPrimary,
+    lanWarningColor: AppColors.darkSecondary,
+    lanOfflineColor: AppColors.darkDanger,
+    chartPrimary: AppColors.darkPrimary,
+    chartSecondary: AppColors.darkSecondary,
+    chartTertiary: AppColors.darkInfo,
+    chartDanger: AppColors.darkDanger,
+    isDark: true,
+  );
+
+  /// Clean soft glow in Dark Mode and crisp tinted elevation shadow in Light Mode.
   ///
-  /// Automatically flattens when reduced motion or high contrast is enabled.
-  List<BoxShadow> glowShadow(
+  /// Automatically flattens when reduced motion is enabled.
+  List<BoxShadow> subtleGlow(
     Color color, {
     double intensity = 1.0,
     bool reducedMotion = false,
   }) {
-    if (reducedMotion || !isDark || intensity <= 0) {
+    if (reducedMotion || intensity <= 0) {
       return const [];
     }
     final clamped = intensity.clamp(0.0, 1.5);
+    if (!isDark) {
+      return [
+        BoxShadow(
+          color: color.withValues(alpha: (0.14 * clamped).clamp(0.0, 0.24)),
+          blurRadius: 12,
+          offset: const Offset(0, 4),
+        ),
+        BoxShadow(
+          color: AppColors.lightTextPrimary.withValues(
+            alpha: (0.05 * clamped).clamp(0.0, 0.10),
+          ),
+          blurRadius: 6,
+          offset: const Offset(0, 2),
+        ),
+      ];
+    }
     return [
       BoxShadow(
-        color: color.withValues(alpha: (0.20 * clamped).clamp(0.0, 0.45)),
-        blurRadius: 6,
+        color: color.withValues(alpha: (0.18 * clamped).clamp(0.0, 0.36)),
+        blurRadius: 8,
         spreadRadius: 0,
       ),
       BoxShadow(
-        color: color.withValues(alpha: (0.34 * clamped).clamp(0.0, 0.55)),
+        color: color.withValues(alpha: (0.28 * clamped).clamp(0.0, 0.48)),
         blurRadius: 18,
         spreadRadius: 1,
       ),
     ];
   }
 
+  /// Alias for [subtleGlow].
+  List<BoxShadow> glowShadow(
+    Color color, {
+    double intensity = 1.0,
+    bool reducedMotion = false,
+  }) => subtleGlow(color, intensity: intensity, reducedMotion: reducedMotion);
+
   @override
   PgDesignTokens copyWith({
     Color? canvas,
     Color? surfaceLowest,
     Color? surfaceLow,
-    Color? surfaceDefault,
-    Color? surfaceHigh,
-    Color? surfaceHighest,
-    Color? hairlineBorder,
-    Color? focusBorder,
+    Color? surfaceCard,
+    Color? surfaceElevated,
+    Color? surfaceHover,
+    Color? border,
+    Color? borderStrong,
     Color? textPrimary,
     Color? textSecondary,
     Color? textMuted,
-    Color? electricApricot,
-    Color? neonCyan,
-    Color? cyberViolet,
-    Color? amberWarn,
-    Color? dangerRed,
-    Color? statusVacantBg,
-    Color? statusVacantBorder,
-    Color? statusLiveBg,
-    Color? statusLiveInk,
-    Color? statusLiveGlow,
-    Color? statusDiningBg,
-    Color? statusDiningInk,
-    Color? statusDiningGlow,
-    Color? statusRushBg,
-    Color? statusRushInk,
-    Color? statusRushGlow,
-    Color? lanSyncColor,
+    Color? primary,
+    Color? onPrimary,
+    Color? primaryPressed,
+    Color? primaryTint,
+    Color? secondary,
+    Color? onSecondary,
+    Color? secondaryPressed,
+    Color? secondaryTint,
+    Color? info,
+    Color? onInfo,
+    Color? danger,
+    Color? dangerPressed,
+    Color? onDanger,
     Color? toastSurface,
     Color? toastOnSurface,
     Color? toastSubtleInk,
-    Color? chartRevenue,
-    Color? chartOrders,
-    Color? chartCategory,
+    Color? tableFreeBg,
+    Color? tableFreeBorder,
+    Color? tableSeatedColor,
+    Color? tableDiningColor,
+    Color? tableBillingColor,
+    Color? tableOverdueColor,
+    Color? lanOnlineColor,
+    Color? lanWarningColor,
+    Color? lanOfflineColor,
+    Color? chartPrimary,
+    Color? chartSecondary,
+    Color? chartTertiary,
+    Color? chartDanger,
     bool? isDark,
   }) {
     return PgDesignTokens(
       canvas: canvas ?? this.canvas,
       surfaceLowest: surfaceLowest ?? this.surfaceLowest,
       surfaceLow: surfaceLow ?? this.surfaceLow,
-      surfaceDefault: surfaceDefault ?? this.surfaceDefault,
-      surfaceHigh: surfaceHigh ?? this.surfaceHigh,
-      surfaceHighest: surfaceHighest ?? this.surfaceHighest,
-      hairlineBorder: hairlineBorder ?? this.hairlineBorder,
-      focusBorder: focusBorder ?? this.focusBorder,
+      surfaceCard: surfaceCard ?? this.surfaceCard,
+      surfaceElevated: surfaceElevated ?? this.surfaceElevated,
+      surfaceHover: surfaceHover ?? this.surfaceHover,
+      border: border ?? this.border,
+      borderStrong: borderStrong ?? this.borderStrong,
       textPrimary: textPrimary ?? this.textPrimary,
       textSecondary: textSecondary ?? this.textSecondary,
       textMuted: textMuted ?? this.textMuted,
-      electricApricot: electricApricot ?? this.electricApricot,
-      neonCyan: neonCyan ?? this.neonCyan,
-      cyberViolet: cyberViolet ?? this.cyberViolet,
-      amberWarn: amberWarn ?? this.amberWarn,
-      dangerRed: dangerRed ?? this.dangerRed,
-      statusVacantBg: statusVacantBg ?? this.statusVacantBg,
-      statusVacantBorder: statusVacantBorder ?? this.statusVacantBorder,
-      statusLiveBg: statusLiveBg ?? this.statusLiveBg,
-      statusLiveInk: statusLiveInk ?? this.statusLiveInk,
-      statusLiveGlow: statusLiveGlow ?? this.statusLiveGlow,
-      statusDiningBg: statusDiningBg ?? this.statusDiningBg,
-      statusDiningInk: statusDiningInk ?? this.statusDiningInk,
-      statusDiningGlow: statusDiningGlow ?? this.statusDiningGlow,
-      statusRushBg: statusRushBg ?? this.statusRushBg,
-      statusRushInk: statusRushInk ?? this.statusRushInk,
-      statusRushGlow: statusRushGlow ?? this.statusRushGlow,
-      lanSyncColor: lanSyncColor ?? this.lanSyncColor,
+      primary: primary ?? this.primary,
+      onPrimary: onPrimary ?? this.onPrimary,
+      primaryPressed: primaryPressed ?? this.primaryPressed,
+      primaryTint: primaryTint ?? this.primaryTint,
+      secondary: secondary ?? this.secondary,
+      onSecondary: onSecondary ?? this.onSecondary,
+      secondaryPressed: secondaryPressed ?? this.secondaryPressed,
+      secondaryTint: secondaryTint ?? this.secondaryTint,
+      info: info ?? this.info,
+      onInfo: onInfo ?? this.onInfo,
+      danger: danger ?? this.danger,
+      dangerPressed: dangerPressed ?? this.dangerPressed,
+      onDanger: onDanger ?? this.onDanger,
       toastSurface: toastSurface ?? this.toastSurface,
       toastOnSurface: toastOnSurface ?? this.toastOnSurface,
       toastSubtleInk: toastSubtleInk ?? this.toastSubtleInk,
-      chartRevenue: chartRevenue ?? this.chartRevenue,
-      chartOrders: chartOrders ?? this.chartOrders,
-      chartCategory: chartCategory ?? this.chartCategory,
+      tableFreeBg: tableFreeBg ?? this.tableFreeBg,
+      tableFreeBorder: tableFreeBorder ?? this.tableFreeBorder,
+      tableSeatedColor: tableSeatedColor ?? this.tableSeatedColor,
+      tableDiningColor: tableDiningColor ?? this.tableDiningColor,
+      tableBillingColor: tableBillingColor ?? this.tableBillingColor,
+      tableOverdueColor: tableOverdueColor ?? this.tableOverdueColor,
+      lanOnlineColor: lanOnlineColor ?? this.lanOnlineColor,
+      lanWarningColor: lanWarningColor ?? this.lanWarningColor,
+      lanOfflineColor: lanOfflineColor ?? this.lanOfflineColor,
+      chartPrimary: chartPrimary ?? this.chartPrimary,
+      chartSecondary: chartSecondary ?? this.chartSecondary,
+      chartTertiary: chartTertiary ?? this.chartTertiary,
+      chartDanger: chartDanger ?? this.chartDanger,
       isDark: isDark ?? this.isDark,
     );
   }
@@ -351,45 +427,69 @@ class PgDesignTokens extends ThemeExtension<PgDesignTokens> {
       canvas: Color.lerp(canvas, other.canvas, t)!,
       surfaceLowest: Color.lerp(surfaceLowest, other.surfaceLowest, t)!,
       surfaceLow: Color.lerp(surfaceLow, other.surfaceLow, t)!,
-      surfaceDefault: Color.lerp(surfaceDefault, other.surfaceDefault, t)!,
-      surfaceHigh: Color.lerp(surfaceHigh, other.surfaceHigh, t)!,
-      surfaceHighest: Color.lerp(surfaceHighest, other.surfaceHighest, t)!,
-      hairlineBorder: Color.lerp(hairlineBorder, other.hairlineBorder, t)!,
-      focusBorder: Color.lerp(focusBorder, other.focusBorder, t)!,
+      surfaceCard: Color.lerp(surfaceCard, other.surfaceCard, t)!,
+      surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t)!,
+      surfaceHover: Color.lerp(surfaceHover, other.surfaceHover, t)!,
+      border: Color.lerp(border, other.border, t)!,
+      borderStrong: Color.lerp(borderStrong, other.borderStrong, t)!,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t)!,
       textSecondary: Color.lerp(textSecondary, other.textSecondary, t)!,
       textMuted: Color.lerp(textMuted, other.textMuted, t)!,
-      electricApricot: Color.lerp(electricApricot, other.electricApricot, t)!,
-      neonCyan: Color.lerp(neonCyan, other.neonCyan, t)!,
-      cyberViolet: Color.lerp(cyberViolet, other.cyberViolet, t)!,
-      amberWarn: Color.lerp(amberWarn, other.amberWarn, t)!,
-      dangerRed: Color.lerp(dangerRed, other.dangerRed, t)!,
-      statusVacantBg: Color.lerp(statusVacantBg, other.statusVacantBg, t)!,
-      statusVacantBorder:
-          Color.lerp(statusVacantBorder, other.statusVacantBorder, t)!,
-      statusLiveBg: Color.lerp(statusLiveBg, other.statusLiveBg, t)!,
-      statusLiveInk: Color.lerp(statusLiveInk, other.statusLiveInk, t)!,
-      statusLiveGlow: Color.lerp(statusLiveGlow, other.statusLiveGlow, t)!,
-      statusDiningBg: Color.lerp(statusDiningBg, other.statusDiningBg, t)!,
-      statusDiningInk: Color.lerp(statusDiningInk, other.statusDiningInk, t)!,
-      statusDiningGlow:
-          Color.lerp(statusDiningGlow, other.statusDiningGlow, t)!,
-      statusRushBg: Color.lerp(statusRushBg, other.statusRushBg, t)!,
-      statusRushInk: Color.lerp(statusRushInk, other.statusRushInk, t)!,
-      statusRushGlow: Color.lerp(statusRushGlow, other.statusRushGlow, t)!,
-      lanSyncColor: Color.lerp(lanSyncColor, other.lanSyncColor, t)!,
+      primary: Color.lerp(primary, other.primary, t)!,
+      onPrimary: Color.lerp(onPrimary, other.onPrimary, t)!,
+      primaryPressed: Color.lerp(primaryPressed, other.primaryPressed, t)!,
+      primaryTint: Color.lerp(primaryTint, other.primaryTint, t)!,
+      secondary: Color.lerp(secondary, other.secondary, t)!,
+      onSecondary: Color.lerp(onSecondary, other.onSecondary, t)!,
+      secondaryPressed: Color.lerp(
+        secondaryPressed,
+        other.secondaryPressed,
+        t,
+      )!,
+      secondaryTint: Color.lerp(secondaryTint, other.secondaryTint, t)!,
+      info: Color.lerp(info, other.info, t)!,
+      onInfo: Color.lerp(onInfo, other.onInfo, t)!,
+      danger: Color.lerp(danger, other.danger, t)!,
+      dangerPressed: Color.lerp(dangerPressed, other.dangerPressed, t)!,
+      onDanger: Color.lerp(onDanger, other.onDanger, t)!,
       toastSurface: Color.lerp(toastSurface, other.toastSurface, t)!,
       toastOnSurface: Color.lerp(toastOnSurface, other.toastOnSurface, t)!,
       toastSubtleInk: Color.lerp(toastSubtleInk, other.toastSubtleInk, t)!,
-      chartRevenue: Color.lerp(chartRevenue, other.chartRevenue, t)!,
-      chartOrders: Color.lerp(chartOrders, other.chartOrders, t)!,
-      chartCategory: Color.lerp(chartCategory, other.chartCategory, t)!,
+      tableFreeBg: Color.lerp(tableFreeBg, other.tableFreeBg, t)!,
+      tableFreeBorder: Color.lerp(tableFreeBorder, other.tableFreeBorder, t)!,
+      tableSeatedColor: Color.lerp(
+        tableSeatedColor,
+        other.tableSeatedColor,
+        t,
+      )!,
+      tableDiningColor: Color.lerp(
+        tableDiningColor,
+        other.tableDiningColor,
+        t,
+      )!,
+      tableBillingColor: Color.lerp(
+        tableBillingColor,
+        other.tableBillingColor,
+        t,
+      )!,
+      tableOverdueColor: Color.lerp(
+        tableOverdueColor,
+        other.tableOverdueColor,
+        t,
+      )!,
+      lanOnlineColor: Color.lerp(lanOnlineColor, other.lanOnlineColor, t)!,
+      lanWarningColor: Color.lerp(lanWarningColor, other.lanWarningColor, t)!,
+      lanOfflineColor: Color.lerp(lanOfflineColor, other.lanOfflineColor, t)!,
+      chartPrimary: Color.lerp(chartPrimary, other.chartPrimary, t)!,
+      chartSecondary: Color.lerp(chartSecondary, other.chartSecondary, t)!,
+      chartTertiary: Color.lerp(chartTertiary, other.chartTertiary, t)!,
+      chartDanger: Color.lerp(chartDanger, other.chartDanger, t)!,
       isDark: t < 0.5 ? isDark : other.isDark,
     );
   }
 }
 
-/// Convenience accessor for [PgDesignTokens] from any [BuildContext].
+/// Convenience accessor for [PgDesignTokens] and [ColorScheme] from any [BuildContext].
 extension PgThemeContextX on BuildContext {
   PgDesignTokens get pgTokens =>
       Theme.of(this).extension<PgDesignTokens>() ?? PgDesignTokens.dark;
@@ -557,42 +657,42 @@ abstract final class AppTextStyles {
   );
 }
 
-/// PlateGrid Material 3 theme builders for Neon Apricot & Carbon Ink.
+/// PlateGrid Material 3 theme builders for Dual-Mode "Agave Teal & Antique Brass".
 abstract final class PlateGridTheme {
-  /// Primary dark-first Neon Apricot & Carbon Ink theme across all screens.
+  /// Dark Mode (Deep Ink Theme — Evening Dining & KDS).
   static ThemeData dark() {
-    const tokens = PgDesignTokens.dark;
+    final tokens = PgDesignTokens.dark;
     const colorScheme = ColorScheme(
       brightness: Brightness.dark,
-      primary: AppColors.electricApricot,
-      onPrimary: AppColors.carbonInk,
-      primaryContainer: AppColors.electricApricotSoft,
-      onPrimaryContainer: AppColors.electricApricot,
-      secondary: AppColors.neonCyan,
-      onSecondary: AppColors.carbonInk,
-      secondaryContainer: AppColors.neonCyanSoft,
-      onSecondaryContainer: AppColors.neonCyan,
-      tertiary: AppColors.cyberViolet,
-      onTertiary: Color(0xFFFFFFFF),
-      tertiaryContainer: AppColors.cyberVioletSoft,
-      onTertiaryContainer: Color(0xFFD6C2FF),
-      error: AppColors.dangerRed,
-      onError: Color(0xFFFFFFFF),
-      errorContainer: AppColors.dangerRedSoft,
-      onErrorContainer: AppColors.dangerRed,
-      surface: AppColors.carbonInk,
-      onSurface: AppColors.lightAsh,
-      onSurfaceVariant: AppColors.mutedAsh,
-      outline: AppColors.focusBorder,
-      outlineVariant: AppColors.hairlineBorder,
-      surfaceContainerLowest: AppColors.surfaceLowest,
-      surfaceContainerLow: AppColors.surfaceLow,
-      surfaceContainer: AppColors.surfaceDefault,
-      surfaceContainerHigh: AppColors.surfaceHigh,
-      surfaceContainerHighest: AppColors.surfaceHighest,
-      inverseSurface: AppColors.toastSurface,
-      onInverseSurface: AppColors.toastOnSurface,
-      inversePrimary: AppColors.electricApricotPressed,
+      primary: AppColors.darkPrimary,
+      onPrimary: AppColors.darkOnPrimary,
+      primaryContainer: AppColors.darkPrimaryContainer,
+      onPrimaryContainer: AppColors.darkOnPrimaryContainer,
+      secondary: AppColors.darkSecondary,
+      onSecondary: AppColors.darkOnSecondary,
+      secondaryContainer: AppColors.darkSecondaryContainer,
+      onSecondaryContainer: AppColors.darkOnSecondaryContainer,
+      tertiary: AppColors.darkInfo,
+      onTertiary: AppColors.darkOnInfo,
+      tertiaryContainer: AppColors.darkInfoContainer,
+      onTertiaryContainer: AppColors.darkOnInfoContainer,
+      error: AppColors.darkDanger,
+      onError: AppColors.darkOnDanger,
+      errorContainer: AppColors.darkDangerContainer,
+      onErrorContainer: AppColors.darkOnDangerContainer,
+      surface: AppColors.darkCanvas,
+      onSurface: AppColors.darkTextPrimary,
+      onSurfaceVariant: AppColors.darkTextSecondary,
+      outline: AppColors.darkBorderStrong,
+      outlineVariant: AppColors.darkBorder,
+      surfaceContainerLowest: AppColors.darkSurfaceLowest,
+      surfaceContainerLow: AppColors.darkSurfaceLow,
+      surfaceContainer: AppColors.darkSurfaceCard,
+      surfaceContainerHigh: AppColors.darkSurfaceElevated,
+      surfaceContainerHighest: AppColors.darkSurfaceHover,
+      inverseSurface: AppColors.darkToastSurface,
+      onInverseSurface: AppColors.darkToastOnSurface,
+      inversePrimary: AppColors.lightPrimary,
     );
 
     return _buildTheme(
@@ -604,40 +704,40 @@ abstract final class PlateGridTheme {
   /// Unified dark theme for KDS & test harnesses.
   static ThemeData darkKds() => dark();
 
-  /// Clean non-orange light counterpart (for optional light-theme overrides/tests).
+  /// Light Mode (Alabaster White Theme — Daytime Counters & Sunlit Cafes).
   static ThemeData light() {
-    const tokens = PgDesignTokens.light;
+    final tokens = PgDesignTokens.light;
     const colorScheme = ColorScheme(
       brightness: Brightness.light,
-      primary: AppColors.electricApricotPressed,
-      onPrimary: Color(0xFFFFFFFF),
-      primaryContainer: Color(0xFFFFE9E1),
-      onPrimaryContainer: Color(0xFF8C2505),
-      secondary: AppColors.neonCyanPressed,
-      onSecondary: Color(0xFFFFFFFF),
-      secondaryContainer: Color(0xFFD8F7F1),
-      onSecondaryContainer: Color(0xFF065F50),
-      tertiary: AppColors.cyberVioletPressed,
-      onTertiary: Color(0xFFFFFFFF),
-      tertiaryContainer: Color(0xFFEDE4FF),
-      onTertiaryContainer: Color(0xFF4B16B8),
-      error: Color(0xFFE11D48),
-      onError: Color(0xFFFFFFFF),
-      errorContainer: Color(0xFFFFE4EA),
-      onErrorContainer: Color(0xFF9F1239),
+      primary: AppColors.lightPrimary,
+      onPrimary: AppColors.lightOnPrimary,
+      primaryContainer: AppColors.lightPrimaryContainer,
+      onPrimaryContainer: AppColors.lightOnPrimaryContainer,
+      secondary: AppColors.lightSecondary,
+      onSecondary: AppColors.lightOnSecondary,
+      secondaryContainer: AppColors.lightSecondaryContainer,
+      onSecondaryContainer: AppColors.lightOnSecondaryContainer,
+      tertiary: AppColors.lightInfo,
+      onTertiary: AppColors.lightOnInfo,
+      tertiaryContainer: AppColors.lightInfoContainer,
+      onTertiaryContainer: AppColors.lightOnInfoContainer,
+      error: AppColors.lightDanger,
+      onError: AppColors.lightOnDanger,
+      errorContainer: AppColors.lightDangerContainer,
+      onErrorContainer: AppColors.lightOnDangerContainer,
       surface: AppColors.lightCanvas,
-      onSurface: AppColors.lightInkPrimary,
-      onSurfaceVariant: AppColors.lightInkSecondary,
-      outline: Color(0xFF94A3B8),
-      outlineVariant: AppColors.lightHairline,
-      surfaceContainerLowest: AppColors.lightSurface,
-      surfaceContainerLow: AppColors.lightSurfaceAlt,
-      surfaceContainer: AppColors.lightSurface,
-      surfaceContainerHigh: AppColors.lightSurfaceAlt,
-      surfaceContainerHighest: Color(0xFFDCE4F0),
-      inverseSurface: AppColors.surfaceDefault,
-      onInverseSurface: AppColors.lightAsh,
-      inversePrimary: AppColors.electricApricot,
+      onSurface: AppColors.lightTextPrimary,
+      onSurfaceVariant: AppColors.lightTextSecondary,
+      outline: AppColors.lightBorderStrong,
+      outlineVariant: AppColors.lightBorder,
+      surfaceContainerLowest: AppColors.lightSurfaceLowest,
+      surfaceContainerLow: AppColors.lightSurfaceLow,
+      surfaceContainer: AppColors.lightSurfaceCard,
+      surfaceContainerHigh: AppColors.lightSurfaceElevated,
+      surfaceContainerHighest: AppColors.lightSurfaceHover,
+      inverseSurface: AppColors.lightToastSurface,
+      onInverseSurface: AppColors.lightToastOnSurface,
+      inversePrimary: AppColors.darkPrimary,
     );
 
     return _buildTheme(
@@ -650,7 +750,6 @@ abstract final class PlateGridTheme {
     required ColorScheme colorScheme,
     required PgDesignTokens tokens,
   }) {
-    final isDark = colorScheme.brightness == Brightness.dark;
     return ThemeData(
       useMaterial3: true,
       brightness: colorScheme.brightness,
@@ -662,7 +761,7 @@ abstract final class PlateGridTheme {
       extensions: <ThemeExtension<dynamic>>[tokens],
       textTheme: _buildTextTheme(tokens.textPrimary, tokens.textSecondary),
       dividerTheme: DividerThemeData(
-        color: tokens.hairlineBorder,
+        color: tokens.border,
         thickness: 1,
         space: 1,
       ),
@@ -680,24 +779,24 @@ abstract final class PlateGridTheme {
           fontWeight: FontWeight.w700,
           color: tokens.textPrimary,
         ),
-        shape: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
+        shape: Border(bottom: BorderSide(color: tokens.border)),
       ),
       cardTheme: CardThemeData(
-        color: tokens.surfaceDefault,
+        color: tokens.surfaceCard,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: tokens.hairlineBorder),
+          side: BorderSide(color: tokens.border),
         ),
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: tokens.surfaceHigh,
+        backgroundColor: tokens.surfaceElevated,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-          side: BorderSide(color: tokens.hairlineBorder),
+          side: BorderSide(color: tokens.border),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
@@ -713,11 +812,11 @@ abstract final class PlateGridTheme {
         ),
         border: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: tokens.hairlineBorder),
+          borderSide: BorderSide(color: tokens.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
-          borderSide: BorderSide(color: tokens.hairlineBorder),
+          borderSide: BorderSide(color: tokens.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: AppRadius.controlBorder,
@@ -739,12 +838,10 @@ abstract final class PlateGridTheme {
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.disabled)) {
-              return tokens.surfaceHighest;
+              return tokens.surfaceHover;
             }
             if (states.contains(WidgetState.pressed)) {
-              return isDark
-                  ? AppColors.electricApricotPressed
-                  : colorScheme.primary;
+              return tokens.primaryPressed;
             }
             return colorScheme.primary;
           }),
@@ -763,12 +860,25 @@ abstract final class PlateGridTheme {
           ),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(0, AppSpacing.minTouchTarget),
+          backgroundColor: colorScheme.primary,
+          foregroundColor: colorScheme.onPrimary,
+          shape: const RoundedRectangleBorder(
+            borderRadius: AppRadius.controlBorder,
+          ),
+          textStyle: AppTextStyles.bodyMedium.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(0, AppSpacing.minTouchTarget),
           foregroundColor: tokens.textPrimary,
-          backgroundColor: tokens.surfaceDefault,
-          side: BorderSide(color: tokens.hairlineBorder),
+          backgroundColor: tokens.surfaceCard,
+          side: BorderSide(color: tokens.border),
           shape: const RoundedRectangleBorder(
             borderRadius: AppRadius.controlBorder,
           ),
@@ -790,10 +900,10 @@ abstract final class PlateGridTheme {
         ),
       ),
       chipTheme: ChipThemeData(
-        backgroundColor: tokens.surfaceHigh,
-        selectedColor: colorScheme.primary.withValues(alpha: 0.18),
+        backgroundColor: tokens.surfaceElevated,
+        selectedColor: tokens.primaryTint,
         disabledColor: tokens.surfaceLow,
-        side: BorderSide(color: tokens.hairlineBorder),
+        side: BorderSide(color: tokens.border),
         shape: const RoundedRectangleBorder(
           borderRadius: AppRadius.pillBorder,
         ),
@@ -813,7 +923,7 @@ abstract final class PlateGridTheme {
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: tokens.surfaceLow,
         surfaceTintColor: Colors.transparent,
-        indicatorColor: colorScheme.primary.withValues(alpha: 0.16),
+        indicatorColor: tokens.primaryTint,
         elevation: 0,
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
@@ -834,35 +944,53 @@ abstract final class PlateGridTheme {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return AppColors.carbonInk;
+            return tokens.onPrimary;
           }
           return tokens.textSecondary;
         }),
         trackColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.selected)) {
-            return tokens.neonCyan;
+            return tokens.primary;
           }
-          return tokens.surfaceHighest;
+          return tokens.surfaceHover;
         }),
-        trackOutlineColor: WidgetStatePropertyAll(tokens.hairlineBorder),
+        trackOutlineColor: WidgetStatePropertyAll(tokens.border),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return tokens.primary;
+          }
+          return Colors.transparent;
+        }),
+        checkColor: WidgetStatePropertyAll(tokens.onPrimary),
+        side: BorderSide(color: tokens.borderStrong, width: 1.5),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: tokens.surfaceElevated,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.controlBorder,
+          side: BorderSide(color: tokens.border),
+        ),
       ),
       datePickerTheme: DatePickerThemeData(
-        backgroundColor: tokens.surfaceHigh,
+        backgroundColor: tokens.surfaceElevated,
         surfaceTintColor: Colors.transparent,
         headerBackgroundColor: tokens.surfaceLow,
         headerForegroundColor: tokens.textPrimary,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: tokens.hairlineBorder),
+          side: BorderSide(color: tokens.border),
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: tokens.surfaceHigh,
+        backgroundColor: tokens.surfaceElevated,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: AppRadius.cardBorder,
-          side: BorderSide(color: tokens.hairlineBorder),
+          side: BorderSide(color: tokens.border),
         ),
       ),
       snackBarTheme: SnackBarThemeData(

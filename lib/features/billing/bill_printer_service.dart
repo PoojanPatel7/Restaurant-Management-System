@@ -704,7 +704,7 @@ abstract final class BillPrinterService {
     final monoBold = pw.Font.courierBold();
     final bold = pw.Font.helveticaBold();
 
-    final accent = PdfColor.fromInt(0xFFC2511E);
+    final accent = PdfColor.fromInt(0xFF008771);
     final slate = PdfColor.fromInt(0xFF14171F);
     final muted = PdfColor.fromInt(0xFF64748B);
     final border = PdfColor.fromInt(0xFFE5E7EB);
@@ -1320,180 +1320,188 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
     final screenWidth = MediaQuery.sizeOf(context).width;
     final isWide = screenWidth >= 640;
 
-    return Dialog(
-      backgroundColor: tokens.surfaceHigh,
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isWide ? AppSpacing.xl : AppSpacing.sm,
-        vertical: AppSpacing.lg,
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 820),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                AppSpacing.lg,
-                AppSpacing.md,
-                AppSpacing.md,
+    return PopScope(
+      canPop: !_isBusy,
+      child: Dialog(
+        backgroundColor: tokens.surfaceHigh,
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: isWide ? AppSpacing.xl : AppSpacing.sm,
+          vertical: AppSpacing.lg,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 820),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              PgLinearProcessingBar(
+                isProcessing: _isBusy,
+                color: tokens.primary,
               ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: tokens.electricApricot.withValues(
-                        alpha: tokens.isDark ? 0.18 : 0.12,
-                      ),
-                      borderRadius: AppRadius.controlBorder,
-                      border: Border.all(
-                        color: tokens.electricApricot.withValues(alpha: 0.4),
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      LucideIcons.printer,
-                      size: 18,
-                      color: tokens.electricApricot,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.isInterim
-                              ? 'Interim Bill Preview'
-                              : 'Receipt Preview',
-                          style: AppTextStyles.h2.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          widget.bill.billNumber,
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Close',
-                    constraints: const BoxConstraints(
-                      minWidth: AppSpacing.minTouchTarget,
-                      minHeight: AppSpacing.minTouchTarget,
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      LucideIcons.x,
-                      size: 20,
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
-                vertical: AppSpacing.md,
-              ),
-              child: Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
-                alignment: WrapAlignment.center,
-                children: [
-                  for (final size in PrinterPaperSize.values)
-                    InkWell(
-                      borderRadius: AppRadius.pillBorder,
-                      onTap: () => setState(() => _paperSize = size),
-                      child: Container(
-                        constraints: const BoxConstraints(
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md + 2,
-                          vertical: AppSpacing.sm,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _paperSize == size
-                              ? tokens.electricApricot.withValues(
-                                  alpha: tokens.isDark ? 0.18 : 0.12,
-                                )
-                              : tokens.surfaceDefault,
-                          borderRadius: AppRadius.pillBorder,
-                          border: Border.all(
-                            color: _paperSize == size
-                                ? tokens.electricApricot
-                                : tokens.hairlineBorder,
-                            width: _paperSize == size ? 1.5 : 1,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              size == PrinterPaperSize.mm58
-                                  ? '58mm Roll'
-                                  : size == PrinterPaperSize.mm80
-                                  ? '80mm Roll'
-                                  : 'A4 Tax Invoice',
-                              style: AppTextStyles.caption.copyWith(
-                                color: _paperSize == size
-                                    ? tokens.electricApricot
-                                    : tokens.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (_statusMessage != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.lg,
-                  0,
                   AppSpacing.lg,
-                  AppSpacing.sm,
+                  AppSpacing.md,
+                  AppSpacing.md,
                 ),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.sm,
-                  ),
-                  decoration: BoxDecoration(
-                    color: (_statusIsError
-                            ? tokens.dangerRed
-                            : tokens.neonCyan)
-                        .withValues(alpha: tokens.isDark ? 0.16 : 0.12),
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(
-                      color: (_statusIsError
-                              ? tokens.dangerRed
-                              : tokens.neonCyan)
-                          .withValues(alpha: 0.4),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: tokens.primaryTint,
+                        borderRadius: AppRadius.controlBorder,
+                        border: Border.all(
+                          color: tokens.primary.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        LucideIcons.printer,
+                        size: 18,
+                        color: tokens.primary,
+                      ),
                     ),
-                  ),
-                  child: Text(
-                    _statusMessage!,
-                    style: AppTextStyles.caption.copyWith(
-                      color: _statusIsError
-                          ? tokens.dangerRed
-                          : tokens.neonCyan,
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.isInterim
+                                ? 'Interim Bill Preview'
+                                : 'Receipt Preview',
+                            style: AppTextStyles.h2.copyWith(
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          Text(
+                            widget.bill.billNumber,
+                            style: AppTextStyles.monoSmall.copyWith(
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                    PgAsyncIconButton(
+                      tooltip: 'Close',
+                      showSuccessFeedback: false,
+                      constraints: const BoxConstraints(
+                        minWidth: AppSpacing.minTouchTarget,
+                        minHeight: AppSpacing.minTouchTarget,
+                      ),
+                      onPressed: _isBusy
+                          ? null
+                          : () => Navigator.of(context).pop(),
+                      icon: Icon(
+                        LucideIcons.x,
+                        size: 20,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.lg,
+                  vertical: AppSpacing.md,
+                ),
+                child: Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final size in PrinterPaperSize.values)
+                      PgAsyncInkWell(
+                        borderRadius: AppRadius.pillBorder,
+                        showProgressBar: false,
+                        onTap: _isBusy
+                            ? null
+                            : () => setState(() => _paperSize = size),
+                        child: Container(
+                          constraints: const BoxConstraints(
+                            minHeight: AppSpacing.minTouchTarget,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.md + 2,
+                            vertical: AppSpacing.sm,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _paperSize == size
+                                ? tokens.primaryTint
+                                : tokens.surfaceDefault,
+                            borderRadius: AppRadius.pillBorder,
+                            border: Border.all(
+                              color: _paperSize == size
+                                  ? tokens.primary
+                                  : tokens.hairlineBorder,
+                              width: _paperSize == size ? 1.5 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                size == PrinterPaperSize.mm58
+                                    ? '58mm Roll'
+                                    : size == PrinterPaperSize.mm80
+                                    ? '80mm Roll'
+                                    : 'A4 Tax Invoice',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: _paperSize == size
+                                      ? tokens.primary
+                                      : tokens.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              if (_statusMessage != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    0,
+                    AppSpacing.lg,
+                    AppSpacing.sm,
+                  ),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (_statusIsError
+                              ? tokens.danger
+                              : tokens.primary)
+                          .withValues(alpha: tokens.isDark ? 0.16 : 0.12),
+                      borderRadius: AppRadius.controlBorder,
+                      border: Border.all(
+                        color: (_statusIsError
+                                ? tokens.danger
+                                : tokens.primary)
+                            .withValues(alpha: 0.4),
+                      ),
+                    ),
+                    child: Text(
+                      _statusMessage!,
+                      style: AppTextStyles.caption.copyWith(
+                        color: _statusIsError
+                            ? tokens.danger
+                            : tokens.primary,
+                      ),
+                    ),
+                  ),
+                ),
             Flexible(
               child: Container(
                 width: double.infinity,
@@ -1543,6 +1551,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -1596,16 +1605,16 @@ class _ReceiptPaperPreview extends StatelessWidget {
                 vertical: AppSpacing.xs + 2,
               ),
               decoration: BoxDecoration(
-                color: tokens.dangerRed.withValues(
+                color: tokens.danger.withValues(
                   alpha: tokens.isDark ? 0.16 : 0.10,
                 ),
                 borderRadius: AppRadius.controlBorder,
-                border: Border.all(color: tokens.dangerRed),
+                border: Border.all(color: tokens.danger),
               ),
               child: Text(
                 'VOIDED BILL${bill.voidReason.isNotEmpty ? ' • ${bill.voidReason}' : ''}',
                 textAlign: TextAlign.center,
-                style: AppTextStyles.label.copyWith(color: tokens.dangerRed),
+                style: AppTextStyles.label.copyWith(color: tokens.danger),
               ),
             ),
           ],
@@ -1758,7 +1767,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                   ? 'Discount (${bill.discountValue.toStringAsFixed(bill.discountValue % 1 == 0 ? 0 : 1)}%)'
                   : 'Discount',
               -bill.discountAmount,
-              color: tokens.neonCyan,
+              color: tokens.primary,
             ),
           if (bill.gstEnabled) ...[
             _previewMoneyRow(context, 'CGST', bill.cgstAmount),
@@ -1783,7 +1792,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
               color: tokens.surfaceLow,
               borderRadius: AppRadius.controlBorder,
               border: Border.all(
-                color: tokens.electricApricot.withValues(alpha: 0.45),
+                color: tokens.primary.withValues(alpha: 0.45),
               ),
             ),
             child: Row(
@@ -1795,7 +1804,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.caption.copyWith(
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.6,
                     ),
@@ -1826,7 +1835,7 @@ class _ReceiptPaperPreview extends StatelessWidget {
                 context,
                 'Change Due',
                 bill.changeDue,
-                color: tokens.neonCyan,
+                color: tokens.primary,
               ),
             ] else if (bill.paymentMode == PaymentMode.split) ...[
               for (final entry in bill.paymentBreakdown.entries)

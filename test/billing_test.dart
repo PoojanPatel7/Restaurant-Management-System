@@ -633,18 +633,23 @@ void main() {
         // Generate & Print Bill (tap inside runAsync so disk I/O runs in real zone).
         final generateBtn = find.text('Generate & Print Bill');
         await tester.ensureVisible(generateBtn);
-        await tester.runAsync(() async {
-          await tester.tap(generateBtn);
-          for (var i = 0; i < 60; i++) {
-            await Future<void>.delayed(const Duration(milliseconds: 25));
-            final s = container.read(appDataProvider);
-            final hasLog = s.logs.any((l) => l.action == 'BILL_CREATED');
-            if (s.bills.isNotEmpty && s.kots.isNotEmpty && hasLog) {
-              break;
-            }
+        await tester.tap(generateBtn);
+        await tester.pump();
+        for (var i = 0; i < 100; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump();
+          final s = container.read(appDataProvider);
+          final hasLog = s.logs.any((l) => l.action == 'BILL_CREATED');
+          if (s.bills.isNotEmpty &&
+              s.kots.isNotEmpty &&
+              hasLog &&
+              find.byType(CircularProgressIndicator).evaluate().isEmpty &&
+              find.text('Receipt Preview').evaluate().isNotEmpty) {
+            break;
           }
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        });
+        }
         await tester.pumpAndSettle();
 
         // Receipt preview modal opens.

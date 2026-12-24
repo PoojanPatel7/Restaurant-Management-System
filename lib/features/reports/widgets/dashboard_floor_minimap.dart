@@ -37,7 +37,7 @@ class DashboardFloorMiniMap extends StatelessWidget {
                 Icon(
                   LucideIcons.layoutGrid,
                   size: 18,
-                  color: tokens.neonCyan,
+                  color: tokens.primary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
@@ -130,11 +130,11 @@ class _MiniMapTableTile extends StatelessWidget {
     Color? glowColor;
 
     if (entry.isOverdue) {
-      borderColor = tokens.cyberViolet;
-      fillColor = tokens.cyberViolet.withValues(alpha: 0.16);
-      statusColor = tokens.isDark ? const Color(0xFFD6C2FF) : tokens.cyberViolet;
+      borderColor = tokens.tableOverdueColor;
+      fillColor = tokens.tableOverdueColor.withValues(alpha: 0.16);
+      statusColor = tokens.tableOverdueColor;
       statusText = 'Rush';
-      glowColor = tokens.cyberViolet;
+      glowColor = tokens.tableOverdueColor;
     } else {
       switch (entry.effectiveStatus) {
         case TableStatus.free:
@@ -143,23 +143,23 @@ class _MiniMapTableTile extends StatelessWidget {
           statusColor = tokens.textSecondary;
           statusText = 'Vacant';
         case TableStatus.draftCart:
-          borderColor = tokens.electricApricot;
-          fillColor = tokens.electricApricot.withValues(alpha: 0.14);
-          statusColor = tokens.electricApricot;
+          borderColor = tokens.tableSeatedColor;
+          fillColor = tokens.tableSeatedColor.withValues(alpha: 0.14);
+          statusColor = tokens.tableSeatedColor;
           statusText = 'Occupied';
-          glowColor = tokens.electricApricot;
+          glowColor = tokens.tableSeatedColor;
         case TableStatus.activeSession:
-          borderColor = tokens.neonCyan;
-          fillColor = tokens.neonCyan.withValues(alpha: 0.13);
-          statusColor = tokens.neonCyan;
+          borderColor = tokens.tableDiningColor;
+          fillColor = tokens.tableDiningColor.withValues(alpha: 0.13);
+          statusColor = tokens.tableDiningColor;
           statusText = 'Dining';
-          glowColor = tokens.neonCyan;
+          glowColor = tokens.tableDiningColor;
         case TableStatus.billPrinted:
-          borderColor = tokens.amberWarn;
-          fillColor = tokens.amberWarn.withValues(alpha: 0.14);
-          statusColor = tokens.amberWarn;
+          borderColor = tokens.tableBillingColor;
+          fillColor = tokens.tableBillingColor.withValues(alpha: 0.14);
+          statusColor = tokens.tableBillingColor;
           statusText = 'Billing';
-          glowColor = tokens.amberWarn;
+          glowColor = tokens.tableBillingColor;
       }
     }
 
@@ -236,19 +236,13 @@ class _MiniMapTableTile extends StatelessWidget {
 
     return Tooltip(
       message: '${entry.table.name} (${entry.table.zone}) · $statusText',
-      child: PgPressable(
-        passThroughPointers: true,
+      child: PgAsyncInkWell(
+        onTap: onTap,
+        enablePressable: true,
         pressedScale: 0.97,
+        showProgressBar: false,
         borderRadius: AppRadius.controlBorder,
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: AppRadius.controlBorder,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: AppRadius.controlBorder,
-            child: card,
-          ),
-        ),
+        child: card,
       ),
     );
   }

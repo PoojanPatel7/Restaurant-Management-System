@@ -361,14 +361,14 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: tokens.electricApricot.withValues(alpha: 0.16),
+                      color: tokens.primaryTint,
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       LucideIcons.layers,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -391,9 +391,10 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                       ],
                     ),
                   ),
-                  IconButton(
+                  PgAsyncIconButton(
                     tooltip: 'Close',
-                    onPressed: () => Navigator.of(context).pop(),
+                    showSuccessFeedback: false,
+                    onPressed: _isBusy ? null : () => Navigator.of(context).pop(),
                     icon: const Icon(LucideIcons.x, size: 18),
                     constraints: const BoxConstraints(
                       minWidth: AppSpacing.minTouchTarget,
@@ -407,10 +408,10 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: tokens.amberWarn.withValues(alpha: 0.14),
+                    color: tokens.secondaryTint,
                     borderRadius: AppRadius.controlBorder,
                     border: Border.all(
-                      color: tokens.amberWarn.withValues(alpha: 0.4),
+                      color: tokens.secondary.withValues(alpha: 0.4),
                     ),
                   ),
                   child: Row(
@@ -418,7 +419,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                       Icon(
                         LucideIcons.lock,
                         size: 16,
-                        color: tokens.amberWarn,
+                        color: tokens.secondary,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Expanded(
@@ -496,7 +497,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                               borderRadius: AppRadius.controlBorder,
                               border: Border.all(
                                 color: isEditing
-                                    ? tokens.electricApricot
+                                    ? tokens.primary
                                     : tokens.hairlineBorder,
                               ),
                             ),
@@ -525,7 +526,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                         ),
                                       ),
                                       const SizedBox(width: AppSpacing.xs),
-                                      IconButton(
+                                      PgAsyncIconButton(
                                         tooltip: 'Save rename',
                                         onPressed: _isBusy
                                             ? null
@@ -533,15 +534,16 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                         icon: Icon(
                                           LucideIcons.check,
                                           size: 18,
-                                          color: tokens.neonCyan,
+                                          color: tokens.primary,
                                         ),
                                         constraints: const BoxConstraints(
                                           minWidth: AppSpacing.minTouchTarget,
                                           minHeight: AppSpacing.minTouchTarget,
                                         ),
                                       ),
-                                      IconButton(
+                                      PgAsyncIconButton(
                                         tooltip: 'Cancel rename',
+                                        showSuccessFeedback: false,
                                         onPressed: _cancelEdit,
                                         icon: Icon(
                                           LucideIcons.x,
@@ -631,8 +633,9 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                       final actions = Wrap(
                                         alignment: WrapAlignment.end,
                                         children: [
-                                          IconButton(
+                                          PgAsyncIconButton(
                                             tooltip: 'Move up',
+                                            showSuccessFeedback: false,
                                             onPressed: (_isBusy || index == 0)
                                                 ? null
                                                 : () => _moveCategory(
@@ -651,8 +654,9 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                   AppSpacing.minTouchTarget,
                                             ),
                                           ),
-                                          IconButton(
+                                          PgAsyncIconButton(
                                             tooltip: 'Move down',
+                                            showSuccessFeedback: false,
                                             onPressed:
                                                 (_isBusy ||
                                                     index ==
@@ -674,7 +678,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                   AppSpacing.minTouchTarget,
                                             ),
                                           ),
-                                          IconButton(
+                                          PgAsyncIconButton(
                                             tooltip: cat.isActive
                                                 ? 'Hide category'
                                                 : 'Show category',
@@ -690,7 +694,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                   : LucideIcons.eyeOff,
                                               size: 16,
                                               color: cat.isActive
-                                                  ? tokens.neonCyan
+                                                  ? tokens.primary
                                                   : tokens.textMuted,
                                             ),
                                             constraints: const BoxConstraints(
@@ -700,8 +704,9 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                   AppSpacing.minTouchTarget,
                                             ),
                                           ),
-                                          IconButton(
+                                          PgAsyncIconButton(
                                             tooltip: 'Rename category',
+                                            showSuccessFeedback: false,
                                             onPressed: _isBusy
                                                 ? null
                                                 : () => _startEdit(cat),
@@ -716,7 +721,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                                   AppSpacing.minTouchTarget,
                                             ),
                                           ),
-                                          IconButton(
+                                          PgAsyncIconButton(
                                             tooltip: 'Delete category',
                                             onPressed: _isBusy
                                                 ? null
@@ -728,7 +733,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
                                             icon: Icon(
                                               LucideIcons.trash2,
                                               size: 16,
-                                              color: tokens.dangerRed,
+                                              color: tokens.danger,
                                             ),
                                             constraints: const BoxConstraints(
                                               minWidth:
@@ -822,14 +827,14 @@ class _ReassignDeleteDialogState extends State<_ReassignDeleteDialog> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: tokens.amberWarn.withValues(alpha: 0.16),
+              color: tokens.secondaryTint,
               borderRadius: AppRadius.controlBorder,
             ),
             alignment: Alignment.center,
             child: Icon(
               LucideIcons.alertTriangle,
               size: 18,
-              color: tokens.amberWarn,
+              color: tokens.secondary,
             ),
           ),
           const SizedBox(width: AppSpacing.md),

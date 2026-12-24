@@ -534,10 +534,10 @@ class _KdsTopBar extends StatelessWidget {
     final tokens = context.pgTokens;
     final reducedMotion = PgMotion.reduced(context);
     final lanDotColor = lanStatus.isOnline
-        ? tokens.lanSyncColor
+        ? tokens.lanOnlineColor
         : (lanStatus.mode == AppMode.offline
-              ? tokens.amberWarn
-              : tokens.dangerRed);
+              ? tokens.lanWarningColor
+              : tokens.lanOfflineColor);
     final lanLabel = lanStatus.isOnline
         ? 'LAN Online'
         : (lanStatus.mode == AppMode.offline ? 'Standalone' : 'LAN Offline');
@@ -574,21 +574,17 @@ class _KdsTopBar extends StatelessWidget {
                           width: 36,
                           height: 36,
                           decoration: BoxDecoration(
-                            color: tokens.electricApricot.withValues(
-                              alpha: 0.16,
-                            ),
+                            color: tokens.primaryTint,
                             borderRadius: AppRadius.controlBorder,
                             border: Border.all(
-                              color: tokens.electricApricot.withValues(
-                                alpha: 0.48,
-                              ),
+                              color: tokens.primary.withValues(alpha: 0.48),
                             ),
                           ),
                           alignment: Alignment.center,
                           child: Icon(
                             LucideIcons.chefHat,
                             size: 18,
-                            color: tokens.electricApricot,
+                            color: tokens.primary,
                           ),
                         ),
                         const SizedBox(width: AppSpacing.sm + 2),
@@ -614,7 +610,7 @@ class _KdsTopBar extends StatelessWidget {
                                       color: lanDotColor,
                                       shape: BoxShape.circle,
                                       boxShadow: lanStatus.isOnline
-                                          ? tokens.glowShadow(
+                                          ? tokens.subtleGlow(
                                               lanDotColor,
                                               intensity: 0.65,
                                               reducedMotion: reducedMotion,
@@ -702,8 +698,8 @@ class _KdsTopBar extends StatelessWidget {
                                   ? LucideIcons.volumeX
                                   : LucideIcons.volume2,
                               color: chime.isMuted
-                                  ? tokens.amberWarn
-                                  : tokens.neonCyan,
+                                  ? tokens.secondary
+                                  : tokens.primary,
                               onPressed: chime.toggleMute,
                             ),
                           ),
@@ -730,7 +726,7 @@ class _KdsTopBar extends StatelessWidget {
                                         vertical: 1,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: tokens.electricApricot,
+                                        color: tokens.secondary,
                                         borderRadius: AppRadius.pillBorder,
                                       ),
                                       child: Text(
@@ -739,7 +735,7 @@ class _KdsTopBar extends StatelessWidget {
                                             : '$historyCount',
                                         style: AppTextStyles.monoSmall.copyWith(
                                           fontSize: 9,
-                                          color: AppColors.carbonInk,
+                                          color: tokens.onSecondary,
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -791,7 +787,7 @@ class _TopBarIconButton extends StatelessWidget {
 
   final IconData icon;
   final Color color;
-  final VoidCallback onPressed;
+  final FutureOr<void> Function() onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -799,9 +795,10 @@ class _TopBarIconButton extends StatelessWidget {
     return Material(
       color: tokens.surfaceDefault,
       borderRadius: AppRadius.controlBorder,
-      child: InkWell(
+      child: PgAsyncInkWell(
         onTap: onPressed,
         borderRadius: AppRadius.controlBorder,
+        showProgressBar: false,
         child: Container(
           width: AppSpacing.minTouchTarget,
           height: AppSpacing.minTouchTarget,
@@ -882,22 +879,21 @@ class _SourceFilterChip extends StatelessWidget {
   final String label;
   final bool selected;
   final bool highlightAccent;
-  final VoidCallback onTap;
+  final FutureOr<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final activeColor = highlightAccent
-        ? tokens.electricApricot
-        : tokens.neonCyan;
+    final activeColor = highlightAccent ? tokens.secondary : tokens.primary;
     return Material(
       color: selected
           ? activeColor.withValues(alpha: 0.18)
           : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
-      child: InkWell(
+      child: PgAsyncInkWell(
         onTap: onTap,
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         child: Container(
           constraints: const BoxConstraints(
             minHeight: AppSpacing.minTouchTarget,
@@ -946,9 +942,10 @@ class _KdsColumn extends StatelessWidget {
   final ValueListenable<DateTime> nowListenable;
   final bool canVoid;
   final String emptyMessage;
-  final void Function(KotOrder kot, int itemIndex) onToggleItemDone;
-  final void Function(KotOrder kot, KotStatus nextStatus) onChangeStatus;
-  final void Function(KotOrder kot) onVoidKot;
+  final FutureOr<void> Function(KotOrder kot, int itemIndex) onToggleItemDone;
+  final FutureOr<void> Function(KotOrder kot, KotStatus nextStatus)
+  onChangeStatus;
+  final FutureOr<void> Function(KotOrder kot) onVoidKot;
 
   @override
   Widget build(BuildContext context) {
@@ -1076,20 +1073,24 @@ class _MobileSegmentTab extends StatelessWidget {
   final int count;
   final Color accent;
   final bool selected;
-  final VoidCallback onTap;
+  final FutureOr<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
+    final selectedInk = accent == tokens.secondary
+        ? tokens.onSecondary
+        : (accent == tokens.info ? tokens.onInfo : tokens.onPrimary);
     return Expanded(
       child: Material(
         color: selected
             ? accent.withValues(alpha: 0.16)
             : Colors.transparent,
         borderRadius: AppRadius.controlBorder,
-        child: InkWell(
+        child: PgAsyncInkWell(
           onTap: onTap,
           borderRadius: AppRadius.controlBorder,
+          showProgressBar: false,
           child: Container(
             height: AppSpacing.minTouchTarget,
             decoration: BoxDecoration(
@@ -1127,9 +1128,7 @@ class _MobileSegmentTab extends StatelessWidget {
                     '$count',
                     style: AppTextStyles.monoSmall.copyWith(
                       fontSize: 10,
-                      color: selected
-                          ? AppColors.carbonInk
-                          : tokens.textSecondary,
+                      color: selected ? selectedInk : tokens.textSecondary,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1152,7 +1151,7 @@ class _KdsHistoryDrawer extends StatelessWidget {
 
   final List<KotOrder> historyKots;
   final DateTime now;
-  final ValueChanged<KotOrder> onRecallToReady;
+  final FutureOr<void> Function(KotOrder) onRecallToReady;
 
   @override
   Widget build(BuildContext context) {
@@ -1181,7 +1180,7 @@ class _KdsHistoryDrawer extends StatelessWidget {
                   Icon(
                     LucideIcons.history,
                     size: 18,
-                    color: tokens.electricApricot,
+                    color: tokens.primary,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
@@ -1192,8 +1191,9 @@ class _KdsHistoryDrawer extends StatelessWidget {
                       ),
                     ),
                   ),
-                  IconButton(
+                  PgAsyncIconButton(
                     tooltip: 'Close history',
+                    showSuccessFeedback: false,
                     constraints: const BoxConstraints(
                       minWidth: AppSpacing.minTouchTarget,
                       minHeight: AppSpacing.minTouchTarget,

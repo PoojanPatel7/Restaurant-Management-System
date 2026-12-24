@@ -29,34 +29,34 @@ class QrBrandSwatch {
 /// Exact PlateGrid-approved QR foreground colors.
 const List<QrBrandSwatch> kQrBrandSwatches = <QrBrandSwatch>[
   QrBrandSwatch(
-    name: 'Obsidian',
-    hex: '#14171F',
-    color: AppColors.obsidianSlate,
+    name: 'Agave Teal',
+    hex: '#008771',
+    color: AppColors.lightPrimary,
   ),
   QrBrandSwatch(
-    name: 'Burnt Saffron',
-    hex: '#C2511E',
-    color: AppColors.burntSaffron,
+    name: 'Antique Brass',
+    hex: '#B68524',
+    color: AppColors.lightSecondary,
   ),
   QrBrandSwatch(
-    name: 'Deep Teal',
-    hex: '#0F766E',
-    color: AppColors.deepTeal,
+    name: 'Deep Ink',
+    hex: '#0A120E',
+    color: AppColors.darkCanvas,
   ),
   QrBrandSwatch(
-    name: 'Elevated Obsidian',
-    hex: '#1C202B',
-    color: AppColors.elevatedObsidian,
+    name: 'Steel Blue',
+    hex: '#1B6B93',
+    color: AppColors.lightInfo,
   ),
   QrBrandSwatch(
-    name: 'Dark Saffron',
-    hex: '#9F3F14',
-    color: AppColors.burntSaffronPressed,
+    name: 'Deep Agave',
+    hex: '#006D5B',
+    color: AppColors.lightPrimaryPressed,
   ),
   QrBrandSwatch(
-    name: 'Slate',
-    hex: '#475569',
-    color: AppColors.textLightSecondary,
+    name: 'Forest Slate',
+    hex: '#4B6356',
+    color: AppColors.lightTextSecondary,
   ),
 ];
 
