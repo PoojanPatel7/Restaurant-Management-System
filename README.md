@@ -2,431 +2,220 @@
 
 # PlateGrid Local
 
-**An offline-first, LAN-synced Restaurant Management System built with Flutter.**
+**Offline-first, LAN-synced Restaurant Management System built with Flutter.**
 
-Point of Sale (POS) · Kitchen Display System (KDS) · QR Table Ordering · Floor Plan · Billing & Thermal Printing · Role-Based Access Control · Reports & Audit Logs
+POS Billing · Kitchen Display (KDS) · Floor Plan · QR Table Ordering · Menu Catalog · RBAC · P&L Reports
 
-![Flutter](https://img.shields.io/badge/Flutter-Cross--Platform-02569B?style=flat-square&logo=flutter&logoColor=white)
+![Flutter](https://img.shields.io/badge/Flutter-Cross--Platform-008771?style=flat-square&logo=flutter&logoColor=white)
 ![Dart](https://img.shields.io/badge/Dart-%5E3.12.1-0175C2?style=flat-square&logo=dart&logoColor=white)
-![State](https://img.shields.io/badge/State-Riverpod%202.6.1-00A8E8?style=flat-square)
-![Architecture](https://img.shields.io/badge/Mode-100%25%20Offline--First-2E7D32?style=flat-square)
-![Platforms](https://img.shields.io/badge/Platforms-Windows%20%7C%20Android%20%7C%20iOS%20%7C%20macOS%20%7C%20Linux%20%7C%20Web-555555?style=flat-square)
+![State](https://img.shields.io/badge/Riverpod-2.6.1-008771?style=flat-square)
+![Sync](https://img.shields.io/badge/LAN%20Sync-HTTP%20%2B%20WebSocket-B68524?style=flat-square)
+![Mode](https://img.shields.io/badge/Internet-Not%20Required-14221A?style=flat-square)
+
+<br />
+
+<img src="docs/screenshots/02_dashboard_dark.png" alt="PlateGrid Local Command Center Dashboard" width="100%" />
 
 </div>
 
 ---
 
-## Table of Contents
+## Why PlateGrid Local?
 
-- [Overview](#overview)
-- [Key Features](#key-features)
-- [Role Permissions (RBAC)](#role-permissions-rbac)
-- [Architecture](#architecture)
-- [Project Structure](#project-structure)
-- [Tech Stack](#tech-stack)
-- [Screenshots](#screenshots)
-- [Getting Started](#getting-started)
-- [Default Demo Credentials](#default-demo-credentials)
-- [LAN Host/Client & Customer QR Setup](#lan-hostclient--customer-qr-setup)
-- [Building & Windows Installer](#building--windows-installer)
-- [Data Storage & Backups](#data-storage--backups)
-- [Security Highlights](#security-highlights)
-- [Testing](#testing)
-- [Roadmap](#roadmap)
-- [Contributing](#contributing)
-- [License](#license)
-- [Author](#author)
+Most restaurant POS systems stop working when the internet drops or charge per-terminal monthly fees. **PlateGrid Local** runs **100% offline** on your restaurant's local Wi-Fi:
 
----
-
-## Overview
-
-**PlateGrid Local** (`plategrid_local`) is a self-contained restaurant management application designed to run reliably **with zero internet access**. It disables runtime font fetching (`GoogleFonts.config.allowRuntimeFetching = false`), stores all operational data in local atomic JSON collections, and embeds a lightweight HTTP + WebSocket LAN server (`shelf`) right inside the host device.
-
-One host machine (such as a Windows counter PC) acts as the single source of truth on your restaurant's Wi-Fi / LAN. Staff tablets and phones connect directly to the host over the local network, and diners scan table QR codes to browse the menu and submit orders from an offline web app served directly by the host—no cloud account, no monthly SaaS fees, and no external dependencies.
-
----
-
-## Key Features
-
-### Accounts & Authentication
-- Multi-staff login with **username + password** or quick **PIN** authentication (salted SHA-256 hashes).
-- Role-based account management (`accounts_management_screen.dart` & `account_form_dialog.dart`).
-- Automatic **inactivity session lock** after 15 minutes (configurable via `PlateGridApp.idleLockTimeout`).
-- Remote session revocation over WebSocket from the host.
-
-### Floor Plan & Tables
-- Interactive floor plan view (`floor_plan_screen.dart`) to manage dining tables and live occupancy status.
-- Add, edit, and organize tables (`table_form_dialog.dart`).
-- **QR Studio** (`qr_studio_screen.dart`) to generate table QR codes and export print-ready **PDF** QR sheets (`qr_pdf_service.dart`).
-
-### Menu Management
-- Manage categories and menu items (`category_manager_dialog.dart`, `menu_item_dialog.dart`, `menu_manager_screen.dart`).
-- Built-in vegetarian / non-vegetarian indicator badges (`pg_veg_indicator.dart`).
-- Changes propagate to connected staff devices and the offline customer QR menu.
-
-### Waiter Ordering & Customer QR Self-Ordering
-- Dedicated waiter order entry sheet and active orders console (`waiter_orders_screen.dart`, `waiter_add_order_sheet.dart`).
-- Embedded **offline Customer QR Web App** (`customer_web_app.dart` + `pure_js_qr.dart`) served straight from the LAN host at `/order/<tableId>` with `/order/assets/qr.js`.
-- **Waiter Verification Queue** (`waiter_verification_screen.dart`) so staff verify customer-submitted QR sessions/orders before they hit the kitchen.
-
-### Kitchen Display System (KDS)
-- Live kitchen ticket board (`kds_screen.dart`, `kds_ticket_card.dart`).
-- **Audio chime** notification on incoming tickets (`kds_audio_chime.dart`).
-- Real-time order updates synced over the local WebSocket bridge.
-
-### Billing & Printing
-- **Direct Bill** screen for quick counter/takeaway checkout (`direct_bill_screen.dart`).
-- **Table Settlement Sheet** for closing dine-in table sessions (`table_settlement_sheet.dart`).
-- Dedicated **Bill Calculator** (`bill_calculator.dart`) with role-capped discount permissions.
-- Full **Bills History** (`bills_history_screen.dart`).
-- **PDF & receipt printing** powered by `pdf` and `printing` (`bill_printer_service.dart`).
-
-### Reports, Dashboard & Expenses
-- **Dashboard Overview** (`dashboard_overview_screen.dart`) with key operational metrics.
-- **Reports & Analytics** (`reports_screen.dart`, `reports_calculator.dart`, `reports_charts.dart`).
-- Expense tracking (`expense_form_dialog.dart`).
-
-### Audit Logs
-- Immutable-style local audit trail stored in `logs.json` (`audit_logs_screen.dart`).
-- Records actor name, role, and actions across the system with atomic appends.
-
-### LAN Host / Client Sync
-- Built-in host server and client sync manager (`lan_management_screen.dart`, `lan_host_server_io.dart`, `lan_client_service.dart`).
-- HTTP REST + WebSocket sync on a configurable local port (default: **`8080`**).
-- Automatic local IP discovery (`network_info_plus`, `lan_ip_probe_io.dart`).
-- Optional masking of the host IP inside the UI (`maskHostIpInUi`).
-
-### Adaptive Cross-Platform UI
-- Responsive navigation shell (`adaptive_shell.dart`, `pg_responsive_layout.dart`) tailored for desktop POS monitors, tablets, and phones.
-- Custom design system (`plategrid_theme.dart`) with reusable `pg_*` UI components and Lucide icons.
-
----
-
-## Role Permissions (RBAC)
-
-Defined in `lib/core/models/user_account.dart` (`UserRole` and `UserPermissions.defaultsForRole`) and enforced in `lib/core/navigation/app_router.dart`:
-
-| Permission / Capability | Admin / Owner | Manager | Cashier | Waiter | Kitchen Staff |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Make Direct Bill** | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Apply Discount** (Max %) | ✅ (100%) | ✅ (25%) | ✅ (10%) | ❌ (0%) | ❌ (0%) |
-| **Void Item** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Edit Menu** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Manage Tables & QR Studio** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Verify Customer Session** | ✅ | ✅ | ✅ | ✅ | ❌ |
-| **Close Table Session** | ✅ | ✅ | ✅ | ❌ | ❌ |
-| **Access Reports** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Manage LAN & Backups** | ✅ | ✅ | ❌ | ❌ | ❌ |
-| **Manage Staff Accounts** | ✅ | ❌ | ❌ | ❌ | ❌ |
-| **Default Landing Route** | `/dashboard` | `/dashboard` | `/direct-bill` | `/waiter` | `/kds` |
-
-**Route access overview:**
-- `/dashboard`: Admin, Manager, Cashier
-- `/tables`: All roles except Kitchen
-- `/waiter`, `/waiter/verify`: Admin, Manager, Waiter (and permitted roles)
-- `/kds`: Admin, Manager, Kitchen
-- `/direct-bill`: Admin or `canMakeDirectBill`
-- `/bills`: Admin, Manager, Cashier, or `canAccessReports`
-- `/menu`: Admin or `canEditMenu`
-- `/qr-studio`: Admin or `canManageTables`
-- `/reports`: Admin or `canAccessReports`
-- `/accounts`: Admin or `canManageAccounts`
-- `/logs`: Admin, Manager
-- `/lan`: Admin or `canManageLanAndBackups`
-
-> Individual accounts also store fine-grained `UserPermissions` flags, so admins can customize permissions per staff member.
-
----
-
-## Architecture
-
-```mermaid
-flowchart LR
-    subgraph Host["Host Device (e.g. Counter Windows PC)"]
-        UI["Flutter UI<br/>(Riverpod + go_router)"]
-        DB[("Local JSON Database<br/>9 Atomic .json Collections")]
-        SRV["Embedded Shelf Server<br/>HTTP + WebSocket (Port 8080)"]
-        QRB["Offline Customer Web Bundle<br/>/order/&lt;tableId&gt;"]
-        BKP[("Auto Backups<br/>(every 30 min)")]
-
-        UI <--> DB
-        UI <--> SRV
-        SRV <--> DB
-        SRV --- QRB
-        DB --> BKP
-    end
-
-    subgraph Staff["Staff Devices (LAN)"]
-        W["Waiter Phone / Tablet"]
-        K["Kitchen Display (KDS)"]
-        C["Cashier Terminal"]
-    end
-
-    subgraph Diners["Customer Phones (Restaurant Wi-Fi)"]
-        P["Browser via Table QR Code"]
-    end
-
-    W <-->|"HTTP + WebSocket<br/>(RFC1918 / .local)"| SRV
-    K <-->|"HTTP + WebSocket<br/>(RFC1918 / .local)"| SRV
-    C <-->|"HTTP + WebSocket<br/>(RFC1918 / .local)"| SRV
-    P -->|"GET /order/&lt;tableId&gt;"| SRV
-```
-
-- **IO platforms** (Windows, Android, iOS, macOS, Linux) use `json_database_io.dart` and `lan_host_server_io.dart`.
-- **Web** uses conditional exports with `json_database_web.dart` and a stub host server (`lan_host_server_web.dart`) so the project compiles across all Flutter targets.
-
----
-
-## Project Structure
-
-```text
-lib/
-├── main.dart                     # App entrypoint (offline fonts + JsonDatabase init)
-├── app.dart                      # PlateGridApp (theme, QR bundle, LAN bridge, 15m auto-lock)
-├── core/
-│   ├── models/                   # Bill, menu, order, table, user, config, system models
-│   ├── navigation/               # app_router.dart (go_router + RBAC route guards)
-│   ├── providers/                # Riverpod state & repository providers
-│   ├── storage/                  # Local JSON DB (IO + Web) & initial seed data
-│   ├── theme/                    # plategrid_theme.dart
-│   ├── utils/                    # Security/HMAC, validators, formatters, CSV/JSON helpers
-│   └── widgets/                  # Adaptive shell & reusable pg_* UI components
-└── features/
-    ├── accounts/                 # Login, staff account CRUD & RBAC dialogs
-    ├── billing/                  # Direct bill, table settlement, calculator, history, printing
-    ├── customer_qr/              # Offline QR web bundle, QR service & waiter verification
-    ├── kds/                      # Kitchen Display System, ticket cards & audio chime
-    ├── lan_server/               # Embedded shelf host, WS client, IP probe & LAN console
-    ├── logs/                     # Audit logs viewer
-    ├── menu/                     # Categories & menu items management
-    ├── reports/                  # Dashboard overview, reports calculator, charts & expenses
-    ├── tables/                   # Floor plan, table dialog, QR Studio & PDF export
-    └── waiter_orders/            # Waiter orders console & add-order sheet
-
-installer/
-├── build_setup.ps1               # PowerShell script to build Windows Release + installer
-└── plategrid_local.iss           # Inno Setup 6 script -> PlateGridLocal-Setup.exe
-
-test/
-├── accounts_logs_test.dart
-├── billing_test.dart
-├── customer_qr_test.dart
-├── e2e_plategrid_test.dart
-├── json_database_test.dart
-├── kds_waiter_test.dart
-├── lan_server_test.dart
-├── menu_tables_test.dart
-├── reports_responsive_test.dart
-├── security_hardening_test.dart
-└── widget_test.dart
-```
-
-> `dinedesk_pos_live_restaurant_management_system_3.html` — an earlier standalone HTML prototype of the POS UI, kept for reference.
-
----
-
-## Tech Stack
-
-| Category | Packages / Tools |
-| :--- | :--- |
-| **Framework & Language** | Flutter, Dart SDK `^3.12.1` |
-| **State Management** | `flutter_riverpod: 2.6.1` |
-| **Routing** | `go_router: ^17.5.0` |
-| **Embedded LAN Server & Sync** | `shelf`, `shelf_router`, `shelf_web_socket`, `shelf_static`, `web_socket_channel`, `http`, `network_info_plus` |
-| **QR Codes & Scanning** | `qr_flutter`, `mobile_scanner` |
-| **PDF & Printing** | `pdf`, `printing` |
-| **Security & IDs** | `crypto` (SHA-256, HMAC-SHA256, secure random salts/tokens), `uuid` |
-| **Files & Sharing** | `path_provider`, `file_picker`, `share_plus` |
-| **UI & Formatting** | `lucide_icons_flutter`, `google_fonts` (offline mode), `intl`, `cupertino_icons` |
-| **Windows Packaging** | Visual Studio Build Tools 2022 (C++) + Inno Setup 6 |
+- **One Host, Zero Cloud:** Your counter PC runs an embedded HTTP + WebSocket server (`shelf` on port `8080`) backed by 9 atomic local JSON collections.
+- **Multi-Device LAN Sync:** Waiter phones, kitchen displays, and cashier terminals sync live over your local network.
+- **Instant Guest QR Ordering:** Diners scan a table QR code to open a self-contained web menu served straight from the host — no app install, no internet needed.
+- **Dual-Mode Agave Teal & Antique Brass UI:** High-contrast Light (*Alabaster*) & Dark (*Deep Ink*) themes with instant liquid-reveal switching across desktop, tablet, and phone.
 
 ---
 
 ## Screenshots
 
-> Screenshots coming soon. Add captured images under `docs/screenshots/` and reference them here (e.g., Login, Dashboard, Floor Plan, Waiter Orders, KDS, Direct Bill, QR Studio, and Customer QR Web App).
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/01_login_dark.png" alt="Staff Login Console" />
+      <br /><sub><b>Staff Login Console</b> — Quick PIN keypad, staff selector & LAN status</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/03_floor_plan_light.png" alt="Architectural Floor Plan (Light Mode)" />
+      <br /><sub><b>Live Floor Plan (Light Mode)</b> — Architectural table layout & order inspector</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/04_kds_dark.png" alt="Kitchen Display System" />
+      <br /><sub><b>Kitchen Display (KDS)</b> — Live station filters, SLA timers & audio chime</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/05_direct_bill_dark.png" alt="Direct Bill Counter POS" />
+      <br /><sub><b>Direct Bill POS</b> — Quick counter/takeaway billing, GST & split payments</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/06_menu_catalog_light.png" alt="3-Pane Menu Catalog" />
+      <br /><sub><b>Menu Catalog (Light Mode)</b> — 3-pane category rail, bento cards & bulk edit</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="docs/screenshots/07_qr_studio_dark.png" alt="QR Studio" />
+      <br /><sub><b>QR Studio</b> — Signed table tents, stickers, A4 standees & batch PDF export</sub>
+    </td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center">
+      <img src="docs/screenshots/08_reports_dark.png" alt="Local Analytics & P&L Reports" width="85%" />
+      <br /><sub><b>Reports &amp; P&amp;L</b> — Revenue trends, channel &amp; payment mix, cash drawer reconciliation &amp; PDF/CSV exports</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-## Getting Started
+## Production Architecture
 
-### Prerequisites
+### 1. Offline LAN Topology & Sync Engine
 
-- **Flutter SDK** compatible with Dart `^3.12.1`
-- Platform tooling for your target:
-  - **Windows**: Visual Studio 2022 / Build Tools with *Desktop development with C++* and Windows 10/11 SDK
-  - **Android**: Android Studio / Android SDK
-  - **macOS / iOS**: Xcode (macOS only)
-  - **Web**: Google Chrome
+```mermaid
+flowchart LR
+    subgraph Host["Counter Host PC (Single Source of Truth)"]
+        direction TB
+        UI["Flutter POS App<br/>Riverpod + GoRouter"]
+        SRV["Embedded Shelf Server<br/>HTTP REST + WebSocket :8080"]
+        WEB["Offline Customer Web App<br/>/order/&lt;tableId&gt; + qr.js"]
+        DB[("Atomic JSON Storage<br/>9 Collections + Auto-Backup")]
 
-### Installation & Run
+        UI <-->|State & Mutations| DB
+        UI <-->|Broadcast Events| SRV
+        SRV <-->|Mutex-Guarded I/O| DB
+        SRV --- WEB
+    end
+
+    subgraph Staff["Staff Terminals (Same Wi-Fi / LAN)"]
+        W["Waiter Phone / Tablet<br/>/waiter · /waiter/verify"]
+        K["Kitchen Display (KDS)<br/>/kds"]
+        C["Cashier Counter<br/>/direct-bill · /bills"]
+    end
+
+    subgraph Guests["Diner Mobile Browsers"]
+        QR["Table QR Scan<br/>HMAC-Signed URL"]
+    end
+
+    W <-->|"Bearer Auth + WS<br/>RFC1918 / .local"| SRV
+    K <-->|"Bearer Auth + WS<br/>Live KOT Stream"| SRV
+    C <-->|"Bearer Auth + WS<br/>Bills & Settlement"| SRV
+    QR -->|"GET /order/&lt;tableId&gt;?sig=..."| WEB
+```
+
+### 2. Order-to-Settlement Lifecycle
+
+```mermaid
+flowchart LR
+    Scan["Guest Scans Table QR<br/>or Waiter Opens Table"] --> Gate{"Waiter Approval<br/>Gate Enabled?"}
+    Gate -->|Yes| Draft["Draft Cart Queue<br/>(/waiter/verify)"]
+    Draft -->|Staff Verifies| KOT["KOT Dispatched<br/>to Kitchen KDS"]
+    Gate -->|No| KOT
+    Counter["Direct Counter / Takeaway<br/>(/direct-bill)"] --> KOT
+    KOT -->|"New -> Preparing -> Ready -> Served"| Settle["Table Settlement / Pay<br/>Cash · UPI · Card · Split"]
+    Settle --> Print["Thermal 58/80mm or A4 PDF<br/>+ P&L Reports & Audit Log"]
+```
+
+### 3. Security & Access Control Boundaries
+
+```mermaid
+flowchart TB
+    Req["Incoming LAN Request / Login"] --> Net{"Private LAN Check<br/>RFC1918 / Loopback / .local"}
+    Net -->|Public IP / Host Mismatch| Block["Blocked (403)"]
+    Net -->|Valid LAN| Auth{"Auth Type"}
+    Auth -->|Staff| Hash["Salted SHA-256 PIN/Password<br/>+ 5-Attempt Lockout<br/>+ 8h Bearer Token"]
+    Auth -->|Guest QR| Hmac["HMAC-SHA256 Table Signature<br/>+ Rotating Key Version<br/>+ Client IP Binding"]
+    Hash --> Rbac["Route & Action RBAC<br/>14 Guarded Routes + 15m Idle Lock"]
+```
+
+---
+
+## Roles & Permissions
+
+| Role | Default Route | Capabilities | Max Discount |
+| :--- | :--- | :--- | :---: |
+| **Admin / Owner** | `/dashboard` | Full POS, Menu, Tables, QR Studio, Reports, Staff & RBAC, LAN, Audit Logs | `100%` |
+| **Manager** | `/dashboard` | Operations, Menu, Tables, QR Studio, Reports, Audit Logs, LAN & Backups | `25%` |
+| **Cashier** | `/direct-bill` | Dashboard, Floor Plan, Direct Bill, Bills History, Table Settlement | `10%` |
+| **Waiter** | `/waiter` | Floor Plan, Waiter POS, Customer QR Verification Queue | `0%` |
+| **Kitchen Staff** | `/kds` | Live Kitchen Display System (KDS) & Ticket Bump | `0%` |
+
+---
+
+## Quick Start
 
 ```bash
-# 1. Clone the repository
+# 1. Clone & install dependencies
 git clone https://github.com/PoojanPatel7/Restaurant-Management-System.git
 cd Restaurant-Management-System
-
-# 2. Install dependencies
 flutter pub get
 
-# 3. Run on your preferred platform
+# 2. Run on desktop, mobile, or web
 flutter run -d windows
-# or: flutter run -d chrome
-# or: flutter run -d android
+# flutter run -d android
+# flutter run -d chrome
 ```
 
----
+### Default Demo Accounts
 
-## Default Demo Credentials
+Seeded automatically on first launch (`lib/core/storage/json_database_seed.dart`) — **change before live use**:
 
-On first launch, `lib/core/storage/json_database_seed.dart` seeds the following demo accounts with salted secret hashes:
-
-| Role | Username | Password | PIN |
-| :--- | :--- | :--- | :--- |
-| **Admin / Owner** | `admin` | `admin123` | `1234` |
+| Role | Username | Password | Quick PIN |
+| :--- | :--- | :--- | :---: |
+| **Admin** | `admin` | `admin123` | `1234` |
 | **Manager** | `manager` | `manager123` | `2222` |
 | **Waiter** | `waiter` | `waiter123` | `3333` |
-| **Kitchen Staff** | `kitchen` | `kitchen123` | `4444` |
+| **Kitchen** | `kitchen` | `kitchen123` | `4444` |
 | **Cashier** | `cashier` | `cashier123` | `5555` |
 
-> **Security Warning:** These default credentials are strictly for initial setup and testing. **Change all passwords and PINs immediately** (and disable any unused accounts) from the **Accounts** screen before deploying in a live restaurant.
-
 ---
 
-## LAN Host/Client & Customer QR Setup
-
-1. **Start the Host Server:**
-   - Sign in as an **Admin** or **Manager** on the primary counter machine.
-   - Open the **LAN** screen (`/lan`) and start the embedded host server (default port: `8080`, configurable via `lanPort`).
-   - Note the local LAN IP address and port displayed on the host (allow port `8080` through your OS firewall on private networks if prompted).
-2. **Connect Staff Client Devices:**
-   - Ensure staff phones/tablets are connected to the same restaurant Wi-Fi / LAN.
-   - Enter the host's local IP and port (must be a private RFC1918 address, loopback, or `.local` hostname) and sign in with the staff account's credentials.
-3. **Enable Customer QR Ordering:**
-   - Open **QR Studio** (`/qr-studio`) to generate and print table QR codes as PDF sheets.
-   - Customers connected to the restaurant Wi-Fi scan their table's QR code to open the offline ordering web app at:
-     `http://<host-ip>:<port>/order/<tableId>`
-   - Submitted orders arrive in the **Waiter Verification** queue (`/waiter/verify`) for staff approval before moving to the KDS.
-
----
-
-## Building & Windows Installer
-
-### Release Builds
-
-```bash
-flutter build windows --release   # Windows x64 executable
-flutter build apk --release       # Android APK
-flutter build web --release       # Web build
-```
-
-### Shareable Windows Installer (`PlateGridLocal-Setup.exe`)
-
-The project includes an automated PowerShell build script and Inno Setup 6 configuration:
-
-1. Install **Visual Studio Build Tools 2022** with *Desktop development with C++* and a Windows 10/11 SDK.
-2. Install **Inno Setup 6**:
-   ```powershell
-   winget install JRSoftware.InnoSetup --scope user
-   ```
-3. Run the build script from the repository root:
-   ```powershell
-   .\installer\build_setup.ps1
-   ```
-
-This builds the Windows x64 release binary, bundles the MSVC x64 CRT runtime DLLs (`Microsoft.VC143.CRT`) so target PCs do not need Visual Studio Build Tools, and compiles a single offline installer at:
+## Project Layout & Storage
 
 ```text
-build\installer\PlateGridLocal-Setup.exe
+lib/
+├── main.dart                  # Offline font config & JsonDatabase bootstrap
+├── app.dart                   # Theme reveal, LAN bridge, QR registry, 15m auto-lock
+├── core/
+│   ├── models/                # Tables, menu, orders/KOTs, bills, RBAC accounts, config
+│   ├── navigation/            # GoRouter + RBAC route guards (14 routes)
+│   ├── providers/             # Riverpod repositories & ThemeModeController
+│   ├── storage/               # Atomic JSON DB (IO + Web) + 30m auto-backup scheduler
+│   ├── theme/                 # Agave Teal & Antique Brass tokens + motion physics
+│   └── widgets/               # AdaptiveShell, PgToast, PgAsyncAction, shared POS widgets
+└── features/
+    ├── accounts/              # Login console, staff management & RBAC dialogs
+    ├── billing/               # Direct Bill, table settlement, history & PDF printing
+    ├── customer_qr/           # Embedded offline QR web app & waiter verification
+    ├── kds/                   # Kitchen Display System, timers & audio chime
+    ├── lan_server/            # Shelf HTTP/WS host server, client sync & IP probe
+    ├── logs/                  # Audit trail viewer & redacted CSV/JSON export
+    ├── menu/                  # 3-pane menu catalog, categories & bulk editor
+    ├── reports/               # Command center dashboard, P&L charts & CA PDF export
+    ├── tables/                # Architectural floor plan & 3-column QR Studio
+    └── waiter_orders/         # Waiter POS & add-order sheet
 ```
 
-> Local database files under `<AppData>\plategrid_data\` are **never deleted** during upgrades or uninstalls, keeping restaurant records safe.
+<details>
+<summary><b>Local Storage, Windows Installer &amp; Verification Commands</b></summary>
 
----
+<br />
 
-## Data Storage & Backups
+- **Local Collections (`<AppData>/plategrid_data/`):** `config.json`, `accounts.json`, `menu.json`, `tables.json`, `sessions.json`, `kots.json`, `bills.json`, `expenses.json`, `logs.json` (plus `ui_prefs.json` for theme preference and rolling 30-minute backup snapshots).
+- **Windows Installer:** Run `.\installer\build_setup.ps1` (requires Visual Studio Build Tools C++ & Inno Setup 6) to produce `build\installer\PlateGridLocal-Setup.exe`.
+- **Checks:**
+  ```bash
+  flutter analyze
+  flutter test
+  ```
 
-On desktop and mobile platforms, PlateGrid Local stores **9 independent JSON collections** inside `<AppData>\plategrid_data\` using atomic file writes (schema version `1`):
-
-| Collection File | Contents |
-| :--- | :--- |
-| `config.json` | Restaurant configuration, LAN port, backup interval, Wi-Fi/QR settings |
-| `accounts.json` | Staff accounts, salted PIN/password hashes, RBAC permission flags |
-| `menu.json` | Menu categories and menu items |
-| `tables.json` | Dining tables and floor layout data |
-| `sessions.json` | Active and historical table sessions |
-| `kots.json` | Kitchen Order Tickets (KOTs) |
-| `bills.json` | Completed and historical bills |
-| `expenses.json` | Recorded restaurant expenses |
-| `logs.json` | Audit log entries |
-
-- **Automatic Backups:** Snapshots are created automatically every **30 minutes** by default (`autoBackupIntervalMinutes: 30`), retaining up to **14 snapshots** (`defaultMaxSnapshots`).
-- **Backup Validation & Limits:** Backups follow `plategrid_<timestamp>_<reason>.json` naming and enforce a maximum backup size of **25 MB**.
-- **Import / Export:** Supports JSON and CSV utilities (`csv_json_utils.dart`) for data portability.
-
----
-
-## Security Highlights
-
-- **Salted Cryptographic Hashing:** Passwords and PINs are hashed with cryptographically secure random 16-byte salts (`Random.secure()`) via `crypto`.
-- **HMAC-SHA256 & Redaction Helpers:** Integrity checks and sensitive-field redaction in `security_utils.dart`.
-- **Strict Local-Network Validation:** LAN client connections enforce RFC1918 private IPs, loopback, or `.local` hostnames only (`PgValidators.isAllowedLanHost`).
-- **Request & Frame Size Limits:** Host server enforces strict payload caps—`64 KB` public body, `2 MB` staff body, `4 MB` table body, and `64 KB` WebSocket frame.
-- **Session Hygiene:** 15-minute idle auto-lock, bearer token handling, and host-initiated WebSocket disconnect/revocation (`4000` / `4003`).
-- **Zero External Requests:** No cloud APIs, telemetry, or runtime font downloads.
-
----
-
-## Testing
-
-Run the full automated test suite (unit, storage, LAN server, billing, customer QR, KDS, RBAC, security hardening, and end-to-end tests):
-
-```bash
-flutter test
-```
-
-Run a specific test suite, for example:
-
-```bash
-flutter test test/billing_test.dart
-flutter test test/lan_server_test.dart
-flutter test test/security_hardening_test.dart
-flutter test test/e2e_plategrid_test.dart
-```
-
-Run static analysis:
-
-```bash
-flutter analyze
-```
-
----
-
-## Roadmap
-
-- Add UI screenshots and a demo walkthrough GIF under `docs/screenshots/`.
-- Expand thermal printer profile presets (58mm / 80mm ESC/POS tuning).
-- Multi-language / localization support for menus and receipts.
-- Optional scheduled backup export to a removable USB drive.
-- Enhanced tax/GST slab reporting and end-of-day Z-report export.
-
----
-
-## Contributing
-
-Contributions, bug reports, and feature suggestions are welcome!
-
-1. Fork the repository.
-2. Create a feature branch: `git checkout -b feat/your-feature`
-3. Make your changes and run `flutter analyze` and `flutter test`.
-4. Commit your changes with a clear message and open a Pull Request.
-
----
-
-## License
-
-No `LICENSE` file is currently included in this repository. All rights reserved by the author unless a license is added later.
+</details>
 
 ---
 

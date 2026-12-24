@@ -603,6 +603,10 @@ void main() {
         expect(find.text('₹210.00'), findsWidgets);
 
         // Cashier has maxDiscountPercent = 10%. Try 25% -> clamped hint shown!
+        final discountRow = find.byKey(const ValueKey('direct_bill_discount_row'));
+        await tester.ensureVisible(discountRow);
+        await tester.tap(discountRow);
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('% Percent'));
         await tester.tap(find.text('% Percent'));
         await tester.pumpAndSettle();
@@ -631,7 +635,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Generate & Print Bill (tap inside runAsync so disk I/O runs in real zone).
-        final generateBtn = find.text('Generate & Print Bill');
+        final generateBtn = find.byKey(const ValueKey('direct_bill_pay_button'));
         await tester.ensureVisible(generateBtn);
         await tester.tap(generateBtn);
         await tester.pump();
@@ -897,10 +901,14 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          if (size.width < 600) {
-            expect(find.text('View Bill'), findsOneWidget);
+          if (size.width < 760) {
+            expect(find.text('Direct Bill'), findsOneWidget);
+            expect(find.text('Veg Only'), findsOneWidget);
           } else {
-            expect(find.text('Generate & Print Bill'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('direct_bill_pay_button')),
+              findsOneWidget,
+            );
           }
           expect(tester.takeException(), isNull);
 
@@ -948,6 +956,10 @@ void main() {
         await tester.pumpAndSettle();
 
         // Select ₹ Flat and enter 50.
+        final discountRow = find.byKey(const ValueKey('direct_bill_discount_row'));
+        await tester.ensureVisible(discountRow);
+        await tester.tap(discountRow);
+        await tester.pumpAndSettle();
         await tester.ensureVisible(find.text('₹ Flat'));
         await tester.tap(find.text('₹ Flat'));
         await tester.pumpAndSettle();

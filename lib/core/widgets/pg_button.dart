@@ -6,7 +6,7 @@ import '../theme/plategrid_theme.dart';
 import 'pg_async_action.dart';
 import 'pg_motion_widgets.dart';
 
-enum PgButtonVariant { primary, secondary, outline, danger, ghost }
+enum PgButtonVariant { primary, secondary, outline, danger, dangerOutline, ghost }
 
 /// Standard PlateGrid button (`12px` radius, min `48dp` touch target) with
 /// spring press detent, system-wide anti-double-click protection, and
@@ -15,7 +15,8 @@ class PgButton extends StatefulWidget {
   const PgButton({
     super.key,
     required this.label,
-    required this.onPressed,
+    this.onPressed,
+    this.onPressedAsync,
     this.variant = PgButtonVariant.primary,
     this.icon,
     this.trailingIcon,
@@ -30,10 +31,12 @@ class PgButton extends StatefulWidget {
     this.loadingLabel,
     this.guard,
     this.guardKey,
+    this.actionKey,
   });
 
   final String label;
   final FutureOr<void> Function()? onPressed;
+  final FutureOr<void> Function()? onPressedAsync;
   final PgButtonVariant variant;
   final IconData? icon;
   final IconData? trailingIcon;
@@ -48,6 +51,7 @@ class PgButton extends StatefulWidget {
   final String? loadingLabel;
   final PgActionGuard? guard;
   final Object? guardKey;
+  final Object? actionKey;
 
   @override
   State<PgButton> createState() => _PgButtonState();
@@ -57,6 +61,9 @@ class _PgButtonState extends State<PgButton> {
   PgActionGuard? _ownedGuard;
 
   PgActionGuard get _guard => widget.guard ?? (_ownedGuard ??= PgActionGuard());
+  FutureOr<void> Function()? get _effectiveCallback =>
+      widget.onPressedAsync ?? widget.onPressed;
+  Object? get _effectiveGuardKey => widget.actionKey ?? widget.guardKey;
 
   @override
   void didUpdateWidget(covariant PgButton oldWidget) {
@@ -74,7 +81,7 @@ class _PgButtonState extends State<PgButton> {
   }
 
   void _handleTap() {
-    final cb = widget.onPressed;
+    final cb = _effectiveCallback;
     if (cb == null) return;
     if (!widget.antiDoubleClick) {
       cb();
@@ -82,7 +89,7 @@ class _PgButtonState extends State<PgButton> {
     }
     _guard.run<void>(
       cb,
-      key: widget.guardKey,
+      key: _effectiveGuardKey,
       debounceCooldown: widget.debounceCooldown,
       showSuccessState: widget.showSuccessFeedback,
     );
@@ -94,12 +101,14 @@ class _PgButtonState extends State<PgButton> {
     final colors = context.pgColors;
     final reducedMotion = PgMotion.reduced(context);
     final guard = _guard;
+    final activeGuardKey = _effectiveGuardKey;
+    final callback = _effectiveCallback;
 
     return ListenableBuilder(
       listenable: guard,
       builder: (context, _) {
         final isMine =
-            widget.guardKey == null || guard.activeKey == widget.guardKey;
+            activeGuardKey == null || guard.activeKey == activeGuardKey;
         final guardProcessing = guard.isProcessing && isMine;
         final guardSuccess =
             widget.showSuccessFeedback && guard.isSuccess && isMine;
@@ -109,9 +118,9 @@ class _PgButtonState extends State<PgButton> {
         final locked =
             effectiveLoading ||
             effectiveSuccess ||
-            (widget.antiDoubleClick && guard.isLockedForKey(widget.guardKey));
+            (widget.antiDoubleClick && guard.isLockedForKey(activeGuardKey));
         final effectiveOnPressed =
-            (widget.onPressed == null || locked) ? null : _handleTap;
+            (callback == null || locked) ? null : _handleTap;
         final animDuration = PgMotion.duration(context, PgMotion.fast);
 
         Color bg;
@@ -132,6 +141,16 @@ class _PgButtonState extends State<PgButton> {
             bg = tokens.danger;
             pressedBg = tokens.dangerPressed;
             fg = tokens.onDanger;
+          case PgButtonVariant.dangerOutline:
+            bg = tokens.surfaceCard;
+            pressedBg = tokens.danger.withValues(alpha: 0.12);
+            fg = tokens.danger;
+            side = BorderSide(
+              color: effectiveLoading
+                  ? tokens.primary
+                  : tokens.danger.withValues(alpha: 0.65),
+              width: effectiveLoading ? 1.5 : 1,
+            );
           case PgButtonVariant.outline:
             bg = tokens.surfaceCard;
             pressedBg = tokens.surfaceElevated;
@@ -198,6 +217,7 @@ class _PgButtonState extends State<PgButton> {
             }
             if (effectiveLoading) {
               return (widget.variant == PgButtonVariant.outline ||
+                      widget.variant == PgButtonVariant.dangerOutline ||
                       widget.variant == PgButtonVariant.ghost)
                   ? tokens.primaryTint
                   : bg.withValues(alpha: 0.88);

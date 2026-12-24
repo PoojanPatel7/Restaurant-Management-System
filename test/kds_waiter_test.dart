@@ -61,8 +61,15 @@ void main() {
   });
 
   tearDown(() async {
-    if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+        break;
+      } on PathAccessException {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
     }
   });
 

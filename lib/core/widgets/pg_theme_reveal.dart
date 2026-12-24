@@ -33,7 +33,7 @@ Path buildLiquidWavePath({
   required double progress,
   double maxRadius = 0.0,
   int waveSeed = 0,
-  int sampleCount = 72,
+  int sampleCount = 48,
   double radiusOffset = 0.0,
 }) {
   final Path path = Path();
@@ -52,7 +52,7 @@ Path buildLiquidWavePath({
   final double amp = maxWaveAmp * envelope;
   final double phase = waveSeed * 1.37;
 
-  if (amp <= 0.25) {
+  if (amp <= 0.35) {
     final double r = math.max(0.0, baseRadius + radiusOffset);
     if (r > 0.0) {
       path.addOval(Rect.fromCircle(center: origin, radius: r));
@@ -60,12 +60,17 @@ Path buildLiquidWavePath({
     return path;
   }
 
+  final double twoPiOverN = (2.0 * math.pi) / sampleCount;
+  final double phaseA = (t * 2.6) + phase;
+  final double phaseB = -(t * 3.8) + (phase * 1.3);
+  final double phaseC = (t * 5.1) - (phase * 0.6);
+
   final List<Offset> points = List<Offset>.generate(sampleCount, (int i) {
-    final double theta = (i / sampleCount) * (2.0 * math.pi);
+    final double theta = i * twoPiOverN;
     final double wave =
-        0.55 * math.sin(3.0 * theta + (t * 2.6) + phase) +
-        0.30 * math.cos(4.0 * theta - (t * 3.8) + (phase * 1.3)) +
-        0.15 * math.sin(6.0 * theta + (t * 5.1) - (phase * 0.6));
+        0.55 * math.sin(3.0 * theta + phaseA) +
+        0.30 * math.cos(4.0 * theta + phaseB) +
+        0.15 * math.sin(6.0 * theta + phaseC);
     final double r = math.max(0.0, baseRadius + radiusOffset + (amp * wave));
     return Offset(
       origin.dx + (r * math.cos(theta)),
@@ -139,8 +144,12 @@ class PgThemeRevealClipper extends CustomClipper<Path> {
   }
 }
 
-/// Paints a subtle Agave Teal & Antique Brass leading-edge liquid wave halo
-/// along the expanding organic flood perimeter.
+/// Paints a smooth, GPU-friendly 3D Agave Teal & Antique Brass leading-edge
+/// liquid wave halo along the expanding organic flood perimeter.
+///
+/// Uses concentric layered strokes and transform-reused path geometry (zero
+/// offscreen `MaskFilter.blur` passes) so 60/120 FPS stays locked even on 4K
+/// desktop and mobile GPUs.
 class PgThemeRevealHaloPainter extends CustomPainter {
   const PgThemeRevealHaloPainter({
     required this.origin,
@@ -158,6 +167,27 @@ class PgThemeRevealHaloPainter extends CustomPainter {
   final double maxRadius;
   final int waveSeed;
 
+  void _drawScaledPath(
+    Canvas canvas,
+    Path path,
+    double scale,
+    Paint paint, {
+    Offset translation = Offset.zero,
+    double rotationRadians = 0.0,
+  }) {
+    canvas.save();
+    canvas.translate(origin.dx + translation.dx, origin.dy + translation.dy);
+    if (rotationRadians != 0.0) {
+      canvas.rotate(rotationRadians);
+    }
+    if (scale != 1.0) {
+      canvas.scale(scale, scale);
+    }
+    canvas.translate(-origin.dx, -origin.dy);
+    canvas.drawPath(path, paint);
+    canvas.restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     final double clamped = progress.clamp(0.0, 1.0);
@@ -174,136 +204,143 @@ class PgThemeRevealHaloPainter extends CustomPainter {
     final Color brassCaustic = Color.lerp(brass, Colors.white, 0.35)!;
     final double resolvedMax = maxRadius > 0.0 ? maxRadius : size.longestSide;
 
+    // Build the organic liquid path ONCE per frame and reuse via fast matrix transforms.
     final Path crestPath = buildLiquidWavePath(
       origin: origin,
       baseRadius: radius,
       progress: clamped,
       maxRadius: resolvedMax,
       waveSeed: waveSeed,
-      sampleCount: 84,
     );
 
-    // 1. 3D Volumetric Cast Shadow ahead of the advancing liquid lip onto the old surface.
-    final Path castShadowPath = buildLiquidWavePath(
-      origin: origin + Offset(3.0 * envelope, 5.0 * envelope),
-      baseRadius: radius + (6.0 * envelope),
-      progress: clamped,
-      maxRadius: resolvedMax,
-      waveSeed: waveSeed,
-      sampleCount: 84,
+    // 1. 3D Cast Drop-Shadow onto receding surface (softened with dual-width strokes, zero blur passes).
+    final double shadowScale = (radius + 5.5 * envelope) / radius;
+    final Offset shadowShift = Offset(2.5 * envelope, 4.5 * envelope);
+    final double shadowBaseAlpha = (targetIsDark ? 0.30 : 0.16) * envelope;
+    _drawScaledPath(
+      canvas,
+      crestPath,
+      shadowScale,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 28.0 + (10.0 * envelope)
+        ..color = Colors.black.withValues(alpha: shadowBaseAlpha * 0.45),
+      translation: shadowShift,
     );
-    final shadowPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = 22.0 + (10.0 * envelope)
-      ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 14.0)
-      ..color = Colors.black.withValues(
-        alpha: (targetIsDark ? 0.42 : 0.24) * envelope,
-      );
-    canvas.drawPath(castShadowPath, shadowPaint);
+    _drawScaledPath(
+      canvas,
+      crestPath,
+      shadowScale,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 14.0 + (6.0 * envelope)
+        ..color = Colors.black.withValues(alpha: shadowBaseAlpha),
+      translation: shadowShift,
+    );
 
-    // 2. Translucent 3D Liquid Swell Body (volumetric Agave Teal fluid depth).
-    final bodyPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = 34.0 + (16.0 * envelope)
-      ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 11.0)
-      ..color = agave.withValues(alpha: (targetIsDark ? 0.24 : 0.20) * envelope);
-    canvas.drawPath(crestPath, bodyPaint);
+    // 2. Translucent 3D Liquid Swell Body (feathered Agave Teal fluid depth).
+    canvas.drawPath(
+      crestPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 36.0 + (14.0 * envelope)
+        ..color = agave.withValues(alpha: (targetIsDark ? 0.08 : 0.07) * envelope),
+    );
+    canvas.drawPath(
+      crestPath,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 18.0 + (8.0 * envelope)
+        ..color = agave.withValues(alpha: (targetIsDark ? 0.16 : 0.13) * envelope),
+    );
 
     // 3. Leading-edge Agave Teal & Antique Brass dual-tone liquid crest.
     final Rect shaderRect =
         Rect.fromCircle(center: origin, radius: radius + 48.0);
     final double edgeAlpha = (targetIsDark ? 0.68 : 0.54) * envelope;
-    final shimmerPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..strokeWidth = 3.8
-      ..shader = SweepGradient(
-        center: Alignment.center,
-        transform: GradientRotation(clamped * 1.4),
-        colors: [
-          agave.withValues(alpha: edgeAlpha),
-          brass.withValues(alpha: edgeAlpha),
-          agave.withValues(alpha: edgeAlpha * 0.90),
-          brass.withValues(alpha: edgeAlpha),
-          agave.withValues(alpha: edgeAlpha),
-        ],
-        stops: const [0.0, 0.28, 0.52, 0.78, 1.0],
-      ).createShader(shaderRect);
-    canvas.drawPath(crestPath, shimmerPaint);
-
-    // 4. Raised 3D Glossy Specular Ridge just behind the meniscus lip.
-    if (radius > 5.0) {
-      final Path specularPath = buildLiquidWavePath(
-        origin: origin,
-        baseRadius: radius,
-        progress: clamped,
-        maxRadius: resolvedMax,
-        waveSeed: waveSeed,
-        sampleCount: 84,
-        radiusOffset: -3.6,
-      );
-      final specularPaint = Paint()
+    canvas.drawPath(
+      crestPath,
+      Paint()
         ..style = PaintingStyle.stroke
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = 2.0
-        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 1.4)
-        ..color = agaveSpecular.withValues(
-          alpha: (targetIsDark ? 0.56 : 0.64) * envelope,
-        );
-      canvas.drawPath(specularPath, specularPaint);
+        ..strokeWidth = 3.6
+        ..shader = SweepGradient(
+          center: Alignment.center,
+          transform: GradientRotation(clamped * 1.4),
+          colors: [
+            agave.withValues(alpha: edgeAlpha),
+            brass.withValues(alpha: edgeAlpha),
+            agave.withValues(alpha: edgeAlpha * 0.90),
+            brass.withValues(alpha: edgeAlpha),
+            agave.withValues(alpha: edgeAlpha),
+          ],
+          stops: const [0.0, 0.28, 0.52, 0.78, 1.0],
+        ).createShader(shaderRect),
+    );
+
+    // 4. Raised 3D Glossy Specular Ridge just behind the meniscus lip.
+    if (radius > 5.0) {
+      final double specScale = (radius - 3.6) / radius;
+      _drawScaledPath(
+        canvas,
+        crestPath,
+        specScale,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.9
+          ..color = agaveSpecular.withValues(
+            alpha: (targetIsDark ? 0.56 : 0.62) * envelope,
+          ),
+      );
     }
 
     // 5. Inner Antique Brass Caustic Rim (subsurface refraction glow).
     if (radius > 11.0) {
-      final Path causticPath = buildLiquidWavePath(
-        origin: origin,
-        baseRadius: radius,
-        progress: clamped,
-        maxRadius: resolvedMax,
-        waveSeed: waveSeed,
-        sampleCount: 84,
-        radiusOffset: -9.5,
+      final double causticScale = (radius - 9.5) / radius;
+      _drawScaledPath(
+        canvas,
+        crestPath,
+        causticScale,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.5
+          ..color = brassCaustic.withValues(
+            alpha: (targetIsDark ? 0.34 : 0.28) * envelope,
+          ),
       );
-      final causticPaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = 1.6
-        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 2.2)
-        ..color = brassCaustic.withValues(
-          alpha: (targetIsDark ? 0.36 : 0.30) * envelope,
-        );
-      canvas.drawPath(causticPath, causticPaint);
     }
 
-    // 6. Secondary Trailing Liquid Ripple (echo swell behind main wavefront).
-    final double rippleOffset = -28.0 * (0.35 + 0.65 * envelope);
-    if (radius > 34.0) {
-      final Path ripplePath = buildLiquidWavePath(
-        origin: origin,
-        baseRadius: radius,
-        progress: clamped,
-        maxRadius: resolvedMax,
-        waveSeed: waveSeed + 3,
-        sampleCount: 72,
-        radiusOffset: rippleOffset,
+    // 6. Secondary Trailing Liquid Ripple (phase-rotated echo swell behind main crest).
+    final double rippleInset = 26.0 * (0.35 + 0.65 * envelope);
+    if (radius > rippleInset + 8.0) {
+      final double rippleScale = (radius - rippleInset) / radius;
+      _drawScaledPath(
+        canvas,
+        crestPath,
+        rippleScale,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round
+          ..strokeWidth = 1.7
+          ..color = agave.withValues(
+            alpha: (targetIsDark ? 0.22 : 0.17) * envelope,
+          ),
+        rotationRadians: 0.22,
       );
-      final ripplePaint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = 1.8
-        ..maskFilter = const ui.MaskFilter.blur(ui.BlurStyle.normal, 2.5)
-        ..color = agave.withValues(
-          alpha: (targetIsDark ? 0.24 : 0.18) * envelope,
-        );
-      canvas.drawPath(ripplePath, ripplePaint);
     }
   }
 
@@ -431,8 +468,8 @@ class PgThemeRevealHost extends StatefulWidget {
   const PgThemeRevealHost({
     super.key,
     required this.child,
-    this.duration = const Duration(milliseconds: 950),
-    this.curve = const Cubic(0.25, 0.1, 0.20, 1.0),
+    this.duration = const Duration(milliseconds: 780),
+    this.curve = const Cubic(0.22, 0.61, 0.36, 1.0),
     this.enableInTests = false,
     this.snapshotCapture,
   });
@@ -679,10 +716,12 @@ class _PgThemeRevealHostState extends State<PgThemeRevealHost>
     _isTransitioning = true;
     ui.Image? captured;
     try {
+      // Cap snapshot pixelRatio at 1.5 so HiDPI/4K screens capture & blit
+      // smoothly without GPU texture stalls during the <1s flood transition.
       final double dpr = (View.maybeOf(context)?.devicePixelRatio ??
               MediaQuery.maybeDevicePixelRatioOf(context) ??
               1.0)
-          .clamp(1.0, 3.0);
+          .clamp(1.0, 1.5);
 
       for (int attempt = 0; attempt < 3 && boundary.debugNeedsPaint; attempt++) {
         WidgetsBinding.instance.ensureVisualUpdate();
@@ -797,9 +836,11 @@ class _PgThemeRevealHostState extends State<PgThemeRevealHost>
                     ],
                   );
                 },
-                child: SizedBox.expand(
-                  child: CustomPaint(
-                    painter: _SnapshotImagePainter(snapshot),
+                child: RepaintBoundary(
+                  child: SizedBox.expand(
+                    child: CustomPaint(
+                      painter: _SnapshotImagePainter(snapshot),
+                    ),
                   ),
                 ),
               ),

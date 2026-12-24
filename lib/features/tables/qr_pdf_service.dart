@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -12,6 +11,7 @@ import '../../core/models/models.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../lan_server/lan_utils.dart';
+import 'widgets/qr_studio_models.dart';
 
 /// Brand-safe QR foreground swatch option for PlateGrid Table Tent Studio.
 class QrBrandSwatch {
@@ -285,130 +285,44 @@ abstract final class QrPdfService {
         .trim();
   }
 
-  /// Generates an A4 foldable table tent PDF for a single table with cut & fold guides.
+  /// Generates an A4 printable PDF for a single table matching [designConfig].
   static Future<Uint8List> buildSingleTablePdf({
     required QrTentPrintItem item,
     required RestaurantConfig config,
+    QrCardDesignConfig designConfig = const QrCardDesignConfig(),
   }) async {
-    final doc = pw.Document(
-      title: 'PlateGrid QR Tent - ${item.table.code}',
-      author: sanitizePdfText(config.name),
-      creator: 'PlateGrid Local',
+    return buildAllTablesPdf(
+      items: [item],
+      config: config,
+      designConfig: designConfig,
+      tentsPerPage: designConfig.format == QrPrintFormat.a4Standee ? 1 : 2,
     );
-
-    final cafeName = sanitizePdfText(config.name);
-    final accentPdf = _toPdfColor(item.effectiveColorHex);
-    final logoBytes = decodeLogoBytes(item.effectiveLogoBase64);
-    final logoImage = _safeMemoryImage(logoBytes);
-
-    doc.addPage(
-      pw.Page(
-        pageFormat: PdfPageFormat.a4,
-        margin: const pw.EdgeInsets.all(24),
-        build: (_) {
-          return pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.center,
-            children: [
-              pw.Text(
-                'CUT ALONG OUTER DASHED LINE  |  FOLD AT CENTER LINE',
-                style: pw.TextStyle(
-                  font: pw.Font.courierBold(),
-                  fontSize: 8.5,
-                  color: _pdfSlate,
-                ),
-              ),
-              pw.SizedBox(height: 14),
-              pw.Expanded(
-                child: pw.Container(
-                  width: 390,
-                  decoration: pw.BoxDecoration(
-                    border: pw.Border.all(
-                      color: _pdfMuted,
-                      width: 1,
-                      style: pw.BorderStyle.dashed,
-                    ),
-                    borderRadius: pw.BorderRadius.circular(8),
-                  ),
-                  child: pw.Column(
-                    children: [
-                      // Inverted back face so both sides sit upright when folded
-                      pw.Expanded(
-                        child: pw.Transform.rotate(
-                          angle: math.pi,
-                          child: _buildTentFace(
-                            item: item,
-                            cafeName: cafeName,
-                            accent: accentPdf,
-                            logoImage: logoImage,
-                            qrSize: 165,
-                            compact: false,
-                          ),
-                        ),
-                      ),
-                      // Center fold line
-                      pw.Container(
-                        width: double.infinity,
-                        padding: const pw.EdgeInsets.symmetric(vertical: 4),
-                        decoration: const pw.BoxDecoration(
-                          border: pw.Border.symmetric(
-                            horizontal: pw.BorderSide(
-                              color: _pdfBorder,
-                              width: 0.8,
-                              style: pw.BorderStyle.dashed,
-                            ),
-                          ),
-                        ),
-                        child: pw.Center(
-                          child: pw.Text(
-                            '--- FOLD HERE ---',
-                            style: pw.TextStyle(
-                              font: pw.Font.courier(),
-                              fontSize: 7.5,
-                              color: _pdfMuted,
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Upright front face
-                      pw.Expanded(
-                        child: _buildTentFace(
-                          item: item,
-                          cafeName: cafeName,
-                          accent: accentPdf,
-                          logoImage: logoImage,
-                          qrSize: 165,
-                          compact: false,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              pw.SizedBox(height: 10),
-              pw.Text(
-                'Generated offline by PlateGrid Local  |  ${sanitizePdfText(item.table.code)} (${sanitizePdfText(item.table.zone)})',
-                style: pw.TextStyle(
-                  font: pw.Font.helvetica(),
-                  fontSize: 8,
-                  color: _pdfMuted,
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-
-    return doc.save();
   }
 
-  /// Generates a multi-table A4 PDF sheet (`tentsPerPage` = `2` or `4`).
+  /// Generates a multi-table A4 PDF sheet (`tentsPerPage` = `1`, `2`, `4`, or `6`).
+  ///
+  /// When [designConfig] specifies [QrPrintFormat.a4Standee], outputs 1 full-page
+  /// standee per table; [QrPrintFormat.tableTent] outputs 2 per page; and
+  /// [QrPrintFormat.sticker] outputs 6 square stickers per page.
   static Future<Uint8List> buildAllTablesPdf({
     required List<QrTentPrintItem> items,
     required RestaurantConfig config,
     int tentsPerPage = 4,
+    QrCardDesignConfig? designConfig,
   }) async {
-    final safePerPage = tentsPerPage == 2 ? 2 : 4;
+    final int safePerPage;
+    if (designConfig != null) {
+      switch (designConfig.format) {
+        case QrPrintFormat.a4Standee:
+          safePerPage = 1;
+        case QrPrintFormat.tableTent:
+          safePerPage = 2;
+        case QrPrintFormat.sticker:
+          safePerPage = 6;
+      }
+    } else {
+      safePerPage = tentsPerPage == 2 ? 2 : 4;
+    }
     final doc = pw.Document(
       title: 'PlateGrid Table QR Sheet (${items.length} tables)',
       author: sanitizePdfText(config.name),

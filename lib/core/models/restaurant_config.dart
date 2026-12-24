@@ -45,6 +45,12 @@ class RestaurantConfig {
     this.maskHostIpInUi = true,
     this.hostAlias = '',
     this.bannedIps = const [],
+    this.guestWifiSsid,
+    this.qrCardTheme,
+    this.qrAccentPreset,
+    this.qrShowWifi,
+    this.qrShowTableBadge,
+    this.requireWaiterQrApproval = true,
     required this.updatedAt,
   });
 
@@ -73,6 +79,12 @@ class RestaurantConfig {
   final bool maskHostIpInUi;
   final String hostAlias;
   final List<String> bannedIps;
+  final String? guestWifiSsid;
+  final String? qrCardTheme;
+  final String? qrAccentPreset;
+  final bool? qrShowWifi;
+  final bool? qrShowTableBadge;
+  final bool requireWaiterQrApproval;
   final DateTime updatedAt;
 
   RestaurantConfig copyWith({
@@ -101,6 +113,12 @@ class RestaurantConfig {
     bool? maskHostIpInUi,
     String? hostAlias,
     List<String>? bannedIps,
+    String? guestWifiSsid,
+    String? qrCardTheme,
+    String? qrAccentPreset,
+    bool? qrShowWifi,
+    bool? qrShowTableBadge,
+    bool? requireWaiterQrApproval,
     DateTime? updatedAt,
   }) {
     return RestaurantConfig(
@@ -132,6 +150,13 @@ class RestaurantConfig {
       maskHostIpInUi: maskHostIpInUi ?? this.maskHostIpInUi,
       hostAlias: hostAlias ?? this.hostAlias,
       bannedIps: bannedIps ?? this.bannedIps,
+      guestWifiSsid: guestWifiSsid ?? this.guestWifiSsid,
+      qrCardTheme: qrCardTheme ?? this.qrCardTheme,
+      qrAccentPreset: qrAccentPreset ?? this.qrAccentPreset,
+      qrShowWifi: qrShowWifi ?? this.qrShowWifi,
+      qrShowTableBadge: qrShowTableBadge ?? this.qrShowTableBadge,
+      requireWaiterQrApproval:
+          requireWaiterQrApproval ?? this.requireWaiterQrApproval,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -165,6 +190,12 @@ class RestaurantConfig {
     'maskHostIpInUi': maskHostIpInUi,
     'hostAlias': hostAlias,
     if (includeAdminFields) 'bannedIps': bannedIps,
+    if (guestWifiSsid != null) 'guestWifiSsid': guestWifiSsid,
+    if (qrCardTheme != null) 'qrCardTheme': qrCardTheme,
+    if (qrAccentPreset != null) 'qrAccentPreset': qrAccentPreset,
+    if (qrShowWifi != null) 'qrShowWifi': qrShowWifi,
+    if (qrShowTableBadge != null) 'qrShowTableBadge': qrShowTableBadge,
+    'requireWaiterQrApproval': requireWaiterQrApproval,
     'updatedAt': updatedAt.toIso8601String(),
   };
 
@@ -194,6 +225,12 @@ class RestaurantConfig {
     'maskHostIpInUi': maskHostIpInUi,
     'hostAlias': hostAlias,
     'bannedIps': bannedIps,
+    if (guestWifiSsid != null) 'guestWifiSsid': guestWifiSsid,
+    if (qrCardTheme != null) 'qrCardTheme': qrCardTheme,
+    if (qrAccentPreset != null) 'qrAccentPreset': qrAccentPreset,
+    if (qrShowWifi != null) 'qrShowWifi': qrShowWifi,
+    if (qrShowTableBadge != null) 'qrShowTableBadge': qrShowTableBadge,
+    'requireWaiterQrApproval': requireWaiterQrApproval,
     'updatedAt': updatedAt.toIso8601String(),
   };
 
@@ -246,6 +283,13 @@ class RestaurantConfig {
       maskHostIpInUi: json['maskHostIpInUi'] as bool? ?? true,
       hostAlias: (json['hostAlias'] ?? '').toString().trim(),
       bannedIps: banned,
+      guestWifiSsid: json['guestWifiSsid']?.toString(),
+      qrCardTheme: json['qrCardTheme']?.toString(),
+      qrAccentPreset: json['qrAccentPreset']?.toString(),
+      qrShowWifi: json['qrShowWifi'] as bool?,
+      qrShowTableBadge: json['qrShowTableBadge'] as bool?,
+      requireWaiterQrApproval:
+          json['requireWaiterQrApproval'] as bool? ?? true,
       updatedAt:
           DateTime.tryParse((json['updatedAt'] ?? '').toString()) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),

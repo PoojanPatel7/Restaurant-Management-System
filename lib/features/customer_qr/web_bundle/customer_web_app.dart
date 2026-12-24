@@ -232,10 +232,7 @@ abstract final class CustomerWebAppBundle {
     pointer-events: none;
     z-index: 2147483647;
     border: 2.5px solid var(--accent-primary);
-    box-shadow:
-      0 10px 28px rgba(0, 0, 0, 0.35),
-      0 0 24px var(--accent-primary-glow),
-      inset 0 0 16px var(--accent-secondary-tint);
+    box-shadow: 0 0 18px var(--accent-primary-glow), inset 0 0 12px var(--accent-secondary-tint);
     transform: translate(-50%, -50%) scale(0);
     opacity: 0;
     will-change: transform, opacity;
@@ -2287,15 +2284,15 @@ $qrScriptTag
         { transform: 'translate(-50%, -50%) scale(0.72) rotate(-10deg)', borderRadius: '47% 53% 58% 42% / 55% 45% 52% 48%', opacity: 0.48, offset: 0.72 },
         { transform: 'translate(-50%, -50%) scale(1.05) rotate(0deg)', borderRadius: '50%', opacity: 0 }
       ],
-      { duration: 920, easing: 'cubic-bezier(0.25, 0.1, 0.20, 1)' }
+      { duration: 780, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)' }
     );
     var cleanup = function () { if (ring.parentNode) ring.parentNode.removeChild(ring); };
     if (anim && anim.finished) anim.finished.then(cleanup, cleanup);
-    else setTimeout(cleanup, 960);
+    else setTimeout(cleanup, 820);
   }
   function buildLiquidPolygonFrames(x, y, endRadius, seed) {
-    var steps = 18;
-    var samples = 48;
+    var steps = 32;
+    var samples = 36;
     var frames = [];
     var phase = (seed || 0) * 1.37;
     for (var s = 0; s <= steps; s++) {
@@ -2350,7 +2347,7 @@ $qrScriptTag
           document.documentElement.animate(
             { clipPath: liquidFrames },
             {
-              duration: 920,
+              duration: 780,
               easing: 'linear',
               pseudoElement: '::view-transition-new(root)'
             }
@@ -2362,7 +2359,7 @@ $qrScriptTag
     if (transition && transition.finished && typeof transition.finished.then === 'function') {
       transition.finished.then(unlock, unlock);
     } else {
-      setTimeout(unlock, 960);
+      setTimeout(unlock, 820);
     }
   }
   var themeToggleBtn = document.getElementById('themeToggleBtn');

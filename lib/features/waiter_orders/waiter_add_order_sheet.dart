@@ -3,36 +3,33 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
+import '../../core/navigation/app_router.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import 'widgets/waiter_kot_cart_panel.dart';
+import 'widgets/waiter_mobile_order_view.dart';
+import 'widgets/waiter_tablet_split_view.dart';
 
 class _WaiterFocusSearchIntent extends Intent {
   const _WaiterFocusSearchIntent();
 }
 
-enum _DietaryFilter {
-  all('All'),
-  veg('Veg'),
-  nonVeg('Non-Veg'),
-  egg('Egg');
-
-  const _DietaryFilter(this.label);
-  final String label;
-
-  bool matches(MenuItem item) {
-    return switch (this) {
-      _DietaryFilter.all => true,
-      _DietaryFilter.veg => item.dietaryType == DietaryType.veg,
-      _DietaryFilter.nonVeg => item.dietaryType == DietaryType.nonVeg,
-      _DietaryFilter.egg => item.dietaryType == DietaryType.egg,
-    };
-  }
+/// Opens the variant/add-on customization modal for a [MenuItem].
+Future<OrderLineItem?> showWaiterItemCustomizeDialog(
+  BuildContext context,
+  MenuItem item,
+) {
+  return showDialog<OrderLineItem>(
+    context: context,
+    builder: (_) => _ItemCustomizeDialog(item: item),
+  );
 }
 
 /// Multi-waiter bottom sheet / dialog for firing an Add-On KOT to an active
@@ -44,11 +41,13 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
     required this.table,
     this.existingSession,
     this.initialGuestCount,
+    this.showThemeToggle = false,
   });
 
   final TableModel table;
   final TableSession? existingSession;
   final int? initialGuestCount;
+  final bool showThemeToggle;
 
   /// Presents [WaiterAddOrderSheet] adaptively: centered dialog on wide screens
   /// and full-height modal bottom sheet on phone/tablet.
@@ -59,22 +58,22 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
     int? initialGuestCount,
   }) {
     final width = MediaQuery.sizeOf(context).width;
-    final tokens = context.pgTokens;
+    final colors = context.pgColors;
     if (width >= 900) {
       return showDialog<KotOrder>(
         context: context,
         barrierDismissible: true,
         builder: (_) => Dialog(
-          backgroundColor: tokens.surfaceHigh,
+          backgroundColor: colors.surfaceContainer,
           insetPadding: const EdgeInsets.all(AppSpacing.xl),
           shape: RoundedRectangleBorder(
             borderRadius: AppRadius.cardBorder,
-            side: BorderSide(color: tokens.hairlineBorder),
+            side: BorderSide(color: colors.outlineVariant),
           ),
           child: ClipRRect(
             borderRadius: AppRadius.cardBorder,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1080, maxHeight: 760),
+              constraints: const BoxConstraints(maxWidth: 1120, maxHeight: 780),
               child: WaiterAddOrderSheet(
                 table: table,
                 existingSession: existingSession,
@@ -90,12 +89,12 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: tokens.surfaceHigh,
+      backgroundColor: colors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(AppRadius.card),
         ),
-        side: BorderSide(color: tokens.hairlineBorder),
+        side: BorderSide(color: colors.outlineVariant),
       ),
       builder: (ctx) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
@@ -124,19 +123,19 @@ class WaiterAddOrderSheet extends ConsumerStatefulWidget {
 class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
   static const Uuid _uuid = Uuid();
 
+  final PgActionGuard _actionGuard = PgActionGuard();
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode();
   final TextEditingController _ticketNoteController = TextEditingController();
 
   String _searchQuery = '';
   String? _selectedCategoryId;
-  _DietaryFilter _dietaryFilter = _DietaryFilter.all;
+  bool _vegOnly = false;
   final List<OrderLineItem> _cart = <OrderLineItem>[];
   late int _guestCount;
-  bool _isSubmitting = false;
-  bool _showMobileCart = false;
   String? _errorMessage;
   VoidCallback? _unregisterSearchShortcut;
+  void Function(VoidCallback)? _mobileSheetSetState;
 
   bool get _hasActiveSession =>
       widget.existingSession != null && widget.existingSession!.isOpen;
@@ -150,9 +149,6 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
         .clamp(1, 20);
     _unregisterSearchShortcut = PlateGridShortcutBus.registerSearch(() {
       if (!mounted) return;
-      if (_showMobileCart) {
-        setState(() => _showMobileCart = false);
-      }
       _searchFocusNode.requestFocus();
     });
   }
@@ -160,10 +156,16 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
   @override
   void dispose() {
     _unregisterSearchShortcut?.call();
+    _actionGuard.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _ticketNoteController.dispose();
     super.dispose();
+  }
+
+  void _mutateBoth(VoidCallback fn) {
+    setState(fn);
+    _mobileSheetSetState?.call(() {});
   }
 
   String _lineKey(OrderLineItem item) {
@@ -173,7 +175,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
 
   void _addLineItem(OrderLineItem line) {
     final key = _lineKey(line);
-    setState(() {
+    _mutateBoth(() {
       _errorMessage = null;
       final idx = _cart.indexWhere((e) => _lineKey(e) == key);
       if (idx >= 0) {
@@ -186,7 +188,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
   }
 
   void _quickAddMenuItem(MenuItem item) {
-    if (!item.isAvailable) return;
+    if (!item.isAvailable || _actionGuard.isLocked) return;
     if (item.variants.isNotEmpty || item.addOns.isNotEmpty) {
       unawaited(_openCustomizeDialog(item));
       return;
@@ -204,7 +206,8 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
   }
 
   void _decrementSimpleItem(MenuItem item) {
-    setState(() {
+    if (_actionGuard.isLocked) return;
+    _mutateBoth(() {
       final idx = _cart.lastIndexWhere(
         (e) =>
             e.menuItemId == item.id &&
@@ -229,7 +232,8 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
   }
 
   void _updateCartQty(int index, int delta) {
-    setState(() {
+    if (_actionGuard.isLocked || index < 0 || index >= _cart.length) return;
+    _mutateBoth(() {
       final item = _cart[index];
       final nextQty = item.qty + delta;
       if (nextQty <= 0) {
@@ -240,18 +244,33 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
     });
   }
 
+  Future<void> _clearCart() async {
+    if (_cart.isEmpty) return;
+    if (_cart.length >= 2) {
+      final confirmed = await PgConfirmDialog.show(
+        context,
+        title: 'Clear KOT Cart?',
+        message: 'Remove all $_cartItemCount queued items for ${widget.table.code}?',
+        confirmLabel: 'Clear Cart',
+        isDestructive: true,
+      );
+      if (!confirmed || !mounted) return;
+    }
+    _mutateBoth(() {
+      _cart.clear();
+      _errorMessage = null;
+    });
+  }
+
   Future<void> _openCustomizeDialog(MenuItem item) async {
-    final result = await showDialog<OrderLineItem>(
-      context: context,
-      builder: (_) => _ItemCustomizeDialog(item: item),
-    );
+    final result = await showWaiterItemCustomizeDialog(context, item);
     if (result != null && mounted) {
       _addLineItem(result);
     }
   }
 
   Future<void> _editCartItemNote(int index) async {
-    final tokens = context.pgTokens;
+    final colors = context.pgColors;
     final existing = _cart[index];
     final controller = TextEditingController(text: existing.notes);
     final updated = await showDialog<String>(
@@ -259,7 +278,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
       builder: (ctx) => AlertDialog(
         title: Text(
           'Item Note',
-          style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
+          style: AppTextStyles.h2.copyWith(color: colors.onSurface),
         ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 380),
@@ -288,7 +307,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
     );
     controller.dispose();
     if (updated != null && mounted) {
-      setState(() {
+      _mutateBoth(() {
         _cart[index] = _cart[index].copyWith(notes: updated);
       });
     }
@@ -309,19 +328,18 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
   bool _canPlaceOrders(UserAccount? user) =>
       user != null && user.role != UserRole.kitchen;
 
-  Future<void> _submitKot() async {
-    if (_cart.isEmpty || _isSubmitting) return;
+  Future<void> _submitKot({bool popCartSheetFirst = false}) async {
+    if (_cart.isEmpty) return;
     final currentUser = ref.read(currentUserProvider);
     if (!_canPlaceOrders(currentUser)) {
-      setState(() {
+      _mutateBoth(() {
         _errorMessage =
             'Only authenticated floor staff can place table orders.';
       });
       return;
     }
 
-    setState(() {
-      _isSubmitting = true;
+    _mutateBoth(() {
       _errorMessage = null;
     });
 
@@ -335,7 +353,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
       final lineItems = List<OrderLineItem>.from(_cart);
 
       if (_hasActiveSession) {
-        // Re-read the latest session so concurrent waiter/customer KOTs are never lost.
+        // Re-read latest session so concurrent waiter/customer KOTs are never lost.
         final latestSession = ref
             .read(sessionsProvider)
             .where((s) => s.sessionId == widget.existingSession!.sessionId)
@@ -343,8 +361,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
             widget.existingSession!;
 
         if (!latestSession.isOpen) {
-          setState(() {
-            _isSubmitting = false;
+          _mutateBoth(() {
             _errorMessage =
                 'This table session was closed. Please reopen the table to start a new order.';
           });
@@ -371,10 +388,8 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
         );
 
         // In Client Mode, Host atomically appends `newKot.id` to open
-        // `TableSession.kotIds` inside POST /api/v1/kots (avoid overwriting
-        // concurrent waiter/customer KOT IDs from local client cache).
+        // `TableSession.kotIds` inside POST /api/v1/kots.
         if (!isClientMode) {
-          // Preserve token, status, verifiedBy*, verifiedAt, and ALL prior kotIds!
           final refreshedSession = ref
               .read(sessionsProvider)
               .where((s) => s.sessionId == latestSession.sessionId)
@@ -402,7 +417,16 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           );
         }
 
-        if (mounted) {
+        if (!mounted) return;
+        if (popCartSheetFirst && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+        PgToast.success(
+          context,
+          'KOT sent to kitchen for ${widget.table.code}',
+          dedupeKey: 'waiter_kot_${newKot.id}',
+        );
+        if (mounted && Navigator.of(context).canPop()) {
           Navigator.of(context).pop(newKot);
         }
       } else {
@@ -468,37 +492,134 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           );
         }
 
-        if (mounted) {
+        if (!mounted) return;
+        if (popCartSheetFirst && Navigator.of(context).canPop()) {
+          Navigator.of(context).pop();
+        }
+        PgToast.success(
+          context,
+          'KOT sent to kitchen for ${widget.table.code}',
+          dedupeKey: 'waiter_kot_${firstKot.id}',
+        );
+        if (mounted && Navigator.of(context).canPop()) {
           Navigator.of(context).pop(firstKot);
         }
       }
     } on LanMutationException catch (e) {
       if (mounted) {
-        setState(() {
-          _isSubmitting = false;
-          _errorMessage = e.message;
-        });
+        _mutateBoth(() => _errorMessage = e.message);
       }
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _isSubmitting = false;
-          _errorMessage = 'Could not send KOT to kitchen. Please retry.';
-        });
+        _mutateBoth(
+          () => _errorMessage = 'Could not send KOT to kitchen. Please retry.',
+        );
       }
     }
   }
 
+  Future<void> _openMobileCartSheet(String currencySymbol) async {
+    final colors = context.pgColors;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: colors.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      builder: (sheetCtx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+          ),
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.85,
+            minChildSize: 0.55,
+            maxChildSize: 0.96,
+            builder: (ctx, scrollCtrl) {
+              return StatefulBuilder(
+                builder: (ctx, setSheetState) {
+                  _mobileSheetSetState = setSheetState;
+                  return ListenableBuilder(
+                    listenable: _actionGuard,
+                    builder: (context, _) => PgAsyncModalGuard(
+                      isBusy: _actionGuard.isLocked,
+                      child: WaiterKotCartPanel(
+                        table: widget.table,
+                        hasActiveSession: _hasActiveSession,
+                        guestCount: _guestCount,
+                        cart: _cart,
+                        cartTotal: _cartTotal,
+                        itemCount: _cartItemCount,
+                        currencySymbol: currencySymbol,
+                        ticketNoteController: _ticketNoteController,
+                        actionGuard: _actionGuard,
+                        onUpdateQty: _updateCartQty,
+                        onEditItemNote: _editCartItemNote,
+                        onChangeGuestCount: (v) =>
+                            _mutateBoth(() => _guestCount = v),
+                        onClearCart: _clearCart,
+                        onSendKot: () => _submitKot(popCartSheetFirst: true),
+                        errorMessage: _errorMessage,
+                        scrollController: scrollCtrl,
+                        onCloseSheet: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        );
+      },
+    );
+    _mobileSheetSetState = null;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
+    final colors = context.pgColors;
     final currentUser = ref.watch(currentUserProvider);
+    final config = ref.watch(restaurantConfigProvider);
+
     if (!_canPlaceOrders(currentUser)) {
       return Material(
-        color: tokens.canvas,
+        color: colors.surface,
         child: Column(
           children: [
-            _buildHeader(),
+            Container(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.lg,
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+              ),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainerLow,
+                border: Border(
+                  bottom: BorderSide(color: colors.outlineVariant),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Table ${widget.table.code}',
+                      style: AppTextStyles.h2.copyWith(color: colors.onSurface),
+                    ),
+                  ),
+                  PgAsyncIconButton(
+                    tooltip: 'Close',
+                    showSuccessFeedback: false,
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: Icon(LucideIcons.x, color: colors.onSurfaceVariant),
+                  ),
+                ],
+              ),
+            ),
             const Expanded(
               child: PgEmptyState(
                 icon: LucideIcons.shieldAlert,
@@ -517,13 +638,17 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
     )..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
 
     final allMenu = ref.watch(menuItemsProvider);
+    final pendingQrCount = ref
+        .watch(sessionsProvider)
+        .where((s) => s.status == SessionStatus.draftQr)
+        .length;
     final query = _searchQuery.trim().toLowerCase();
     final filteredMenu = allMenu.where((item) {
       if (_selectedCategoryId != null &&
           item.categoryId != _selectedCategoryId) {
         return false;
       }
-      if (!_dietaryFilter.matches(item)) return false;
+      if (_vegOnly && item.dietaryType != DietaryType.veg) return false;
       if (query.isNotEmpty) {
         final haystack =
             '${item.name} ${item.description} ${item.sku}'.toLowerCase();
@@ -531,6 +656,12 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
       }
       return true;
     }).toList()..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+
+    final elapsedLabel = widget.existingSession != null
+        ? PgFormatters.elapsed(
+            DateTime.now().toUtc().difference(widget.existingSession!.createdAt),
+          )
+        : null;
 
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
@@ -540,9 +671,6 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
         actions: <Type, Action<Intent>>{
           _WaiterFocusSearchIntent: CallbackAction<_WaiterFocusSearchIntent>(
             onInvoke: (_) {
-              if (_showMobileCart) {
-                setState(() => _showMobileCart = false);
-              }
               _searchFocusNode.requestFocus();
               return null;
             },
@@ -550,917 +678,121 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
         },
         child: Focus(
           autofocus: true,
-          child: Material(
-            color: tokens.canvas,
-            child: Column(
-              children: [
-                _buildHeader(),
-                if (_errorMessage != null)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.lg,
-                      vertical: AppSpacing.sm,
-                    ),
-                    color: tokens.danger.withValues(alpha: 0.14),
-                    child: Text(
-                      _errorMessage!,
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.danger,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final wide = constraints.maxWidth >= 720;
-                      if (wide) {
-                        final cartWidth = (constraints.maxWidth * 0.36)
-                            .clamp(300.0, 380.0);
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _buildMenuPane(categories, filteredMenu),
-                            ),
-                            VerticalDivider(
-                              width: 1,
-                              color: tokens.hairlineBorder,
-                            ),
-                            SizedBox(width: cartWidth, child: _buildCartPane()),
-                          ],
-                        );
-                      }
-
-                      // Narrow phone layout toggles smoothly between Menu and Cart.
-                      return Column(
-                        children: [
-                          Expanded(
-                            child: _showMobileCart
-                                ? _buildCartPane(isFullMobileView: true)
-                                : _buildMenuPane(categories, filteredMenu),
-                          ),
-                          AnimatedSwitcher(
-                            duration: PgMotion.duration(context, PgMotion.fast),
-                            switchInCurve: PgMotion.emphasizedDecelerate,
-                            switchOutCurve: PgMotion.emphasizedAccelerate,
-                            transitionBuilder: (child, anim) => SizeTransition(
-                              sizeFactor: anim,
-                              alignment: Alignment.topCenter,
-                              child: FadeTransition(opacity: anim, child: child),
-                            ),
-                            child: (!_showMobileCart)
-                                ? _buildMobileCartFooterBar()
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ],
+          child: ListenableBuilder(
+            listenable: _actionGuard,
+            builder: (context, child) => PgAsyncModalGuard(
+              isBusy: _actionGuard.isLocked,
+              child: child!,
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildHeader() {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.md,
-        AppSpacing.sm,
-        AppSpacing.md,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        border: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: tokens.primaryTint,
-              borderRadius: AppRadius.controlBorder,
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              widget.table.code,
-              style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.primary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          const SizedBox(width: AppSpacing.md),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _hasActiveSession
-                      ? 'Add Items — Table ${widget.table.code}'
-                      : 'Start Table Order — ${widget.table.code}',
-                  style: AppTextStyles.h2.copyWith(
-                    color: tokens.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                Wrap(
-                  spacing: AppSpacing.xs + 2,
-                  runSpacing: AppSpacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    if (_hasActiveSession)
-                      const PgBadge(
-                        label: 'Add-On KOT • Keeps QR Session Active',
-                        tone: PgBadgeTone.success,
-                        icon: LucideIcons.shieldCheck,
-                      )
-                    else ...[
-                      Text(
-                        '${widget.table.zone} • Guests:',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                      _InlineStepper(
-                        value: _guestCount,
-                        onDecrement: _guestCount > 1
-                            ? () => setState(() => _guestCount -= 1)
-                            : null,
-                        onIncrement: _guestCount < 20
-                            ? () => setState(() => _guestCount += 1)
-                            : null,
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-          PgAsyncIconButton(
-            tooltip: 'Close',
-            showSuccessFeedback: false,
-            onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
-            icon: Icon(
-              LucideIcons.x,
-              color: tokens.textSecondary,
-            ),
-            constraints: const BoxConstraints(
-              minWidth: AppSpacing.minTouchTarget,
-              minHeight: AppSpacing.minTouchTarget,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMenuPane(
-    List<MenuCategory> categories,
-    List<MenuItem> filteredMenu,
-  ) {
-    final tokens = context.pgTokens;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.md,
-            AppSpacing.sm,
-          ),
-          child: PgSearchField(
-            controller: _searchController,
-            focusNode: _searchFocusNode,
-            hintText: 'Search dishes, drinks, or SKU... (F4)',
-            onChanged: (v) => setState(() => _searchQuery = v),
-          ),
-        ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Row(
-            children: [
-              _FilterPill(
-                label: 'All',
-                selected: _selectedCategoryId == null,
-                onTap: () => setState(() => _selectedCategoryId = null),
-              ),
-              const SizedBox(width: AppSpacing.xs + 2),
-              for (final cat in categories) ...[
-                _FilterPill(
-                  label: cat.name,
-                  selected: _selectedCategoryId == cat.id,
-                  onTap: () => setState(() => _selectedCategoryId = cat.id),
-                ),
-                const SizedBox(width: AppSpacing.xs + 2),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          child: Row(
-            children: [
-              for (final d in _DietaryFilter.values) ...[
-                _FilterPill(
-                  label: d.label,
-                  selected: _dietaryFilter == d,
-                  toneColor: switch (d) {
-                    _DietaryFilter.veg => tokens.primary,
-                    _DietaryFilter.nonVeg => tokens.danger,
-                    _DietaryFilter.egg => tokens.secondary,
-                    _DietaryFilter.all => tokens.primary,
-                  },
-                  onTap: () => setState(() => _dietaryFilter = d),
-                ),
-                const SizedBox(width: AppSpacing.xs + 2),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Divider(height: 1, color: tokens.hairlineBorder),
-        Expanded(
-          child: filteredMenu.isEmpty
-              ? const PgEmptyState(
-                  icon: LucideIcons.utensils,
-                  title: 'No Matching Items',
-                  message: 'Try clearing the search or switching dietary filter.',
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  itemCount: filteredMenu.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppSpacing.sm),
-                  itemBuilder: (context, index) {
-                    final item = filteredMenu[index];
-                    final qtyInCart = _simpleQtyInCart(item.id);
-                    final hasExtras =
-                        item.variants.isNotEmpty || item.addOns.isNotEmpty;
-                    return _MenuItemTile(
-                      item: item,
-                      qtyInCart: qtyInCart,
-                      hasExtras: hasExtras,
-                      onAdd: () => _quickAddMenuItem(item),
-                      onDecrement: hasExtras
-                          ? null
-                          : () => _decrementSimpleItem(item),
-                      onCustomize: () => _openCustomizeDialog(item),
+            child: Material(
+              color: colors.surface,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  if (width >= 760) {
+                    return WaiterTabletSplitView(
+                      table: widget.table,
+                      hasActiveSession: _hasActiveSession,
+                      guestCount: _guestCount,
+                      elapsedLabel: elapsedLabel,
+                      pendingQrCount: pendingQrCount,
+                      searchController: _searchController,
+                      searchFocusNode: _searchFocusNode,
+                      vegOnly: _vegOnly,
+                      categories: categories,
+                      selectedCategoryId: _selectedCategoryId,
+                      items: filteredMenu,
+                      cart: _cart,
+                      cartTotal: _cartTotal,
+                      itemCount: _cartItemCount,
+                      currencySymbol: config.currencySymbol,
+                      ticketNoteController: _ticketNoteController,
+                      actionGuard: _actionGuard,
+                      qtyForItem: _simpleQtyInCart,
+                      onSearchChanged: (v) => setState(() => _searchQuery = v),
+                      onVegOnlyChanged: (v) => setState(() => _vegOnly = v),
+                      onSelectCategory: (id) =>
+                          setState(() => _selectedCategoryId = id),
+                      onTapItem: _quickAddMenuItem,
+                      onLongPressItem: _decrementSimpleItem,
+                      onResetFilters: () => setState(() {
+                        _searchController.clear();
+                        _searchQuery = '';
+                        _selectedCategoryId = null;
+                        _vegOnly = false;
+                      }),
+                      onUpdateQty: _updateCartQty,
+                      onEditItemNote: _editCartItemNote,
+                      onChangeGuestCount: (v) =>
+                          _mutateBoth(() => _guestCount = v),
+                      onClearCart: _clearCart,
+                      onSendKot: () => _submitKot(),
+                      errorMessage: _errorMessage,
+                      onTapPendingQr: () {
+                        final router = GoRouter.maybeOf(context);
+                        if (router != null) {
+                          Navigator.of(context).pop();
+                          router.go(AppRoutes.waiterVerify);
+                        }
+                      },
+                      onClose: () {
+                        if (!_actionGuard.isLocked) {
+                          Navigator.of(context).pop();
+                        }
+                      },
+                      showThemeToggle: widget.showThemeToggle,
                     );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
+                  }
 
-  Widget _buildCartPane({bool isFullMobileView = false}) {
-    final tokens = context.pgTokens;
-    final ctaLabel = _hasActiveSession
-        ? 'Fire Add-On KOT to Kitchen'
-        : 'Start Session & Fire KOT';
-
-    return Container(
-      color: tokens.surfaceLow,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm + 2,
-            ),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
-            ),
-            child: Row(
-              children: [
-                if (isFullMobileView) ...[
-                  PgAsyncIconButton(
-                    tooltip: 'Back to menu',
-                    showSuccessFeedback: false,
-                    constraints: const BoxConstraints(
-                      minWidth: AppSpacing.minTouchTarget,
-                      minHeight: AppSpacing.minTouchTarget,
-                    ),
-                    onPressed: () => setState(() => _showMobileCart = false),
-                    icon: const Icon(LucideIcons.arrowLeft, size: 18),
-                  ),
-                ],
-                Icon(
-                  LucideIcons.clipboardList,
-                  size: 18,
-                  color: tokens.primary,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    'Order Cart ($_cartItemCount)',
-                    style: AppTextStyles.h3.copyWith(
-                      color: tokens.textPrimary,
-                    ),
-                  ),
-                ),
-                if (_cart.isNotEmpty)
-                  PgAsyncInkWell(
-                    borderRadius: AppRadius.controlBorder,
-                    showProgressBar: false,
-                    onTap: () => setState(() => _cart.clear()),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        minWidth: AppSpacing.minTouchTarget,
-                        minHeight: AppSpacing.minTouchTarget,
-                      ),
-                      child: Center(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 8),
-                          child: Text(
-                            'Clear',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.danger,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Expanded(
-            child: _cart.isEmpty
-                ? const PgEmptyState(
-                    icon: LucideIcons.shoppingBag,
-                    title: 'Cart is Empty',
-                    message: 'Tap menu items to add them to this KOT.',
-                  )
-                : ListView.separated(
-                    padding: const EdgeInsets.all(AppSpacing.md),
-                    itemCount: _cart.length,
-                    separatorBuilder: (_, _) =>
-                        const Divider(height: AppSpacing.md),
-                    itemBuilder: (context, index) {
-                      final line = _cart[index];
-                      return _CartLineTile(
-                        item: line,
-                        onDecrement: () => _updateCartQty(index, -1),
-                        onIncrement: () => _updateCartQty(index, 1),
-                        onEditNote: () => _editCartItemNote(index),
-                      );
+                  return WaiterMobileOrderView(
+                    table: widget.table,
+                    pendingQrCount: pendingQrCount,
+                    searchController: _searchController,
+                    searchFocusNode: _searchFocusNode,
+                    vegOnly: _vegOnly,
+                    categories: categories,
+                    selectedCategoryId: _selectedCategoryId,
+                    items: filteredMenu,
+                    cartTotal: _cartTotal,
+                    itemCount: _cartItemCount,
+                    currencySymbol: config.currencySymbol,
+                    actionGuard: _actionGuard,
+                    qtyForItem: _simpleQtyInCart,
+                    onSearchChanged: (v) => setState(() => _searchQuery = v),
+                    onVegOnlyChanged: (v) => setState(() => _vegOnly = v),
+                    onSelectCategory: (id) =>
+                        setState(() => _selectedCategoryId = id),
+                    onTapItem: _quickAddMenuItem,
+                    onLongPressItem: _decrementSimpleItem,
+                    onResetFilters: () => setState(() {
+                      _searchController.clear();
+                      _searchQuery = '';
+                      _selectedCategoryId = null;
+                      _vegOnly = false;
+                    }),
+                    onOpenCartSheet: () =>
+                        unawaited(_openMobileCartSheet(config.currencySymbol)),
+                    onSendKot: () => _submitKot(),
+                    errorMessage: _errorMessage,
+                    onBackOrSwitchTable: () {
+                      if (!_actionGuard.isLocked) {
+                        Navigator.of(context).pop();
+                      }
                     },
-                  ),
-          ),
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: tokens.surfaceDefault,
-              border: Border(top: BorderSide(color: tokens.hairlineBorder)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: _ticketNoteController,
-                  maxLines: 1,
-                  decoration: const InputDecoration(
-                    hintText: 'Kitchen note for whole KOT (optional)',
-                    prefixIcon: Icon(LucideIcons.messageSquare, size: 16),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _SummaryRow(
-                  label: 'Subtotal',
-                  value: PgFormatters.inr(_cartSubtotal),
-                ),
-                const SizedBox(height: AppSpacing.xs),
-                _SummaryRow(
-                  label: 'Est. GST',
-                  value: PgFormatters.inr(_cartTax),
-                ),
-                const SizedBox(height: AppSpacing.xs + 2),
-                _SummaryRow(
-                  label: 'Add-On Total',
-                  value: PgFormatters.inr(_cartTotal),
-                  emphasized: true,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                PgButton(
-                  key: const ValueKey('waiter_fire_kot_button'),
-                  label: ctaLabel,
-                  icon: LucideIcons.flame,
-                  expand: true,
-                  isLoading: _isSubmitting,
-                  onPressed: _cart.isEmpty ? null : _submitKot,
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMobileCartFooterBar() {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.sm + 2,
-        AppSpacing.md,
-        AppSpacing.md,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        border: Border(top: BorderSide(color: tokens.hairlineBorder)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '$_cartItemCount item${_cartItemCount == 1 ? '' : 's'}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
-                  ),
-                ),
-                PgAnimatedNumber(
-                  value: _cartTotal,
-                  formatter: (v) => PgFormatters.inr(v),
-                  style: AppTextStyles.monoMedium.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          PgButton(
-            label: 'View Cart',
-            icon: LucideIcons.shoppingBag,
-            onPressed: () => setState(() => _showMobileCart = true),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MenuItemTile extends StatelessWidget {
-  const _MenuItemTile({
-    required this.item,
-    required this.qtyInCart,
-    required this.hasExtras,
-    required this.onAdd,
-    required this.onDecrement,
-    required this.onCustomize,
-  });
-
-  final MenuItem item;
-  final int qtyInCart;
-  final bool hasExtras;
-  final VoidCallback onAdd;
-  final VoidCallback? onDecrement;
-  final VoidCallback onCustomize;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final available = item.isAvailable;
-    return PgCard(
-      key: ValueKey('waiter_menu_item_${item.id}'),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      backgroundColor: available ? tokens.surfaceDefault : tokens.surfaceLow,
-      onTap: available ? onAdd : null,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: AppSpacing.xs + 2,
-                  runSpacing: AppSpacing.xs,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    PgVegIndicator(dietaryType: item.dietaryType, size: 15),
-                    Text(
-                      item.name,
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        color: available
-                            ? tokens.textPrimary
-                            : tokens.textMuted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    if (item.isBestSeller)
-                      const PgBadge(
-                        label: 'Best Seller',
-                        tone: PgBadgeTone.rush,
-                      ),
-                    if (hasExtras)
-                      const PgBadge(
-                        label: 'Customizable',
-                        tone: PgBadgeTone.neutral,
-                      ),
-                    if (!available)
-                      const PgBadge(
-                        label: 'Sold Out',
-                        tone: PgBadgeTone.danger,
-                      ),
-                  ],
-                ),
-                if (item.description.trim().isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    item.description.trim(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption.copyWith(
-                      color: tokens.textMuted,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: AppSpacing.xs + 2),
-                Text(
-                  PgFormatters.inr(item.price, trimZeroDecimals: true),
-                  style: AppTextStyles.mono.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          if (available)
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                PgAsyncIconButton(
-                  tooltip: 'Customize / Note',
-                  showSuccessFeedback: false,
-                  onPressed: onCustomize,
-                  icon: Icon(
-                    LucideIcons.slidersHorizontal,
-                    size: 16,
-                    color: tokens.textSecondary,
-                  ),
-                  constraints: const BoxConstraints(
-                    minWidth: AppSpacing.minTouchTarget,
-                    minHeight: AppSpacing.minTouchTarget,
-                  ),
-                ),
-                if (qtyInCart > 0 && !hasExtras && onDecrement != null)
-                  _InlineStepper(
-                    value: qtyInCart,
-                    onDecrement: onDecrement,
-                    onIncrement: onAdd,
-                  )
-                else
-                  Material(
-                    color: qtyInCart > 0
-                        ? tokens.primary
-                        : tokens.primaryTint,
-                    borderRadius: AppRadius.controlBorder,
-                    child: PgAsyncInkWell(
-                      onTap: onAdd,
-                      borderRadius: AppRadius.controlBorder,
-                      showProgressBar: false,
-                      child: Container(
-                        constraints: const BoxConstraints(
-                          minWidth: AppSpacing.minTouchTarget,
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          qtyInCart > 0 ? '+ Add ($qtyInCart)' : '+ Add',
-                          style: AppTextStyles.caption.copyWith(
-                            color: qtyInCart > 0
-                                ? tokens.onPrimary
-                                : tokens.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _CartLineTile extends StatelessWidget {
-  const _CartLineTile({
-    required this.item,
-    required this.onDecrement,
-    required this.onIncrement,
-    required this.onEditNote,
-  });
-
-  final OrderLineItem item;
-  final VoidCallback onDecrement;
-  final VoidCallback onIncrement;
-  final VoidCallback onEditNote;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 3),
-          child: PgVegIndicator(dietaryType: item.dietaryType, size: 13),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                item.name,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
+                    onTapPendingQr: () {
+                      final router = GoRouter.maybeOf(context);
+                      if (router != null) {
+                        Navigator.of(context).pop();
+                        router.go(AppRoutes.waiterVerify);
+                      }
+                    },
+                  );
+                },
               ),
-              if (item.variantName != null && item.variantName!.isNotEmpty)
-                Text(
-                  item.variantName!,
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
-                  ),
-                ),
-              if (item.addOns.isNotEmpty)
-                Text(
-                  '+ ${item.addOns.map((a) => a.name).join(', ')}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
-                  ),
-                ),
-              if (item.notes.trim().isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    'Note: ${item.notes.trim()}',
-                    style: AppTextStyles.caption.copyWith(
-                      color: tokens.secondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: AppSpacing.xs),
-              Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  _InlineStepper(
-                    value: item.qty,
-                    onDecrement: onDecrement,
-                    onIncrement: onIncrement,
-                  ),
-                  PgAsyncInkWell(
-                    onTap: onEditNote,
-                    borderRadius: AppRadius.controlBorder,
-                    showProgressBar: false,
-                    child: Container(
-                      constraints: const BoxConstraints(
-                        minWidth: AppSpacing.minTouchTarget,
-                        minHeight: AppSpacing.minTouchTarget,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                      ),
-                      alignment: Alignment.center,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.messageSquare,
-                            size: 13,
-                            color: tokens.primary,
-                          ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Text(
-                            item.notes.isEmpty ? 'Note' : 'Edit',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.primary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Text(
-          PgFormatters.inr(item.lineSubtotal, trimZeroDecimals: true),
-          style: AppTextStyles.monoSmall.copyWith(
-            color: tokens.textPrimary,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _InlineStepper extends StatelessWidget {
-  const _InlineStepper({
-    required this.value,
-    required this.onDecrement,
-    required this.onIncrement,
-  });
-
-  final int value;
-  final VoidCallback? onDecrement;
-  final VoidCallback? onIncrement;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      decoration: BoxDecoration(
-        color: tokens.surfaceHigh,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.hairlineBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PgAsyncInkWell(
-            onTap: onDecrement,
-            borderRadius: AppRadius.controlBorder,
-            showProgressBar: false,
-            child: SizedBox(
-              width: AppSpacing.minTouchTarget,
-              height: AppSpacing.minTouchTarget,
-              child: Icon(
-                LucideIcons.minus,
-                size: 15,
-                color: tokens.textPrimary,
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: AnimatedSwitcher(
-              duration: PgMotion.duration(context, PgMotion.fast),
-              transitionBuilder: (child, anim) => ScaleTransition(
-                scale: CurvedAnimation(
-                  parent: anim,
-                  curve: PgMotion.springFastCurve,
-                ),
-                child: FadeTransition(opacity: anim, child: child),
-              ),
-              child: Text(
-                '$value',
-                key: ValueKey(value),
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-          PgAsyncInkWell(
-            onTap: onIncrement,
-            borderRadius: AppRadius.controlBorder,
-            showProgressBar: false,
-            child: SizedBox(
-              width: AppSpacing.minTouchTarget,
-              height: AppSpacing.minTouchTarget,
-              child: Icon(
-                LucideIcons.plus,
-                size: 15,
-                color: tokens.primary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.toneColor,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Color? toneColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final activeColor = toneColor ?? tokens.primary;
-    return Material(
-      color: selected
-          ? activeColor.withValues(alpha: 0.16)
-          : tokens.surfaceDefault,
-      borderRadius: AppRadius.pillBorder,
-      child: PgAsyncInkWell(
-        onTap: onTap,
-        borderRadius: AppRadius.pillBorder,
-        showProgressBar: false,
-        child: Container(
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: selected ? activeColor : tokens.hairlineBorder,
-              width: selected ? 1.5 : 1,
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            label,
-            style: AppTextStyles.caption.copyWith(
-              color: selected ? activeColor : tokens.textSecondary,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _SummaryRow extends StatelessWidget {
-  const _SummaryRow({
-    required this.label,
-    required this.value,
-    this.emphasized = false,
-  });
-
-  final String label;
-  final String value;
-  final bool emphasized;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: (emphasized ? AppTextStyles.h3 : AppTextStyles.caption)
-              .copyWith(
-                color: emphasized ? tokens.textPrimary : tokens.textSecondary,
-              ),
-        ),
-        Text(
-          value,
-          style: (emphasized ? AppTextStyles.monoMedium : AppTextStyles.mono)
-              .copyWith(
-                color: emphasized ? tokens.primary : tokens.textPrimary,
-                fontWeight: emphasized ? FontWeight.w700 : FontWeight.w600,
-              ),
-        ),
-      ],
     );
   }
 }
@@ -1501,72 +833,52 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
       .map((a) => OrderAddOn(name: a.name, price: a.price))
       .toList();
 
-  double get _previewTotal {
-    final addOnSum = _selectedAddOns.fold<double>(0, (s, a) => s + a.price);
-    return (_unitPrice + addOnSum) * _qty;
-  }
+  double get _previewTotal =>
+      (_unitPrice +
+          _selectedAddOns.fold<double>(0, (s, a) => s + a.price)) *
+      _qty;
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
+    final colors = context.pgColors;
     return AlertDialog(
-      title: Row(
-        children: [
-          PgVegIndicator(dietaryType: widget.item.dietaryType, size: 16),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              widget.item.name,
-              style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
-            ),
-          ),
-        ],
+      title: Text(
+        widget.item.name,
+        style: AppTextStyles.h2.copyWith(color: colors.onSurface),
       ),
-      content: SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               if (widget.item.variants.isNotEmpty) ...[
                 Text(
-                  'Select Variant',
-                  style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
+                  'Choose Portion / Size',
+                  style: AppTextStyles.h3.copyWith(color: colors.onSurface),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 for (final v in widget.item.variants)
-                  PgAsyncInkWell(
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
                     onTap: () => setState(() => _selectedVariant = v),
-                    borderRadius: AppRadius.controlBorder,
-                    showProgressBar: false,
-                    child: Container(
-                      constraints: const BoxConstraints(
-                        minHeight: AppSpacing.minTouchTarget,
-                      ),
-                      padding: const EdgeInsets.symmetric(
-                        vertical: AppSpacing.xs + 2,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            _selectedVariant?.name == v.name
-                                ? LucideIcons.circleDot
-                                : LucideIcons.circle,
-                            size: 18,
-                            color: _selectedVariant?.name == v.name
-                                ? tokens.primary
-                                : tokens.textMuted,
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(child: Text(v.name)),
-                          Text(
-                            PgFormatters.inr(v.price, trimZeroDecimals: true),
-                            style: AppTextStyles.monoSmall.copyWith(
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+                    leading: Icon(
+                      _selectedVariant?.name == v.name
+                          ? LucideIcons.circleCheck
+                          : LucideIcons.circle,
+                      size: 18,
+                      color: _selectedVariant?.name == v.name
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                    ),
+                    title: Text(v.name),
+                    trailing: Text(
+                      PgFormatters.inr(v.price, trimZeroDecimals: true),
+                      style: AppTextStyles.monoSmall.copyWith(
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: AppTextStyles.tabular,
                       ),
                     ),
                   ),
@@ -1575,14 +887,14 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
               if (widget.item.addOns.isNotEmpty) ...[
                 Text(
                   'Add-Ons',
-                  style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
+                  style: AppTextStyles.h3.copyWith(color: colors.onSurface),
                 ),
                 const SizedBox(height: AppSpacing.xs),
                 for (final addOn in widget.item.addOns)
                   CheckboxListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    activeColor: tokens.primary,
+                    activeColor: colors.primary,
                     value: _selectedAddOnNames.contains(addOn.name),
                     onChanged: (checked) {
                       setState(() {
@@ -1596,14 +908,16 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
                     title: Text(addOn.name),
                     secondary: Text(
                       '+${PgFormatters.inr(addOn.price, trimZeroDecimals: true)}',
-                      style: AppTextStyles.monoSmall,
+                      style: AppTextStyles.monoSmall.copyWith(
+                        fontFeatures: AppTextStyles.tabular,
+                      ),
                     ),
                   ),
                 const SizedBox(height: AppSpacing.md),
               ],
               Text(
                 'Special Note',
-                style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
+                style: AppTextStyles.h3.copyWith(color: colors.onSurface),
               ),
               const SizedBox(height: AppSpacing.xs),
               TextField(
@@ -1623,7 +937,7 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  _InlineStepper(
+                  PgQtyStepper(
                     value: _qty,
                     onDecrement: _qty > 1
                         ? () => setState(() => _qty -= 1)
@@ -1643,7 +957,8 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
           onPressed: () => Navigator.of(context).pop(null),
         ),
         PgButton(
-          label: 'Add • ${PgFormatters.inr(_previewTotal, trimZeroDecimals: true)}',
+          label:
+              'Add • ${PgFormatters.inr(_previewTotal, trimZeroDecimals: true)}',
           onPressed: () {
             Navigator.of(context).pop(
               OrderLineItem(

@@ -1,0 +1,338 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+
+import '../../../core/models/models.dart';
+import '../../../core/theme/plategrid_theme.dart';
+import '../../../core/utils/formatters.dart';
+import '../../../core/widgets/widgets.dart';
+
+/// Direct Bill order channel displayed in the header and mapped cleanly to
+/// backward-compatible [OrderType] wire values.
+enum DirectBillOrderChannel {
+  takeaway('Takeaway', OrderType.takeaway),
+  counter('Counter', OrderType.directCounter),
+  delivery('Delivery', OrderType.takeaway);
+
+  const DirectBillOrderChannel(this.label, this.billOrderType);
+
+  final String label;
+  final OrderType billOrderType;
+}
+
+/// Parked in-progress counter/takeaway cart stored in memory during the shift.
+@immutable
+class HeldDirectBill {
+  const HeldDirectBill({
+    required this.id,
+    required this.createdAt,
+    required this.channel,
+    required this.items,
+    this.customerName = '',
+    this.customerPhone = '',
+    this.discountType = DiscountType.none,
+    this.discountValue = 0,
+    this.gstEnabled = true,
+    this.notes = '',
+  });
+
+  final String id;
+  final DateTime createdAt;
+  final DirectBillOrderChannel channel;
+  final List<OrderLineItem> items;
+  final String customerName;
+  final String customerPhone;
+  final DiscountType discountType;
+  final double discountValue;
+  final bool gstEnabled;
+  final String notes;
+
+  int get itemCount => items.fold<int>(0, (sum, i) => sum + i.qty);
+
+  double get subtotal => PgFormatters.roundMoney(
+    items.fold<double>(0, (sum, i) => sum + i.lineSubtotal),
+  );
+}
+
+/// Riverpod controller holding parked Direct Bill drafts.
+class HeldDirectBillsNotifier extends StateNotifier<List<HeldDirectBill>> {
+  HeldDirectBillsNotifier() : super(const []);
+
+  void holdBill(HeldDirectBill bill) {
+    state = [bill, ...state];
+  }
+
+  void removeHeldBill(String id) {
+    state = state.where((b) => b.id != id).toList(growable: false);
+  }
+
+  void clearAll() {
+    state = const [];
+  }
+}
+
+/// Shift-scoped parked Direct Bill drafts provider.
+final heldDirectBillsProvider =
+    StateNotifierProvider<HeldDirectBillsNotifier, List<HeldDirectBill>>(
+      (ref) => HeldDirectBillsNotifier(),
+    );
+
+/// Opens the Held Bills picker sheet/dialog so cashiers can resume or discard
+/// parked counter/takeaway carts.
+Future<void> showHeldBillsSheet(
+  BuildContext context, {
+  required String currencySymbol,
+  required ValueChanged<HeldDirectBill> onResume,
+}) {
+  final width = MediaQuery.sizeOf(context).width;
+  if (width >= 720) {
+    return showPgModalDialog<void>(
+      context: context,
+      builder: (dialogCtx) => Dialog(
+        backgroundColor: dialogCtx.pgColors.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.cardBorder,
+          side: BorderSide(color: dialogCtx.pgColors.outlineVariant),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+          child: _HeldBillsContent(
+            currencySymbol: currencySymbol,
+            onResume: (bill) {
+              Navigator.of(dialogCtx).pop();
+              onResume(bill);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  return showPgBottomSheet<void>(
+    context: context,
+    backgroundColor: context.pgColors.surfaceContainer,
+    builder: (sheetCtx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.72,
+      minChildSize: 0.45,
+      maxChildSize: 0.92,
+      builder: (_, scrollController) => _HeldBillsContent(
+        currencySymbol: currencySymbol,
+        scrollController: scrollController,
+        onResume: (bill) {
+          Navigator.of(sheetCtx).pop();
+          onResume(bill);
+        },
+      ),
+    ),
+  );
+}
+
+class _HeldBillsContent extends ConsumerWidget {
+  const _HeldBillsContent({
+    required this.currencySymbol,
+    required this.onResume,
+    this.scrollController,
+  });
+
+  final String currencySymbol;
+  final ValueChanged<HeldDirectBill> onResume;
+  final ScrollController? scrollController;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.pgColors;
+    final held = ref.watch(heldDirectBillsProvider);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.lg,
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.md,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                LucideIcons.pauseCircle,
+                size: 20,
+                color: colors.secondary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Held Bills (${held.length})',
+                      style: AppTextStyles.h3.copyWith(
+                        color: colors.onSurface,
+                        fontFeatures: AppTextStyles.tabular,
+                      ),
+                    ),
+                    Text(
+                      'Tap Resume to restore items into the active bill',
+                      style: AppTextStyles.caption.copyWith(
+                        color: colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              PgAsyncIconButton(
+                tooltip: 'Close',
+                showSuccessFeedback: false,
+                onPressed: () => Navigator.of(context).pop(),
+                icon: Icon(LucideIcons.x, color: colors.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+        Divider(height: 1, color: colors.outlineVariant),
+        Expanded(
+          child: held.isEmpty
+              ? const PgEmptyState(
+                  icon: LucideIcons.receipt,
+                  title: 'No Held Bills',
+                  message:
+                      'Use "Hold Bill" while serving a walk-in guest to park their cart and serve the next customer.',
+                )
+              : ListView.separated(
+                  controller: scrollController,
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  itemCount: held.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.md),
+                  itemBuilder: (context, index) {
+                    final bill = held[index];
+                    final elapsed = DateTime.now().toUtc().difference(
+                      bill.createdAt,
+                    );
+                    return Container(
+                      key: ValueKey('held_bill_card_${bill.id}'),
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerLow,
+                        borderRadius: AppRadius.cardBorder,
+                        border: Border.all(color: colors.outlineVariant),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.sm + 2,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.secondaryContainer,
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: colors.secondary.withValues(
+                                      alpha: 0.45,
+                                    ),
+                                  ),
+                                ),
+                                child: Text(
+                                  bill.channel.label,
+                                  style: AppTextStyles.label.copyWith(
+                                    color: colors.secondary,
+                                    fontSize: 10.5,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  bill.customerName.trim().isNotEmpty
+                                      ? bill.customerName.trim()
+                                      : '${bill.itemCount} ${bill.itemCount == 1 ? 'item' : 'items'}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    color: colors.onSurface,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '${PgFormatters.elapsed(elapsed)} ago',
+                                style: AppTextStyles.monoSmall.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  fontFeatures: AppTextStyles.tabular,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: AppSpacing.xs + 2),
+                          Text(
+                            bill.items
+                                .map((e) => '${e.qty}x ${e.name}')
+                                .join(' • '),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Row(
+                            children: [
+                              Text(
+                                PgFormatters.inr(
+                                  bill.subtotal,
+                                  symbol: currencySymbol,
+                                ),
+                                style: AppTextStyles.monoMedium.copyWith(
+                                  color: colors.onSurface,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: AppTextStyles.tabular,
+                                ),
+                              ),
+                              const Spacer(),
+                              PgAsyncIconButton(
+                                tooltip: 'Discard held bill',
+                                actionKey: 'discard_held_${bill.id}',
+                                showSuccessFeedback: false,
+                                onPressedAsync: () {
+                                  ref
+                                      .read(heldDirectBillsProvider.notifier)
+                                      .removeHeldBill(bill.id);
+                                },
+                                icon: Icon(
+                                  LucideIcons.trash2,
+                                  size: 18,
+                                  color: colors.error,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              PgButton(
+                                label: 'Resume',
+                                icon: LucideIcons.play,
+                                compact: true,
+                                actionKey: 'resume_held_${bill.id}',
+                                showSuccessFeedback: false,
+                                onPressedAsync: () {
+                                  ref
+                                      .read(heldDirectBillsProvider.notifier)
+                                      .removeHeldBill(bill.id);
+                                  onResume(bill);
+                                },
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}

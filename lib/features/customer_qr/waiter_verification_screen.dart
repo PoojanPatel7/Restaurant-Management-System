@@ -40,6 +40,7 @@ class WaiterVerificationScreen extends ConsumerStatefulWidget {
 
 class _WaiterVerificationScreenState
     extends ConsumerState<WaiterVerificationScreen> {
+  final PgActionGuard _actionGuard = PgActionGuard();
   final TextEditingController _lookupCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
   final FocusNode _lookupFocus = FocusNode();
@@ -70,6 +71,7 @@ class _WaiterVerificationScreenState
   @override
   void dispose() {
     _unregisterSearchShortcut?.call();
+    _actionGuard.dispose();
     _scannerController?.dispose();
     _lookupCtrl.dispose();
     _noteCtrl.dispose();
@@ -384,6 +386,66 @@ class _WaiterVerificationScreenState
     return true;
   }
 
+  Future<void> _approveQueueCart(TableSession session) async {
+    if (_isBusy) return;
+    if (session.status != SessionStatus.draftQr) {
+      setState(() {
+        _errorMessage = session.status == SessionStatus.closed
+            ? 'This session was closed and can no longer be verified.'
+            : 'This session has already been verified on another terminal.';
+      });
+      return;
+    }
+    if (session.draftItems.isEmpty) {
+      setState(() {
+        _errorMessage =
+            'Tap Table ${session.tableCode} to add at least one dish before sending KOT.';
+      });
+      return;
+    }
+
+    setState(() {
+      _isBusy = true;
+      _errorMessage = null;
+    });
+
+    try {
+      final result = await verifySessionAndCreateKot(
+        repository: ref.read(appDataProvider.notifier),
+        currentState: ref.read(appDataProvider),
+        sessionId: session.sessionId,
+        items: session.draftItems,
+        customerNote: session.customerNote,
+        suppliedToken: session.token,
+        expectedTableId: session.tableId,
+        actor: ref.read(currentUserProvider),
+        authToken: _resolveAuthToken(),
+      );
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        if (_selectedSessionId == session.sessionId) {
+          _selectedSessionId = null;
+          _editableItems = <OrderLineItem>[];
+          _checkedIndices.clear();
+          _noteCtrl.clear();
+        }
+      });
+      PgToast.success(
+        context,
+        'QR order approved & KOT sent for Table ${session.tableCode}',
+        dedupeKey: 'qr_approved_${session.sessionId}',
+      );
+      widget.onSessionVerified?.call(result);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
+
   Future<void> _confirmAndStartSession(TableSession session) async {
     if (_isBusy) return;
     if (session.status != SessionStatus.draftQr) {
@@ -432,6 +494,11 @@ class _WaiterVerificationScreenState
         _isBusy = false;
         _verifiedResult = result;
       });
+      PgToast.success(
+        context,
+        'QR order approved & KOT sent for Table ${session.tableCode}',
+        dedupeKey: 'qr_approved_${session.sessionId}',
+      );
       widget.onSessionVerified?.call(result);
     } catch (e) {
       if (!mounted) return;
@@ -528,11 +595,12 @@ class _WaiterVerificationScreenState
             builder: (context, constraints) {
               final width = constraints.maxWidth;
               final tier = PgBreakpoints.tierOfWidth(width);
-              final isSplit = width >= PgBreakpoints.tabletMin;
+              final isSplit = width >= 760;
               final isCompactPhone = PgBreakpoints.isCompactPhoneWidth(width);
-              final showChecklistOnly = !isSplit &&
-                  (_verifiedResult != null || selectedSession != null);
-              final lookupWidth = (width * 0.33).clamp(300.0, 400.0);
+              final hasChecklistFocus =
+                  _verifiedResult != null || selectedSession != null;
+              final showChecklistOnly = !isSplit && hasChecklistFocus;
+              final lookupWidth = (width * 0.34).clamp(300.0, 410.0);
               final paneGap = tier == PgScreenTier.tablet
                   ? AppSpacing.lg
                   : AppSpacing.xl;
@@ -553,14 +621,18 @@ class _WaiterVerificationScreenState
                     const SizedBox(height: AppSpacing.md),
                   ],
                   Expanded(
-                    child: isSplit
+                    child: isSplit && hasChecklistFocus
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               SizedBox(
                                 width: lookupWidth,
                                 child: SingleChildScrollView(
-                                  child: _buildLookupPane(waitingDrafts),
+                                  child: _buildLookupPane(
+                                    waitingDrafts,
+                                    currencySymbol: config.currencySymbol,
+                                    queueColumns: 1,
+                                  ),
                                 ),
                               ),
                               SizedBox(width: paneGap),
@@ -573,15 +645,27 @@ class _WaiterVerificationScreenState
                               ),
                             ],
                           )
-                        : showChecklistOnly
-                            ? _buildWorkspacePane(
-                                selectedSession: selectedSession,
-                                config: config,
-                                isPhone: true,
+                        : isSplit
+                            ? SingleChildScrollView(
+                                child: _buildLookupPane(
+                                  waitingDrafts,
+                                  currencySymbol: config.currencySymbol,
+                                  queueColumns: 2,
+                                ),
                               )
-                            : SingleChildScrollView(
-                                child: _buildLookupPane(waitingDrafts),
-                              ),
+                            : showChecklistOnly
+                                ? _buildWorkspacePane(
+                                    selectedSession: selectedSession,
+                                    config: config,
+                                    isPhone: true,
+                                  )
+                                : SingleChildScrollView(
+                                    child: _buildLookupPane(
+                                      waitingDrafts,
+                                      currencySymbol: config.currencySymbol,
+                                      queueColumns: 1,
+                                    ),
+                                  ),
                   ),
                 ],
               );
@@ -642,11 +726,13 @@ class _WaiterVerificationScreenState
         const SizedBox(width: AppSpacing.sm),
         PgBadge(
           label: '$waitingCount Waiting',
-          tone: waitingCount > 0 ? PgBadgeTone.brand : PgBadgeTone.neutral,
+          tone: waitingCount > 0 ? PgBadgeTone.warning : PgBadgeTone.neutral,
           showDot: waitingCount > 0,
           pulseDot: waitingCount > 0,
           monospace: true,
         ),
+        const SizedBox(width: AppSpacing.xs + 2),
+        const PgThemeToggleButton(),
       ],
     );
   }
@@ -698,8 +784,13 @@ class _WaiterVerificationScreenState
     );
   }
 
-  Widget _buildLookupPane(List<TableSession> waitingDrafts) {
+  Widget _buildLookupPane(
+    List<TableSession> waitingDrafts, {
+    required String currencySymbol,
+    required int queueColumns,
+  }) {
     final tokens = context.pgTokens;
+    final colors = context.pgColors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -832,164 +923,371 @@ class _WaiterVerificationScreenState
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
-        // Waiting Draft Sessions Quick-Pick List
-        PgCard(
+        // Waiting Draft Sessions Queue Cards (1 col phone, 2 cols tablet/desktop)
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  LucideIcons.clock,
+                  size: 18,
+                  color: colors.secondary,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'QR Verification Queue',
+                    style: AppTextStyles.h3.copyWith(
+                      color: colors.onSurface,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                PgBadge(
+                  label: '${waitingDrafts.length}',
+                  tone: waitingDrafts.isNotEmpty
+                      ? PgBadgeTone.warning
+                      : PgBadgeTone.neutral,
+                  monospace: true,
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (waitingDrafts.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(AppSpacing.xl),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainer,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: colors.outlineVariant),
+                ),
+                child: const PgEmptyState(
+                  icon: LucideIcons.checkCircle2,
+                  title: 'All QR Orders Verified',
+                  message:
+                      'Incoming guest table orders will appear here in real time.',
+                ),
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cols = queueColumns >= 2 && constraints.maxWidth >= 660
+                      ? 2
+                      : 1;
+                  if (cols == 1) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < waitingDrafts.length; i++) ...[
+                          _buildQueueCard(
+                            waitingDrafts[i],
+                            currencySymbol: currencySymbol,
+                          ),
+                          if (i < waitingDrafts.length - 1)
+                            const SizedBox(height: AppSpacing.md),
+                        ],
+                      ],
+                    );
+                  }
+                  const spacing = AppSpacing.md;
+                  final cardWidth = (constraints.maxWidth - spacing) / 2;
+                  return Wrap(
+                    spacing: spacing,
+                    runSpacing: spacing,
+                    children: [
+                      for (final s in waitingDrafts)
+                        SizedBox(
+                          width: cardWidth,
+                          child: _buildQueueCard(
+                            s,
+                            currencySymbol: currencySymbol,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQueueCard(
+    TableSession session, {
+    required String currencySymbol,
+  }) {
+    final colors = context.pgColors;
+    final isSelected = session.sessionId == _selectedSessionId;
+    final wait = DateTime.now().toUtc().difference(session.createdAt.toUtc());
+    final waitLabel = wait.inMinutes < 1
+        ? 'Just now'
+        : '${PgFormatters.elapsed(wait)} ago';
+    final cartTotal = PgFormatters.roundMoney(
+      session.draftItems.fold<double>(0, (sum, i) => sum + i.lineTotal),
+    );
+    final actionKey = 'qr_cart_${session.sessionId}';
+
+    return ListenableBuilder(
+      listenable: _actionGuard,
+      builder: (context, _) {
+        final isLocked = _actionGuard.isLocked;
+        final siblingLocked = isLocked && _actionGuard.activeKey != actionKey;
+
+        return Container(
+          key: ValueKey('qr_queue_card_${session.sessionId}'),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainer,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected ? colors.primary : colors.outlineVariant,
+              width: isSelected ? 1.6 : 1,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    LucideIcons.clock,
-                    size: 18,
-                    color: tokens.secondary,
+              // 3px Antique Brass top accent strip
+              Container(height: 3, color: colors.secondary),
+              InkWell(
+                onTap: isLocked ? null : () => _loadSession(session),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.md,
+                    AppSpacing.sm,
                   ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'Waiting Draft Carts',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                  PgBadge(
-                    label: '${waitingDrafts.length}',
-                    tone: waitingDrafts.isNotEmpty
-                        ? PgBadgeTone.warning
-                        : PgBadgeTone.neutral,
-                    monospace: true,
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (waitingDrafts.isEmpty)
-                const PgEmptyState(
-                  icon: LucideIcons.checkCircle2,
-                  title: 'All caught up',
-                  message:
-                      'No customer QR draft carts are waiting for verification right now.',
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: waitingDrafts.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: AppSpacing.sm),
-                  itemBuilder: (context, index) {
-                    final s = waitingDrafts[index];
-                    final isSelected = s.sessionId == _selectedSessionId;
-                    final wait = DateTime.now().toUtc().difference(
-                          s.createdAt.toUtc(),
-                        );
-                    final itemCount = s.draftItems.fold<int>(
-                      0,
-                      (sum, i) => sum + i.qty,
-                    );
-
-                    return Material(
-                      color: isSelected
-                          ? tokens.primaryTint
-                          : tokens.surfaceLowest,
-                      borderRadius: AppRadius.controlBorder,
-                      child: PgAsyncInkWell(
-                        onTap: () => _loadSession(s),
-                        borderRadius: AppRadius.controlBorder,
-                        child: Container(
-                          constraints: const BoxConstraints(
-                            minHeight: AppSpacing.minTouchTarget,
-                          ),
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          decoration: BoxDecoration(
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(
-                              color: isSelected
-                                  ? tokens.primary
-                                  : tokens.hairlineBorder,
-                              width: isSelected ? 1.5 : 1,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.sm + 4,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.secondaryContainer,
+                              borderRadius: AppRadius.controlBorder,
+                              border: Border.all(
+                                color: colors.secondary.withValues(alpha: 0.45),
+                              ),
+                            ),
+                            child: Text(
+                              'Table ${session.tableCode}',
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: colors.secondary,
+                                fontFeatures: AppTextStyles.tabular,
+                              ),
                             ),
                           ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              session.sessionId,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.monoSmall.copyWith(
+                                color: colors.onSurface,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: AppTextStyles.tabular,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.surfaceContainerLowest,
+                              borderRadius: AppRadius.pillBorder,
+                              border: Border.all(color: colors.outlineVariant),
+                            ),
+                            child: Text(
+                              waitLabel,
+                              style: AppTextStyles.monoSmall.copyWith(
+                                fontSize: 11,
+                                color: colors.secondary,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: AppTextStyles.tabular,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.sm + 2),
+                      for (final item in session.draftItems.take(4))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
                           child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Container(
-                                width: 46,
-                                height: 46,
-                                decoration: BoxDecoration(
-                                  color: tokens.primaryTint,
-                                  borderRadius: AppRadius.controlBorder,
-                                  border: Border.all(
-                                    color: tokens.primary.withValues(
-                                      alpha: 0.45,
-                                    ),
-                                  ),
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  s.tableCode,
-                                  style: AppTextStyles.monoSmall.copyWith(
-                                    color: tokens.primary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 3),
+                                child: PgVegIndicator(
+                                  dietaryType: item.dietaryType,
+                                  size: 12,
                                 ),
                               ),
-                              const SizedBox(width: AppSpacing.md),
+                              const SizedBox(width: AppSpacing.xs + 2),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Row(
-                                      children: [
-                                        Flexible(
-                                          child: Text(
-                                            s.sessionId,
-                                            style: AppTextStyles.monoSmall
-                                                .copyWith(
-                                              color: tokens.textPrimary,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                            overflow: TextOverflow.ellipsis,
-                                          ),
-                                        ),
-                                        const SizedBox(width: AppSpacing.sm),
-                                        Text(
-                                          PgFormatters.elapsed(wait),
-                                          style: AppTextStyles.monoSmall
-                                              .copyWith(
-                                            color: tokens.secondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 2),
                                     Text(
-                                      '$itemCount items · ${s.guestCount} guests'
-                                      '${s.customerNote.isNotEmpty ? ' · "${s.customerNote}"' : ''}',
+                                      '${item.qty}× ${item.name}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: AppTextStyles.caption.copyWith(
-                                        color: tokens.textSecondary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.onSurface,
+                                        fontFeatures: AppTextStyles.tabular,
                                       ),
                                     ),
+                                    if (item.notes.trim().isNotEmpty)
+                                      Text(
+                                        'Note: ${item.notes.trim()}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: AppTextStyles.caption.copyWith(
+                                          fontSize: 11,
+                                          color: colors.secondary,
+                                        ),
+                                      ),
                                   ],
                                 ),
                               ),
-                              Icon(
-                                LucideIcons.chevronRight,
-                                size: 18,
-                                color: tokens.textMuted,
+                              const SizedBox(width: AppSpacing.sm),
+                              Text(
+                                PgFormatters.inr(
+                                  item.lineTotal,
+                                  symbol: currencySymbol,
+                                  trimZeroDecimals: true,
+                                ),
+                                style: AppTextStyles.monoSmall.copyWith(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.onSurface,
+                                  fontFeatures: AppTextStyles.tabular,
+                                ),
                               ),
                             ],
                           ),
                         ),
+                      if (session.draftItems.length > 4)
+                        Text(
+                          '+ ${session.draftItems.length - 4} more dishes',
+                          style: AppTextStyles.caption.copyWith(
+                            fontSize: 11.5,
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      if (session.customerNote.trim().isNotEmpty) ...[
+                        const SizedBox(height: AppSpacing.xs),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerLowest,
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(color: colors.outlineVariant),
+                          ),
+                          child: Text(
+                            '"${session.customerNote.trim()}"',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 11.5,
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: AppSpacing.xs + 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            '${session.guestCount} guests · Tap to edit',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 11.5,
+                              color: colors.onSurfaceVariant,
+                              fontFeatures: AppTextStyles.tabular,
+                            ),
+                          ),
+                          Text(
+                            PgFormatters.inr(
+                              cartTotal,
+                              symbol: currencySymbol,
+                              trimZeroDecimals: true,
+                            ),
+                            style: AppTextStyles.monoMedium.copyWith(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.primary,
+                              fontFeatures: AppTextStyles.tabular,
+                            ),
+                          ),
+                        ],
                       ),
-                    );
-                  },
+                    ],
+                  ),
                 ),
+              ),
+              Divider(height: 1, color: colors.outlineVariant),
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 2,
+                      child: PgButton(
+                        key: ValueKey('qr_reject_${session.sessionId}'),
+                        label: 'Reject',
+                        variant: PgButtonVariant.dangerOutline,
+                        compact: true,
+                        guard: _actionGuard,
+                        actionKey: actionKey,
+                        showSuccessFeedback: false,
+                        onPressedAsync: siblingLocked
+                            ? null
+                            : () => _rejectDraft(session),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      flex: 3,
+                      child: PgButton(
+                        key: ValueKey('qr_approve_${session.sessionId}'),
+                        label: '✓ Approve & Send KOT',
+                        variant: PgButtonVariant.primary,
+                        compact: true,
+                        guard: _actionGuard,
+                        actionKey: actionKey,
+                        showSuccessFeedback: true,
+                        onPressedAsync: siblingLocked
+                            ? null
+                            : () => _approveQueueCart(session),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -1325,8 +1623,9 @@ class _WaiterVerificationScreenState
                       icon: LucideIcons.checkCircle2,
                       variant: PgButtonVariant.primary,
                       expand: true,
-                      isLoading: _isBusy,
-                      onPressed: _editableItems.isEmpty
+                      guard: _actionGuard,
+                      actionKey: 'qr_cart_${selectedSession.sessionId}',
+                      onPressedAsync: _editableItems.isEmpty
                           ? null
                           : () => _confirmAndStartSession(selectedSession),
                     ),
@@ -1334,9 +1633,12 @@ class _WaiterVerificationScreenState
                     PgButton(
                       label: 'Reject / Cancel Draft',
                       icon: LucideIcons.trash2,
-                      variant: PgButtonVariant.danger,
+                      variant: PgButtonVariant.dangerOutline,
                       expand: true,
-                      onPressed:
+                      guard: _actionGuard,
+                      actionKey: 'qr_cart_${selectedSession.sessionId}',
+                      showSuccessFeedback: false,
+                      onPressedAsync:
                           _isBusy ? null : () => _rejectDraft(selectedSession),
                     ),
                   ],
@@ -1349,16 +1651,20 @@ class _WaiterVerificationScreenState
                     PgButton(
                       label: 'Reject / Cancel Draft',
                       icon: LucideIcons.trash2,
-                      variant: PgButtonVariant.danger,
-                      onPressed:
+                      variant: PgButtonVariant.dangerOutline,
+                      guard: _actionGuard,
+                      actionKey: 'qr_cart_${selectedSession.sessionId}',
+                      showSuccessFeedback: false,
+                      onPressedAsync:
                           _isBusy ? null : () => _rejectDraft(selectedSession),
                     ),
                     PgButton(
                       label: 'Confirm & Start Table Session',
                       icon: LucideIcons.checkCircle2,
                       variant: PgButtonVariant.primary,
-                      isLoading: _isBusy,
-                      onPressed: _editableItems.isEmpty
+                      guard: _actionGuard,
+                      actionKey: 'qr_cart_${selectedSession.sessionId}',
+                      onPressedAsync: _editableItems.isEmpty
                           ? null
                           : () => _confirmAndStartSession(selectedSession),
                     ),

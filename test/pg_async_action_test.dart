@@ -467,8 +467,15 @@ void main() {
         final ctrl = ThemeModeController(database: db);
         expect(ctrl.state, ThemeMode.dark);
 
+        Future<void> waitForThemeDisk(String expected) async {
+          for (var i = 0; i < 20; i++) {
+            if (db.loadUiThemeModeSync() == expected) return;
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        }
+
         ctrl.setThemeMode(ThemeMode.light);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await waitForThemeDisk('light');
         expect(ctrl.state, ThemeMode.light);
         expect(db.loadUiThemeModeSync(), 'light');
 
@@ -477,11 +484,11 @@ void main() {
         expect(ctrl2.state, ThemeMode.light);
 
         ctrl2.setThemeMode(ThemeMode.system);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await waitForThemeDisk('system');
         expect(db.loadUiThemeModeSync(), 'system');
 
         ctrl2.toggle(platformBrightness: Brightness.light);
-        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await waitForThemeDisk('dark');
         expect(ctrl2.state, ThemeMode.dark);
         expect(db.loadUiThemeModeSync(), 'dark');
 

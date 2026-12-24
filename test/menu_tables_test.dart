@@ -491,54 +491,74 @@ void main() {
           isTrue,
         );
 
-        // Signed QR badge shown and raw IP is masked on customer-facing tent preview
-        expect(find.text('Signed QR · v${config.qrKeyVersion}'), findsOneWidget);
-        expect(find.textContaining('Table T01'), findsWidgets);
+        // Raw signed URL is NOT leaked on the customer-facing tent preview, while
+        // the LAN status bar shows host:port + active table code.
+        expect(find.text('TABLE T01'), findsOneWidget);
+        expect(find.text('LAN 192.168.1.42:8080 • Table T01'), findsOneWidget);
         expect(find.text(expectedSignedUrl), findsNothing);
 
-        // Reveal URL button exposes the exact signed target for Admin/Manager
-        final revealBtn = find.text('Reveal URL');
-        await tester.ensureVisible(revealBtn);
-        await tester.tap(revealBtn);
+        // Switch format tabs (Table Tent -> Sticker -> A4 Standee)
+        await tester.tap(find.text('Sticker'));
         await tester.pumpAndSettle();
-        expect(find.text(expectedSignedUrl), findsOneWidget);
+        await tester.tap(find.text('A4 Standee'));
+        await tester.pumpAndSettle();
+        expect(find.text('Digital Menu & Table Ordering'), findsOneWidget);
 
-        // Select Agave Teal swatch (#008771)
-        final tealSwatch = find.byKey(const ValueKey<String>('qr-swatch-#008771'));
-        await tester.ensureVisible(tealSwatch);
-        await tester.tap(tealSwatch);
+        // Switch card surface (Print White -> Dark Slate) & accent swatch (Antique Brass)
+        await tester.tap(find.text('Dark Slate'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Antique Brass'));
         await tester.pumpAndSettle();
 
-        // Update headline
-        final headlineField = find.widgetWithText(
-          TextField,
-          'Table Tent Headline',
-        );
-        await tester.ensureVisible(headlineField);
-        await tester.enterText(headlineField, 'Order Fresh at T01');
+        // Toggle Show Guest Wi-Fi and enter custom SSID
+        final wifiSwitch = find
+            .descendant(
+              of: find.ancestor(
+                of: find.text('Show Guest Wi-Fi'),
+                matching: find.byType(Row),
+              ),
+              matching: find.byType(Switch),
+            )
+            .first;
+        await tester.ensureVisible(wifiSwitch);
+        await tester.tap(wifiSwitch);
         await tester.pumpAndSettle();
-        expect(find.text('Order Fresh at T01'), findsWidgets);
 
-        // Save style to T01 (runs real JsonDatabase IO)
-        final saveBtn = find.text('Save Style to T01');
-        await tester.ensureVisible(saveBtn);
-        await tester.tap(saveBtn);
+        final ssidField = find.widgetWithText(TextField, 'Wi-Fi Network Name');
+        await tester.ensureVisible(ssidField);
+        await tester.enterText(ssidField, 'PlateGrid_5G');
+        await tester.pumpAndSettle();
+        expect(find.text('Wi-Fi: PlateGrid_5G'), findsOneWidget);
+
+        // Toggle Waiter Approval Gate and verify persisted config mutation
+        final initialGate = container
+            .read(restaurantConfigProvider)
+            .requireWaiterQrApproval;
+        final gateSwitch = find
+            .descendant(
+              of: find.ancestor(
+                of: find.text('Waiter Approval Gate'),
+                matching: find.byType(Row),
+              ),
+              matching: find.byType(Switch),
+            )
+            .first;
+        await tester.ensureVisible(gateSwitch);
+        await tester.tap(gateSwitch);
         await _waitUntil(
           tester,
           () =>
               container
-                  .read(tablesProvider)
-                  .firstWhere((t) => t.id == 'tbl-t01')
-                  .qrAccentColorHex ==
-              '#008771',
+                  .read(restaurantConfigProvider)
+                  .requireWaiterQrApproval ==
+              !initialGate,
         );
         await _flushIo(tester);
 
-        final saved = container
-            .read(tablesProvider)
-            .firstWhere((t) => t.id == 'tbl-t01');
-        expect(saved.qrAccentColorHex, '#008771');
-        expect(saved.qrHeadline, 'Order Fresh at T01');
+        expect(
+          container.read(restaurantConfigProvider).requireWaiterQrApproval,
+          !initialGate,
+        );
       },
     );
 

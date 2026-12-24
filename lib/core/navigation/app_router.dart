@@ -194,6 +194,14 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       canAccess: (u) => canAccessRoute(u, AppRoutes.waiter),
     ),
     PgNavItem(
+      route: AppRoutes.waiterVerify,
+      label: 'QR Verify',
+      icon: LucideIcons.scanLine,
+      isPrimary: true,
+      badgeCount: state.pendingDraftSessionsCount,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.waiterVerify),
+    ),
+    PgNavItem(
       route: AppRoutes.kds,
       label: 'Kitchen KDS',
       icon: LucideIcons.chefHat,

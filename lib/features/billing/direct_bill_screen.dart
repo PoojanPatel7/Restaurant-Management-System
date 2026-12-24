@@ -13,6 +13,17 @@ import '../../core/utils/formatters.dart';
 import '../../core/widgets/widgets.dart';
 import 'bill_calculator.dart';
 import 'bill_printer_service.dart';
+import 'widgets/direct_bill_catalog_pane.dart';
+import 'widgets/direct_bill_checkout_pane.dart';
+import 'widgets/direct_bill_header.dart';
+import 'widgets/held_bills_sheet.dart';
+
+export 'widgets/held_bills_sheet.dart'
+    show
+        DirectBillOrderChannel,
+        HeldDirectBill,
+        HeldDirectBillsNotifier,
+        heldDirectBillsProvider;
 
 class _FocusSearchIntent extends Intent {
   const _FocusSearchIntent();
@@ -22,7 +33,9 @@ class _GenerateBillIntent extends Intent {
   const _GenerateBillIntent();
 }
 
-/// Instant Counter / Walk-In / Takeaway billing screen with live GST & tender engine.
+/// Instant Counter / Takeaway / Delivery Direct Bill workspace with live GST,
+/// RBAC-capped discounts, held bills, KOT dispatch, and anti-double-click
+/// checkout dock.
 class DirectBillScreen extends ConsumerStatefulWidget {
   const DirectBillScreen({super.key});
 
@@ -43,11 +56,13 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
   final TextEditingController _splitUpiController = TextEditingController();
   final TextEditingController _splitCardController = TextEditingController();
 
+  final PgActionGuard _actionGuard = PgActionGuard();
+
   String? _selectedCategoryId;
-  DietaryType? _dietaryFilter;
+  bool _vegOnly = false;
   String _searchQuery = '';
 
-  OrderType _orderType = OrderType.directCounter;
+  DirectBillOrderChannel _channel = DirectBillOrderChannel.counter;
   bool _gstEnabled = true;
   bool _gstInitialized = false;
   DiscountType _discountType = DiscountType.none;
@@ -58,11 +73,12 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
   double _splitUpi = 0;
   double _splitCard = 0;
   bool _sendTakeawayKot = false;
-  bool _isGenerating = false;
+  bool _isMobileSheetOpen = false;
 
   final List<OrderLineItem> _cart = [];
   VoidCallback? _unregisterSearchShortcut;
   VoidCallback? _unregisterPrintShortcut;
+  VoidCallback? _modalSyncCallback;
 
   @override
   void initState() {
@@ -71,7 +87,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       if (mounted) _searchFocusNode.requestFocus();
     });
     _unregisterPrintShortcut = PlateGridShortcutBus.registerPrint(() {
-      if (mounted) _generateAndPrintBill();
+      if (mounted) _triggerPayShortcut();
     });
   }
 
@@ -79,6 +95,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
   void dispose() {
     _unregisterSearchShortcut?.call();
     _unregisterPrintShortcut?.call();
+    _actionGuard.dispose();
     _searchController.dispose();
     _searchFocusNode.dispose();
     _customerNameController.dispose();
@@ -98,6 +115,11 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     }
   }
 
+  void _mutateBoth(VoidCallback fn) {
+    setState(fn);
+    _modalSyncCallback?.call();
+  }
+
   int _qtyInCartForMenuItem(String menuItemId) {
     return _cart
         .where((i) => i.menuItemId == menuItemId)
@@ -111,7 +133,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       addOns: line.addOns,
       notes: line.notes,
     );
-    setState(() {
+    _mutateBoth(() {
       final idx = _cart.indexWhere(
         (existing) =>
             BillCalculator.cartLineKey(
@@ -131,8 +153,21 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     });
   }
 
+  void _decrementSimpleMenuItem(MenuItem item) {
+    final idx = _cart.lastIndexWhere(
+      (e) =>
+          e.menuItemId == item.id &&
+          e.variantName == null &&
+          e.addOns.isEmpty &&
+          e.notes.isEmpty,
+    );
+    if (idx >= 0) {
+      _updateCartQty(idx, -1);
+    }
+  }
+
   void _updateCartQty(int index, int delta) {
-    setState(() {
+    _mutateBoth(() {
       final cur = _cart[index];
       final nextQty = cur.qty + delta;
       if (nextQty <= 0) {
@@ -144,11 +179,11 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
   }
 
   void _removeCartLine(int index) {
-    setState(() => _cart.removeAt(index));
+    _mutateBoth(() => _cart.removeAt(index));
   }
 
   void _clearCartAndForm(RestaurantConfig config) {
-    setState(() {
+    _mutateBoth(() {
       _cart.clear();
       _customerNameController.clear();
       _customerPhoneController.clear();
@@ -167,6 +202,29 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       _sendTakeawayKot = false;
       _gstEnabled = config.gstEnabledByDefault;
     });
+  }
+
+  Future<void> _handleClearCartWithConfirm(RestaurantConfig config) async {
+    if (_cart.isEmpty) return;
+    if (_cart.length >= 2) {
+      final confirmed = await PgConfirmDialog.show(
+        context,
+        title: 'Clear Current Bill?',
+        message:
+            'Remove all ${_cart.length} line items from this counter bill?',
+        confirmLabel: 'Clear Cart',
+        isDestructive: true,
+      );
+      if (!confirmed || !mounted) return;
+    }
+    _clearCartAndForm(config);
+    if (mounted) {
+      PgToast.info(
+        context,
+        'Bill cart cleared',
+        dedupeKey: 'direct_bill_cleared',
+      );
+    }
   }
 
   Future<void> _onTapMenuItem(MenuItem item) async {
@@ -191,6 +249,85 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     }
   }
 
+  Future<void> _openCustomerPopover() async {
+    final nameDraft = TextEditingController(text: _customerNameController.text);
+    final phoneDraft = TextEditingController(
+      text: _customerPhoneController.text,
+    );
+    final saved = await showPgModalDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        final colors = ctx.pgColors;
+        return AlertDialog(
+          backgroundColor: colors.surfaceContainer,
+          shape: RoundedRectangleBorder(
+            borderRadius: AppRadius.cardBorder,
+            side: BorderSide(color: colors.outlineVariant),
+          ),
+          title: Text(
+            'Customer Details (Optional)',
+            style: AppTextStyles.h3.copyWith(color: colors.onSurface),
+          ),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameDraft,
+                  autofocus: true,
+                  maxLength: 80,
+                  decoration: const InputDecoration(
+                    labelText: 'Customer Name',
+                    hintText: 'Walk-in guest name',
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: phoneDraft,
+                  keyboardType: TextInputType.phone,
+                  maxLength: 20,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
+                  ],
+                  style: AppTextStyles.mono.copyWith(
+                    color: colors.onSurface,
+                    fontFeatures: AppTextStyles.tabular,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Phone Number',
+                    hintText: '+91 98765 43210',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            PgButton(
+              label: 'Cancel',
+              variant: PgButtonVariant.outline,
+              compact: true,
+              onPressed: () => Navigator.of(ctx).pop(false),
+            ),
+            PgButton(
+              label: 'Save',
+              compact: true,
+              onPressed: () => Navigator.of(ctx).pop(true),
+            ),
+          ],
+        );
+      },
+    );
+    if (saved == true && mounted) {
+      _mutateBoth(() {
+        _customerNameController.text = nameDraft.text.trim();
+        _customerPhoneController.text = phoneDraft.text.trim();
+      });
+    }
+    nameDraft.dispose();
+    phoneDraft.dispose();
+  }
+
   BillComputation _compute(UserAccount? user) {
     final canDiscount = user?.permissions.canApplyDiscount ?? false;
     final maxPct = user?.permissions.maxDiscountPercent ?? 0.0;
@@ -209,11 +346,156 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     );
   }
 
+  Future<void> _holdCurrentBill() async {
+    if (_cart.isEmpty) return;
+    final config = ref.read(restaurantConfigProvider);
+    final held = HeldDirectBill(
+      id: _uuid.v4(),
+      createdAt: DateTime.now().toUtc(),
+      channel: _channel,
+      items: List<OrderLineItem>.unmodifiable(_cart),
+      customerName: _customerNameController.text.trim(),
+      customerPhone: _customerPhoneController.text.trim(),
+      discountType: _discountType,
+      discountValue: _discountValue,
+      gstEnabled: _gstEnabled,
+    );
+    ref.read(heldDirectBillsProvider.notifier).holdBill(held);
+    _clearCartAndForm(config);
+    if (_isMobileSheetOpen && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+    if (mounted) {
+      final count = ref.read(heldDirectBillsProvider).length;
+      PgToast.info(
+        context,
+        'Bill parked in Held ($count)',
+        subtitle: '${held.channel.label} • ${held.itemCount} items',
+        dedupeKey: 'direct_bill_held',
+      );
+    }
+  }
+
+  void _resumeHeldBill(HeldDirectBill held) {
+    _mutateBoth(() {
+      _cart
+        ..clear()
+        ..addAll(held.items);
+      _channel = held.channel;
+      _customerNameController.text = held.customerName;
+      _customerPhoneController.text = held.customerPhone;
+      _discountType = held.discountType;
+      _discountValue = held.discountValue;
+      _discountController.text = held.discountValue > 0
+          ? held.discountValue.toStringAsFixed(
+              held.discountValue % 1 == 0 ? 0 : 2,
+            )
+          : '';
+      _gstEnabled = held.gstEnabled;
+    });
+    PgToast.info(
+      context,
+      'Resumed ${held.channel.label} bill',
+      subtitle: '${held.itemCount} items restored',
+      dedupeKey: 'direct_bill_resumed',
+    );
+  }
+
+  Future<void> _printStandaloneKot() async {
+    final user = ref.read(currentUserProvider);
+    final config = ref.read(restaurantConfigProvider);
+    if (user == null || !user.permissions.canMakeDirectBill) return;
+    if (_cart.isEmpty) return;
+
+    final activeItems = _cart
+        .where((i) => !i.isVoided && i.qty > 0)
+        .toList(growable: false);
+    if (activeItems.isEmpty) return;
+
+    try {
+      final notifier = ref.read(appDataProvider.notifier);
+      final now = DateTime.now().toUtc();
+      final kot = await notifier.createKot(
+        KotOrder(
+          id: _uuid.v4(),
+          kotNumber: '',
+          source: KotSource.takeawayDirectBill,
+          status: KotStatus.newOrder,
+          items: List<OrderLineItem>.unmodifiable(activeItems),
+          createdByUserId: user.id,
+          createdByName: user.displayName,
+          createdAt: now,
+          updatedAt: now,
+          notes: '${_channel.label} Direct Order',
+        ),
+      );
+      if (!notifier.isClientMode) {
+        await notifier.logEvent(
+          category: AuditCategory.ordersKot,
+          action: 'DIRECT_KOT_PRINTED',
+          message:
+              'Fired ${kot.kotNumber} for ${_channel.label} (${activeItems.length} lines).',
+          metadata: {
+            'kotId': kot.id,
+            'kotNumber': kot.kotNumber,
+            'channel': _channel.label,
+          },
+        );
+      }
+      if (!PgMotion.isTestEnvironment) {
+        try {
+          await BillPrinterService.printKotTickets(
+            kots: [kot],
+            table: TableModel(
+              id: 'direct-${_channel.name}',
+              code: _channel.label.toUpperCase(),
+              name: _channel.label,
+              zone: 'Counter',
+              updatedAt: now,
+            ),
+            config: config,
+          );
+        } catch (_) {
+          // Ignore unavailable OS spooler after dispatching KOT to KDS.
+        }
+      }
+      if (mounted) {
+        PgToast.success(
+          context,
+          'KOT ${kot.kotNumber} sent to kitchen',
+          subtitle: '${_channel.label} • ${activeItems.length} items',
+          dedupeKey: 'direct_kot_${kot.id}',
+        );
+      }
+    } on LanMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    } catch (_) {
+      if (mounted) {
+        PgToast.error(context, 'Could not print KOT. Please try again.');
+      }
+    }
+  }
+
+  void _triggerPayShortcut() {
+    if (!mounted) return;
+    final modalRoute = ModalRoute.of(context);
+    if (modalRoute != null && !modalRoute.isCurrent && !_isMobileSheetOpen) {
+      return;
+    }
+    if (_cart.isEmpty || _actionGuard.isLocked) return;
+    final pending = _actionGuard.run<void>(
+      () => _generateAndPrintBill(popSheetFirst: _isMobileSheetOpen),
+      key: 'direct_bill_pay',
+    );
+    if (pending is Future<void>) {
+      unawaited(pending);
+    }
+  }
+
   Future<void> _generateAndPrintBill({bool popSheetFirst = false}) async {
     final user = ref.read(currentUserProvider);
     final config = ref.read(restaurantConfigProvider);
     if (user == null || !user.permissions.canMakeDirectBill) return;
-    if (_isGenerating) return;
 
     final computation = _compute(user);
     if (!computation.canFinalize) {
@@ -230,7 +512,6 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       return;
     }
 
-    setState(() => _isGenerating = true);
     try {
       final notifier = ref.read(appDataProvider.notifier);
       final isClientMode = notifier.isClientMode;
@@ -241,13 +522,16 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       final bill = BillCalculator.buildBill(
         id: _uuid.v4(),
         billNumber: billNumber,
-        orderType: _orderType,
+        orderType: _channel.billOrderType,
         computation: computation,
         createdByUserId: user.id,
         createdByName: user.displayName,
         createdAt: now,
         customerName: _customerNameController.text,
         customerPhone: _customerPhoneController.text,
+        notes: _channel == DirectBillOrderChannel.delivery
+            ? 'Delivery Order'
+            : '',
       );
 
       final savedBill = await notifier.createBill(bill);
@@ -266,9 +550,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
               createdByName: user.displayName,
               createdAt: now,
               updatedAt: now,
-              notes: _orderType == OrderType.takeaway
-                  ? 'Takeaway for ${savedBill.billNumber}'
-                  : 'Counter order for ${savedBill.billNumber}',
+              notes: '${_channel.label} for ${savedBill.billNumber}',
             ),
           );
           kotNumber = kot.kotNumber;
@@ -290,6 +572,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
             'billId': savedBill.id,
             'billNumber': savedBill.billNumber,
             'orderType': savedBill.orderType.wireValue,
+            'channel': _channel.label,
             'gstEnabled': savedBill.gstEnabled,
             'grandTotal': savedBill.grandTotal,
             'kotNumber': ?kotNumber,
@@ -298,7 +581,6 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       }
 
       if (!mounted) return;
-      setState(() => _isGenerating = false);
       _clearCartAndForm(config);
 
       if (popSheetFirst && Navigator.of(context).canPop()) {
@@ -339,84 +621,82 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       );
     } on LanMutationException catch (e) {
       if (mounted) {
-        setState(() => _isGenerating = false);
         PgToast.error(context, e.message);
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _isGenerating = false);
         PgToast.error(
           context,
           'Could not generate bill. Please try again.',
         );
       }
-    } finally {
-      if (mounted && _isGenerating) setState(() => _isGenerating = false);
     }
   }
 
-  void _openMobileBillSheet() {
-    final tokens = context.pgTokens;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: tokens.surfaceLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-        side: BorderSide(color: tokens.hairlineBorder),
-      ),
-      builder: (sheetCtx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
-          ),
-          child: DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: 0.9,
-            minChildSize: 0.55,
-            maxChildSize: 0.96,
-            builder: (_, scrollController) {
-              return Consumer(
-                builder: (_, sheetRef, _) {
-                  final liveUser = sheetRef.watch(currentUserProvider);
-                  final liveConfig = sheetRef.watch(restaurantConfigProvider);
-                  return StatefulBuilder(
-                    builder: (_, setModalState) {
-                      void syncBoth(VoidCallback fn) {
-                        setState(fn);
-                        setModalState(() {});
-                      }
+  Future<void> _openMobileBillSheet() async {
+    final colors = context.pgColors;
+    _isMobileSheetOpen = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: colors.surfaceContainer,
+        shape: RoundedRectangleBorder(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        builder: (sheetCtx) {
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+            ),
+            child: DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.92,
+              minChildSize: 0.55,
+              maxChildSize: 0.97,
+              builder: (_, scrollController) {
+                return Consumer(
+                  builder: (_, sheetRef, _) {
+                    final liveUser = sheetRef.watch(currentUserProvider);
+                    final liveConfig = sheetRef.watch(restaurantConfigProvider);
+                    return StatefulBuilder(
+                      builder: (_, setModalState) {
+                        _modalSyncCallback = () {
+                          if (sheetCtx.mounted) setModalState(() {});
+                        };
+                        if (liveUser == null ||
+                            !liveUser.permissions.canMakeDirectBill) {
+                          return const PgEmptyState(
+                            icon: LucideIcons.shieldAlert,
+                            title: 'Direct Billing Restricted',
+                            message:
+                                'Your account does not have permission to generate direct bills.',
+                          );
+                        }
 
-                      if (liveUser == null ||
-                          !liveUser.permissions.canMakeDirectBill) {
-                        return const PgEmptyState(
-                          icon: LucideIcons.shieldAlert,
-                          title: 'Direct Billing Restricted',
-                          message:
-                              'Your account does not have permission to generate direct bills.',
+                        return _buildCheckoutPane(
+                          user: liveUser,
+                          config: liveConfig,
+                          computation: _compute(liveUser),
+                          scrollController: scrollController,
+                          popOnPay: true,
+                          onCloseSheet: () => Navigator.of(sheetCtx).pop(),
                         );
-                      }
-
-                      return _buildBillPanel(
-                        user: liveUser,
-                        config: liveConfig,
-                        computation: _compute(liveUser),
-                        scrollController: scrollController,
-                        mutate: syncBoth,
-                        onGenerate: () =>
-                            _generateAndPrintBill(popSheetFirst: true),
-                        onCloseSheet: () => Navigator.of(sheetCtx).pop(),
-                      );
-                    },
-                  );
-                },
-              );
-            },
-          ),
-        );
-      },
-    );
+                      },
+                    );
+                  },
+                );
+              },
+            ),
+          );
+        },
+      );
+    } finally {
+      _isMobileSheetOpen = false;
+      _modalSyncCallback = null;
+    }
   }
 
   List<MenuItem> _filterItems(List<MenuItem> all) {
@@ -426,7 +706,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
           item.categoryId != _selectedCategoryId) {
         return false;
       }
-      if (_dietaryFilter != null && item.dietaryType != _dietaryFilter) {
+      if (_vegOnly && item.dietaryType != DietaryType.veg) {
         return false;
       }
       if (q.isNotEmpty) {
@@ -444,10 +724,73 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
       });
   }
 
+  Widget _buildCheckoutPane({
+    required UserAccount? user,
+    required RestaurantConfig config,
+    required BillComputation computation,
+    ScrollController? scrollController,
+    bool popOnPay = false,
+    VoidCallback? onCloseSheet,
+  }) {
+    return DirectBillCheckoutPane(
+      channel: _channel,
+      cart: _cart,
+      computation: computation,
+      currencySymbol: config.currencySymbol,
+      canApplyDiscount: user?.permissions.canApplyDiscount ?? false,
+      maxDiscountPercent: user?.permissions.maxDiscountPercent ?? 0,
+      gstEnabled: _gstEnabled,
+      discountType: _discountType,
+      discountController: _discountController,
+      paymentMode: _paymentMode,
+      cashTenderedController: _cashTenderedController,
+      splitCashController: _splitCashController,
+      splitUpiController: _splitUpiController,
+      splitCardController: _splitCardController,
+      customerName: _customerNameController.text,
+      customerPhone: _customerPhoneController.text,
+      sendTakeawayKot: _sendTakeawayKot,
+      actionGuard: _actionGuard,
+      onUpdateQty: _updateCartQty,
+      onRemoveLine: _removeCartLine,
+      onClearCart: () => _handleClearCartWithConfirm(config),
+      onEditCustomer: _openCustomerPopover,
+      onGstChanged: (v) => _mutateBoth(() => _gstEnabled = v),
+      onDiscountTypeChanged: (t) => _mutateBoth(() {
+        if (t != _discountType) {
+          _discountType = t;
+          _discountValue = 0;
+          _discountController.clear();
+        }
+      }),
+      onDiscountValueChanged: (v) => _mutateBoth(() => _discountValue = v),
+      onPaymentModeChanged: (mode) => _mutateBoth(() {
+        _paymentMode = mode;
+        if (mode != PaymentMode.cash) {
+          _cashTendered = 0;
+          _cashTenderedController.clear();
+        }
+      }),
+      onCashTenderedChanged: (v) => _mutateBoth(() => _cashTendered = v),
+      onSplitChanged: ({cash, upi, card}) => _mutateBoth(() {
+        if (cash != null) _splitCash = cash;
+        if (upi != null) _splitUpi = upi;
+        if (card != null) _splitCard = card;
+      }),
+      onSendTakeawayKotChanged: (v) => _mutateBoth(() => _sendTakeawayKot = v),
+      onHoldBill: _holdCurrentBill,
+      onPrintKot: _printStandaloneKot,
+      onPayAndPrint: () => _generateAndPrintBill(popSheetFirst: popOnPay),
+      scrollController: scrollController,
+      onCloseSheet: onCloseSheet,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final user = ref.watch(currentUserProvider);
     final config = ref.watch(restaurantConfigProvider);
+    final heldBills = ref.watch(heldDirectBillsProvider);
     final categories =
         ref
             .watch(menuCategoriesProvider)
@@ -458,11 +801,11 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
 
     _ensureGstDefault(config);
 
-    final tokens = context.pgTokens;
+    final colors = context.pgColors;
 
     if (user == null || !user.permissions.canMakeDirectBill) {
       return ColoredBox(
-        color: tokens.canvas,
+        color: colors.surface,
         child: const PgEmptyState(
           icon: LucideIcons.shieldAlert,
           title: 'Direct Billing Restricted',
@@ -474,10 +817,16 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
 
     final filteredItems = _filterItems(allItems);
     final computation = _compute(user);
+    final nextBillNumber = PgFormatters.billNumber(config.nextBillSeq);
 
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
         SingleActivator(LogicalKeyboardKey.f4): _FocusSearchIntent(),
+        SingleActivator(LogicalKeyboardKey.slash): _FocusSearchIntent(),
+        SingleActivator(LogicalKeyboardKey.enter, control: true):
+            _GenerateBillIntent(),
+        SingleActivator(LogicalKeyboardKey.enter, meta: true):
+            _GenerateBillIntent(),
         SingleActivator(LogicalKeyboardKey.keyP, control: true):
             _GenerateBillIntent(),
         SingleActivator(LogicalKeyboardKey.keyP, meta: true):
@@ -487,13 +836,17 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
         actions: <Type, Action<Intent>>{
           _FocusSearchIntent: CallbackAction<_FocusSearchIntent>(
             onInvoke: (_) {
-              _searchFocusNode.requestFocus();
+              final focusedWidget =
+                  FocusManager.instance.primaryFocus?.context?.widget;
+              if (focusedWidget is! EditableText) {
+                _searchFocusNode.requestFocus();
+              }
               return null;
             },
           ),
           _GenerateBillIntent: CallbackAction<_GenerateBillIntent>(
             onInvoke: (_) {
-              _generateAndPrintBill();
+              _triggerPayShortcut();
               return null;
             },
           ),
@@ -501,717 +854,130 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
         child: Focus(
           autofocus: true,
           child: ColoredBox(
-            color: tokens.canvas,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final isWide = constraints.maxWidth >= PgBreakpoints.tabletMin;
-                if (isWide) {
-                  final tier = PgBreakpoints.tierOfWidth(constraints.maxWidth);
-                  final panelWidth = switch (tier) {
-                    PgScreenTier.wideDesktop ||
-                    PgScreenTier.laptop =>
-                      (constraints.maxWidth * 0.32).clamp(360.0, 440.0),
-                    _ => (constraints.maxWidth * 0.38).clamp(340.0, 380.0),
-                  };
-                  return Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1680),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _buildMenuBrowser(
-                              categories: categories,
-                              items: filteredItems,
-                            ),
-                          ),
-                          Container(
-                            width: panelWidth,
-                            decoration: BoxDecoration(
-                              color: tokens.surfaceLow,
-                              border: Border(
-                                left: BorderSide(color: tokens.hairlineBorder),
-                              ),
-                            ),
-                            child: _buildBillPanel(
-                              user: user,
-                              config: config,
-                              computation: computation,
-                              mutate: (fn) => setState(fn),
-                              onGenerate: _generateAndPrintBill,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }
-
-                // Phone layout: full-width grid + sticky bottom summary bar.
-                return Column(
-                  children: [
-                    Expanded(
-                      child: _buildMenuBrowser(
-                        categories: categories,
-                        items: filteredItems,
-                        compact: true,
-                      ),
-                    ),
-                    _buildPhoneBottomBar(computation),
-                  ],
-                );
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMenuBrowser({
-    required List<MenuCategory> categories,
-    required List<MenuItem> items,
-    bool compact = false,
-  }) {
-    final tokens = context.pgTokens;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: EdgeInsets.fromLTRB(
-            compact ? AppSpacing.md : AppSpacing.lg,
-            AppSpacing.lg,
-            compact ? AppSpacing.md : AppSpacing.lg,
-            AppSpacing.sm,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: PgSearchField(
-                      controller: _searchController,
-                      focusNode: _searchFocusNode,
-                      hintText: 'Search dishes, SKU... (F4)',
-                      onChanged: (v) => setState(() => _searchQuery = v),
-                    ),
-                  ),
-                  if (!compact) ...[
-                    const SizedBox(width: AppSpacing.md),
-                    const PgBadge(
-                      label: 'Ctrl+P Print',
-                      icon: LucideIcons.keyboard,
-                      monospace: true,
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _FilterChipPill(
-                      label: 'All',
-                      selected: _dietaryFilter == null,
-                      onTap: () => setState(() => _dietaryFilter = null),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    _FilterChipPill(
-                      label: 'Veg',
-                      selected: _dietaryFilter == DietaryType.veg,
-                      accentColor: tokens.primary,
-                      onTap: () => setState(
-                        () => _dietaryFilter = _dietaryFilter == DietaryType.veg
-                            ? null
-                            : DietaryType.veg,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    _FilterChipPill(
-                      label: 'Non-Veg',
-                      selected: _dietaryFilter == DietaryType.nonVeg,
-                      accentColor: tokens.danger,
-                      onTap: () => setState(
-                        () => _dietaryFilter =
-                            _dietaryFilter == DietaryType.nonVeg
-                            ? null
-                            : DietaryType.nonVeg,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    _FilterChipPill(
-                      label: 'Egg',
-                      selected: _dietaryFilter == DietaryType.egg,
-                      accentColor: tokens.secondary,
-                      onTap: () => setState(
-                        () => _dietaryFilter = _dietaryFilter == DietaryType.egg
-                            ? null
-                            : DietaryType.egg,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.lg),
-                    Container(
-                      width: 1,
-                      height: 24,
-                      color: tokens.hairlineBorder,
-                    ),
-                    const SizedBox(width: AppSpacing.lg),
-                    _FilterChipPill(
-                      label: 'All Categories',
-                      selected: _selectedCategoryId == null,
-                      onTap: () => setState(() => _selectedCategoryId = null),
-                    ),
-                    for (final cat in categories) ...[
-                      const SizedBox(width: AppSpacing.sm),
-                      _FilterChipPill(
-                        label: cat.name,
-                        selected: _selectedCategoryId == cat.id,
-                        onTap: () => setState(
-                          () => _selectedCategoryId =
-                              _selectedCategoryId == cat.id ? null : cat.id,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        const Divider(),
-        Expanded(
-          child: items.isEmpty
-              ? PgEmptyState(
-                  icon: LucideIcons.utensilsCrossed,
-                  title: 'No matching menu items',
-                  message: 'Try clearing the search or category filters.',
-                  actionLabel: 'Reset Filters',
-                  onAction: () => setState(() {
-                    _searchController.clear();
-                    _searchQuery = '';
-                    _selectedCategoryId = null;
-                    _dietaryFilter = null;
-                  }),
-                )
-              : LayoutBuilder(
-                  builder: (context, gridConstraints) {
-                    final w = gridConstraints.maxWidth;
-                    final horizontalPad = compact
-                        ? AppSpacing.md
-                        : AppSpacing.lg;
-                    final gap = PgScreenMetrics.gridGapFor(w);
-                    final innerWidth = (w - (horizontalPad * 2)).clamp(
-                      120.0,
-                      double.infinity,
-                    );
-                    final int crossAxisCount;
-                    final double mainAxisExtent;
-                    if (w < PgBreakpoints.compactPhoneMax) {
-                      crossAxisCount = w < 330 ? 1 : 2;
-                      mainAxisExtent = crossAxisCount == 1 ? 132 : 156;
-                    } else if (w < PgBreakpoints.tabletMin) {
-                      crossAxisCount = 2;
-                      mainAxisExtent = 152;
-                    } else {
-                      crossAxisCount = PgScreenMetrics.columnsFor(
-                        innerWidth,
-                        minTileWidth: 190,
-                        minCols: 2,
-                        maxCols: 5,
-                        spacing: gap,
-                      );
-                      mainAxisExtent = 152;
-                    }
-                    return GridView.builder(
-                      padding: EdgeInsets.all(horizontalPad),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: gap,
-                        mainAxisSpacing: gap,
-                        mainAxisExtent: mainAxisExtent,
-                      ),
-                      itemCount: items.length,
-                      itemBuilder: (context, index) {
-                        final item = items[index];
-                        final qtyInCart = _qtyInCartForMenuItem(item.id);
-                        return _MenuQuickTile(
-                          item: item,
-                          qtyInCart: qtyInCart,
-                          onTap: () => _onTapMenuItem(item),
-                        );
-                      },
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPhoneBottomBar(BillComputation computation) {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.md,
-        AppSpacing.lg,
-        AppSpacing.md,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        border: Border(top: BorderSide(color: tokens.hairlineBorder)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${computation.itemCount} ${computation.itemCount == 1 ? 'item' : 'items'} • ${_orderType == OrderType.takeaway ? 'Takeaway' : 'Counter'}',
-                    style: AppTextStyles.caption.copyWith(
-                      color: tokens.textSecondary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  PgAnimatedNumber(
-                    value: computation.grandTotal,
-                    formatter: (v) => PgFormatters.inr(v),
-                    style: AppTextStyles.monoMedium.copyWith(
-                      color: tokens.textPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            PgButton(
-              label: 'View Bill',
-              icon: LucideIcons.receipt,
-              onPressed: _openMobileBillSheet,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildBillPanel({
-    required UserAccount? user,
-    required RestaurantConfig config,
-    required BillComputation computation,
-    required void Function(VoidCallback fn) mutate,
-    required VoidCallback onGenerate,
-    ScrollController? scrollController,
-    VoidCallback? onCloseSheet,
-  }) {
-    final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.lg,
-            AppSpacing.md,
-            AppSpacing.sm,
-            AppSpacing.md,
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Direct Bill',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      '${computation.itemCount} items selected',
-                      style: AppTextStyles.monoSmall.copyWith(
-                        color: tokens.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (_cart.isNotEmpty)
-                PgAsyncInkWell(
-                  onTap: () => mutate(() => _clearCartAndForm(config)),
-                  borderRadius: AppRadius.controlBorder,
-                  showProgressBar: false,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: AppSpacing.minTouchTarget,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: AppSpacing.xs,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.trash2,
-                            size: 15,
-                            color: tokens.danger,
-                          ),
-                          const SizedBox(width: AppSpacing.xs + 2),
-                          Text(
-                            'Clear',
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: tokens.danger,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              if (onCloseSheet != null)
-                PgAsyncIconButton(
-                  tooltip: 'Close',
-                  showSuccessFeedback: false,
-                  constraints: const BoxConstraints(
-                    minWidth: AppSpacing.minTouchTarget,
-                    minHeight: AppSpacing.minTouchTarget,
-                  ),
-                  onPressed: onCloseSheet,
-                  icon: Icon(LucideIcons.x, size: 20, color: tokens.textSecondary),
-                ),
-            ],
-          ),
-        ),
-        const Divider(),
-        Expanded(
-          child: ListView(
-            controller: scrollController,
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            children: [
-              // Order type toggle: Counter vs Takeaway.
-              Row(
-                children: [
-                  Expanded(
-                    child: _SegmentedChoice(
-                      label: 'Counter',
-                      icon: LucideIcons.store,
-                      selected: _orderType == OrderType.directCounter,
-                      onTap: () => mutate(
-                        () => _orderType = OrderType.directCounter,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: _SegmentedChoice(
-                      label: 'Takeaway',
-                      icon: LucideIcons.shoppingBag,
-                      selected: _orderType == OrderType.takeaway,
-                      onTap: () => mutate(() => _orderType = OrderType.takeaway),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              // Optional Customer Details.
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _customerNameController,
-                      maxLength: 80,
-                      buildCounter: (
-                        _, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => null,
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Customer (opt)',
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.md,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: TextField(
-                      controller: _customerPhoneController,
-                      keyboardType: TextInputType.phone,
-                      maxLength: 20,
-                      buildCounter: (
-                        _, {
-                        required currentLength,
-                        required isFocused,
-                        maxLength,
-                      }) => null,
-                      inputFormatters: [
-                        FilteringTextInputFormatter.allow(
-                          RegExp(r'[0-9+\-\s()]'),
-                        ),
-                      ],
-                      style: AppTextStyles.monoSmall.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Phone (opt)',
-                        isDense: true,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.md,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // Cart items.
-              if (_cart.isEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.xl,
-                    horizontal: AppSpacing.lg,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceDefault,
-                    borderRadius: AppRadius.cardBorder,
-                    border: Border.all(color: tokens.hairlineBorder),
-                  ),
-                  child: Column(
-                    children: [
-                      Icon(
-                        LucideIcons.shoppingCart,
-                        size: 24,
-                        color: tokens.textMuted,
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        'Tap menu items to add to bill',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                )
-              else
-                AnimatedSize(
-                  duration: PgMotion.duration(context, PgMotion.fast),
-                  curve: PgMotion.emphasizedDecelerate,
-                  alignment: Alignment.topCenter,
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < _cart.length; i++) ...[
-                        PgFadeSlideIn(
-                          key: ValueKey(
-                            'cart_${_cart[i].menuItemId}_${_cart[i].variantName ?? ''}_${_cart[i].notes}',
-                          ),
-                          beginOffset: const Offset(10, 0),
-                          duration: PgMotion.fast,
-                          child: _CartLineRow(
-                            item: _cart[i],
-                            gstEnabled: _gstEnabled,
-                            onDecrement: () =>
-                                mutate(() => _updateCartQty(i, -1)),
-                            onIncrement: () =>
-                                mutate(() => _updateCartQty(i, 1)),
-                            onRemove: () => mutate(() => _removeCartLine(i)),
-                          ),
-                        ),
-                        if (i < _cart.length - 1)
-                          const SizedBox(height: AppSpacing.sm),
-                      ],
-                    ],
-                  ),
-                ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // Shared GST / Discount / Payment controls.
-              BillingOrderControls(
-                computation: computation,
-                canApplyDiscount: user?.permissions.canApplyDiscount ?? false,
-                maxDiscountPercent: user?.permissions.maxDiscountPercent ?? 0,
-                gstEnabled: _gstEnabled,
-                onGstChanged: (v) => mutate(() => _gstEnabled = v),
-                discountType: _discountType,
-                discountController: _discountController,
-                onDiscountTypeChanged: (t) => mutate(() {
-                  if (t != _discountType) {
-                    _discountType = t;
-                    _discountValue = 0;
-                    _discountController.clear();
-                  }
-                }),
-                onDiscountValueChanged: (v) => mutate(() => _discountValue = v),
-                paymentMode: _paymentMode,
-                onPaymentModeChanged: (mode) => mutate(() {
-                  _paymentMode = mode;
-                  if (mode != PaymentMode.cash) {
-                    _cashTendered = 0;
-                    _cashTenderedController.clear();
-                  }
-                }),
-                cashTenderedController: _cashTenderedController,
-                onCashTenderedChanged: (v) => mutate(() => _cashTendered = v),
-                splitCashController: _splitCashController,
-                splitUpiController: _splitUpiController,
-                splitCardController: _splitCardController,
-                onSplitChanged: ({cash, upi, card}) => mutate(() {
-                  if (cash != null) _splitCash = cash;
-                  if (upi != null) _splitUpi = upi;
-                  if (card != null) _splitCard = card;
-                }),
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              // Optional Takeaway KOT toggle.
-              PgAsyncInkWell(
-                borderRadius: AppRadius.controlBorder,
-                showProgressBar: false,
-                onTap: () => mutate(() => _sendTakeawayKot = !_sendTakeawayKot),
-                child: Container(
-                  constraints: const BoxConstraints(
-                    minHeight: AppSpacing.minTouchTarget,
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: _sendTakeawayKot
-                        ? tokens.primaryTint
-                        : tokens.surfaceDefault,
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(
-                      color: _sendTakeawayKot
-                          ? tokens.primary
-                          : tokens.hairlineBorder,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Checkbox(
-                        value: _sendTakeawayKot,
-                        activeColor: tokens.primary,
-                        checkColor: tokens.onPrimary,
-                        onChanged: (v) =>
-                            mutate(() => _sendTakeawayKot = v ?? false),
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          'Send Takeaway KOT to Kitchen',
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textPrimary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      Icon(
-                        LucideIcons.chefHat,
-                        size: 16,
-                        color: tokens.primary,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Container(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          decoration: BoxDecoration(
-            color: tokens.surfaceLow,
-            border: Border(top: BorderSide(color: tokens.hairlineBorder)),
-          ),
-          child: SafeArea(
-            top: false,
+            color: colors.surface,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        'Grand Total',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.bodyMedium.copyWith(
-                          color: tokens.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerRight,
-                        child: PgAnimatedNumber(
-                          value: computation.grandTotal,
-                          formatter: (v) => PgFormatters.inr(v),
-                          style: AppTextStyles.monoLarge.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: AppRadius.controlBorder,
-                    boxShadow: computation.canFinalize && !_isGenerating
-                        ? tokens.subtleGlow(
-                            tokens.primary,
-                            intensity: 0.45,
-                            reducedMotion: reducedMotion,
-                          )
-                        : const [],
+                ListenableBuilder(
+                  listenable: _actionGuard,
+                  builder: (context, _) => DirectBillHeader(
+                    nextBillNumber: nextBillNumber,
+                    channel: _channel,
+                    heldCount: heldBills.length,
+                    isBusy: _actionGuard.isLocked,
+                    onChannelChanged: (c) => _mutateBoth(() => _channel = c),
+                    onOpenHeldBills: () {
+                      showHeldBillsSheet(
+                        context,
+                        currencySymbol: config.currencySymbol,
+                        onResume: _resumeHeldBill,
+                      );
+                    },
                   ),
-                  child: PgButton(
-                    label: 'Generate & Print Bill',
-                    icon: LucideIcons.printer,
-                    expand: true,
-                    isLoading: _isGenerating,
-                    onPressed: computation.canFinalize ? onGenerate : null,
+                ),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final w = constraints.maxWidth;
+                      final catalog = DirectBillCatalogPane(
+                        searchController: _searchController,
+                        searchFocusNode: _searchFocusNode,
+                        vegOnly: _vegOnly,
+                        categories: categories,
+                        selectedCategoryId: _selectedCategoryId,
+                        items: filteredItems,
+                        currencySymbol: config.currencySymbol,
+                        qtyForItem: _qtyInCartForMenuItem,
+                        onSearchChanged: (v) => setState(() => _searchQuery = v),
+                        onVegOnlyChanged: (v) => setState(() => _vegOnly = v),
+                        onSelectCategory: (id) =>
+                            setState(() => _selectedCategoryId = id),
+                        onTapItem: _onTapMenuItem,
+                        onLongPressItem: _decrementSimpleMenuItem,
+                        onResetFilters: () => setState(() {
+                          _searchController.clear();
+                          _searchQuery = '';
+                          _selectedCategoryId = null;
+                          _vegOnly = false;
+                        }),
+                      );
+
+                      if (w >= 760) {
+                        final isDesktop = w >= 1060;
+                        final catalogFlex = isDesktop ? 62 : 56;
+                        final checkoutFlex = isDesktop ? 38 : 44;
+
+                        return Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1680),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(flex: catalogFlex, child: catalog),
+                                Expanded(
+                                  flex: checkoutFlex,
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      0,
+                                      AppSpacing.md,
+                                      isDesktop
+                                          ? AppSpacing.lg
+                                          : AppSpacing.md,
+                                      AppSpacing.md,
+                                    ),
+                                    child: _buildCheckoutPane(
+                                      user: user,
+                                      config: config,
+                                      computation: computation,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
+
+                      // Phone (< 760px): full-width 2-col catalog + thumb-zone PgFloatingCartBar
+                      return Stack(
+                        children: [
+                          Positioned.fill(child: catalog),
+                          Positioned(
+                            left: 0,
+                            right: 0,
+                            bottom: 0,
+                            child: ListenableBuilder(
+                              listenable: _actionGuard,
+                              builder: (context, _) => PgFloatingCartBar(
+                                key: const ValueKey(
+                                  'direct_bill_floating_cart_bar',
+                                ),
+                                totalItems: computation.itemCount,
+                                totalAmount: computation.grandTotal,
+                                currencySymbol: config.currencySymbol,
+                                actionLabel: 'REVIEW & PAY →',
+                                isBusy: _actionGuard.isLocked,
+                                onSummaryTap: _openMobileBillSheet,
+                                onActionTap: _openMobileBillSheet,
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ],
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
 
 /// Shared GST, discount (RBAC-capped), totals, and payment controls reused by
-/// both [DirectBillScreen] and `TableSettlementSheet`.
+/// `TableSettlementSheet`.
 class BillingOrderControls extends StatelessWidget {
   const BillingOrderControls({
     super.key,
@@ -1255,8 +1021,8 @@ class BillingOrderControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final pctLabel = (maxDiscountPercent - maxDiscountPercent.truncateToDouble())
-                .abs() <
+    final pctLabel =
+        (maxDiscountPercent - maxDiscountPercent.truncateToDouble()).abs() <
             0.005
         ? maxDiscountPercent.toStringAsFixed(0)
         : maxDiscountPercent.toStringAsFixed(1);
@@ -1264,7 +1030,6 @@ class BillingOrderControls extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // With GST / Without GST toggle.
         Container(
           padding: const EdgeInsets.all(AppSpacing.xs),
           decoration: BoxDecoration(
@@ -1295,8 +1060,6 @@ class BillingOrderControls extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-
-        // Discount controls with RBAC hint.
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
@@ -1335,6 +1098,7 @@ class BillingOrderControls extends StatelessWidget {
                             ? tokens.textMuted
                             : tokens.danger,
                         fontSize: 11,
+                        fontFeatures: AppTextStyles.tabular,
                       ),
                     ),
                   ),
@@ -1370,7 +1134,10 @@ class BillingOrderControls extends StatelessWidget {
                   inputFormatters: [
                     FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
                   ],
-                  style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
+                  style: AppTextStyles.mono.copyWith(
+                    color: tokens.textPrimary,
+                    fontFeatures: AppTextStyles.tabular,
+                  ),
                   onChanged: (raw) =>
                       onDiscountValueChanged(double.tryParse(raw.trim()) ?? 0),
                   decoration: InputDecoration(
@@ -1396,16 +1163,13 @@ class BillingOrderControls extends StatelessWidget {
                     vertical: AppSpacing.xs + 2,
                   ),
                   decoration: BoxDecoration(
-                    color: (canApplyDiscount
-                            ? tokens.secondary
-                            : tokens.danger)
+                    color: (canApplyDiscount ? tokens.secondary : tokens.danger)
                         .withValues(alpha: tokens.isDark ? 0.16 : 0.12),
                     borderRadius: AppRadius.controlBorder,
                     border: Border.all(
-                      color: (canApplyDiscount
-                              ? tokens.secondary
-                              : tokens.danger)
-                          .withValues(alpha: 0.4),
+                      color:
+                          (canApplyDiscount ? tokens.secondary : tokens.danger)
+                              .withValues(alpha: 0.4),
                     ),
                   ),
                   child: Row(
@@ -1437,8 +1201,6 @@ class BillingOrderControls extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-
-        // Live Totals Card.
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
@@ -1453,7 +1215,7 @@ class BillingOrderControls extends StatelessWidget {
                 _MoneyLine(
                   'Discount',
                   -computation.discountAmount,
-                  color: tokens.primary,
+                  color: tokens.secondary,
                 ),
               if (gstEnabled) ...[
                 if (computation.discountAmount > 0)
@@ -1476,6 +1238,7 @@ class BillingOrderControls extends StatelessWidget {
                         '₹0.00 (Exempt)',
                         style: AppTextStyles.monoSmall.copyWith(
                           color: tokens.textMuted,
+                          fontFeatures: AppTextStyles.tabular,
                         ),
                       ),
                     ],
@@ -1510,6 +1273,7 @@ class BillingOrderControls extends StatelessWidget {
                         style: AppTextStyles.monoMedium.copyWith(
                           color: tokens.textPrimary,
                           fontWeight: FontWeight.w700,
+                          fontFeatures: AppTextStyles.tabular,
                         ),
                       ),
                     ),
@@ -1520,8 +1284,6 @@ class BillingOrderControls extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-
-        // Payment mode selection.
         Text(
           'Payment Mode',
           style: AppTextStyles.caption.copyWith(
@@ -1546,7 +1308,6 @@ class BillingOrderControls extends StatelessWidget {
           ],
         ),
         const SizedBox(height: AppSpacing.md),
-
         if (paymentMode == PaymentMode.cash) ...[
           TextField(
             key: const ValueKey('billing_cash_tendered_input'),
@@ -1555,7 +1316,10 @@ class BillingOrderControls extends StatelessWidget {
             inputFormatters: [
               FilteringTextInputFormatter.allow(RegExp(r'^\d*\.?\d{0,2}')),
             ],
-            style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
+            style: AppTextStyles.mono.copyWith(
+              color: tokens.textPrimary,
+              fontFeatures: AppTextStyles.tabular,
+            ),
             onChanged: (raw) =>
                 onCashTenderedChanged(double.tryParse(raw.trim()) ?? 0),
             decoration: const InputDecoration(
@@ -1629,6 +1393,7 @@ class BillingOrderControls extends StatelessWidget {
                     color: computation.cashShortfall > 0
                         ? tokens.danger
                         : tokens.primary,
+                    fontFeatures: AppTextStyles.tabular,
                   ),
                 ),
               ],
@@ -1648,6 +1413,7 @@ class BillingOrderControls extends StatelessWidget {
                   ],
                   style: AppTextStyles.monoSmall.copyWith(
                     color: tokens.textPrimary,
+                    fontFeatures: AppTextStyles.tabular,
                   ),
                   onChanged: (raw) => onSplitChanged(
                     cash: double.tryParse(raw.trim()) ?? 0,
@@ -1675,6 +1441,7 @@ class BillingOrderControls extends StatelessWidget {
                   ],
                   style: AppTextStyles.monoSmall.copyWith(
                     color: tokens.textPrimary,
+                    fontFeatures: AppTextStyles.tabular,
                   ),
                   onChanged: (raw) => onSplitChanged(
                     upi: double.tryParse(raw.trim()) ?? 0,
@@ -1702,6 +1469,7 @@ class BillingOrderControls extends StatelessWidget {
                   ],
                   style: AppTextStyles.monoSmall.copyWith(
                     color: tokens.textPrimary,
+                    fontFeatures: AppTextStyles.tabular,
                   ),
                   onChanged: (raw) => onSplitChanged(
                     card: double.tryParse(raw.trim()) ?? 0,
@@ -1761,6 +1529,7 @@ class BillingOrderControls extends StatelessWidget {
                     color: computation.isSplitValid
                         ? tokens.primary
                         : tokens.secondary,
+                    fontFeatures: AppTextStyles.tabular,
                   ),
                 ),
               ],
@@ -1790,6 +1559,7 @@ class BillingOrderControls extends StatelessWidget {
                     style: AppTextStyles.caption.copyWith(
                       color: tokens.primary,
                       fontWeight: FontWeight.w600,
+                      fontFeatures: AppTextStyles.tabular,
                     ),
                   ),
                 ),
@@ -1891,10 +1661,6 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                 PgAsyncIconButton(
                   tooltip: 'Close',
                   showSuccessFeedback: false,
-                  constraints: const BoxConstraints(
-                    minWidth: AppSpacing.minTouchTarget,
-                    minHeight: AppSpacing.minTouchTarget,
-                  ),
                   onPressed: () => Navigator.of(context).pop(),
                   icon: Icon(LucideIcons.x, size: 20, color: tokens.textSecondary),
                 ),
@@ -1968,6 +1734,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                             PgFormatters.inr(variant.price),
                             style: AppTextStyles.monoSmall.copyWith(
                               color: tokens.textPrimary,
+                              fontFeatures: AppTextStyles.tabular,
                             ),
                           ),
                         ],
@@ -2000,6 +1767,7 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
                     '+${PgFormatters.inr(addOn.price, trimZeroDecimals: true)}',
                     style: AppTextStyles.monoSmall.copyWith(
                       color: tokens.textSecondary,
+                      fontFeatures: AppTextStyles.tabular,
                     ),
                   ),
                   value: _selectedAddOnNames.contains(addOn.name),
@@ -2024,40 +1792,10 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
             const SizedBox(height: AppSpacing.lg),
             Row(
               children: [
-                Container(
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceDefault,
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(color: tokens.hairlineBorder),
-                  ),
-                  child: Row(
-                    children: [
-                      PgAsyncIconButton(
-                        showSuccessFeedback: false,
-                        constraints: const BoxConstraints(
-                          minWidth: AppSpacing.minTouchTarget,
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                        onPressed: _qty > 1 ? () => setState(() => _qty--) : null,
-                        icon: const Icon(LucideIcons.minus, size: 16),
-                      ),
-                      Text(
-                        '$_qty',
-                        style: AppTextStyles.monoMedium.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      PgAsyncIconButton(
-                        showSuccessFeedback: false,
-                        constraints: const BoxConstraints(
-                          minWidth: AppSpacing.minTouchTarget,
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                        onPressed: () => setState(() => _qty++),
-                        icon: const Icon(LucideIcons.plus, size: 16),
-                      ),
-                    ],
-                  ),
+                PgQtyStepper(
+                  value: _qty,
+                  onDecrement: _qty > 1 ? () => setState(() => _qty--) : null,
+                  onIncrement: () => setState(() => _qty++),
                 ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(
@@ -2090,339 +1828,6 @@ class _MenuItemOptionsSheetState extends State<_MenuItemOptionsSheet> {
   }
 }
 
-class _MenuQuickTile extends StatelessWidget {
-  const _MenuQuickTile({
-    required this.item,
-    required this.qtyInCart,
-    required this.onTap,
-  });
-
-  final MenuItem item;
-  final int qtyInCart;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final disabled = !item.isAvailable;
-    final hasOptions = item.variants.isNotEmpty || item.addOns.isNotEmpty;
-
-    return Opacity(
-      opacity: disabled ? 0.52 : 1,
-      child: PgCard(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        isSelected: qtyInCart > 0,
-        onTap: disabled ? null : onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                PgVegIndicator(dietaryType: item.dietaryType, size: 14),
-                const Spacer(),
-                if (qtyInCart > 0)
-                  AnimatedSwitcher(
-                    duration: PgMotion.duration(context, PgMotion.fast),
-                    transitionBuilder: (child, anim) => ScaleTransition(
-                      scale: CurvedAnimation(
-                        parent: anim,
-                        curve: PgMotion.springFastCurve,
-                      ),
-                      child: child,
-                    ),
-                    child: Container(
-                      key: ValueKey<int>(qtyInCart),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.primary,
-                        borderRadius: AppRadius.pillBorder,
-                      ),
-                      child: Text(
-                        '×$qtyInCart',
-                        style: AppTextStyles.monoSmall.copyWith(
-                          color: tokens.onPrimary,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11,
-                        ),
-                      ),
-                    ),
-                  )
-                else if (disabled)
-                  const PgBadge(label: 'Out', tone: PgBadgeTone.danger)
-                else if (hasOptions)
-                  const PgBadge(label: 'Options', tone: PgBadgeTone.neutral),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                item.name,
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Flexible(
-                  child: Text(
-                    PgFormatters.inr(item.price, trimZeroDecimals: true),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.monoMedium.copyWith(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                Flexible(
-                  child: Text(
-                    'GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.right,
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.textMuted,
-                      fontSize: 10,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CartLineRow extends StatelessWidget {
-  const _CartLineRow({
-    required this.item,
-    required this.gstEnabled,
-    required this.onDecrement,
-    required this.onIncrement,
-    required this.onRemove,
-  });
-
-  final OrderLineItem item;
-  final bool gstEnabled;
-  final VoidCallback onDecrement;
-  final VoidCallback onIncrement;
-  final VoidCallback onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm + 2),
-      decoration: BoxDecoration(
-        color: tokens.surfaceDefault,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.hairlineBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              PgVegIndicator(dietaryType: item.dietaryType, size: 12),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  item.name,
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-              PgAsyncIconButton(
-                showSuccessFeedback: false,
-                constraints: const BoxConstraints(
-                  minWidth: AppSpacing.minTouchTarget,
-                  minHeight: AppSpacing.minTouchTarget,
-                ),
-                tooltip: 'Remove item',
-                onPressed: onRemove,
-                icon: Icon(
-                  LucideIcons.x,
-                  size: 16,
-                  color: tokens.textMuted,
-                ),
-              ),
-            ],
-          ),
-          if (item.variantName != null && item.variantName!.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 20),
-              child: Text(
-                item.variantName!,
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textMuted,
-                  fontSize: 11,
-                ),
-              ),
-            ),
-          if (item.addOns.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(left: 20),
-              child: Text(
-                item.addOns.map((a) => '+${a.name}').join(', '),
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textMuted,
-                  fontSize: 11,
-                ),
-              ),
-            ),
-          const SizedBox(height: AppSpacing.xs),
-          Row(
-            children: [
-              Container(
-                decoration: BoxDecoration(
-                  color: tokens.surfaceHigh,
-                  borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: tokens.hairlineBorder),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    PgAsyncInkWell(
-                      onTap: onDecrement,
-                      borderRadius: AppRadius.controlBorder,
-                      showProgressBar: false,
-                      child: SizedBox(
-                        width: AppSpacing.minTouchTarget,
-                        height: AppSpacing.minTouchTarget,
-                        child: Icon(
-                          LucideIcons.minus,
-                          size: 15,
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs + 2,
-                      ),
-                      child: Text(
-                        '${item.qty}',
-                        style: AppTextStyles.monoSmall.copyWith(
-                          color: tokens.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    PgAsyncInkWell(
-                      onTap: onIncrement,
-                      borderRadius: AppRadius.controlBorder,
-                      showProgressBar: false,
-                      child: SizedBox(
-                        width: AppSpacing.minTouchTarget,
-                        height: AppSpacing.minTouchTarget,
-                        child: Icon(
-                          LucideIcons.plus,
-                          size: 15,
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              if (gstEnabled)
-                Flexible(
-                  child: Text(
-                    '${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}% GST',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.textMuted,
-                      fontSize: 10,
-                    ),
-                  ),
-                ),
-              const Spacer(),
-              Text(
-                PgFormatters.inr(item.lineSubtotal),
-                textAlign: TextAlign.right,
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-Color _contrastInkFor(Color bg, PgDesignTokens tokens) {
-  return bg.computeLuminance() > 0.179
-      ? tokens.onPrimary
-      : const Color(0xFFFFFFFF);
-}
-
-class _FilterChipPill extends StatelessWidget {
-  const _FilterChipPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.accentColor,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Color? accentColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final active = accentColor ?? tokens.primary;
-    final selectedInk = _contrastInkFor(active, tokens);
-    return PgAsyncInkWell(
-      borderRadius: AppRadius.pillBorder,
-      showProgressBar: false,
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs + 2,
-        ),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: selected ? active : tokens.surfaceDefault,
-          borderRadius: AppRadius.pillBorder,
-          border: Border.all(color: selected ? active : tokens.hairlineBorder),
-        ),
-        child: Text(
-          label,
-          style: AppTextStyles.caption.copyWith(
-            color: selected ? selectedInk : tokens.textSecondary,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _SegmentedChoice extends StatelessWidget {
   const _SegmentedChoice({
     required this.label,
@@ -2439,7 +1844,6 @@ class _SegmentedChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final selectedBg = tokens.surfaceHighest;
     return PgAsyncInkWell(
       borderRadius: AppRadius.controlBorder,
       showProgressBar: false,
@@ -2448,7 +1852,7 @@ class _SegmentedChoice extends StatelessWidget {
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
         decoration: BoxDecoration(
-          color: selected ? selectedBg : tokens.surfaceLow,
+          color: selected ? tokens.surfaceHighest : tokens.surfaceLow,
           borderRadius: AppRadius.controlBorder,
           border: Border.all(
             color: selected ? tokens.primary : tokens.hairlineBorder,
@@ -2629,6 +2033,7 @@ class _QuickTenderButton extends StatelessWidget {
           style: AppTextStyles.monoSmall.copyWith(
             color: tokens.textPrimary,
             fontSize: 12,
+            fontFeatures: AppTextStyles.tabular,
           ),
         ),
       ),
@@ -2667,6 +2072,7 @@ class _MoneyLine extends StatelessWidget {
             formatter: (v) => PgFormatters.inr(v),
             style: AppTextStyles.monoSmall.copyWith(
               color: color ?? tokens.textPrimary,
+              fontFeatures: AppTextStyles.tabular,
             ),
           ),
         ],

@@ -3,14 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
-import '../../core/utils/formatters.dart';
+import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../kds/kds_audio_chime.dart';
 import 'waiter_add_order_sheet.dart';
+import 'widgets/waiter_kot_cart_panel.dart';
+import 'widgets/waiter_mobile_order_view.dart';
+import 'widgets/waiter_tablet_split_view.dart';
 
 /// Multi-waiter live floor orders workspace (Warm Ivory Light Theme).
 ///
@@ -24,6 +28,7 @@ class WaiterOrdersScreen extends ConsumerStatefulWidget {
     this.onOpenVerifyQr,
     this.onOpenSettlement,
     this.onOpenFloorPlan,
+    this.initialOrderTableId,
     this.chime,
     this.clock,
   });
@@ -37,6 +42,9 @@ class WaiterOrdersScreen extends ConsumerStatefulWidget {
   /// Optional callback invoked to navigate to the full Floor Plan view.
   final VoidCallback? onOpenFloorPlan;
 
+  /// Optional table ID to open directly in Waiter POS order-taking mode.
+  final String? initialOrderTableId;
+
   /// Optional injected chime controller for READY alerts (helpful in tests).
   final KdsAudioChime? chime;
 
@@ -48,12 +56,28 @@ class WaiterOrdersScreen extends ConsumerStatefulWidget {
 }
 
 class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
+  static const Uuid _uuid = Uuid();
+
   Timer? _tickTimer;
   late DateTime _now;
   bool _pulseOn = true;
   bool _showAllTables = false;
   Set<String> _knownReadyKotIds = <String>{};
   final Set<String> _dismissedReadyKotIds = <String>{};
+
+  // Inline Waiter POS order-taking state (`WaiterTabletSplitView` / `WaiterMobileOrderView`).
+  final PgActionGuard _actionGuard = PgActionGuard();
+  final TextEditingController _posSearchController = TextEditingController();
+  final FocusNode _posSearchFocusNode = FocusNode();
+  final TextEditingController _posNoteController = TextEditingController();
+  String? _posTableId;
+  String _posSearchQuery = '';
+  String? _posSelectedCategoryId;
+  bool _posVegOnly = false;
+  final List<OrderLineItem> _posCart = <OrderLineItem>[];
+  int _posGuestCount = 2;
+  String? _posErrorMessage;
+  void Function(VoidCallback)? _posMobileSheetSetState;
 
   KdsAudioChime get _chime => widget.chime ?? ref.read(kdsAudioChimeProvider);
   DateTime _readClock() => widget.clock?.call() ?? DateTime.now();
@@ -62,6 +86,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
   void initState() {
     super.initState();
     _now = _readClock();
+    _posTableId = widget.initialOrderTableId;
     _knownReadyKotIds = ref
         .read(kotsProvider)
         .where((k) => k.status == KotStatus.ready)
@@ -79,6 +104,10 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
   @override
   void dispose() {
     _tickTimer?.cancel();
+    _actionGuard.dispose();
+    _posSearchController.dispose();
+    _posSearchFocusNode.dispose();
+    _posNoteController.dispose();
     super.dispose();
   }
 
@@ -106,23 +135,541 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
         user.permissions.canVerifyCustomerSession;
   }
 
-  Future<void> _markKotServed(KotOrder kot) async {
-    if (!_canAccessWaiterPos(ref.read(currentUserProvider))) return;
+  void _mutatePosBoth(VoidCallback fn) {
+    setState(fn);
+    _posMobileSheetSetState?.call(() {});
+  }
+
+  void _enterPosMode(TableModel table, TableSession? session) {
+    setState(() {
+      if (_posTableId != table.id) {
+        _posCart.clear();
+        _posNoteController.clear();
+      }
+      _posTableId = table.id;
+      _posGuestCount = (session?.guestCount ?? table.capacity).clamp(1, 20);
+      _posErrorMessage = null;
+    });
+  }
+
+  void _exitPosMode() {
+    setState(() {
+      _posTableId = null;
+      _posErrorMessage = null;
+    });
+  }
+
+  String _posLineKey(OrderLineItem item) {
+    final addOnNames = item.addOns.map((a) => a.name).toList()..sort();
+    return '${item.menuItemId}::${item.variantName ?? ""}::${addOnNames.join(",")}::${item.notes.trim()}';
+  }
+
+  void _addPosLine(OrderLineItem line) {
+    final key = _posLineKey(line);
+    _mutatePosBoth(() {
+      _posErrorMessage = null;
+      final idx = _posCart.indexWhere((e) => _posLineKey(e) == key);
+      if (idx >= 0) {
+        final existing = _posCart[idx];
+        _posCart[idx] = existing.copyWith(qty: existing.qty + line.qty);
+      } else {
+        _posCart.add(line);
+      }
+    });
+  }
+
+  void _quickAddPosMenuItem(MenuItem item) {
+    if (!item.isAvailable || _actionGuard.isLocked) return;
+    if (item.variants.isNotEmpty || item.addOns.isNotEmpty) {
+      unawaited(
+        showWaiterItemCustomizeDialog(context, item).then((res) {
+          if (res != null && mounted) _addPosLine(res);
+        }),
+      );
+      return;
+    }
+    _addPosLine(
+      OrderLineItem(
+        menuItemId: item.id,
+        name: item.name,
+        qty: 1,
+        unitPrice: item.price,
+        gstPercent: item.gstPercent,
+        dietaryType: item.dietaryType,
+      ),
+    );
+  }
+
+  void _decrementSimplePosMenuItem(MenuItem item) {
+    if (_actionGuard.isLocked) return;
+    _mutatePosBoth(() {
+      final idx = _posCart.lastIndexWhere(
+        (e) =>
+            e.menuItemId == item.id &&
+            e.variantName == null &&
+            e.addOns.isEmpty &&
+            e.notes.isEmpty,
+      );
+      if (idx < 0) return;
+      final current = _posCart[idx];
+      if (current.qty <= 1) {
+        _posCart.removeAt(idx);
+      } else {
+        _posCart[idx] = current.copyWith(qty: current.qty - 1);
+      }
+    });
+  }
+
+  int _posQtyForItem(String menuItemId) {
+    return _posCart
+        .where((e) => e.menuItemId == menuItemId)
+        .fold<int>(0, (sum, e) => sum + e.qty);
+  }
+
+  void _updatePosCartQty(int index, int delta) {
+    if (_actionGuard.isLocked || index < 0 || index >= _posCart.length) return;
+    _mutatePosBoth(() {
+      final item = _posCart[index];
+      final nextQty = item.qty + delta;
+      if (nextQty <= 0) {
+        _posCart.removeAt(index);
+      } else {
+        _posCart[index] = item.copyWith(qty: nextQty);
+      }
+    });
+  }
+
+  Future<void> _editPosItemNote(int index) async {
+    final colors = context.pgColors;
+    final existing = _posCart[index];
+    final controller = TextEditingController(text: existing.notes);
+    final updated = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(
+          'Item Note',
+          style: AppTextStyles.h2.copyWith(color: colors.onSurface),
+        ),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            maxLines: 2,
+            decoration: InputDecoration(
+              hintText: 'e.g., Less spicy, no onion, extra hot',
+              labelText: existing.name,
+            ),
+          ),
+        ),
+        actions: [
+          PgButton(
+            label: 'Cancel',
+            variant: PgButtonVariant.outline,
+            onPressed: () => Navigator.of(ctx).pop(null),
+          ),
+          PgButton(
+            label: 'Save Note',
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (updated != null && mounted) {
+      _mutatePosBoth(() {
+        _posCart[index] = _posCart[index].copyWith(notes: updated);
+      });
+    }
+  }
+
+  Future<void> _clearPosCart(TableModel table) async {
+    if (_posCart.isEmpty) return;
+    if (_posCart.length >= 2) {
+      final confirmed = await PgConfirmDialog.show(
+        context,
+        title: 'Clear KOT Cart?',
+        message: 'Remove all $_posItemCount queued items for ${table.code}?',
+        confirmLabel: 'Clear Cart',
+        isDestructive: true,
+      );
+      if (!confirmed || !mounted) return;
+    }
+    _mutatePosBoth(() {
+      _posCart.clear();
+      _posErrorMessage = null;
+    });
+  }
+
+  int get _posItemCount => _posCart.fold<int>(0, (sum, i) => sum + i.qty);
+
+  double get _posCartTotal => PgFormatters.roundMoney(
+    _posCart.fold<double>(0, (sum, item) => sum + item.lineTotal),
+  );
+
+  Future<void> _sendInlinePosKot(
+    TableModel table,
+    TableSession? existingSession, {
+    bool popCartSheetFirst = false,
+  }) async {
+    if (_posCart.isEmpty) return;
+    final currentUser = ref.read(currentUserProvider);
+    if (currentUser == null || currentUser.role == UserRole.kitchen) return;
+
+    _mutatePosBoth(() => _posErrorMessage = null);
+
     try {
-      await ref
-          .read(appDataProvider.notifier)
-          .updateKotStatus(kot.id, KotStatus.served);
+      final repo = ref.read(appDataProvider.notifier);
+      final isClientMode = repo.isClientMode;
+      final now = DateTime.now().toUtc();
+      final ticketNote = _posNoteController.text.trim();
+      final lineItems = List<OrderLineItem>.from(_posCart);
+      final hasOpenSession = existingSession != null && existingSession.isOpen;
+
+      if (hasOpenSession) {
+        final latestSession = ref
+                .read(sessionsProvider)
+                .where((s) => s.sessionId == existingSession.sessionId)
+                .firstOrNull ??
+            existingSession;
+
+        if (!latestSession.isOpen) {
+          _mutatePosBoth(() {
+            _posErrorMessage =
+                'This table session was closed. Please reopen the table.';
+          });
+          return;
+        }
+
+        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+        final newKot = await repo.createKot(
+          KotOrder(
+            id: _uuid.v4(),
+            kotNumber: kotNumber,
+            sessionId: latestSession.sessionId,
+            tableId: table.id,
+            tableCode: table.code,
+            source: KotSource.table,
+            status: KotStatus.newOrder,
+            items: lineItems,
+            createdByUserId: currentUser.id,
+            createdByName: currentUser.displayName,
+            createdAt: now,
+            updatedAt: now,
+            notes: ticketNote,
+          ),
+        );
+
+        if (!isClientMode) {
+          final refreshedSession = ref
+                  .read(sessionsProvider)
+                  .where((s) => s.sessionId == latestSession.sessionId)
+                  .firstOrNull ??
+              latestSession;
+          final updatedKotIds = refreshedSession.kotIds.contains(newKot.id)
+              ? refreshedSession.kotIds
+              : <String>[...refreshedSession.kotIds, newKot.id];
+          await repo.upsertSession(
+            refreshedSession.copyWith(kotIds: updatedKotIds),
+          );
+          await repo.logEvent(
+            category: AuditCategory.ordersKot,
+            action: 'WAITER_ADD_ON_KOT',
+            message:
+                'Added ${newKot.kotNumber} (${lineItems.length} lines) to Table ${table.code} session.',
+            metadata: {
+              'tableId': table.id,
+              'tableCode': table.code,
+              'sessionId': refreshedSession.sessionId,
+              'kotId': newKot.id,
+              'kotNumber': newKot.kotNumber,
+            },
+          );
+        }
+      } else {
+        final sessionId = _uuid.v4();
+        final token = SecurityUtils.generateToken();
+        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+
+        final firstKot = await repo.createKot(
+          KotOrder(
+            id: _uuid.v4(),
+            kotNumber: kotNumber,
+            sessionId: sessionId,
+            tableId: table.id,
+            tableCode: table.code,
+            source: KotSource.table,
+            status: KotStatus.newOrder,
+            items: lineItems,
+            createdByUserId: currentUser.id,
+            createdByName: currentUser.displayName,
+            createdAt: now,
+            updatedAt: now,
+            notes: ticketNote,
+          ),
+        );
+
+        final newSession = TableSession(
+          sessionId: sessionId,
+          tableId: table.id,
+          tableCode: table.code,
+          status: SessionStatus.waiterVerified,
+          token: token,
+          kotIds: <String>[firstKot.id],
+          verifiedByWaiterId: currentUser.id,
+          verifiedByWaiterName: currentUser.displayName,
+          createdAt: now,
+          verifiedAt: now,
+          guestCount: _posGuestCount,
+        );
+
+        await repo.upsertSession(newSession);
+        await repo.upsertTable(
+          table.copyWith(
+            status: TableStatus.activeSession,
+            currentSessionId: sessionId,
+            updatedAt: now,
+          ),
+        );
+        if (!isClientMode) {
+          await repo.logEvent(
+            category: AuditCategory.sessions,
+            action: 'WAITER_SESSION_STARTED',
+            message:
+                'Started verified session on Table ${table.code} with ${firstKot.kotNumber}.',
+            metadata: {
+              'tableId': table.id,
+              'tableCode': table.code,
+              'sessionId': sessionId,
+              'kotId': firstKot.id,
+              'kotNumber': firstKot.kotNumber,
+              'guestCount': _posGuestCount,
+            },
+          );
+        }
+      }
+
       if (!mounted) return;
+      _mutatePosBoth(() {
+        _posCart.clear();
+        _posNoteController.clear();
+      });
+      if (popCartSheetFirst && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
       PgToast.success(
         context,
-        '${kot.kotNumber}${kot.tableCode != null ? ' (Table ${kot.tableCode})' : ''} marked Served.',
-        dedupeKey: 'kot_served_${kot.id}',
-        duration: const Duration(seconds: 2),
+        'KOT sent to kitchen for ${table.code}',
+        dedupeKey: 'waiter_inline_kot_${table.id}',
       );
     } on LanMutationException catch (e) {
-      if (!mounted) return;
-      PgToast.error(context, e.message);
+      if (mounted) _mutatePosBoth(() => _posErrorMessage = e.message);
+    } catch (_) {
+      if (mounted) {
+        _mutatePosBoth(
+          () => _posErrorMessage = 'Could not send KOT to kitchen. Please retry.',
+        );
+      }
     }
+  }
+
+  Future<void> _showPosTablePicker(
+    List<TableModel> tables,
+    List<TableSession> sessions,
+  ) async {
+    final colors = context.pgColors;
+    final selected = await showModalBottomSheet<TableModel>(
+      context: context,
+      useSafeArea: true,
+      backgroundColor: colors.surfaceContainer,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Select Table',
+                    style: AppTextStyles.h2.copyWith(color: colors.onSurface),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    _exitPosMode();
+                  },
+                  icon: const Icon(LucideIcons.layoutGrid, size: 16),
+                  label: const Text('Floor Overview'),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Flexible(
+              child: GridView.builder(
+                shrinkWrap: true,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: AppSpacing.sm,
+                  mainAxisSpacing: AppSpacing.sm,
+                  childAspectRatio: 1.5,
+                ),
+                itemCount: tables.length,
+                itemBuilder: (_, idx) {
+                  final t = tables[idx];
+                  final isCurrent = t.id == _posTableId;
+                  final active = _activeSessionFor(t, sessions) != null;
+                  return PgPressable(
+                    pressedScale: 0.96,
+                    borderRadius: AppRadius.controlBorder,
+                    onTap: () => Navigator.of(ctx).pop(t),
+                    child: Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: isCurrent
+                            ? colors.primaryContainer
+                            : colors.surfaceContainerLowest,
+                        borderRadius: AppRadius.controlBorder,
+                        border: Border.all(
+                          color: isCurrent
+                              ? colors.primary
+                              : (active
+                                    ? colors.secondary
+                                    : colors.outlineVariant),
+                          width: isCurrent ? 1.6 : 1,
+                        ),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            t.code,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: isCurrent
+                                  ? colors.primary
+                                  : colors.onSurface,
+                            ),
+                          ),
+                          Text(
+                            active ? 'Active' : '${t.capacity}p Free',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 10.5,
+                              color: active
+                                  ? colors.secondary
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (selected != null && mounted) {
+      _enterPosMode(selected, _activeSessionFor(selected, sessions));
+    }
+  }
+
+  Future<void> _openInlineMobileCartSheet(
+    TableModel table,
+    bool hasActiveSession,
+    TableSession? session,
+    String currencySymbol,
+  ) async {
+    final colors = context.pgColors;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: colors.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      builder: (sheetCtx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            bottom: MediaQuery.viewInsetsOf(sheetCtx).bottom,
+          ),
+          child: DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: 0.85,
+            minChildSize: 0.55,
+            maxChildSize: 0.96,
+            builder: (ctx, scrollCtrl) {
+              return StatefulBuilder(
+                builder: (ctx, setSheetState) {
+                  _posMobileSheetSetState = setSheetState;
+                  return ListenableBuilder(
+                    listenable: _actionGuard,
+                    builder: (context, _) => PgAsyncModalGuard(
+                      isBusy: _actionGuard.isLocked,
+                      child: WaiterKotCartPanel(
+                        table: table,
+                        hasActiveSession: hasActiveSession,
+                        guestCount: _posGuestCount,
+                        cart: _posCart,
+                        cartTotal: _posCartTotal,
+                        itemCount: _posItemCount,
+                        currencySymbol: currencySymbol,
+                        ticketNoteController: _posNoteController,
+                        actionGuard: _actionGuard,
+                        onUpdateQty: _updatePosCartQty,
+                        onEditItemNote: _editPosItemNote,
+                        onChangeGuestCount: (v) =>
+                            _mutatePosBoth(() => _posGuestCount = v),
+                        onClearCart: () => _clearPosCart(table),
+                        onSendKot: () => _sendInlinePosKot(
+                          table,
+                          session,
+                          popCartSheetFirst: true,
+                        ),
+                        errorMessage: _posErrorMessage,
+                        scrollController: scrollCtrl,
+                        onCloseSheet: () => Navigator.of(sheetCtx).pop(),
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        );
+      },
+    );
+    _posMobileSheetSetState = null;
+  }
+
+  Future<void> _markKotServed(KotOrder kot) async {
+    if (!_canAccessWaiterPos(ref.read(currentUserProvider))) return;
+    await _actionGuard.run<void>(() async {
+      try {
+        await ref
+            .read(appDataProvider.notifier)
+            .updateKotStatus(kot.id, KotStatus.served);
+        if (!mounted) return;
+        PgToast.success(
+          context,
+          '${kot.kotNumber}${kot.tableCode != null ? ' (Table ${kot.tableCode})' : ''} marked Served.',
+          dedupeKey: 'kot_served_${kot.id}',
+          duration: const Duration(seconds: 2),
+        );
+      } on LanMutationException catch (e) {
+        if (!mounted) return;
+        PgToast.error(context, e.message);
+      }
+    }, key: 'waiter_serve_${kot.id}');
   }
 
   Future<void> _openTableKotsSheet(
@@ -288,6 +835,138 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
 
     final displayedTables = _showAllTables ? tables : activeTables;
 
+    final posTable = _posTableId == null
+        ? null
+        : tables.where((t) => t.id == _posTableId).firstOrNull;
+    if (posTable != null) {
+      final posSession = _activeSessionFor(posTable, sessions);
+      final hasOpenSession = posSession != null && posSession.isOpen;
+      final config = ref.watch(restaurantConfigProvider);
+      final categories = List<MenuCategory>.from(
+        ref.watch(menuCategoriesProvider).where((c) => c.isActive),
+      )..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      final allMenu = ref.watch(menuItemsProvider);
+      final query = _posSearchQuery.trim().toLowerCase();
+      final filteredMenu = allMenu.where((item) {
+        if (_posSelectedCategoryId != null &&
+            item.categoryId != _posSelectedCategoryId) {
+          return false;
+        }
+        if (_posVegOnly && item.dietaryType != DietaryType.veg) return false;
+        if (query.isNotEmpty) {
+          final haystack =
+              '${item.name} ${item.description} ${item.sku}'.toLowerCase();
+          if (!haystack.contains(query)) return false;
+        }
+        return true;
+      }).toList()..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+      final elapsedLabel = posSession != null
+          ? PgFormatters.elapsed(_now.difference(posSession.createdAt))
+          : null;
+
+      return Scaffold(
+        backgroundColor: context.pgColors.surface,
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 760) {
+                return WaiterTabletSplitView(
+                  table: posTable,
+                  hasActiveSession: hasOpenSession,
+                  guestCount: hasOpenSession
+                      ? posSession.guestCount
+                      : _posGuestCount,
+                  elapsedLabel: elapsedLabel,
+                  pendingQrCount: draftSessions.length,
+                  searchController: _posSearchController,
+                  searchFocusNode: _posSearchFocusNode,
+                  vegOnly: _posVegOnly,
+                  categories: categories,
+                  selectedCategoryId: _posSelectedCategoryId,
+                  items: filteredMenu,
+                  cart: _posCart,
+                  cartTotal: _posCartTotal,
+                  itemCount: _posItemCount,
+                  currencySymbol: config.currencySymbol,
+                  ticketNoteController: _posNoteController,
+                  actionGuard: _actionGuard,
+                  qtyForItem: _posQtyForItem,
+                  onSearchChanged: (v) => setState(() => _posSearchQuery = v),
+                  onVegOnlyChanged: (v) => setState(() => _posVegOnly = v),
+                  onSelectCategory: (id) =>
+                      setState(() => _posSelectedCategoryId = id),
+                  onTapItem: _quickAddPosMenuItem,
+                  onLongPressItem: _decrementSimplePosMenuItem,
+                  onResetFilters: () => setState(() {
+                    _posSearchController.clear();
+                    _posSearchQuery = '';
+                    _posSelectedCategoryId = null;
+                    _posVegOnly = false;
+                  }),
+                  onUpdateQty: _updatePosCartQty,
+                  onEditItemNote: _editPosItemNote,
+                  onChangeGuestCount: (v) =>
+                      _mutatePosBoth(() => _posGuestCount = v),
+                  onClearCart: () => _clearPosCart(posTable),
+                  onSendKot: () => _sendInlinePosKot(posTable, posSession),
+                  errorMessage: _posErrorMessage,
+                  onSwitchTable: () =>
+                      unawaited(_showPosTablePicker(tables, sessions)),
+                  onTapPendingQr: (canVerifyQr && widget.onOpenVerifyQr != null)
+                      ? () => widget.onOpenVerifyQr?.call(null)
+                      : null,
+                  onClose: _exitPosMode,
+                );
+              }
+              return WaiterMobileOrderView(
+                table: posTable,
+                pendingQrCount: draftSessions.length,
+                searchController: _posSearchController,
+                searchFocusNode: _posSearchFocusNode,
+                vegOnly: _posVegOnly,
+                categories: categories,
+                selectedCategoryId: _posSelectedCategoryId,
+                items: filteredMenu,
+                cartTotal: _posCartTotal,
+                itemCount: _posItemCount,
+                currencySymbol: config.currencySymbol,
+                actionGuard: _actionGuard,
+                qtyForItem: _posQtyForItem,
+                onSearchChanged: (v) => setState(() => _posSearchQuery = v),
+                onVegOnlyChanged: (v) => setState(() => _posVegOnly = v),
+                onSelectCategory: (id) =>
+                    setState(() => _posSelectedCategoryId = id),
+                onTapItem: _quickAddPosMenuItem,
+                onLongPressItem: _decrementSimplePosMenuItem,
+                onResetFilters: () => setState(() {
+                  _posSearchController.clear();
+                  _posSearchQuery = '';
+                  _posSelectedCategoryId = null;
+                  _posVegOnly = false;
+                }),
+                onOpenCartSheet: () => unawaited(
+                  _openInlineMobileCartSheet(
+                    posTable,
+                    hasOpenSession,
+                    posSession,
+                    config.currencySymbol,
+                  ),
+                ),
+                onSendKot: () =>
+                    _sendInlinePosKot(posTable, posSession),
+                errorMessage: _posErrorMessage,
+                onBackOrSwitchTable: () =>
+                    unawaited(_showPosTablePicker(tables, sessions)),
+                onTapPendingQr: (canVerifyQr && widget.onOpenVerifyQr != null)
+                    ? () => widget.onOpenVerifyQr?.call(null)
+                    : null,
+              );
+            },
+          ),
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: SafeArea(
@@ -299,6 +978,8 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
               readyCount: readyKots.length,
               chime: chime,
               canVerifyQr: canVerifyQr,
+              firstTable: tables.isNotEmpty ? tables.first : null,
+              sessions: sessions,
             ),
             Expanded(
               child: LayoutBuilder(
@@ -520,6 +1201,8 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     required int readyCount,
     required KdsAudioChime chime,
     required bool canVerifyQr,
+    TableModel? firstTable,
+    List<TableSession> sessions = const [],
   }) {
     final tokens = context.pgTokens;
     return Container(
@@ -621,6 +1304,18 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                       ),
                     ),
                   ),
+                  if (firstTable != null)
+                    PgButton(
+                      key: const ValueKey('waiter_quick_pos_btn'),
+                      label: 'Quick POS',
+                      icon: LucideIcons.utensils,
+                      variant: PgButtonVariant.primary,
+                      compact: true,
+                      onPressed: () => _enterPosMode(
+                        firstTable,
+                        _activeSessionFor(firstTable, sessions),
+                      ),
+                    ),
                   if (widget.onOpenFloorPlan != null)
                     PgButton(
                       label: 'Floor Plan',
@@ -637,6 +1332,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                       compact: true,
                       onPressed: () => widget.onOpenVerifyQr?.call(null),
                     ),
+                  const PgThemeToggleButton(),
                 ],
               ),
             ],

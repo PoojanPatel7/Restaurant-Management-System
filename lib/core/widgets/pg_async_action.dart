@@ -369,7 +369,8 @@ class PgAsyncIconButton extends StatefulWidget {
   const PgAsyncIconButton({
     super.key,
     required this.icon,
-    required this.onPressed,
+    this.onPressed,
+    this.onPressedAsync,
     this.tooltip,
     this.color,
     this.iconSize = 18,
@@ -382,12 +383,14 @@ class PgAsyncIconButton extends StatefulWidget {
     this.isLoading = false,
     this.guard,
     this.guardKey,
+    this.actionKey,
     this.debounceCooldown = const Duration(milliseconds: 250),
     this.showSuccessFeedback = true,
   });
 
   final Widget icon;
   final FutureOr<void> Function()? onPressed;
+  final FutureOr<void> Function()? onPressedAsync;
   final String? tooltip;
   final Color? color;
   final double iconSize;
@@ -397,6 +400,7 @@ class PgAsyncIconButton extends StatefulWidget {
   final bool isLoading;
   final PgActionGuard? guard;
   final Object? guardKey;
+  final Object? actionKey;
   final Duration debounceCooldown;
   final bool showSuccessFeedback;
 
@@ -408,6 +412,9 @@ class _PgAsyncIconButtonState extends State<PgAsyncIconButton> {
   PgActionGuard? _ownedGuard;
 
   PgActionGuard get _guard => widget.guard ?? (_ownedGuard ??= PgActionGuard());
+  FutureOr<void> Function()? get _effectiveCallback =>
+      widget.onPressedAsync ?? widget.onPressed;
+  Object? get _effectiveGuardKey => widget.actionKey ?? widget.guardKey;
 
   @override
   void didUpdateWidget(covariant PgAsyncIconButton oldWidget) {
@@ -425,11 +432,11 @@ class _PgAsyncIconButtonState extends State<PgAsyncIconButton> {
   }
 
   void _handlePressed() {
-    final cb = widget.onPressed;
+    final cb = _effectiveCallback;
     if (cb == null) return;
     _guard.run<void>(
       cb,
-      key: widget.guardKey,
+      key: _effectiveGuardKey,
       debounceCooldown: widget.debounceCooldown,
       showSuccessState: widget.showSuccessFeedback,
     );
@@ -439,16 +446,17 @@ class _PgAsyncIconButtonState extends State<PgAsyncIconButton> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final guard = _guard;
+    final activeGuardKey = _effectiveGuardKey;
+    final callback = _effectiveCallback;
 
     return ListenableBuilder(
       listenable: guard,
       builder: (context, _) {
-        final isMine =
-            widget.guardKey == null || guard.activeKey == widget.guardKey;
+        final isMine = activeGuardKey == null || guard.activeKey == activeGuardKey;
         final processing =
             widget.isLoading || (guard.isProcessing && isMine);
         final success = guard.isSuccess && isMine;
-        final locked = widget.isLoading || guard.isLockedForKey(widget.guardKey);
+        final locked = widget.isLoading || guard.isLockedForKey(activeGuardKey);
         final spinnerColor = widget.color ?? tokens.primary;
 
         Widget effectiveIcon = widget.icon;
@@ -476,7 +484,7 @@ class _PgAsyncIconButtonState extends State<PgAsyncIconButton> {
           constraints: widget.constraints,
           padding: widget.padding,
           visualDensity: widget.visualDensity,
-          onPressed: (widget.onPressed == null || locked) ? null : _handlePressed,
+          onPressed: (callback == null || locked) ? null : _handlePressed,
           icon: effectiveIcon,
         );
       },

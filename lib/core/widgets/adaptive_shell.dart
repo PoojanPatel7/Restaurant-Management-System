@@ -9,7 +9,6 @@ import '../models/models.dart';
 import '../theme/plategrid_theme.dart';
 import 'pg_async_action.dart';
 import 'pg_badge.dart';
-import 'pg_responsive_layout.dart';
 import 'pg_theme_reveal.dart';
 
 class _ShortcutHandlerEntry {
@@ -52,6 +51,21 @@ abstract final class PlateGridShortcutBus {
 
 bool _matchesShellRoute(String currentRoute, String itemRoute) {
   return currentRoute == itemRoute || currentRoute.startsWith('$itemRoute/');
+}
+
+bool _isNavItemActive(
+  String currentRoute,
+  PgNavItem item,
+  List<PgNavItem> allItems,
+) {
+  if (currentRoute == item.route) return true;
+  if (!currentRoute.startsWith('${item.route}/')) return false;
+  return !allItems.any(
+    (other) =>
+        other.route != item.route &&
+        other.route.length > item.route.length &&
+        _matchesShellRoute(currentRoute, other.route),
+  );
 }
 
 /// Descriptor for a role-gated navigation item inside [AdaptiveShell].
@@ -419,7 +433,7 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     final activeTitle =
         widget.title ??
         visible
-            .where((e) => _matchesShellRoute(widget.currentRoute, e.route))
+            .where((e) => _isNavItemActive(widget.currentRoute, e, visible))
             .map((e) => e.label)
             .firstOrNull ??
         widget.restaurantName;
@@ -471,11 +485,17 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         actions: actionMap,
         child: Focus(
           autofocus: true,
-          child: PgResponsiveLayout(
-            phone: (_) => _buildPhoneScaffold(context, visible, activeTitle),
-            tablet: (_) => _buildTabletScaffold(context, visible, activeTitle),
-            desktop: (_) =>
-                _buildDesktopScaffold(context, visible, activeTitle),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              if (width < 680) {
+                return _buildPhoneScaffold(context, visible, activeTitle);
+              }
+              if (width < 1200) {
+                return _buildTabletScaffold(context, visible, activeTitle);
+              }
+              return _buildDesktopScaffold(context, visible, activeTitle);
+            },
           ),
         ),
       ),
@@ -658,62 +678,147 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     );
   }
 
+  List<_PhoneBottomTab> _buildPhoneTabs(List<PgNavItem> visible) {
+    PgNavItem? byRoute(String route) {
+      for (final item in visible) {
+        if (item.route == route) return item;
+      }
+      return null;
+    }
+
+    final tables = byRoute('/tables');
+    final waiter = byRoute('/waiter');
+    final qr = byRoute('/waiter/verify');
+    final bills = byRoute('/bills');
+    final directBill = byRoute('/direct-bill');
+
+    final floorTabs = [tables, waiter, qr].whereType<PgNavItem>().toList();
+    if (floorTabs.length >= 2) {
+      final result = <_PhoneBottomTab>[
+        if (tables != null)
+          _PhoneBottomTab(
+            label: 'Tables',
+            icon: tables.icon,
+            route: tables.route,
+            badgeCount: tables.badgeCount,
+          ),
+        if (waiter != null)
+          _PhoneBottomTab(
+            label: 'Waiter',
+            icon: waiter.icon,
+            route: waiter.route,
+            badgeCount: 0,
+          ),
+        if (qr != null)
+          _PhoneBottomTab(
+            label: 'QR',
+            icon: qr.icon,
+            route: qr.route,
+            badgeCount: qr.badgeCount,
+          ),
+      ];
+      if (bills != null) {
+        result.add(
+          _PhoneBottomTab(
+            label: 'Bills',
+            icon: bills.icon,
+            route: bills.route,
+            badgeCount: bills.badgeCount,
+          ),
+        );
+      } else if (directBill != null && result.length < 4) {
+        result.add(
+          _PhoneBottomTab(
+            label: 'Direct Bill',
+            icon: directBill.icon,
+            route: directBill.route,
+            badgeCount: directBill.badgeCount,
+          ),
+        );
+      } else if (result.length < 4) {
+        result.add(
+          const _PhoneBottomTab(
+            label: 'More',
+            icon: LucideIcons.layoutGrid,
+            opensDrawer: true,
+          ),
+        );
+      }
+      return result;
+    }
+
+    final primaries = visible.where((i) => i.isPrimary).take(4).toList();
+    final chosen = primaries.length >= 2
+        ? primaries
+        : visible.take(4).toList();
+    return [
+      for (final item in chosen)
+        _PhoneBottomTab(
+          label: item.label,
+          icon: item.icon,
+          route: item.route,
+          badgeCount: item.badgeCount,
+        ),
+    ];
+  }
+
   Widget _buildPhoneScaffold(
     BuildContext context,
     List<PgNavItem> visible,
     String activeTitle,
   ) {
-    final primaries = visible.where((i) => i.isPrimary).take(5).toList();
-    final bottomItems = primaries.length >= 2
-        ? primaries
-        : visible.take(5).toList();
-    final activeIndex = bottomItems.indexWhere(
-      (i) => _matchesShellRoute(widget.currentRoute, i.route),
-    );
-    final isPrimaryActive = activeIndex >= 0;
-
+    final phoneTabs = _buildPhoneTabs(visible);
+    final tabRoutesAsNav = [
+      for (final tab in phoneTabs)
+        if (tab.route != null)
+          PgNavItem(route: tab.route!, label: tab.label, icon: tab.icon),
+    ];
+    final colors = context.pgColors;
     final tokens = context.pgTokens;
+
     return Scaffold(
       appBar: widget.fullscreenFocusMode
           ? null
           : AppBar(
-        title: Text(activeTitle),
-        actions: [
-          ...widget.trailingActions,
-          if (widget.onToggleTheme != null)
-            Builder(
-              builder: (btnCtx) => PgAsyncIconButton(
-                key: const Key('shell_theme_toggle_btn'),
-                onPressed: () => PgThemeReveal.trigger(
-                  btnCtx,
-                  onSwitchTheme: widget.onToggleTheme!,
+              title: Text(activeTitle),
+              actions: [
+                ...widget.trailingActions,
+                if (widget.onToggleTheme != null)
+                  Builder(
+                    builder: (btnCtx) => PgAsyncIconButton(
+                      key: const Key('shell_theme_toggle_btn'),
+                      onPressed: () => PgThemeReveal.trigger(
+                        btnCtx,
+                        onSwitchTheme: widget.onToggleTheme!,
+                      ),
+                      debounceCooldown: Duration.zero,
+                      showSuccessFeedback: false,
+                      tooltip: tokens.isDark
+                          ? 'Switch to Light Mode'
+                          : 'Switch to Dark Mode',
+                      icon: Icon(
+                        tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                        size: 18,
+                        color: tokens.isDark
+                            ? tokens.secondary
+                            : tokens.primary,
+                      ),
+                    ),
+                  ),
+                Padding(
+                  padding: const EdgeInsets.only(right: AppSpacing.sm),
+                  child: Center(
+                    child: LanStatusPill(
+                      status: widget.lanStatus,
+                      compact: true,
+                      maskHostIp: widget.maskHostIp,
+                      endpointOverride: widget.lanEndpointOverride,
+                      onTap: widget.onLanPillTap,
+                    ),
+                  ),
                 ),
-                debounceCooldown: Duration.zero,
-                showSuccessFeedback: false,
-                tooltip: tokens.isDark
-                    ? 'Switch to Light Mode'
-                    : 'Switch to Dark Mode',
-                icon: Icon(
-                  tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                  size: 18,
-                  color: tokens.isDark ? tokens.secondary : tokens.primary,
-                ),
-              ),
+              ],
             ),
-          Padding(
-            padding: const EdgeInsets.only(right: AppSpacing.sm),
-            child: Center(
-              child: LanStatusPill(
-                status: widget.lanStatus,
-                compact: true,
-                maskHostIp: widget.maskHostIp,
-                endpointOverride: widget.lanEndpointOverride,
-                onTap: widget.onLanPillTap,
-              ),
-            ),
-          ),
-        ],
-      ),
       drawer: Drawer(
         backgroundColor: tokens.surfaceLow,
         child: SafeArea(
@@ -754,42 +859,53 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         currentRoute: widget.currentRoute,
         child: widget.child,
       ),
-      bottomNavigationBar: widget.fullscreenFocusMode || bottomItems.length < 2
-          ? null
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                color: tokens.surfaceLow,
-                border: Border(top: BorderSide(color: tokens.border)),
-              ),
-              child: NavigationBar(
-                animationDuration: PgMotion.duration(context, PgMotion.medium),
-                backgroundColor: Colors.transparent,
-                indicatorColor: isPrimaryActive
-                    ? tokens.primaryTint
-                    : Colors.transparent,
-                selectedIndex: isPrimaryActive ? activeIndex : 0,
-                onDestinationSelected: (idx) =>
-                    widget.onNavigate(bottomItems[idx].route),
-                destinations: [
-                  for (final item in bottomItems)
-                    NavigationDestination(
-                      icon: _NavBadgeIcon(
-                        icon: item.icon,
-                        badgeCount: item.badgeCount,
-                        color: tokens.textSecondary,
-                      ),
-                      selectedIcon: _NavBadgeIcon(
-                        icon: item.icon,
-                        badgeCount: item.badgeCount,
-                        color: isPrimaryActive
-                            ? tokens.primary
-                            : tokens.textSecondary,
-                      ),
-                      label: item.label,
+      bottomNavigationBar:
+          widget.fullscreenFocusMode || phoneTabs.length < 2
+              ? null
+              : Container(
+                  key: const ValueKey('shell_phone_bottom_bar'),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainer,
+                    border: Border(
+                      top: BorderSide(color: colors.outlineVariant),
                     ),
-                ],
-              ),
-            ),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: SizedBox(
+                      height: 62,
+                      child: Builder(
+                        builder: (barCtx) => Row(
+                          children: [
+                            for (final tab in phoneTabs)
+                              Expanded(
+                                child: _PhoneBottomNavButton(
+                                  tab: tab,
+                                  isActive: tab.route != null &&
+                                      _isNavItemActive(
+                                        widget.currentRoute,
+                                        PgNavItem(
+                                          route: tab.route!,
+                                          label: tab.label,
+                                          icon: tab.icon,
+                                        ),
+                                        tabRoutesAsNav,
+                                      ),
+                                  onTap: () {
+                                    if (tab.opensDrawer) {
+                                      Scaffold.of(barCtx).openDrawer();
+                                    } else if (tab.route != null) {
+                                      widget.onNavigate(tab.route!);
+                                    }
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
     );
   }
 }
@@ -1168,7 +1284,7 @@ class _ObsidianSidebar extends StatelessWidget {
               child: Builder(
                 builder: (context) {
                   final selectedIndex = items.indexWhere(
-                    (i) => _matchesShellRoute(currentRoute, i.route),
+                    (i) => _isNavItemActive(currentRoute, i, items),
                   );
                   const tileHeight = AppSpacing.minTouchTarget;
                   const tileStride = tileHeight + AppSpacing.xs;
@@ -1221,9 +1337,10 @@ class _ObsidianSidebar extends StatelessWidget {
                             for (final item in items)
                               _SidebarTile(
                                 item: item,
-                                isSelected: _matchesShellRoute(
+                                isSelected: _isNavItemActive(
                                   currentRoute,
-                                  item.route,
+                                  item,
+                                  items,
                                 ),
                                 onTap: () => onNavigate(item.route),
                               ),
@@ -1426,7 +1543,7 @@ class _CompactRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final selectedIndex = items.indexWhere(
-      (i) => _matchesShellRoute(currentRoute, i.route),
+      (i) => _isNavItemActive(currentRoute, i, items),
     );
     const tileHeight = AppSpacing.minTouchTarget;
     const tilePaddingV = AppSpacing.xs;
@@ -1497,9 +1614,10 @@ class _CompactRail extends StatelessWidget {
                                 onTap: () => onNavigate(item.route),
                                 borderRadius: AppRadius.controlBorder,
                                 showProgressBar: false,
-                                hoverColor: _matchesShellRoute(
+                                hoverColor: _isNavItemActive(
                                         currentRoute,
-                                        item.route,
+                                        item,
+                                        items,
                                       )
                                     ? Colors.transparent
                                     : tokens.surfaceElevated.withValues(alpha: 0.7),
@@ -1509,15 +1627,17 @@ class _CompactRail extends StatelessWidget {
                                     child: _NavBadgeIcon(
                                       icon: item.icon,
                                       badgeCount: item.badgeCount,
-                                      color: _matchesShellRoute(
+                                      color: _isNavItemActive(
                                               currentRoute,
-                                              item.route,
+                                              item,
+                                              items,
                                             )
                                           ? tokens.primary
                                           : tokens.textSecondary,
-                                      selectedOnBrand: _matchesShellRoute(
+                                      selectedOnBrand: _isNavItemActive(
                                         currentRoute,
-                                        item.route,
+                                        item,
+                                        items,
                                       ),
                                     ),
                                   ),
@@ -1813,4 +1933,124 @@ class _SearchIntent extends Intent {
 
 class _PrintIntent extends Intent {
   const _PrintIntent();
+}
+
+class _PhoneBottomTab {
+  const _PhoneBottomTab({
+    required this.label,
+    required this.icon,
+    this.route,
+    this.badgeCount = 0,
+    this.opensDrawer = false,
+  });
+
+  final String label;
+  final IconData icon;
+  final String? route;
+  final int badgeCount;
+  final bool opensDrawer;
+}
+
+class _PhoneBottomNavButton extends StatelessWidget {
+  const _PhoneBottomNavButton({
+    required this.tab,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  final _PhoneBottomTab tab;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.pgColors;
+    final duration = PgMotion.duration(context, PgMotion.fast);
+
+    return InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: AppSpacing.minTouchTarget,
+          minWidth: AppSpacing.minTouchTarget,
+        ),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            AnimatedContainer(
+              duration: duration,
+              curve: PgMotion.standardEasing,
+              height: 3,
+              width: isActive ? 28 : 0,
+              decoration: BoxDecoration(
+                color: colors.primary,
+                borderRadius: const BorderRadius.vertical(
+                  bottom: Radius.circular(3),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(
+                        tab.icon,
+                        size: 20,
+                        color: isActive
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                      ),
+                      if (tab.badgeCount > 0)
+                        Positioned(
+                          right: -14,
+                          top: -6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 5,
+                              vertical: 1.5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.secondary,
+                              borderRadius: AppRadius.pillBorder,
+                            ),
+                            child: Text(
+                              tab.badgeCount > 99
+                                  ? '99+'
+                                  : '${tab.badgeCount}',
+                              style: AppTextStyles.monoSmall.copyWith(
+                                color: colors.onSecondary,
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: AppTextStyles.tabular,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    tab.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 11.5,
+                      fontWeight:
+                          isActive ? FontWeight.w700 : FontWeight.w500,
+                      color: isActive
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

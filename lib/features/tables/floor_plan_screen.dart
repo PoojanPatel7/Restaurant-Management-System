@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
+import '../../core/navigation/app_router.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
@@ -15,11 +17,13 @@ import '../billing/bill_calculator.dart';
 import '../billing/bill_printer_service.dart';
 import '../billing/table_settlement_sheet.dart';
 import '../customer_qr/customer_qr_service.dart';
+import '../customer_qr/waiter_verification_screen.dart';
 import '../lan_server/lan_providers.dart';
 import '../waiter_orders/waiter_add_order_sheet.dart';
 import 'qr_studio_screen.dart';
 import 'table_form_dialog.dart';
 import 'widgets/floor_dot_canvas.dart';
+import 'widgets/floor_mobile_tables_view.dart';
 import 'widgets/floor_slim_toolbar.dart';
 import 'widgets/table_live_snapshot.dart';
 import 'widgets/table_order_inspector.dart';
@@ -981,6 +985,10 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
 
     final insideShell =
         context.findAncestorWidgetOfExactType<AdaptiveShell>() != null;
+    final lanStatus = ref.watch(lanStatusProvider);
+    final pendingQrSessions = sessions
+        .where((s) => s.status == SessionStatus.draftQr)
+        .toList();
 
     return Shortcuts(
       shortcuts: const <ShortcutActivator, Intent>{
@@ -1000,6 +1008,58 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
+              if (width < 680) {
+                return FloorMobileTablesView(
+                  activeZone: activeZone,
+                  zones: zones,
+                  snapshots: visible,
+                  pendingQrCount: pendingQrSessions.length,
+                  lanStatus: lanStatus,
+                  currencySymbol: config.currencySymbol,
+                  onSelectZone: (z) => setState(() => _selectedZone = z),
+                  onTapQrBanner: () {
+                    final router = GoRouter.maybeOf(context);
+                    if (router != null) {
+                      router.go(AppRoutes.waiterVerify);
+                      return;
+                    }
+                    if (widget.onOpenWaiterVerify != null &&
+                        pendingQrSessions.isNotEmpty) {
+                      final firstDraft = pendingQrSessions.first;
+                      final draftTable = tables
+                          .where((t) => t.id == firstDraft.tableId)
+                          .firstOrNull;
+                      if (draftTable != null) {
+                        widget.onOpenWaiterVerify!(draftTable, firstDraft);
+                        return;
+                      }
+                    }
+                    unawaited(
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const WaiterVerificationScreen(),
+                        ),
+                      ),
+                    );
+                  },
+                  onTapTable: (snap) => _handleTableTap(
+                    snap,
+                    useBottomSheet: true,
+                    canManageTables: canManageTables,
+                    canCloseSession: canCloseSession,
+                    canVerify: canVerify,
+                    currencySymbol: config.currencySymbol,
+                    zones: zones,
+                    visible: visible,
+                  ),
+                  onAddTable: canManageTables
+                      ? () => TableFormDialog.show(
+                          context,
+                          suggestedZones: zones,
+                        )
+                      : null,
+                );
+              }
               final isDesktop = width >= 1040;
               final showInlineHeader = !insideShell || width < 600;
               final pagePad = PgScreenMetrics.pagePaddingFor(width);
