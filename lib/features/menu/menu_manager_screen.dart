@@ -1,25 +1,32 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
-import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import 'category_manager_dialog.dart';
 import 'menu_item_dialog.dart';
+import 'widgets/menu_bulk_action_bar.dart';
+import 'widgets/menu_catalog_header.dart';
+import 'widgets/menu_catalog_models.dart';
+import 'widgets/menu_category_rail.dart';
+import 'widgets/menu_item_bento_card.dart';
+import 'widgets/menu_item_inspector.dart';
 
-enum _AvailabilityFilter {
-  all('All'),
-  inStock('In Stock'),
-  outOfStock('Out of Stock');
-
-  const _AvailabilityFilter(this.label);
-  final String label;
-}
-
-/// PlateGrid Menu & Category Manager with instant stock toggle syncing over LAN.
+/// PlateGrid Local — Dual-Mode 3-Pane Photo-Free Menu Catalog Workbench.
+///
+/// Unites:
+/// - [MenuCatalogHeader]: Live summary pill cluster, instant search (`F4`), `+ Add Item`
+/// - [MenuCategoryRail]: Left category sidebar (`220px` desktop / horizontal strip mobile)
+/// - [MenuItemBentoCard]: High-density photo-free Bento Grid & tabular List View
+/// - [MenuBulkActionBar]: Contextual multi-select bar for batch stock & category moves
+/// - [MenuItemInspector]: Live GST breakdown, 7-day bill sales stats, and quick QR/KDS controls
 class MenuManagerScreen extends ConsumerStatefulWidget {
   const MenuManagerScreen({super.key});
 
@@ -28,13 +35,53 @@ class MenuManagerScreen extends ConsumerStatefulWidget {
 }
 
 class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
+  static const Uuid _uuid = Uuid();
+  static const double _wideDesktopMin = 1220;
+  static const double _tabletMin = 840;
+
   final TextEditingController _searchCtrl = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
   VoidCallback? _unregisterSearchShortcut;
+
   String _searchQuery = '';
   String _selectedCategoryId = 'all';
   DietaryType? _dietaryFilter;
-  _AvailabilityFilter _availabilityFilter = _AvailabilityFilter.all;
+  MenuAvailabilityFilter _availabilityFilter = MenuAvailabilityFilter.all;
+  bool _onlyWithModifiers = false;
+  MenuSortOption _sortOption = MenuSortOption.code;
+  MenuViewMode _viewMode = MenuViewMode.grid;
+
+  String? _selectedItemId;
+  bool _isBulkMode = false;
+  bool _isModalOpen = false;
+  final Set<String> _bulkSelectedIds = <String>{};
+
+  void _openGuardedDialog(Future<void> Function() showFn) {
+    if (_isModalOpen || !mounted) return;
+    _isModalOpen = true;
+    unawaited(
+      showFn().whenComplete(() {
+        if (mounted) _isModalOpen = false;
+      }),
+    );
+  }
+
+  void _openAddItemDialog(String activeCategoryId) {
+    _openGuardedDialog(
+      () => MenuItemDialog.show(
+        context,
+        initialCategoryId: activeCategoryId == 'all' ? null : activeCategoryId,
+      ),
+    );
+  }
+
+  void _openEditItemDialog(MenuItem item) {
+    _openGuardedDialog(() => MenuItemDialog.show(context, existing: item));
+  }
+
+  void _openCategoryManagerDialog() {
+    _openGuardedDialog(() => CategoryManagerDialog.show(context));
+  }
 
   @override
   void initState() {
@@ -52,20 +99,29 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     super.dispose();
   }
 
+  bool _canEditMenu(UserAccount? user) {
+    return user != null &&
+        user.isActive &&
+        (user.role == UserRole.admin || user.permissions.canEditMenu);
+  }
+
   void _clearFilters() {
     _searchCtrl.clear();
     setState(() {
       _searchQuery = '';
       _selectedCategoryId = 'all';
       _dietaryFilter = null;
-      _availabilityFilter = _AvailabilityFilter.all;
+      _availabilityFilter = MenuAvailabilityFilter.all;
+      _onlyWithModifiers = false;
     });
   }
 
-  bool _canEditMenu(UserAccount? user) {
-    return user != null &&
-        user.isActive &&
-        (user.role == UserRole.admin || user.permissions.canEditMenu);
+  void _toggleAvailabilityFilter(MenuAvailabilityFilter target) {
+    setState(() {
+      _availabilityFilter = _availabilityFilter == target
+          ? MenuAvailabilityFilter.all
+          : target;
+    });
   }
 
   Future<void> _toggleStock(MenuItem item, bool nextValue) async {
@@ -78,14 +134,14 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
           category: AuditCategory.menu,
           action: 'MENU_ITEM_AVAILABILITY',
           message:
-              'Marked "${item.name}" as ${nextValue ? "In Stock" : "Out of Stock"}.',
+              'Marked "${item.name}" as ${nextValue ? "Available" : "Out of Stock"}.',
           metadata: {'itemId': item.id, 'isAvailable': nextValue},
         );
       }
       if (!mounted) return;
       PgToast.info(
         context,
-        '"${item.name}" is now ${nextValue ? "In Stock" : "Out of Stock"}.',
+        '"${item.name}" is now ${nextValue ? "Available" : "Out of Stock"}.',
         dedupeKey: 'menu_avail_${item.id}',
         duration: const Duration(seconds: 2),
       );
@@ -95,64 +151,306 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     }
   }
 
-  Future<void> _confirmDeleteItem(MenuItem item) async {
+  Future<void> _toggleBestSeller(MenuItem item, bool nextValue) async {
     if (!_canEditMenu(ref.read(currentUserProvider))) return;
-    final confirmed = await PgConfirmDialog.show(
-      context,
-      title: 'Delete Menu Item?',
-      message:
-          'Delete "${item.name}" from the catalog? Existing bills and KOTs will keep their item history.',
-      confirmLabel: 'Delete',
-      isDestructive: true,
-    );
-    if (!confirmed || !mounted) return;
     final repo = ref.read(appDataProvider.notifier);
     try {
-      await repo.deleteMenuItem(item.id);
+      await repo.upsertMenuItem(item.copyWith(isBestSeller: nextValue));
       if (!repo.isClientMode) {
         await repo.logEvent(
           category: AuditCategory.menu,
-          severity: AuditSeverity.warning,
-          action: 'MENU_ITEM_DELETED',
-          message: 'Deleted menu item "${item.name}".',
-          metadata: {'itemId': item.id},
+          action: 'MENU_ITEM_BESTSELLER',
+          message:
+              '${nextValue ? "Marked" : "Unmarked"} "${item.name}" as Best Seller.',
+          metadata: {'itemId': item.id, 'isBestSeller': nextValue},
         );
       }
+      if (!mounted) return;
+      PgToast.info(
+        context,
+        nextValue
+            ? '"${item.name}" highlighted as Best Seller.'
+            : 'Removed Best Seller badge from "${item.name}".',
+        dedupeKey: 'menu_bestseller_${item.id}',
+        duration: const Duration(seconds: 2),
+      );
     } on LanMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final categories = List<MenuCategory>.from(ref.watch(menuCategoriesProvider))
-      ..sort((a, b) {
-        final order = a.sortOrder.compareTo(b.sortOrder);
-        return order != 0
-            ? order
-            : a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
-    final allItems = ref.watch(menuItemsProvider);
-    final config = ref.watch(restaurantConfigProvider);
-    final currentUser = ref.watch(currentUserProvider);
-    final canEditMenu = _canEditMenu(currentUser);
-
-    final catById = <String, MenuCategory>{for (final c in categories) c.id: c};
-    final catItemCounts = <String, int>{};
-    var availableCount = 0;
-    for (final item in allItems) {
-      catItemCounts[item.categoryId] = (catItemCounts[item.categoryId] ?? 0) + 1;
-      if (item.isAvailable) availableCount++;
+  Future<void> _saveInlineInspectorEdits(MenuItem updated) async {
+    if (!_canEditMenu(ref.read(currentUserProvider))) return;
+    final repo = ref.read(appDataProvider.notifier);
+    try {
+      await repo.upsertMenuItem(updated);
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.menu,
+          action: 'MENU_ITEM_QUICK_UPDATED',
+          message:
+              'Quick-updated "${updated.name}" (${updated.price}, GST ${updated.gstPercent}%, ${updated.prepTimeMinutes}m).',
+          metadata: {'itemId': updated.id},
+        );
+      }
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'Saved changes to "${updated.name}".',
+        dedupeKey: 'menu_save_${updated.id}',
+      );
+    } on LanMutationException catch (e) {
+      if (!mounted) return;
+      PgToast.error(context, e.message);
     }
-    final outOfStockCount = allItems.length - availableCount;
+  }
 
-    // Guard selected category if deleted externally.
-    final activeCategoryId =
-        (_selectedCategoryId == 'all' || catById.containsKey(_selectedCategoryId))
-        ? _selectedCategoryId
-        : 'all';
+  Future<void> _duplicateItem(MenuItem item) async {
+    if (!_canEditMenu(ref.read(currentUserProvider))) return;
+    final repo = ref.read(appDataProvider.notifier);
+    final allItems = ref.read(menuItemsProvider);
+    final maxSort = allItems
+        .where((i) => i.categoryId == item.categoryId)
+        .fold<int>(0, (m, i) => i.sortOrder > m ? i.sortOrder : m);
 
+    final cloned = item.copyWith(
+      id: 'itm-${_uuid.v4().substring(0, 8)}',
+      name: '${item.name} (Copy)',
+      sku: item.sku.isNotEmpty ? '${item.sku}-COPY' : '',
+      sortOrder: maxSort + 1,
+    );
+
+    try {
+      await repo.upsertMenuItem(cloned);
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.menu,
+          action: 'MENU_ITEM_DUPLICATED',
+          message: 'Duplicated "${item.name}" as "${cloned.name}".',
+          metadata: {'sourceItemId': item.id, 'newItemId': cloned.id},
+        );
+      }
+      if (!mounted) return;
+      setState(() => _selectedItemId = cloned.id);
+      PgToast.success(
+        context,
+        'Duplicated "${item.name}".',
+        dedupeKey: 'menu_dup_${item.id}',
+      );
+    } on LanMutationException catch (e) {
+      if (!mounted) return;
+      PgToast.error(context, e.message);
+    }
+  }
+
+  Future<bool> _confirmDeleteItem(MenuItem item) async {
+    if (!_canEditMenu(ref.read(currentUserProvider))) return false;
+    final repo = ref.read(appDataProvider.notifier);
+    var deleted = false;
+
+    await PgConfirmDialog.show(
+      context,
+      title: 'Delete Menu Item?',
+      message:
+          'Delete "${item.name}" from the catalog? Existing bills and KOTs will keep their item history.',
+      confirmLabel: 'Delete',
+      isDestructive: true,
+      onConfirmAsync: () async {
+        await repo.deleteMenuItem(item.id);
+        if (!repo.isClientMode) {
+          await repo.logEvent(
+            category: AuditCategory.menu,
+            severity: AuditSeverity.warning,
+            action: 'MENU_ITEM_DELETED',
+            message: 'Deleted menu item "${item.name}".',
+            metadata: {'itemId': item.id},
+          );
+        }
+        deleted = true;
+      },
+    );
+
+    if (!deleted || !mounted) return false;
+    if (_selectedItemId == item.id) {
+      setState(() => _selectedItemId = null);
+    }
+    _bulkSelectedIds.remove(item.id);
+
+    PgToast.warning(
+      context,
+      'Deleted "${item.name}".',
+      actionLabel: 'Undo',
+      dedupeKey: 'menu_del_${item.id}',
+      onAction: () {
+        unawaited(
+          repo.upsertMenuItem(item).catchError((Object _) {}),
+        );
+      },
+    );
+    return true;
+  }
+
+  Future<void> _bulkSetAvailability(bool nextAvailable) async {
+    if (!_canEditMenu(ref.read(currentUserProvider))) return;
+    if (_bulkSelectedIds.isEmpty) return;
+    final repo = ref.read(appDataProvider.notifier);
+    final allItems = ref.read(menuItemsProvider);
+    final targets = allItems
+        .where((i) => _bulkSelectedIds.contains(i.id))
+        .toList();
+
+    try {
+      for (final item in targets) {
+        if (item.isAvailable != nextAvailable) {
+          await repo.upsertMenuItem(item.copyWith(isAvailable: nextAvailable));
+        }
+      }
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.menu,
+          action: 'MENU_BULK_AVAILABILITY',
+          message:
+              'Bulk-marked ${targets.length} item(s) as ${nextAvailable ? "Available" : "Out of Stock"}.',
+          metadata: {'count': targets.length, 'isAvailable': nextAvailable},
+        );
+      }
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'Updated ${targets.length} item${targets.length == 1 ? '' : 's'} to ${nextAvailable ? "Available" : "Out of Stock"}.',
+      );
+      setState(() {
+        _isBulkMode = false;
+        _bulkSelectedIds.clear();
+      });
+    } on LanMutationException catch (e) {
+      if (!mounted) return;
+      PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _bulkMoveCategory(List<MenuCategory> categories) async {
+    if (!_canEditMenu(ref.read(currentUserProvider))) return;
+    if (_bulkSelectedIds.isEmpty || categories.isEmpty) return;
+
+    final targetCatId = await showPgModalDialog<String>(
+      context: context,
+      builder: (_) => _BulkMoveCategoryDialog(
+        selectedCount: _bulkSelectedIds.length,
+        categories: categories,
+      ),
+    );
+    if (targetCatId == null || !mounted) return;
+
+    final repo = ref.read(appDataProvider.notifier);
+    final allItems = ref.read(menuItemsProvider);
+    final targets = allItems
+        .where((i) => _bulkSelectedIds.contains(i.id))
+        .toList();
+    final targetName =
+        categories.where((c) => c.id == targetCatId).firstOrNull?.name ??
+        'category';
+
+    try {
+      for (final item in targets) {
+        if (item.categoryId != targetCatId) {
+          await repo.upsertMenuItem(item.copyWith(categoryId: targetCatId));
+        }
+      }
+      if (!repo.isClientMode) {
+        await repo.logEvent(
+          category: AuditCategory.menu,
+          action: 'MENU_BULK_MOVE_CATEGORY',
+          message: 'Moved ${targets.length} item(s) to "$targetName".',
+          metadata: {'count': targets.length, 'categoryId': targetCatId},
+        );
+      }
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'Moved ${targets.length} item${targets.length == 1 ? '' : 's'} to "$targetName".',
+      );
+      setState(() {
+        _isBulkMode = false;
+        _bulkSelectedIds.clear();
+      });
+    } on LanMutationException catch (e) {
+      if (!mounted) return;
+      PgToast.error(context, e.message);
+    }
+  }
+
+  void _openItemInspectorSheet(String itemId) {
+    showPgBottomSheet<void>(
+      context: context,
+      builder: (sheetCtx) {
+        final height = (MediaQuery.sizeOf(sheetCtx).height * 0.88).clamp(
+          420.0,
+          760.0,
+        );
+        return SizedBox(
+          height: height,
+          child: Consumer(
+            builder: (_, modalRef, _) {
+              final items = modalRef.watch(menuItemsProvider);
+              final categories = modalRef.watch(menuCategoriesProvider);
+              final bills = modalRef.watch(billsProvider);
+              final config = modalRef.watch(restaurantConfigProvider);
+              final user = modalRef.watch(currentUserProvider);
+              final canEdit = _canEditMenu(user);
+              final item = items.where((i) => i.id == itemId).firstOrNull;
+              final category = item == null
+                  ? null
+                  : categories
+                        .where((c) => c.id == item.categoryId)
+                        .firstOrNull;
+              final weeklyStats =
+                  computeWeeklyMenuStats(bills)[item?.id] ??
+                  const MenuWeeklyStats();
+
+              return MenuItemInspector(
+                item: item,
+                category: category,
+                weeklyStats: weeklyStats,
+                currencySymbol: config.currencySymbol,
+                canEditMenu: canEdit,
+                isModalSheet: true,
+                onCloseSheet: () => Navigator.of(sheetCtx).pop(),
+                onToggleStock: (val) =>
+                    item != null ? _toggleStock(item, val) : Future.value(),
+                onToggleBestSeller: (val) => item != null
+                    ? _toggleBestSeller(item, val)
+                    : Future.value(),
+                onSaveInlineEdits: _saveInlineInspectorEdits,
+                onDuplicate: () =>
+                    item != null ? _duplicateItem(item) : Future.value(),
+                onDelete: () async {
+                  if (item == null) return;
+                  final deleted = await _confirmDeleteItem(item);
+                  if (deleted && sheetCtx.mounted) {
+                    Navigator.of(sheetCtx).pop();
+                  }
+                },
+                onEditFullDetails: () {
+                  if (item == null) return;
+                  Navigator.of(sheetCtx).pop();
+                  _openEditItemDialog(item);
+                },
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+
+  List<MenuItem> _filterAndSortItems({
+    required List<MenuItem> allItems,
+    required Map<String, MenuCategory> catById,
+    required String activeCategoryId,
+    required Map<String, MenuWeeklyStats> weeklyStatsMap,
+  }) {
     final q = _searchQuery.trim().toLowerCase();
     final filtered = allItems.where((item) {
       if (activeCategoryId != 'all' && item.categoryId != activeCategoryId) {
@@ -161,54 +459,190 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
       if (_dietaryFilter != null && item.dietaryType != _dietaryFilter) {
         return false;
       }
-      if (_availabilityFilter == _AvailabilityFilter.inStock &&
+      if (_availabilityFilter == MenuAvailabilityFilter.active &&
           !item.isAvailable) {
         return false;
       }
-      if (_availabilityFilter == _AvailabilityFilter.outOfStock &&
+      if (_availabilityFilter == MenuAvailabilityFilter.outOfStock &&
           item.isAvailable) {
+        return false;
+      }
+      if (_onlyWithModifiers &&
+          item.variants.isEmpty &&
+          item.addOns.isEmpty) {
         return false;
       }
       if (q.isNotEmpty) {
         final catName = catById[item.categoryId]?.name.toLowerCase() ?? '';
+        final variantMatch = item.variants.any(
+          (v) => v.name.toLowerCase().contains(q),
+        );
+        final addOnMatch = item.addOns.any(
+          (a) => a.name.toLowerCase().contains(q),
+        );
         return item.name.toLowerCase().contains(q) ||
             item.description.toLowerCase().contains(q) ||
             item.sku.toLowerCase().contains(q) ||
-            catName.contains(q);
+            catName.contains(q) ||
+            variantMatch ||
+            addOnMatch;
       }
       return true;
-    }).toList()
-      ..sort((a, b) {
-        final orderA = catById[a.categoryId]?.sortOrder ?? 999;
-        final orderB = catById[b.categoryId]?.sortOrder ?? 999;
-        if (orderA != orderB) return orderA.compareTo(orderB);
-        final itemOrder = a.sortOrder.compareTo(b.sortOrder);
-        if (itemOrder != 0) return itemOrder;
-        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-      });
+    }).toList();
 
-    final tokens = context.pgTokens;
+    filtered.sort((a, b) {
+      switch (_sortOption) {
+        case MenuSortOption.code:
+          final orderA = catById[a.categoryId]?.sortOrder ?? 999;
+          final orderB = catById[b.categoryId]?.sortOrder ?? 999;
+          if (orderA != orderB) return orderA.compareTo(orderB);
+          final itemOrder = a.sortOrder.compareTo(b.sortOrder);
+          if (itemOrder != 0) return itemOrder;
+          final skuCmp = a.sku.toLowerCase().compareTo(b.sku.toLowerCase());
+          if (skuCmp != 0) return skuCmp;
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        case MenuSortOption.nameAsc:
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        case MenuSortOption.priceAsc:
+          final cmp = a.price.compareTo(b.price);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        case MenuSortOption.priceDesc:
+          final cmp = b.price.compareTo(a.price);
+          return cmp != 0
+              ? cmp
+              : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+        case MenuSortOption.popular:
+          final qtyA = weeklyStatsMap[a.id]?.orderCount ?? 0;
+          final qtyB = weeklyStatsMap[b.id]?.orderCount ?? 0;
+          if (qtyA != qtyB) return qtyB.compareTo(qtyA);
+          if (a.isBestSeller != b.isBestSeller) {
+            return a.isBestSeller ? -1 : 1;
+          }
+          return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      }
+    });
+
+    return filtered;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = Theme.of(context).extension<PgDesignTokens>()!;
+    final categories = List<MenuCategory>.from(ref.watch(menuCategoriesProvider))
+      ..sort((a, b) {
+        final order = a.sortOrder.compareTo(b.sortOrder);
+        return order != 0
+            ? order
+            : a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+    final allItems = ref.watch(menuItemsProvider);
+    final bills = ref.watch(billsProvider);
+    final config = ref.watch(restaurantConfigProvider);
+    final currentUser = ref.watch(currentUserProvider);
+    final canEditMenu = _canEditMenu(currentUser);
+
+    final catById = <String, MenuCategory>{for (final c in categories) c.id: c};
+    final catItemCounts = <String, int>{};
+    var activeCount = 0;
+    var modifierItemCount = 0;
+    for (final item in allItems) {
+      catItemCounts[item.categoryId] = (catItemCounts[item.categoryId] ?? 0) + 1;
+      if (item.isAvailable) activeCount++;
+      if (item.variants.isNotEmpty || item.addOns.isNotEmpty) {
+        modifierItemCount++;
+      }
+    }
+    final outOfStockCount = allItems.length - activeCount;
+
+    final activeCategoryId =
+        (_selectedCategoryId == 'all' || catById.containsKey(_selectedCategoryId))
+        ? _selectedCategoryId
+        : 'all';
+    final activeCategoryName = activeCategoryId == 'all'
+        ? 'All Items'
+        : (catById[activeCategoryId]?.name ?? 'All Items');
+
+    final weeklyStatsMap = computeWeeklyMenuStats(bills);
+    final filtered = _filterAndSortItems(
+      allItems: allItems,
+      catById: catById,
+      activeCategoryId: activeCategoryId,
+      weeklyStatsMap: weeklyStatsMap,
+    );
+
+    final inspectorItem = filtered.isEmpty
+        ? null
+        : (filtered.where((i) => i.id == _selectedItemId).firstOrNull ??
+              filtered.first);
 
     return ColoredBox(
       color: tokens.canvas,
-      child: PgContentContainer(
-        maxWidth: 1440,
-        padding: EdgeInsets.zero,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final pad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
-            final gap = PgScreenMetrics.gridGapFor(constraints.maxWidth);
-            final innerWidth = (constraints.maxWidth - (pad.horizontal))
-                .clamp(200.0, double.infinity);
-            final kpiCols = PgScreenMetrics.kpiColumnsFor(innerWidth);
-            final cardCols = PgScreenMetrics.columnsFor(
-              innerWidth,
-              minTileWidth: 260,
-              minCols: 1,
-              maxCols: 5,
-              spacing: gap,
-            );
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final isWideDesktop = width >= _wideDesktopMin;
+          final isTablet = width >= _tabletMin && width < _wideDesktopMin;
+          final pad = PgScreenMetrics.pagePaddingFor(width);
+          final gap = PgScreenMetrics.gridGapFor(width);
 
+          final header = MenuCatalogHeader(
+            totalItems: allItems.length,
+            activeCount: activeCount,
+            outOfStockCount: outOfStockCount,
+            modifierItemCount: modifierItemCount,
+            categoryCount: categories.length,
+            activeCategoryName: activeCategoryName,
+            availabilityFilter: _availabilityFilter,
+            onlyWithModifiers: _onlyWithModifiers,
+            canEditMenu: canEditMenu,
+            searchController: _searchCtrl,
+            searchFocusNode: _searchFocus,
+            onSearchChanged: (v) => setState(() => _searchQuery = v),
+            onToggleAvailabilityFilter: _toggleAvailabilityFilter,
+            onToggleModifiersFilter: () =>
+                setState(() => _onlyWithModifiers = !_onlyWithModifiers),
+            onAddItem: () => _openAddItemDialog(activeCategoryId),
+          );
+
+          final bulkBar = MenuBulkActionBar(
+            visible: _isBulkMode && canEditMenu,
+            selectedCount: _bulkSelectedIds.length,
+            totalVisibleCount: filtered.length,
+            onSelectAllVisible: () => setState(() {
+              _bulkSelectedIds.addAll(filtered.map((e) => e.id));
+            }),
+            onClearSelection: () => setState(_bulkSelectedIds.clear),
+            onMarkAvailable: () => _bulkSetAvailability(true),
+            onMarkOutOfStock: () => _bulkSetAvailability(false),
+            onMoveCategory: () => _bulkMoveCategory(categories),
+            onDone: () => setState(() {
+              _isBulkMode = false;
+              _bulkSelectedIds.clear();
+            }),
+          );
+
+          final toolbar = _CenterSubHeaderToolbar(
+            categoryName: activeCategoryName,
+            visibleCount: filtered.length,
+            dietaryFilter: _dietaryFilter,
+            sortOption: _sortOption,
+            viewMode: _viewMode,
+            isBulkMode: _isBulkMode,
+            canEditMenu: canEditMenu,
+            onSelectDietary: (d) => setState(() => _dietaryFilter = d),
+            onChangeSort: (s) => setState(() => _sortOption = s),
+            onToggleBulkMode: () => setState(() {
+              _isBulkMode = !_isBulkMode;
+              if (!_isBulkMode) _bulkSelectedIds.clear();
+            }),
+            onToggleViewMode: (m) => setState(() => _viewMode = m),
+          );
+
+          if (!isWideDesktop && !isTablet) {
+            // Mobile (< 840px): single CustomScrollView with horizontal category pills
+            final mobileCols = width >= 560 ? 2 : 1;
             return CustomScrollView(
               slivers: [
                 SliverPadding(
@@ -222,27 +656,22 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        _buildHeader(context, canEditMenu, activeCategoryId),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildKpiStrip(
-                          context: context,
-                          total: allItems.length,
-                          available: availableCount,
-                          outOfStock: outOfStockCount,
-                          categoriesCount: categories.length,
-                          columns: kpiCols,
-                          gap: gap,
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildFilterCard(
-                          context: context,
+                        header,
+                        const SizedBox(height: AppSpacing.sm),
+                        MenuCategoryRail(
                           categories: categories,
-                          catItemCounts: catItemCounts,
-                          totalItemsCount: allItems.length,
+                          categoryItemCounts: catItemCounts,
+                          totalItemCount: allItems.length,
                           activeCategoryId: activeCategoryId,
-                          isPhone:
-                              constraints.maxWidth < PgBreakpoints.tabletMin,
+                          canEditMenu: canEditMenu,
+                          isHorizontal: true,
+                          onSelectCategory: (id) =>
+                              setState(() => _selectedCategoryId = id),
+                          onOpenCategoryManager: _openCategoryManagerDialog,
                         ),
+                        bulkBar,
+                        const SizedBox(height: AppSpacing.md),
+                        toolbar,
                       ],
                     ),
                   ),
@@ -252,22 +681,10 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                     hasScrollBody: false,
                     child: Padding(
                       padding: pad,
-                      child: PgEmptyState(
-                        title: allItems.isEmpty
-                            ? 'No menu items yet'
-                            : 'No matching dishes',
-                        message: allItems.isEmpty
-                            ? 'Add your first dish to populate the POS and Customer QR menu.'
-                            : 'Try adjusting your search, category, dietary, or availability filters.',
-                        icon: LucideIcons.utensilsCrossed,
-                        actionLabel: allItems.isEmpty
-                            ? (canEditMenu ? 'Add First Item' : null)
-                            : 'Clear Filters',
-                        onAction: allItems.isEmpty
-                            ? (canEditMenu
-                                  ? () => MenuItemDialog.show(context)
-                                  : null)
-                            : _clearFilters,
+                      child: _buildEmptyState(
+                        allItems.isEmpty,
+                        canEditMenu,
+                        activeCategoryId,
                       ),
                     ),
                   )
@@ -280,695 +697,657 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                       AppSpacing.xxl,
                     ),
                     sliver: SliverToBoxAdapter(
-                      child: _buildItemsGrid(
+                      child: _buildItemsLayout(
                         items: filtered,
                         catById: catById,
-                        columns: cardCols,
+                        activeCategoryId: activeCategoryId,
+                        selectedItemId: null,
+                        columns: mobileCols,
                         gap: gap,
                         canEditMenu: canEditMenu,
                         currencySymbol: config.currencySymbol,
+                        openInspectorInSheet: true,
                       ),
                     ),
                   ),
               ],
             );
-          },
-        ),
+          }
+
+          // Wide Desktop (>= 1220px) & Tablet (840-1219px)
+          final railWidth = isWideDesktop ? 220.0 : 200.0;
+          final inspectorWidth = 330.0;
+          final centerAvailable =
+              width -
+              pad.horizontal -
+              railWidth -
+              16 -
+              (isWideDesktop ? inspectorWidth + 16 : 0);
+          final gridCols = isWideDesktop
+              ? (centerAvailable >= 720 ? 3 : 2)
+              : (centerAvailable >= 520 ? 2 : 1);
+
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              pad.left,
+              pad.top,
+              pad.right,
+              pad.bottom,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                header,
+                bulkBar,
+                const SizedBox(height: AppSpacing.md),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(
+                        width: railWidth,
+                        child: MenuCategoryRail(
+                          categories: categories,
+                          categoryItemCounts: catItemCounts,
+                          totalItemCount: allItems.length,
+                          activeCategoryId: activeCategoryId,
+                          canEditMenu: canEditMenu,
+                          onSelectCategory: (id) =>
+                              setState(() => _selectedCategoryId = id),
+                          onOpenCategoryManager: _openCategoryManagerDialog,
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            toolbar,
+                            const SizedBox(height: AppSpacing.md),
+                            Expanded(
+                              child: filtered.isEmpty
+                                  ? _buildEmptyState(
+                                      allItems.isEmpty,
+                                      canEditMenu,
+                                      activeCategoryId,
+                                    )
+                                  : SingleChildScrollView(
+                                      padding: const EdgeInsets.only(
+                                        bottom: AppSpacing.xl,
+                                      ),
+                                      child: _buildItemsLayout(
+                                        items: filtered,
+                                        catById: catById,
+                                        activeCategoryId: activeCategoryId,
+                                        selectedItemId: isWideDesktop
+                                            ? inspectorItem?.id
+                                            : _selectedItemId,
+                                        columns: gridCols,
+                                        gap: gap,
+                                        canEditMenu: canEditMenu,
+                                        currencySymbol: config.currencySymbol,
+                                        openInspectorInSheet: !isWideDesktop,
+                                      ),
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (isWideDesktop) ...[
+                        const SizedBox(width: 16),
+                        SizedBox(
+                          width: inspectorWidth,
+                          child: MenuItemInspector(
+                            item: inspectorItem,
+                            category: inspectorItem == null
+                                ? null
+                                : catById[inspectorItem.categoryId],
+                            weeklyStats: inspectorItem == null
+                                ? const MenuWeeklyStats()
+                                : (weeklyStatsMap[inspectorItem.id] ??
+                                      const MenuWeeklyStats()),
+                            currencySymbol: config.currencySymbol,
+                            canEditMenu: canEditMenu,
+                            isModalSheet: false,
+                            onToggleStock: (val) => inspectorItem != null
+                                ? _toggleStock(inspectorItem, val)
+                                : Future.value(),
+                            onToggleBestSeller: (val) => inspectorItem != null
+                                ? _toggleBestSeller(inspectorItem, val)
+                                : Future.value(),
+                            onSaveInlineEdits: _saveInlineInspectorEdits,
+                            onDuplicate: () => inspectorItem != null
+                                ? _duplicateItem(inspectorItem)
+                                : Future.value(),
+                            onDelete: () => inspectorItem != null
+                                ? _confirmDeleteItem(inspectorItem)
+                                : Future.value(),
+                            onEditFullDetails: () {
+                              if (inspectorItem != null) {
+                                _openEditItemDialog(inspectorItem);
+                              }
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
 
-  Widget _buildHeader(
-    BuildContext context,
+  Widget _buildEmptyState(
+    bool catalogIsEmpty,
     bool canEditMenu,
     String activeCategoryId,
   ) {
-    final tokens = context.pgTokens;
-    return Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: AppSpacing.md,
-      runSpacing: AppSpacing.md,
-      children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Wrap(
-              spacing: AppSpacing.sm,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text(
-                  'Menu Manager',
-                  style: AppTextStyles.h1.copyWith(
-                    color: tokens.textPrimary,
-                  ),
-                ),
-                if (!canEditMenu)
-                  const PgBadge(
-                    label: 'Read Only',
-                    tone: PgBadgeTone.warning,
-                    icon: LucideIcons.lock,
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Instant stock toggles sync live to Waiter POS and Customer QR tables.',
-              style: AppTextStyles.body.copyWith(
-                color: tokens.textSecondary,
-              ),
-            ),
-          ],
-        ),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            PgButton(
-              label: 'Manage Categories',
-              icon: LucideIcons.layers,
-              variant: PgButtonVariant.outline,
-              onPressed: () => CategoryManagerDialog.show(context),
-            ),
-            if (canEditMenu)
-              PgButton(
-                label: 'Add Item',
-                icon: LucideIcons.plus,
-                onPressed: () => MenuItemDialog.show(
-                  context,
-                  initialCategoryId: activeCategoryId == 'all'
-                      ? null
-                      : activeCategoryId,
-                ),
-              ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildKpiStrip({
-    required BuildContext context,
-    required int total,
-    required int available,
-    required int outOfStock,
-    required int categoriesCount,
-    required int columns,
-    required double gap,
-  }) {
-    final tokens = context.pgTokens;
-    final tiles = <Widget>[
-      PgStatTile(
-        label: 'Total Items',
-        value: total.toString(),
-        subtitle: 'Catalog dishes',
+    return Center(
+      child: PgEmptyState(
+        title: catalogIsEmpty ? 'No menu items yet' : 'No matching dishes',
+        message: catalogIsEmpty
+            ? 'Add your first dish to populate the POS and Customer QR menu.'
+            : 'Try adjusting your search, category, dietary, or availability filters.',
         icon: LucideIcons.utensilsCrossed,
-        accentColor: tokens.cyberViolet,
-      ),
-      PgStatTile(
-        label: 'Available',
-        value: available.toString(),
-        subtitle: 'Live on POS & QR',
-        icon: LucideIcons.checkCircle2,
-        accentColor: tokens.neonCyan,
-      ),
-      PgStatTile(
-        label: 'Out of Stock',
-        value: outOfStock.toString(),
-        subtitle: 'Paused from ordering',
-        icon: LucideIcons.pauseCircle,
-        accentColor: outOfStock > 0 ? tokens.dangerRed : tokens.textMuted,
-      ),
-      PgStatTile(
-        label: 'Categories',
-        value: categoriesCount.toString(),
-        subtitle: 'Menu sections',
-        icon: LucideIcons.layers,
-        accentColor: tokens.electricApricot,
-      ),
-    ];
-
-    return _ResponsiveColumnGrid(
-      columns: columns,
-      spacing: gap,
-      children: tiles,
-    );
-  }
-
-  Widget _buildFilterCard({
-    required BuildContext context,
-    required List<MenuCategory> categories,
-    required Map<String, int> catItemCounts,
-    required int totalItemsCount,
-    required String activeCategoryId,
-    required bool isPhone,
-  }) {
-    final tokens = context.pgTokens;
-    return PgCard(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.md,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  minWidth: isPhone ? 0 : 220,
-                  maxWidth: isPhone ? double.infinity : 380,
-                ),
-                child: PgSearchField(
-                  controller: _searchCtrl,
-                  focusNode: _searchFocus,
-                  hintText: 'Search dish, description, SKU... (F4)',
-                  onChanged: (v) => setState(() => _searchQuery = v),
-                ),
-              ),
-              // Dietary filter chips
-              Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
-                children: [
-                  _FilterChipButton(
-                    label: 'All',
-                    selected: _dietaryFilter == null,
-                    onTap: () => setState(() => _dietaryFilter = null),
-                  ),
-                  for (final type in DietaryType.values)
-                    _FilterChipButton(
-                      label: type.label,
-                      selected: _dietaryFilter == type,
-                      leading: PgVegIndicator(dietaryType: type, size: 13),
-                      onTap: () => setState(
-                        () => _dietaryFilter = _dietaryFilter == type ? null : type,
-                      ),
-                    ),
-                ],
-              ),
-              // Availability filter chips
-              Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
-                children: _AvailabilityFilter.values.map((f) {
-                  return _FilterChipButton(
-                    label: f.label,
-                    selected: _availabilityFilter == f,
-                    accentColor: switch (f) {
-                      _AvailabilityFilter.all => tokens.electricApricot,
-                      _AvailabilityFilter.inStock => tokens.neonCyan,
-                      _AvailabilityFilter.outOfStock => tokens.dangerRed,
-                    },
-                    onTap: () => setState(() => _availabilityFilter = f),
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          const Divider(),
-          const SizedBox(height: AppSpacing.md),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _CategoryTabChip(
-                  label: 'All',
-                  count: totalItemsCount,
-                  selected: activeCategoryId == 'all',
-                  onTap: () => setState(() => _selectedCategoryId = 'all'),
-                ),
-                for (final cat in categories) ...[
-                  const SizedBox(width: AppSpacing.sm),
-                  _CategoryTabChip(
-                    label: cat.name,
-                    count: catItemCounts[cat.id] ?? 0,
-                    selected: activeCategoryId == cat.id,
-                    muted: !cat.isActive,
-                    onTap: () => setState(() => _selectedCategoryId = cat.id),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+        actionLabel: catalogIsEmpty
+            ? (canEditMenu ? 'Add First Item' : null)
+            : 'Clear Filters',
+        onAction: catalogIsEmpty
+            ? (canEditMenu
+                  ? () => _openAddItemDialog(activeCategoryId)
+                  : null)
+            : _clearFilters,
       ),
     );
   }
 
-  Widget _buildItemsGrid({
+  Widget _buildItemsLayout({
     required List<MenuItem> items,
     required Map<String, MenuCategory> catById,
+    required String activeCategoryId,
+    required String? selectedItemId,
     required int columns,
     required double gap,
     required bool canEditMenu,
     required String currencySymbol,
+    required bool openInspectorInSheet,
   }) {
     final cards = items.map((item) {
       final categoryName = catById[item.categoryId]?.name ?? 'Uncategorized';
-      return _MenuItemCard(
+      final isBulkChecked = _bulkSelectedIds.contains(item.id);
+      return MenuItemBentoCard(
+        key: ValueKey('menu_card_${item.id}'),
         item: item,
         categoryName: categoryName,
-        canEditMenu: canEditMenu,
         currencySymbol: currencySymbol,
+        isSelected: selectedItemId == item.id,
+        isBulkMode: _isBulkMode && canEditMenu,
+        isBulkChecked: isBulkChecked,
+        canEditMenu: canEditMenu,
+        showCategoryBadge: activeCategoryId == 'all',
+        viewMode: _viewMode,
+        onTap: () {
+          if (_isBulkMode && canEditMenu) {
+            setState(() {
+              if (isBulkChecked) {
+                _bulkSelectedIds.remove(item.id);
+              } else {
+                _bulkSelectedIds.add(item.id);
+              }
+            });
+            return;
+          }
+          setState(() => _selectedItemId = item.id);
+          if (openInspectorInSheet) {
+            _openItemInspectorSheet(item.id);
+          }
+        },
         onToggleStock: (val) => _toggleStock(item, val),
-        onEdit: () => MenuItemDialog.show(context, existing: item),
-        onDelete: () => _confirmDeleteItem(item),
+        onEdit: () => _openEditItemDialog(item),
+        onDuplicate: () => _duplicateItem(item),
       );
     }).toList();
 
-    return _ResponsiveColumnGrid(
-      columns: columns,
-      spacing: gap,
-      children: cards,
-    );
-  }
-}
-
-class _MenuItemCard extends StatelessWidget {
-  const _MenuItemCard({
-    required this.item,
-    required this.categoryName,
-    required this.canEditMenu,
-    required this.currencySymbol,
-    required this.onToggleStock,
-    required this.onEdit,
-    required this.onDelete,
-  });
-
-  final MenuItem item;
-  final String categoryName;
-  final bool canEditMenu;
-  final String currencySymbol;
-  final ValueChanged<bool> onToggleStock;
-  final VoidCallback onEdit;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final isInStock = item.isAvailable;
-
-    return PgCard(
-      borderColor: isInStock
-          ? tokens.hairlineBorder
-          : tokens.dangerRed.withValues(alpha: 0.40),
-      backgroundColor: isInStock
-          ? tokens.surfaceDefault
-          : tokens.surfaceLow,
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Top meta row
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: PgVegIndicator(dietaryType: item.dietaryType, size: 16),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AnimatedDefaultTextStyle(
-                      duration: PgMotion.duration(context, PgMotion.fast),
-                      style: AppTextStyles.h3.copyWith(
-                        color: isInStock
-                            ? tokens.textPrimary
-                            : tokens.textMuted,
-                        decoration: isInStock
-                            ? TextDecoration.none
-                            : TextDecoration.lineThrough,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      child: Text(item.name),
-                    ),
-                    const SizedBox(height: AppSpacing.xs),
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      children: [
-                        PgBadge(label: categoryName, tone: PgBadgeTone.neutral),
-                        if (item.isBestSeller)
-                          const PgBadge(
-                            label: 'Best Seller',
-                            tone: PgBadgeTone.brand,
-                            icon: LucideIcons.sparkles,
-                          ),
-                        if (item.sku.isNotEmpty)
-                          PgBadge(
-                            label: item.sku,
-                            tone: PgBadgeTone.neutral,
-                            monospace: true,
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (item.description.isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              item.description,
-              style: AppTextStyles.caption.copyWith(
-                color: tokens.textSecondary,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          const SizedBox(height: AppSpacing.md),
-
-          // Price + metadata strip
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    PgFormatters.inr(
-                      item.price,
-                      symbol: currencySymbol,
-                      trimZeroDecimals: true,
-                    ),
-                    style: AppTextStyles.monoMedium.copyWith(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Text(
-                    '+${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}% GST',
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.textMuted,
-                    ),
-                  ),
-                ],
-              ),
-              Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
-                children: [
-                  PgBadge(
-                    label: '${item.prepTimeMinutes}m',
-                    icon: LucideIcons.clock,
-                    monospace: true,
-                  ),
-                  if (item.variants.isNotEmpty)
-                    PgBadge(
-                      label: '${item.variants.length} var',
-                      tone: PgBadgeTone.neutral,
-                      monospace: true,
-                    ),
-                  if (item.addOns.isNotEmpty)
-                    PgBadge(
-                      label: '+${item.addOns.length} add',
-                      tone: PgBadgeTone.neutral,
-                      monospace: true,
-                    ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          const Divider(),
-          const SizedBox(height: AppSpacing.xs),
-
-          // Instant Stock toggle + edit actions
-          LayoutBuilder(
-            builder: (context, actionConstraints) {
-              final tight = actionConstraints.maxWidth < 250;
-              final statusGroup = Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Switch.adaptive(
-                    value: isInStock,
-                    onChanged: canEditMenu ? onToggleStock : null,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Flexible(
-                    child: PgBadge(
-                      label: isInStock ? 'In Stock' : 'Out of Stock',
-                      tone: isInStock
-                          ? PgBadgeTone.success
-                          : PgBadgeTone.danger,
-                      showDot: true,
-                    ),
-                  ),
-                ],
-              );
-
-              final actionButtons = canEditMenu
-                  ? Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        IconButton(
-                          tooltip: 'Edit ${item.name}',
-                          onPressed: onEdit,
-                          icon: Icon(
-                            LucideIcons.pencil,
-                            size: 17,
-                            color: tokens.textSecondary,
-                          ),
-                          constraints: const BoxConstraints(
-                            minWidth: AppSpacing.minTouchTarget,
-                            minHeight: AppSpacing.minTouchTarget,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Delete ${item.name}',
-                          onPressed: onDelete,
-                          icon: Icon(
-                            LucideIcons.trash2,
-                            size: 17,
-                            color: tokens.dangerRed,
-                          ),
-                          constraints: const BoxConstraints(
-                            minWidth: AppSpacing.minTouchTarget,
-                            minHeight: AppSpacing.minTouchTarget,
-                          ),
-                        ),
-                      ],
-                    )
-                  : const SizedBox.shrink();
-
-              if (tight && canEditMenu) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    statusGroup,
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: actionButtons,
-                    ),
-                  ],
-                );
-              }
-
-              return Row(
-                children: [
-                  Expanded(child: statusGroup),
-                  if (canEditMenu) actionButtons,
-                ],
-              );
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-Color _menuChipContrastInk(Color bg) {
-  return bg.computeLuminance() > 0.179
-      ? AppColors.carbonInk
-      : const Color(0xFFFFFFFF);
-}
-
-class _FilterChipButton extends StatelessWidget {
-  const _FilterChipButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.leading,
-    this.accentColor,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget? leading;
-  final Color? accentColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final active = accentColor ?? tokens.electricApricot;
-    final selectedInk = _menuChipContrastInk(active);
-    return InkWell(
-      borderRadius: AppRadius.pillBorder,
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? active : tokens.surfaceHigh,
-          borderRadius: AppRadius.pillBorder,
-          border: Border.all(
-            color: selected ? active : tokens.hairlineBorder,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (leading != null) ...[leading!, const SizedBox(width: 6)],
-            Text(
-              label,
-              style: AppTextStyles.caption.copyWith(
-                color: selected ? selectedInk : tokens.textPrimary,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CategoryTabChip extends StatelessWidget {
-  const _CategoryTabChip({
-    required this.label,
-    required this.count,
-    required this.selected,
-    required this.onTap,
-    this.muted = false,
-  });
-
-  final String label;
-  final int count;
-  final bool selected;
-  final VoidCallback onTap;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final colors = context.pgColors;
-    return InkWell(
-      borderRadius: AppRadius.pillBorder,
-      onTap: onTap,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? tokens.electricApricot : tokens.surfaceHigh,
-          borderRadius: AppRadius.pillBorder,
-          border: Border.all(
-            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              muted ? '$label (Hidden)' : label,
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: selected
-                    ? colors.onPrimary
-                    : (muted ? tokens.textMuted : tokens.textPrimary),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: selected
-                    ? colors.onPrimary.withValues(alpha: 0.18)
-                    : tokens.surfaceHighest,
-                borderRadius: AppRadius.pillBorder,
-              ),
-              child: Text(
-                count.toString(),
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: selected ? colors.onPrimary : tokens.textSecondary,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ResponsiveColumnGrid extends StatelessWidget {
-  const _ResponsiveColumnGrid({
-    required this.columns,
-    required this.spacing,
-    required this.children,
-  });
-
-  final int columns;
-  final double spacing;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    if (columns <= 1) {
+    if (_viewMode == MenuViewMode.list || columns <= 1) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < children.length; i++) ...[
-            children[i],
-            if (i < children.length - 1) SizedBox(height: spacing),
+          for (var i = 0; i < cards.length; i++) ...[
+            cards[i],
+            if (i < cards.length - 1) SizedBox(height: gap),
           ],
         ],
       );
     }
 
     final rows = <Widget>[];
-    for (var i = 0; i < children.length; i += columns) {
-      final slice = children.sublist(
-        i,
-        (i + columns) > children.length ? children.length : i + columns,
-      );
+    for (var i = 0; i < cards.length; i += columns) {
+      final end = math.min(i + columns, cards.length);
+      final slice = cards.sublist(i, end);
       rows.add(
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             for (var c = 0; c < columns; c++) ...[
               Expanded(child: c < slice.length ? slice[c] : const SizedBox()),
-              if (c < columns - 1) SizedBox(width: spacing),
+              if (c < columns - 1) SizedBox(width: gap),
             ],
           ],
         ),
       );
-      if (i + columns < children.length) {
-        rows.add(SizedBox(height: spacing));
+      if (i + columns < cards.length) {
+        rows.add(SizedBox(height: gap));
       }
     }
-    return Column(children: rows);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: rows);
+  }
+}
+
+class _CenterSubHeaderToolbar extends StatelessWidget {
+  const _CenterSubHeaderToolbar({
+    required this.categoryName,
+    required this.visibleCount,
+    required this.dietaryFilter,
+    required this.sortOption,
+    required this.viewMode,
+    required this.isBulkMode,
+    required this.canEditMenu,
+    required this.onSelectDietary,
+    required this.onChangeSort,
+    required this.onToggleBulkMode,
+    required this.onToggleViewMode,
+  });
+
+  final String categoryName;
+  final int visibleCount;
+  final DietaryType? dietaryFilter;
+  final MenuSortOption sortOption;
+  final MenuViewMode viewMode;
+  final bool isBulkMode;
+  final bool canEditMenu;
+  final ValueChanged<DietaryType?> onSelectDietary;
+  final ValueChanged<MenuSortOption> onChangeSort;
+  final VoidCallback onToggleBulkMode;
+  final ValueChanged<MenuViewMode> onToggleViewMode;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.md,
+      runSpacing: AppSpacing.sm,
+      children: [
+        Text(
+          '$categoryName ($visibleCount ${visibleCount == 1 ? 'Item' : 'Items'})',
+          style: AppTextStyles.h3.copyWith(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: colors.onSurface,
+            fontFeatures: AppTextStyles.tabular,
+          ),
+        ),
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            // Dietary quick filter pills
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainer,
+                borderRadius: AppRadius.pillBorder,
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _DietaryPill(
+                    label: 'All',
+                    selected: dietaryFilter == null,
+                    accentColor: colors.primary,
+                    onTap: () => onSelectDietary(null),
+                  ),
+                  for (final type in DietaryType.values)
+                    _DietaryPill(
+                      label: type.label,
+                      selected: dietaryFilter == type,
+                      leading: PgVegIndicator(dietaryType: type, size: 12),
+                      accentColor: switch (type) {
+                        DietaryType.veg => colors.primary,
+                        DietaryType.nonVeg => colors.error,
+                        DietaryType.egg => colors.secondary,
+                      },
+                      onTap: () => onSelectDietary(
+                        dietaryFilter == type ? null : type,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            // Sort dropdown pill
+            Container(
+              height: 36,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainer,
+                borderRadius: AppRadius.pillBorder,
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<MenuSortOption>(
+                  value: sortOption,
+                  isDense: true,
+                  icon: Icon(
+                    LucideIcons.chevronDown,
+                    size: 14,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  style: AppTextStyles.caption.copyWith(
+                    color: colors.onSurface,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  dropdownColor: colors.surfaceContainerHigh,
+                  items: MenuSortOption.values
+                      .map(
+                        (opt) => DropdownMenuItem<MenuSortOption>(
+                          value: opt,
+                          child: Text('Sort: ${opt.label}'),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (next) {
+                    if (next != null) onChangeSort(next);
+                  },
+                ),
+              ),
+            ),
+
+            // Bulk Edit toggle
+            if (canEditMenu)
+              _ToolbarPillButton(
+                icon: LucideIcons.checkSquare,
+                label: 'Bulk Edit',
+                selected: isBulkMode,
+                onTap: onToggleBulkMode,
+              ),
+
+            // Grid / List View toggle
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: colors.surfaceContainer,
+                borderRadius: AppRadius.pillBorder,
+                border: Border.all(color: colors.outlineVariant),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _ViewIconPill(
+                    icon: LucideIcons.layoutGrid,
+                    tooltip: 'Grid view',
+                    selected: viewMode == MenuViewMode.grid,
+                    onTap: () => onToggleViewMode(MenuViewMode.grid),
+                  ),
+                  _ViewIconPill(
+                    icon: LucideIcons.list,
+                    tooltip: 'List view',
+                    selected: viewMode == MenuViewMode.list,
+                    onTap: () => onToggleViewMode(MenuViewMode.list),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _DietaryPill extends StatelessWidget {
+  const _DietaryPill({
+    required this.label,
+    required this.selected,
+    required this.accentColor,
+    required this.onTap,
+    this.leading,
+  });
+
+  final String label;
+  final bool selected;
+  final Color accentColor;
+  final VoidCallback onTap;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return PgAsyncInkWell(
+      borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: PgMotion.duration(context, PgMotion.fast),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? accentColor.withValues(alpha: 0.14)
+              : Colors.transparent,
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(
+            color: selected
+                ? accentColor.withValues(alpha: 0.45)
+                : Colors.transparent,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 5)],
+            Text(
+              label,
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 12,
+                color: selected ? accentColor : colors.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ToolbarPillButton extends StatelessWidget {
+  const _ToolbarPillButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return PgAsyncInkWell(
+      borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
+      onTap: onTap,
+      child: Container(
+        height: 36,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: selected
+              ? colors.primary.withValues(alpha: 0.14)
+              : colors.surfaceContainer,
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(
+            color: selected
+                ? colors.primary.withValues(alpha: 0.50)
+                : colors.outlineVariant,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 14,
+              color: selected ? colors.primary : colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: AppTextStyles.caption.copyWith(
+                color: selected ? colors.primary : colors.onSurface,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ViewIconPill extends StatelessWidget {
+  const _ViewIconPill({
+    required this.icon,
+    required this.tooltip,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: tooltip,
+      child: PgAsyncInkWell(
+        borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          decoration: BoxDecoration(
+            color: selected
+                ? colors.primary.withValues(alpha: 0.15)
+                : Colors.transparent,
+            borderRadius: AppRadius.pillBorder,
+          ),
+          child: Icon(
+            icon,
+            size: 15,
+            color: selected ? colors.primary : colors.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BulkMoveCategoryDialog extends StatefulWidget {
+  const _BulkMoveCategoryDialog({
+    required this.selectedCount,
+    required this.categories,
+  });
+
+  final int selectedCount;
+  final List<MenuCategory> categories;
+
+  @override
+  State<_BulkMoveCategoryDialog> createState() =>
+      _BulkMoveCategoryDialogState();
+}
+
+class _BulkMoveCategoryDialogState extends State<_BulkMoveCategoryDialog> {
+  late String _targetCategoryId;
+
+  @override
+  void initState() {
+    super.initState();
+    _targetCategoryId = widget.categories.first.id;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: colors.primary.withValues(alpha: 0.14),
+              borderRadius: AppRadius.controlBorder,
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              LucideIcons.folderInput,
+              size: 18,
+              color: colors.primary,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Text(
+              'Move ${widget.selectedCount} Item${widget.selectedCount == 1 ? '' : 's'}',
+              style: AppTextStyles.h2.copyWith(color: colors.onSurface),
+            ),
+          ),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: DropdownButtonFormField<String>(
+          initialValue: _targetCategoryId,
+          decoration: const InputDecoration(labelText: 'Destination Category'),
+          items: widget.categories
+              .map(
+                (c) => DropdownMenuItem<String>(
+                  value: c.id,
+                  child: Text(c.name, overflow: TextOverflow.ellipsis),
+                ),
+              )
+              .toList(),
+          onChanged: (val) {
+            if (val != null) setState(() => _targetCategoryId = val);
+          },
+        ),
+      ),
+      actions: [
+        PgButton(
+          label: 'Cancel',
+          variant: PgButtonVariant.outline,
+          onPressed: () => Navigator.of(context).pop(null),
+        ),
+        PgButton(
+          label: 'Move Items',
+          icon: LucideIcons.check,
+          onPressed: () => Navigator.of(context).pop(_targetCategoryId),
+        ),
+      ],
+    );
   }
 }

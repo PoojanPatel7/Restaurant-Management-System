@@ -41,7 +41,7 @@ class DashboardAuditFeed extends StatelessWidget {
                     Icon(
                       LucideIcons.scrollText,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Flexible(
@@ -78,9 +78,7 @@ class DashboardAuditFeed extends StatelessWidget {
                 if (i < logs.length - 1)
                   Divider(
                     height: 1,
-                    color: tokens.isDark
-                        ? const Color(0xFF1E293B)
-                        : tokens.hairlineBorder,
+                    color: tokens.border,
                   ),
               ],
           ],
@@ -111,18 +109,18 @@ class _AuditFeedRowState extends State<_AuditFeedRow> {
         action.contains('FAILED') ||
         action.contains('LOCKED')) {
       return widget.log.severity == AuditSeverity.critical
-          ? tokens.dangerRed
-          : tokens.cyberViolet;
+          ? tokens.danger
+          : tokens.secondary;
     }
     if (action.startsWith('KOT_') ||
         action.startsWith('ORDER_') ||
         widget.log.category == AuditCategory.ordersKot) {
-      return tokens.electricApricot;
+      return tokens.secondary;
     }
     if (action.startsWith('BILL_') ||
         action.startsWith('PAYMENT_') ||
         widget.log.category == AuditCategory.billing) {
-      return tokens.neonCyan;
+      return tokens.primary;
     }
     if (action.startsWith('LOGIN_') ||
         action.startsWith('TERMINAL_') ||
@@ -130,9 +128,9 @@ class _AuditFeedRowState extends State<_AuditFeedRow> {
         widget.log.category == AuditCategory.auth ||
         widget.log.category == AuditCategory.sessions ||
         widget.log.category == AuditCategory.lanServer) {
-      return tokens.neonCyan;
+      return tokens.primary;
     }
-    return const Color(0xFF38BDF8);
+    return tokens.info;
   }
 
   @override

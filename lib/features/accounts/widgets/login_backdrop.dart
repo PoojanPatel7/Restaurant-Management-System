@@ -12,13 +12,10 @@ class LoginBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final gridAlpha = tokens.isDark ? 0.35 : 0.28;
-    final gridColor = (tokens.isDark
-            ? tokens.hairlineBorder
-            : const Color(0xFF94A3B8))
-        .withValues(alpha: gridAlpha);
-    final apricotAlpha = tokens.isDark ? 0.08 : 0.06;
-    final cyanAlpha = tokens.isDark ? 0.06 : 0.05;
+    final gridAlpha = tokens.isDark ? 0.35 : 0.30;
+    final gridColor = tokens.borderStrong.withValues(alpha: gridAlpha);
+    final primaryAlpha = tokens.isDark ? 0.08 : 0.06;
+    final secondaryAlpha = tokens.isDark ? 0.06 : 0.05;
 
     return ColoredBox(
       color: tokens.canvas,
@@ -37,7 +34,7 @@ class LoginBackdrop extends StatelessWidget {
                   center: const Alignment(0.92, -0.88),
                   radius: 0.95,
                   colors: [
-                    tokens.electricApricot.withValues(alpha: apricotAlpha),
+                    tokens.primary.withValues(alpha: primaryAlpha),
                     Colors.transparent,
                   ],
                 ),
@@ -51,7 +48,7 @@ class LoginBackdrop extends StatelessWidget {
                   center: const Alignment(-0.92, 0.88),
                   radius: 0.95,
                   colors: [
-                    tokens.neonCyan.withValues(alpha: cyanAlpha),
+                    tokens.secondary.withValues(alpha: secondaryAlpha),
                     Colors.transparent,
                   ],
                 ),

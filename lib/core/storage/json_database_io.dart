@@ -115,6 +115,30 @@ class JsonDatabase {
   Directory get backupsDirectory => _backupsDirectory;
   bool get isInitialized => _initialized;
 
+  File _uiPrefsFile() => File(_join(_rootDirectory.path, 'ui_prefs.json'));
+
+  /// Reads persisted UI theme mode (`light`, `dark`, `system`) from `ui_prefs.json`.
+  String? loadUiThemeModeSync() {
+    try {
+      final f = _uiPrefsFile();
+      if (!f.existsSync()) return null;
+      final decoded = CsvJsonUtils.tryDecodeMap(f.readAsStringSync());
+      final mode = decoded?['themeMode']?.toString().trim();
+      if (mode == 'light' || mode == 'dark' || mode == 'system') {
+        return mode;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Persists the staff UI theme mode (`light`, `dark`, `system`) outside the
+  /// 9 backup/sync collections so backup checksums and schemas stay untouched.
+  Future<void> saveUiThemeMode(String mode) => _mutex.synchronized(() async {
+    try {
+      await _writeJsonAtomicUnlocked(_uiPrefsFile(), {'themeMode': mode});
+    } catch (_) {}
+  });
+
   // Read-only snapshots of in-memory state.
   RestaurantConfig get config => _config;
   List<UserAccount> get accounts => List.unmodifiable(_accounts);

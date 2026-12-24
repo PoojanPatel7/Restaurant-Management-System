@@ -66,8 +66,15 @@ class JsonDatabase {
   List<ExpenseItem> _expenses = const [];
   List<AuditLog> _logs = const [];
   final List<BackupSnapshot> _snapshots = [];
+  String? _uiThemeMode;
 
   bool get isInitialized => _initialized;
+
+  String? loadUiThemeModeSync() => _uiThemeMode;
+
+  Future<void> saveUiThemeMode(String mode) async {
+    _uiThemeMode = mode;
+  }
 
   RestaurantConfig get config => _config;
   List<UserAccount> get accounts => List.unmodifiable(_accounts);

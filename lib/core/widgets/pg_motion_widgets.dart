@@ -502,7 +502,7 @@ class PgSkeletonListTile extends StatelessWidget {
 class PgAnimatedCheckmark extends StatefulWidget {
   const PgAnimatedCheckmark({
     super.key,
-    this.color = AppColors.neonCyan,
+    this.color = AppColors.darkPrimary,
     this.size = 20,
     this.strokeWidth = 2.4,
     this.duration = PgMotion.medium,
@@ -636,7 +636,7 @@ Future<T?> showPgModalDialog<T>({
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: resolvedLabel,
-    barrierColor: Colors.black.withValues(alpha: 0.46),
+    barrierColor: AppColors.darkCanvas.withValues(alpha: 0.52),
     transitionDuration: duration,
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
       return Builder(builder: builder);
@@ -696,7 +696,7 @@ Future<T?> showPgBottomSheet<T>({
     useSafeArea: useSafeArea,
     showDragHandle: showDragHandle,
     backgroundColor: bg,
-    barrierColor: Colors.black.withValues(alpha: 0.62),
+    barrierColor: AppColors.darkCanvas.withValues(alpha: 0.62),
     shape: RoundedRectangleBorder(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
       side: BorderSide(color: tokens.hairlineBorder),

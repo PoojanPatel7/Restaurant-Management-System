@@ -331,12 +331,11 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                 Align(
                                   alignment: Alignment.centerLeft,
                                   child: Material(
-                                    color: tokens.neonCyan.withValues(
-                                      alpha: 0.14,
-                                    ),
+                                    color: tokens.primaryTint,
                                     borderRadius: AppRadius.pillBorder,
-                                    child: InkWell(
+                                    child: PgAsyncInkWell(
                                       borderRadius: AppRadius.pillBorder,
+                                      showProgressBar: false,
                                       onTap: () => setState(
                                         () => _dismissedReadySignatures.clear(),
                                       ),
@@ -351,7 +350,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                         decoration: BoxDecoration(
                                           borderRadius: AppRadius.pillBorder,
                                           border: Border.all(
-                                            color: tokens.neonCyan.withValues(
+                                            color: tokens.primary.withValues(
                                               alpha: 0.45,
                                             ),
                                           ),
@@ -362,7 +361,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                             Icon(
                                               LucideIcons.bell,
                                               size: 14,
-                                              color: tokens.neonCyan,
+                                              color: tokens.primary,
                                             ),
                                             const SizedBox(
                                               width: AppSpacing.xs + 2,
@@ -371,7 +370,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                               'Show $hiddenReadyCount Ready Alert${hiddenReadyCount == 1 ? '' : 's'}',
                                               style: AppTextStyles.caption
                                                   .copyWith(
-                                                    color: tokens.neonCyan,
+                                                    color: tokens.primary,
                                                     fontWeight: FontWeight.w700,
                                                   ),
                                             ),
@@ -470,11 +469,12 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                                       widget.onOpenSettlement !=
                                                           null,
                                                   canVoidItem: canVoidItem,
-                                                  onAddItems: (session) =>
-                                                      _openAddOrderSheet(
-                                                        table,
-                                                        session,
-                                                      ),
+                                                  onAddItems: (session) {
+                                                    _openAddOrderSheet(
+                                                      table,
+                                                      session,
+                                                    );
+                                                  },
                                                   onVerifyQr: (sessionId) =>
                                                       widget.onOpenVerifyQr
                                                           ?.call(sessionId),
@@ -483,11 +483,12 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                                       ?.call(table.id),
                                                   onInspectKots:
                                                       activeSession != null
-                                                      ? () =>
-                                                            _openTableKotsSheet(
-                                                              table,
-                                                              activeSession,
-                                                            )
+                                                      ? () {
+                                                          _openTableKotsSheet(
+                                                            table,
+                                                            activeSession,
+                                                          );
+                                                        }
                                                       : null,
                                                 ),
                                               );
@@ -546,14 +547,14 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: tokens.electricApricot.withValues(alpha: 0.16),
+                      color: tokens.primaryTint,
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       LucideIcons.clipboardList,
                       size: 20,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -594,9 +595,10 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                       child: Material(
                         color: tokens.surfaceDefault,
                         borderRadius: AppRadius.controlBorder,
-                        child: InkWell(
+                        child: PgAsyncInkWell(
                           onTap: chime.toggleMute,
                           borderRadius: AppRadius.controlBorder,
+                          showProgressBar: false,
                           child: Container(
                             width: AppSpacing.minTouchTarget,
                             height: AppSpacing.minTouchTarget,
@@ -611,8 +613,8 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                   : LucideIcons.volume2,
                               size: 18,
                               color: chime.isMuted
-                                  ? tokens.amberWarn
-                                  : tokens.neonCyan,
+                                  ? tokens.secondary
+                                  : tokens.primary,
                             ),
                           ),
                         ),
@@ -663,13 +665,14 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
         ),
         Material(
           color: _showAllTables
-              ? tokens.electricApricot.withValues(alpha: 0.16)
+              ? tokens.primaryTint
               : tokens.surfaceDefault,
           borderRadius: AppRadius.pillBorder,
-          child: InkWell(
+          child: PgAsyncInkWell(
             key: const ValueKey('waiter_toggle_all_tables'),
             onTap: () => setState(() => _showAllTables = !_showAllTables),
             borderRadius: AppRadius.pillBorder,
+            showProgressBar: false,
             child: Container(
               constraints: const BoxConstraints(
                 minHeight: AppSpacing.minTouchTarget,
@@ -682,7 +685,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                 borderRadius: AppRadius.pillBorder,
                 border: Border.all(
                   color: _showAllTables
-                      ? tokens.electricApricot
+                      ? tokens.primary
                       : tokens.hairlineBorder,
                 ),
               ),
@@ -693,7 +696,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                     _showAllTables ? LucideIcons.eye : LucideIcons.plusCircle,
                     size: 15,
                     color: _showAllTables
-                        ? tokens.electricApricot
+                        ? tokens.primary
                         : tokens.textSecondary,
                   ),
                   const SizedBox(width: AppSpacing.xs + 2),
@@ -701,7 +704,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                     'Show All Tables',
                     style: AppTextStyles.caption.copyWith(
                       color: _showAllTables
-                          ? tokens.electricApricot
+                          ? tokens.primary
                           : tokens.textPrimary,
                       fontWeight: FontWeight.w600,
                     ),
@@ -737,9 +740,9 @@ class _ReadyAlertsBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: tokens.neonCyan, width: 1.5),
-        boxShadow: tokens.glowShadow(
-          tokens.neonCyan,
+        border: Border.all(color: tokens.primary, width: 1.5),
+        boxShadow: tokens.subtleGlow(
+          tokens.primary,
           intensity: 0.45,
           reducedMotion: PgMotion.reduced(context),
         ),
@@ -750,41 +753,42 @@ class _ReadyAlertsBanner extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              color: tokens.neonCyan,
+              color: tokens.primary,
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.md,
                 vertical: AppSpacing.sm,
               ),
               child: Row(
                 children: [
-                  const Icon(
+                  Icon(
                     LucideIcons.bell,
                     size: 18,
-                    color: AppColors.carbonInk,
+                    color: tokens.onPrimary,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
                       'READY TO SERVE (${alerts.length})',
                       style: AppTextStyles.label.copyWith(
-                        color: AppColors.carbonInk,
+                        color: tokens.onPrimary,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 0.8,
                       ),
                     ),
                   ),
-                  IconButton(
+                  PgAsyncIconButton(
                     key: const ValueKey('waiter_dismiss_ready_banner'),
                     tooltip: 'Dismiss banner',
+                    showSuccessFeedback: false,
                     constraints: const BoxConstraints(
                       minWidth: AppSpacing.minTouchTarget,
                       minHeight: AppSpacing.minTouchTarget,
                     ),
                     onPressed: onDismissAll,
-                    icon: const Icon(
+                    icon: Icon(
                       LucideIcons.x,
                       size: 16,
-                      color: AppColors.carbonInk,
+                      color: tokens.onPrimary,
                     ),
                   ),
                 ],
@@ -849,13 +853,13 @@ class _ReadyKotChip extends StatelessWidget {
                 vertical: AppSpacing.xs + 2,
               ),
               decoration: BoxDecoration(
-                color: tokens.neonCyan.withValues(alpha: 0.16),
+                color: tokens.primaryTint,
                 borderRadius: AppRadius.controlBorder,
               ),
               child: Text(
                 kot.tableCode ?? 'Direct',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.neonCyan,
+                  color: tokens.primary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -882,7 +886,7 @@ class _ReadyKotChip extends StatelessWidget {
                       Text(
                         '• ${PgFormatters.elapsed(sinceReady.isNegative ? Duration.zero : sinceReady)}',
                         style: AppTextStyles.caption.copyWith(
-                          color: tokens.neonCyan,
+                          color: tokens.primary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -905,7 +909,7 @@ class _ReadyKotChip extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.caption.copyWith(
-                        color: tokens.amberWarn,
+                        color: tokens.secondary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -937,7 +941,7 @@ class _ReadyKotChip extends StatelessWidget {
             color: tokens.surfaceHigh,
             borderRadius: AppRadius.controlBorder,
             border: Border.all(
-              color: tokens.neonCyan.withValues(alpha: 0.45),
+              color: tokens.primary.withValues(alpha: 0.45),
             ),
           ),
           child: compact
@@ -988,7 +992,7 @@ class _DraftCartsStrip extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: tokens.amberWarn, width: 1.25),
+        border: Border.all(color: tokens.secondary, width: 1.25),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1002,7 +1006,7 @@ class _DraftCartsStrip extends StatelessWidget {
                   width: 10,
                   height: 10,
                   decoration: BoxDecoration(
-                    color: tokens.amberWarn,
+                    color: tokens.secondary,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -1066,7 +1070,7 @@ class _DraftCartCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceHigh,
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.amberWarn.withValues(alpha: 0.55)),
+        border: Border.all(color: tokens.secondary.withValues(alpha: 0.55)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1085,7 +1089,7 @@ class _DraftCartCard extends StatelessWidget {
               Text(
                 PgFormatters.elapsed(waiting),
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.amberWarn,
+                  color: tokens.secondary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1105,7 +1109,7 @@ class _DraftCartCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
-                color: tokens.electricApricot,
+                color: tokens.primary,
               ),
             ),
           ],
@@ -1169,18 +1173,18 @@ class _WaiterTableCard extends StatelessWidget {
     final hasDraftOnly = !hasActiveSession && draftSession != null;
 
     final topAccent = switch (table.status) {
-      TableStatus.activeSession => tokens.electricApricot,
-      TableStatus.billPrinted => tokens.cyberViolet,
-      TableStatus.draftCart => tokens.amberWarn,
+      TableStatus.activeSession => tokens.tableDiningColor,
+      TableStatus.billPrinted => tokens.tableBillingColor,
+      TableStatus.draftCart => tokens.tableSeatedColor,
       TableStatus.free =>
-        hasActiveSession ? tokens.electricApricot : tokens.neonCyan,
+        hasActiveSession ? tokens.tableDiningColor : tokens.primary,
     };
 
     final Widget statusBadge = hasActiveSession
         ? (table.status == TableStatus.billPrinted
               ? const PgBadge(
                   label: 'Bill Printed',
-                  tone: PgBadgeTone.rush,
+                  tone: PgBadgeTone.info,
                   showDot: true,
                 )
               : const PgBadge(
@@ -1246,11 +1250,11 @@ class _WaiterTableCard extends StatelessWidget {
         borderRadius: AppRadius.cardBorder,
         border: Border.all(
           color: (readyCount > 0 || readyLines > 0)
-              ? tokens.neonCyan
+              ? tokens.primary
               : (hasDraftOnly
-                    ? tokens.amberWarn
+                    ? tokens.secondary
                     : (table.status == TableStatus.billPrinted
-                          ? tokens.cyberViolet
+                          ? tokens.tableBillingColor
                           : tokens.hairlineBorder)),
           width: readyCount > 0 || readyLines > 0 || hasDraftOnly ||
                   table.status == TableStatus.billPrinted
@@ -1258,14 +1262,14 @@ class _WaiterTableCard extends StatelessWidget {
               : 1,
         ),
         boxShadow: table.status == TableStatus.billPrinted
-            ? tokens.glowShadow(
-                tokens.cyberViolet,
+            ? tokens.subtleGlow(
+                tokens.tableBillingColor,
                 intensity: 0.4,
                 reducedMotion: PgMotion.reduced(context),
               )
             : ((readyCount > 0 || readyLines > 0)
-                  ? tokens.glowShadow(
-                      tokens.neonCyan,
+                  ? tokens.subtleGlow(
+                      tokens.primary,
                       intensity: 0.35,
                       reducedMotion: PgMotion.reduced(context),
                     )
@@ -1384,16 +1388,16 @@ class _WaiterTableCard extends StatelessWidget {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: tokens.neonCyan.withValues(alpha: 0.14),
+                          color: tokens.primary.withValues(alpha: 0.14),
                           borderRadius: AppRadius.controlBorder,
                           border: Border.all(
-                            color: tokens.neonCyan.withValues(alpha: 0.5),
+                            color: tokens.primary.withValues(alpha: 0.5),
                           ),
                         ),
                         child: Text(
                           '🔔 $readyLines item${readyLines == 1 ? '' : 's'} ready for pickup!',
                           style: AppTextStyles.caption.copyWith(
-                            color: tokens.neonCyan,
+                            color: tokens.primary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1463,10 +1467,10 @@ class _WaiterTableCard extends StatelessWidget {
                             vertical: AppSpacing.xs + 2,
                           ),
                           decoration: BoxDecoration(
-                            color: tokens.amberWarn.withValues(alpha: 0.14),
+                            color: tokens.secondary.withValues(alpha: 0.14),
                             borderRadius: AppRadius.controlBorder,
                             border: Border.all(
-                              color: tokens.amberWarn.withValues(alpha: 0.4),
+                              color: tokens.secondary.withValues(alpha: 0.4),
                             ),
                           ),
                           child: Row(
@@ -1474,7 +1478,7 @@ class _WaiterTableCard extends StatelessWidget {
                               Icon(
                                 LucideIcons.clock,
                                 size: 13,
-                                color: tokens.amberWarn,
+                                color: tokens.secondary,
                               ),
                               const SizedBox(width: 6),
                               Expanded(
@@ -1483,7 +1487,7 @@ class _WaiterTableCard extends StatelessWidget {
                                       ? 'Fire & serve KOT items to unlock billing'
                                       : 'Waiting for $unservedLines item${unservedLines == 1 ? '' : 's'} to be served',
                                   style: AppTextStyles.caption.copyWith(
-                                    color: tokens.amberWarn,
+                                    color: tokens.secondary,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1782,8 +1786,9 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                     ],
                   ),
                 ),
-                IconButton(
+                PgAsyncIconButton(
                   tooltip: 'Close',
+                  showSuccessFeedback: false,
                   constraints: const BoxConstraints(
                     minWidth: AppSpacing.minTouchTarget,
                     minHeight: AppSpacing.minTouchTarget,
@@ -1820,7 +1825,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                           borderRadius: AppRadius.cardBorder,
                           border: Border.all(
                             color: isVoided
-                                ? tokens.dangerRed.withValues(alpha: 0.45)
+                                ? tokens.danger.withValues(alpha: 0.45)
                                 : tokens.hairlineBorder,
                           ),
                         ),
@@ -1842,7 +1847,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                       kot.kotNumber,
                                       style: AppTextStyles.monoSmall.copyWith(
                                         color: isVoided
-                                            ? tokens.dangerRed
+                                            ? tokens.danger
                                             : tokens.textPrimary,
                                         fontWeight: FontWeight.w700,
                                         decoration: isVoided
@@ -1870,7 +1875,9 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                     icon: LucideIcons.ban,
                                     variant: PgButtonVariant.danger,
                                     compact: true,
-                                    onPressed: () => _voidWholeKot(kot),
+                                    onPressed: () {
+                                      _voidWholeKot(kot);
+                                    },
                                   ),
                               ],
                             ),
@@ -1918,7 +1925,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                               'Voided: ${kot.items[i].voidReason}',
                                               style: AppTextStyles.caption
                                                   .copyWith(
-                                                    color: tokens.dangerRed,
+                                                    color: tokens.danger,
                                                   ),
                                             ),
                                         ],
@@ -1933,7 +1940,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                             ),
                                       style: AppTextStyles.monoSmall.copyWith(
                                         color: kot.items[i].isVoided
-                                            ? tokens.dangerRed
+                                            ? tokens.danger
                                             : tokens.textPrimary,
                                       ),
                                     ),
@@ -1947,12 +1954,12 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                                     vertical: 5,
                                                   ),
                                               decoration: BoxDecoration(
-                                                color: tokens.neonCyan
+                                                color: tokens.primary
                                                     .withValues(alpha: 0.14),
                                                 borderRadius:
                                                     AppRadius.pillBorder,
                                                 border: Border.all(
-                                                  color: tokens.neonCyan
+                                                  color: tokens.primary
                                                       .withValues(alpha: 0.45),
                                                 ),
                                               ),
@@ -1967,7 +1974,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                                       fontSize: 10,
                                                       fontWeight:
                                                           FontWeight.w700,
-                                                      color: tokens.neonCyan,
+                                                      color: tokens.primary,
                                                     ),
                                               ),
                                             )
@@ -2010,8 +2017,8 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                                           .isItemEffectivelyServed(
                                                             kot.items[i],
                                                           )
-                                                      ? tokens.neonCyan
-                                                      : tokens.electricApricot)
+                                                      ? tokens.primary
+                                                      : tokens.primary)
                                                       .withValues(alpha: 0.16),
                                                   borderRadius:
                                                       AppRadius.pillBorder,
@@ -2020,9 +2027,8 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                                             .isItemEffectivelyServed(
                                                               kot.items[i],
                                                             )
-                                                        ? tokens.neonCyan
-                                                        : tokens
-                                                              .electricApricot)
+                                                        ? tokens.primary
+                                                        : tokens.secondary)
                                                         .withValues(
                                                           alpha: 0.55,
                                                         ),
@@ -2043,9 +2049,8 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                                                 .isItemEffectivelyServed(
                                                                   kot.items[i],
                                                                 )
-                                                            ? tokens.neonCyan
-                                                            : tokens
-                                                                  .electricApricot,
+                                                            ? tokens.primary
+                                                            : tokens.secondary,
                                                       ),
                                                 ),
                                               ),
@@ -2056,7 +2061,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                         !isLocked &&
                                         !kot.items[i].isVoided) ...[
                                       const SizedBox(width: AppSpacing.xs),
-                                      IconButton(
+                                      PgAsyncIconButton(
                                         key: ValueKey(
                                           'waiter_void_item_${kot.id}_$i',
                                         ),
@@ -2065,11 +2070,13 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                           minWidth: AppSpacing.minTouchTarget,
                                           minHeight: AppSpacing.minTouchTarget,
                                         ),
-                                        onPressed: () => _voidLineItem(kot, i),
+                                        onPressed: () {
+                                          _voidLineItem(kot, i);
+                                        },
                                         icon: Icon(
                                           LucideIcons.ban,
                                           size: 16,
-                                          color: tokens.dangerRed,
+                                          color: tokens.danger,
                                         ),
                                       ),
                                     ],

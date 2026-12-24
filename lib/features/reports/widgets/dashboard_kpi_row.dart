@@ -121,7 +121,7 @@ class _NetSalesSparklineCard extends StatelessWidget {
     final isPositive = (delta ?? 0) >= 0;
     final deltaColor = !hasDelta
         ? tokens.textSecondary
-        : (isPositive ? tokens.neonCyan : tokens.dangerRed);
+        : (isPositive ? tokens.primary : tokens.danger);
     final deltaLabel = !hasDelta
         ? 'First day tracking'
         : '${isPositive ? '↗ +' : '↘ '}${delta.toStringAsFixed(1)}% vs yesterday';
@@ -206,7 +206,7 @@ class _NetSalesSparklineCard extends StatelessWidget {
                       child: CustomPaint(
                         painter: _MiniSparklinePainter(
                           values: sparkValues,
-                          lineColor: tokens.electricApricot,
+                          lineColor: tokens.chartPrimary,
                           baselineColor: tokens.hairlineBorder,
                         ),
                       ),
@@ -322,7 +322,7 @@ class _ActiveTablesRingCard extends StatelessWidget {
                           child: CustomPaint(
                             painter: _OccupancyRingPainter(
                               ratio: ratio,
-                              activeColor: tokens.electricApricot,
+                              activeColor: tokens.primary,
                               trackColor: tokens.hairlineBorder,
                             ),
                             child: Center(
@@ -391,7 +391,7 @@ class _DraftCartsQueueCard extends StatelessWidget {
       child: PgCard(
         onTap: onTap,
         borderColor: count > 0
-            ? tokens.electricApricot.withValues(alpha: 0.72)
+            ? tokens.primary.withValues(alpha: 0.72)
             : null,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 132),
@@ -415,7 +415,7 @@ class _DraftCartsQueueCard extends StatelessWidget {
                     width: 32,
                     height: 32,
                     decoration: BoxDecoration(
-                      color: (count > 0 ? tokens.electricApricot : tokens.amberWarn)
+                      color: (count > 0 ? tokens.primary : tokens.secondary)
                           .withValues(alpha: 0.16),
                       borderRadius: AppRadius.controlBorder,
                     ),
@@ -424,8 +424,8 @@ class _DraftCartsQueueCard extends StatelessWidget {
                       LucideIcons.qrCode,
                       size: 16,
                       color: count > 0
-                          ? tokens.electricApricot
-                          : tokens.amberWarn,
+                          ? tokens.primary
+                          : tokens.secondary,
                     ),
                   ),
                 ],
@@ -461,7 +461,7 @@ class _DraftCartsQueueCard extends StatelessWidget {
                     ? 'No pending QR drafts'
                     : 'Avg verification wait: ${waitMins.toStringAsFixed(1)} min',
                 style: AppTextStyles.caption.copyWith(
-                  color: count > 0 ? tokens.electricApricot : tokens.textMuted,
+                  color: count > 0 ? tokens.primary : tokens.textMuted,
                   fontSize: 11.5,
                   fontFeatures: AppTextStyles.tabular,
                 ),
@@ -514,8 +514,8 @@ class _OpenKotsQueueCard extends StatelessWidget {
                     height: 32,
                     decoration: BoxDecoration(
                       color: (snapshot.overdueCount > 0
-                              ? tokens.cyberViolet
-                              : tokens.neonCyan)
+                              ? tokens.danger
+                              : tokens.primary)
                           .withValues(alpha: 0.16),
                       borderRadius: AppRadius.controlBorder,
                     ),
@@ -524,8 +524,8 @@ class _OpenKotsQueueCard extends StatelessWidget {
                       LucideIcons.chefHat,
                       size: 16,
                       color: snapshot.overdueCount > 0
-                          ? tokens.cyberViolet
-                          : tokens.neonCyan,
+                          ? tokens.danger
+                          : tokens.primary,
                     ),
                   ),
                 ],
@@ -547,17 +547,17 @@ class _OpenKotsQueueCard extends StatelessWidget {
                 children: [
                   _MiniStatusChip(
                     label: '${snapshot.prepCount} Prep',
-                    color: const Color(0xFF38BDF8),
+                    color: tokens.info,
                     active: snapshot.prepCount > 0,
                   ),
                   _MiniStatusChip(
                     label: '${snapshot.readyCount} Ready',
-                    color: tokens.neonCyan,
+                    color: tokens.primary,
                     active: snapshot.readyCount > 0,
                   ),
                   _MiniStatusChip(
                     label: '${snapshot.overdueCount} Overdue',
-                    color: tokens.cyberViolet,
+                    color: tokens.danger,
                     active: snapshot.overdueCount > 0,
                   ),
                 ],

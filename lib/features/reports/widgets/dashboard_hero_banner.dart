@@ -68,8 +68,8 @@ class DashboardHeroBanner extends StatelessWidget {
         ? 'Local JSON only'
         : effectiveLan.displayEndpoint(isAdminOrManager: isAdminOrManager);
     final lanColor = effectiveLan.isOnline
-        ? tokens.lanSyncColor
-        : tokens.dangerRed;
+        ? tokens.lanOnlineColor
+        : tokens.danger;
     final lanPrefix = switch (effectiveLan.mode) {
       AppMode.host => effectiveLan.isOnline ? 'HOST ACTIVE' : 'HOST OFF',
       AppMode.client => effectiveLan.isOnline ? 'CLIENT SYNC' : 'SYNC LOST',
@@ -112,14 +112,14 @@ class DashboardHeroBanner extends StatelessWidget {
                             width: 28,
                             height: 28,
                             decoration: BoxDecoration(
-                              color: tokens.electricApricot,
+                              color: tokens.primary,
                               borderRadius: BorderRadius.circular(8),
                             ),
                             alignment: Alignment.center,
-                            child: const Icon(
+                            child: Icon(
                               LucideIcons.grid,
                               size: 15,
-                              color: AppColors.carbonInk,
+                              color: tokens.onPrimary,
                             ),
                           ),
                           Text(
@@ -127,7 +127,7 @@ class DashboardHeroBanner extends StatelessWidget {
                             style: AppTextStyles.label.copyWith(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
-                              color: tokens.electricApricot,
+                              color: tokens.primary,
                               letterSpacing: 1.2,
                             ),
                           ),
@@ -169,12 +169,10 @@ class DashboardHeroBanner extends StatelessWidget {
                                 vertical: 3,
                               ),
                               decoration: BoxDecoration(
-                                color: tokens.electricApricot.withValues(
-                                  alpha: tokens.isDark ? 0.16 : 0.12,
-                                ),
+                                color: tokens.primaryTint,
                                 borderRadius: AppRadius.pillBorder,
                                 border: Border.all(
-                                  color: tokens.electricApricot.withValues(
+                                  color: tokens.primary.withValues(
                                     alpha: 0.48,
                                   ),
                                 ),
@@ -182,9 +180,7 @@ class DashboardHeroBanner extends StatelessWidget {
                               child: Text(
                                 user!.role.label,
                                 style: AppTextStyles.label.copyWith(
-                                  color: tokens.isDark
-                                      ? tokens.electricApricot
-                                      : const Color(0xFF9F310A),
+                                  color: tokens.primary,
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: 0.4,
                                 ),
@@ -211,7 +207,7 @@ class DashboardHeroBanner extends StatelessWidget {
                       Icon(
                         LucideIcons.clock,
                         size: 15,
-                        color: tokens.neonCyan,
+                        color: tokens.primary,
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Flexible(
@@ -300,10 +296,10 @@ class _HeroLanBadge extends StatelessWidget {
         border: Border.all(
           color: isOnline
               ? color.withValues(alpha: 0.42)
-              : tokens.dangerRed.withValues(alpha: 0.42),
+              : tokens.danger.withValues(alpha: 0.42),
         ),
         boxShadow: isOnline
-            ? tokens.glowShadow(
+            ? tokens.subtleGlow(
                 color,
                 intensity: 0.22,
                 reducedMotion: reducedMotion,
@@ -341,9 +337,10 @@ class _HeroLanBadge extends StatelessWidget {
     );
 
     if (onTap == null) return badge;
-    return InkWell(
+    return PgAsyncInkWell(
       onTap: onTap,
       borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
       child: badge,
     );
   }
@@ -368,90 +365,84 @@ class _QuickActionTileState extends State<_QuickActionTile> {
     final action = widget.action;
     final attention = action.needsAttention;
     final borderColor = attention
-        ? tokens.electricApricot
+        ? tokens.primary
         : (_hovered ? tokens.focusBorder : tokens.hairlineBorder);
     final fillColor = attention
-        ? tokens.electricApricot.withValues(alpha: 0.10)
+        ? tokens.primaryTint
         : tokens.surfaceLow;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: PgPressable(
-        passThroughPointers: true,
+      child: PgAsyncInkWell(
+        onTap: widget.onTap,
+        enablePressable: true,
         pressedScale: 0.97,
+        showProgressBar: false,
         borderRadius: AppRadius.controlBorder,
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: AppRadius.controlBorder,
-          child: InkWell(
-            onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: PgMotion.duration(context, PgMotion.fast),
+          curve: PgMotion.standardEasing,
+          constraints: const BoxConstraints(
+            minHeight: AppSpacing.minTouchTarget,
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm + 2,
+          ),
+          decoration: BoxDecoration(
+            color: fillColor,
             borderRadius: AppRadius.controlBorder,
-            child: AnimatedContainer(
-              duration: PgMotion.duration(context, PgMotion.fast),
-              curve: PgMotion.standardEasing,
-              constraints: const BoxConstraints(
-                minHeight: AppSpacing.minTouchTarget,
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  color: action.color.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                alignment: Alignment.center,
+                child: Icon(action.icon, size: 15, color: action.color),
               ),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.md,
-                vertical: AppSpacing.sm + 2,
-              ),
-              decoration: BoxDecoration(
-                color: fillColor,
-                borderRadius: AppRadius.controlBorder,
-                border: Border.all(color: borderColor),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: action.color.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(8),
+              const SizedBox(width: AppSpacing.sm),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      action.label,
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    alignment: Alignment.center,
-                    child: Icon(action.icon, size: 15, color: action.color),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Flexible(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          action.label,
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textPrimary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          action.subtitle,
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: attention
-                                ? tokens.electricApricot
-                                : tokens.textSecondary,
-                            fontSize: 10.5,
-                            fontWeight: attention
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                            fontFeatures: AppTextStyles.tabular,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                    const SizedBox(height: 1),
+                    Text(
+                      action.subtitle,
+                      style: AppTextStyles.monoSmall.copyWith(
+                        color: attention
+                            ? tokens.primary
+                            : tokens.textSecondary,
+                        fontSize: 10.5,
+                        fontWeight: attention
+                            ? FontWeight.w700
+                            : FontWeight.w500,
+                        fontFeatures: AppTextStyles.tabular,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
         ),
       ),

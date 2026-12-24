@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../theme/plategrid_theme.dart';
@@ -30,7 +32,7 @@ class PgStatTile extends StatelessWidget {
   final String? subtitle;
   final IconData? icon;
   final Color? accentColor;
-  final VoidCallback? onTap;
+  final FutureOr<void> Function()? onTap;
   final bool? isDark;
   final double? numericValue;
   final String Function(double)? valueFormatter;
@@ -41,7 +43,7 @@ class PgStatTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final dark = isDark ?? tokens.isDark;
-    final effectiveAccent = accentColor ?? tokens.electricApricot;
+    final effectiveAccent = accentColor ?? tokens.primary;
     final labelColor = tokens.textSecondary;
     final valueColor = tokens.textPrimary;
 
@@ -161,7 +163,7 @@ class _TrendPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final color = positive ? tokens.neonCyan : tokens.dangerRed;
+    final color = positive ? tokens.primary : tokens.danger;
     final bg = color.withValues(alpha: isDark ? 0.18 : 0.12);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

@@ -136,7 +136,7 @@ class _PgSearchFieldState extends State<PgSearchField> {
         boxShadow: _hasFocus
             ? [
                 BoxShadow(
-                  color: tokens.electricApricot.withValues(alpha: 0.16),
+                  color: tokens.primary.withValues(alpha: 0.16),
                   blurRadius: 10,
                   spreadRadius: 1,
                 ),
@@ -154,7 +154,7 @@ class _PgSearchFieldState extends State<PgSearchField> {
           prefixIcon: Icon(
             LucideIcons.search,
             size: 18,
-            color: _hasFocus ? tokens.electricApricot : tokens.textMuted,
+            color: _hasFocus ? tokens.primary : tokens.textMuted,
           ),
           suffixIcon: AnimatedSwitcher(
             duration: animDuration,

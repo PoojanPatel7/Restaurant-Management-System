@@ -51,7 +51,7 @@ class ReportsCaExportCard extends StatelessWidget {
                   Icon(
                     LucideIcons.fileSpreadsheet,
                     size: 18,
-                    color: tokens.neonCyan,
+                    color: tokens.primary,
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Flexible(
@@ -84,7 +84,7 @@ class ReportsCaExportCard extends StatelessWidget {
                 taxLine:
                     'CGST ${PgFormatters.inr(g.gstCgst, symbol: currency)} · SGST ${PgFormatters.inr(g.gstSgst, symbol: currency)}',
                 total: PgFormatters.inr(g.gstGrandTotal, symbol: currency),
-                accent: tokens.neonCyan,
+                accent: tokens.primary,
                 isGst: true,
               );
               final nonGstBox = _TaxSplitBox(

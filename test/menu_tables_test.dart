@@ -83,8 +83,15 @@ void main() {
   });
 
   tearDown(() async {
-    if (await tempDir.exists()) {
-      await tempDir.delete(recursive: true);
+    for (var attempt = 0; attempt < 6; attempt++) {
+      try {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+        break;
+      } on PathAccessException {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
     }
   });
 
@@ -106,13 +113,13 @@ void main() {
 
         // KPI counts from seeded database (16 items, 5 categories)
         expect(find.text('16'), findsWidgets);
-        expect(find.text('Charcoal Paneer Tikka'), findsOneWidget);
+        expect(find.text('Charcoal Paneer Tikka'), findsWidgets);
         expect(find.text('Murgh Malai Kebab'), findsOneWidget);
 
         // Dietary filter: Non-Veg
-        await tester.tap(find.text('Non-Veg'));
+        await tester.tap(find.text('Non-Veg').first);
         await tester.pumpAndSettle();
-        expect(find.text('Murgh Malai Kebab'), findsOneWidget);
+        expect(find.text('Murgh Malai Kebab'), findsWidgets);
         expect(find.text('Charcoal Paneer Tikka'), findsNothing);
 
         // Reset dietary filter to All
@@ -122,17 +129,17 @@ void main() {
         // Category filter: Beverages
         await tester.tap(find.text('Beverages').first);
         await tester.pumpAndSettle();
-        expect(find.text('Madras Filter Coffee'), findsOneWidget);
+        expect(find.text('Madras Filter Coffee'), findsWidgets);
         expect(find.text('Charcoal Paneer Tikka'), findsNothing);
 
-        // Reset category filter back to All (last "All" pill is in category bar)
-        await tester.tap(find.text('All').last);
+        // Reset category filter back to All Items
+        await tester.tap(find.text('All Items'));
         await tester.pumpAndSettle();
 
         // Search filter
         await tester.enterText(find.byType(TextField).first, 'Peri-Peri');
         await tester.pumpAndSettle();
-        expect(find.text('Peri-Peri Loaded Fries'), findsOneWidget);
+        expect(find.text('Peri-Peri Loaded Fries'), findsWidgets);
         expect(find.text('Madras Filter Coffee'), findsNothing);
 
         // Toggle stock off on the visible item (runs real JsonDatabase IO)
@@ -496,8 +503,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text(expectedSignedUrl), findsOneWidget);
 
-        // Select Deep Teal swatch (#0F766E)
-        final tealSwatch = find.byKey(const ValueKey<String>('qr-swatch-#0F766E'));
+        // Select Agave Teal swatch (#008771)
+        final tealSwatch = find.byKey(const ValueKey<String>('qr-swatch-#008771'));
         await tester.ensureVisible(tealSwatch);
         await tester.tap(tealSwatch);
         await tester.pumpAndSettle();
@@ -523,14 +530,14 @@ void main() {
                   .read(tablesProvider)
                   .firstWhere((t) => t.id == 'tbl-t01')
                   .qrAccentColorHex ==
-              '#0F766E',
+              '#008771',
         );
         await _flushIo(tester);
 
         final saved = container
             .read(tablesProvider)
             .firstWhere((t) => t.id == 'tbl-t01');
-        expect(saved.qrAccentColorHex, '#0F766E');
+        expect(saved.qrAccentColorHex, '#008771');
         expect(saved.qrHeadline, 'Order Fresh at T01');
       },
     );

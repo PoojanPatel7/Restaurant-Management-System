@@ -145,7 +145,7 @@ class FloorCommandBar extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(AppSpacing.md),
           decoration: BoxDecoration(
-            color: tokens.isDark ? const Color(0xFF121A28) : tokens.surfaceLow,
+            color: tokens.surfaceLow,
             borderRadius: AppRadius.cardBorder,
             border: Border.all(color: tokens.hairlineBorder),
           ),
@@ -229,7 +229,7 @@ class FloorCommandBar extends StatelessWidget {
                     _StatusFilterPill(
                       label: FloorVisualState.live.label,
                       count: liveCount,
-                      dotColor: tokens.electricApricot,
+                      dotColor: tokens.tableSeatedColor,
                       selected: spotlightFilter == FloorVisualState.live,
                       onTap: () => onToggleSpotlight(FloorVisualState.live),
                     ),
@@ -237,7 +237,7 @@ class FloorCommandBar extends StatelessWidget {
                     _StatusFilterPill(
                       label: FloorVisualState.dining.label,
                       count: diningCount,
-                      dotColor: tokens.neonCyan,
+                      dotColor: tokens.tableDiningColor,
                       selected: spotlightFilter == FloorVisualState.dining,
                       onTap: () => onToggleSpotlight(FloorVisualState.dining),
                     ),
@@ -245,7 +245,7 @@ class FloorCommandBar extends StatelessWidget {
                     _StatusFilterPill(
                       label: FloorVisualState.billing.label,
                       count: billingCount,
-                      dotColor: tokens.amberWarn,
+                      dotColor: tokens.tableBillingColor,
                       selected: spotlightFilter == FloorVisualState.billing,
                       onTap: () => onToggleSpotlight(FloorVisualState.billing),
                     ),
@@ -253,7 +253,7 @@ class FloorCommandBar extends StatelessWidget {
                     _StatusFilterPill(
                       label: FloorVisualState.rush.label,
                       count: rushCount,
-                      dotColor: tokens.cyberViolet,
+                      dotColor: tokens.tableOverdueColor,
                       selected: spotlightFilter == FloorVisualState.rush,
                       onTap: () => onToggleSpotlight(FloorVisualState.rush),
                     ),
@@ -288,8 +288,9 @@ class _ZoneTabPill extends StatelessWidget {
       passThroughPointers: true,
       borderRadius: AppRadius.pillBorder,
       pressedScale: 0.96,
-      child: InkWell(
+      child: PgAsyncInkWell(
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         onTap: onTap,
         child: AnimatedContainer(
           duration: PgMotion.duration(context, PgMotion.fast),
@@ -300,10 +301,10 @@ class _ZoneTabPill extends StatelessWidget {
             vertical: 6,
           ),
           decoration: BoxDecoration(
-            color: selected ? tokens.electricApricot : tokens.surfaceDefault,
+            color: selected ? tokens.primary : tokens.surfaceDefault,
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: selected ? tokens.electricApricot : tokens.hairlineBorder,
+              color: selected ? tokens.primary : tokens.hairlineBorder,
             ),
           ),
           child: Row(
@@ -312,7 +313,7 @@ class _ZoneTabPill extends StatelessWidget {
               Text(
                 label,
                 style: AppTextStyles.caption.copyWith(
-                  color: selected ? AppColors.carbonInk : tokens.textPrimary,
+                  color: selected ? tokens.onPrimary : tokens.textPrimary,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -321,7 +322,7 @@ class _ZoneTabPill extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                 decoration: BoxDecoration(
                   color: selected
-                      ? AppColors.carbonInk.withValues(alpha: 0.16)
+                      ? tokens.onPrimary.withValues(alpha: 0.16)
                       : tokens.surfaceHigh,
                   borderRadius: AppRadius.pillBorder,
                 ),
@@ -329,7 +330,7 @@ class _ZoneTabPill extends StatelessWidget {
                   count.toString(),
                   style: AppTextStyles.monoSmall.copyWith(
                     color: selected
-                        ? AppColors.carbonInk
+                        ? tokens.onPrimary
                         : tokens.textSecondary,
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -362,8 +363,9 @@ class _StatusFilterPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return InkWell(
+    return PgAsyncInkWell(
       borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
       onTap: onTap,
       child: AnimatedContainer(
         duration: PgMotion.duration(context, PgMotion.fast),

@@ -85,10 +85,8 @@ class LoginPinPad extends StatelessWidget {
                 final filled = index < pin.length;
                 final isActiveNext = index == pin.length && !_isLockedOut;
                 final borderColor = hasError
-                    ? tokens.dangerRed
-                    : (filled || isActiveNext
-                          ? tokens.electricApricot
-                          : tokens.hairlineBorder);
+                    ? tokens.danger
+                    : (filled || isActiveNext ? tokens.primary : tokens.border);
 
                 return AnimatedContainer(
                   duration: PgMotion.duration(context, PgMotion.fast),
@@ -104,8 +102,8 @@ class LoginPinPad extends StatelessWidget {
                       width: (hasError || filled || isActiveNext) ? 1.5 : 1.0,
                     ),
                     boxShadow: filled && !hasError
-                        ? tokens.glowShadow(
-                            tokens.electricApricot,
+                        ? tokens.subtleGlow(
+                            tokens.primary,
                             intensity: 0.25,
                             reducedMotion: reducedMotion,
                           )
@@ -120,14 +118,10 @@ class LoginPinPad extends StatelessWidget {
                             width: 12,
                             height: 12,
                             decoration: BoxDecoration(
-                              color: hasError
-                                  ? tokens.dangerRed
-                                  : tokens.electricApricot,
+                              color: hasError ? tokens.danger : tokens.primary,
                               shape: BoxShape.circle,
-                              boxShadow: tokens.glowShadow(
-                                hasError
-                                    ? tokens.dangerRed
-                                    : tokens.electricApricot,
+                              boxShadow: tokens.subtleGlow(
+                                hasError ? tokens.danger : tokens.primary,
                                 intensity: 0.45,
                                 reducedMotion: reducedMotion,
                               ),
@@ -139,7 +133,7 @@ class LoginPinPad extends StatelessWidget {
                           width: 2,
                           height: 18,
                           decoration: BoxDecoration(
-                            color: tokens.electricApricot.withValues(alpha: 0.8),
+                            color: tokens.primary.withValues(alpha: 0.8),
                             borderRadius: AppRadius.pillBorder,
                           ),
                         )
@@ -339,8 +333,8 @@ class _TactilePinKeyTileState extends State<_TactilePinKeyTile> {
             borderRadius: AppRadius.controlBorder,
             border: Border.all(
               color: _hovered && enabled
-                  ? tokens.electricApricot.withValues(alpha: 0.72)
-                  : tokens.hairlineBorder,
+                  ? tokens.primary.withValues(alpha: 0.72)
+                  : tokens.border,
             ),
           ),
           child: content,
@@ -371,13 +365,13 @@ class LoginLockoutBanner extends StatelessWidget {
         vertical: AppSpacing.sm + 2,
       ),
       decoration: BoxDecoration(
-        color: tokens.dangerRed.withValues(alpha: 0.12),
+        color: tokens.danger.withValues(alpha: 0.12),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.dangerRed.withValues(alpha: 0.45)),
+        border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
-          Icon(LucideIcons.shieldAlert, size: 17, color: tokens.dangerRed),
+          Icon(LucideIcons.shieldAlert, size: 17, color: tokens.danger),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
@@ -386,7 +380,7 @@ class LoginLockoutBanner extends StatelessWidget {
                 Text(
                   'Sign-in temporarily locked',
                   style: AppTextStyles.caption.copyWith(
-                    color: tokens.dangerRed,
+                    color: tokens.danger,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -422,19 +416,19 @@ class LoginErrorBanner extends StatelessWidget {
         vertical: AppSpacing.sm + 2,
       ),
       decoration: BoxDecoration(
-        color: tokens.dangerRed.withValues(alpha: 0.12),
+        color: tokens.danger.withValues(alpha: 0.12),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.dangerRed.withValues(alpha: 0.45)),
+        border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
-          Icon(LucideIcons.circleAlert, size: 16, color: tokens.dangerRed),
+          Icon(LucideIcons.circleAlert, size: 16, color: tokens.danger),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               message,
               style: AppTextStyles.caption.copyWith(
-                color: tokens.dangerRed,
+                color: tokens.danger,
                 fontWeight: FontWeight.w600,
               ),
             ),

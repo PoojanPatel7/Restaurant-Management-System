@@ -348,7 +348,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: PgCard(
-                borderColor: tokens.dangerRed,
+                borderColor: tokens.danger,
                 child: const PgEmptyState(
                   icon: LucideIcons.shieldAlert,
                   title: 'Reports Access Restricted',
@@ -412,8 +412,9 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     currencySymbol: currency,
                     innerWidth: innerWidth,
                     countedCash: _countedCash,
-                    onTapCashDrawer: () =>
-                        _openCashDrawerDialog(summary, currency),
+                    onTapCashDrawer: () {
+                      _openCashDrawerDialog(summary, currency);
+                    },
                   ),
                   const SizedBox(height: AppSpacing.lg),
                   if (isDesktopSplit)
@@ -468,10 +469,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           child: ReportsExpensesLedgerCard(
                             summary: summary,
                             currencySymbol: currency,
-                            onAddExpense: () => _upsertExpense(),
-                            onEditExpense: (item) =>
-                                _upsertExpense(existing: item),
-                            onDeleteExpense: _deleteExpense,
+                            onAddExpense: () {
+                              _upsertExpense();
+                            },
+                            onEditExpense: (item) {
+                              _upsertExpense(existing: item);
+                            },
+                            onDeleteExpense: (item) {
+                              _deleteExpense(item);
+                            },
                           ),
                         ),
                       ],
@@ -485,9 +491,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                     ReportsExpensesLedgerCard(
                       summary: summary,
                       currencySymbol: currency,
-                      onAddExpense: () => _upsertExpense(),
-                      onEditExpense: (item) => _upsertExpense(existing: item),
-                      onDeleteExpense: _deleteExpense,
+                      onAddExpense: () {
+                        _upsertExpense();
+                      },
+                      onEditExpense: (item) {
+                        _upsertExpense(existing: item);
+                      },
+                      onDeleteExpense: (item) {
+                        _deleteExpense(item);
+                      },
                     ),
                   ],
                   const SizedBox(height: AppSpacing.lg),

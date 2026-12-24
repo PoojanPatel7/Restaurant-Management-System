@@ -4,6 +4,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/utils/utils.dart';
+import '../../../core/widgets/widgets.dart';
 import '../reports_calculator.dart';
 
 /// Export actions exposed by the Reports Command Bar popover menu.
@@ -198,59 +199,57 @@ class _SegmentedDatePills extends StatelessWidget {
                 preset == ReportDatePreset.custom && customRange != null
                     ? '${PgFormatters.dateShort(customRange!.start)} – ${PgFormatters.dateShort(customRange!.end)}'
                     : preset.label;
-            return Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: () {
-                  if (preset == ReportDatePreset.custom) {
-                    onSelectCustomRange();
-                  } else {
-                    onSelectPreset(preset);
-                  }
-                },
-                borderRadius: AppRadius.pillBorder,
-                child: AnimatedContainer(
-                  duration: animDuration,
-                  curve: PgMotion.standardEasing,
-                  constraints: const BoxConstraints(minHeight: 38),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
+            return PgAsyncInkWell(
+              onTap: () {
+                if (preset == ReportDatePreset.custom) {
+                  onSelectCustomRange();
+                } else {
+                  onSelectPreset(preset);
+                }
+              },
+              borderRadius: AppRadius.pillBorder,
+              showProgressBar: false,
+              child: AnimatedContainer(
+                duration: animDuration,
+                curve: PgMotion.standardEasing,
+                constraints: const BoxConstraints(minHeight: 38),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? tokens.primary
+                      : tokens.surfaceDefault,
+                  borderRadius: AppRadius.pillBorder,
+                  border: Border.all(
                     color: selected
-                        ? tokens.electricApricot
-                        : tokens.surfaceDefault,
-                    borderRadius: AppRadius.pillBorder,
-                    border: Border.all(
-                      color: selected
-                          ? tokens.electricApricot
-                          : tokens.hairlineBorder,
-                    ),
+                        ? tokens.primary
+                        : tokens.hairlineBorder,
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      if (preset == ReportDatePreset.custom) ...[
-                        Icon(
-                          LucideIcons.calendar,
-                          size: 13,
-                          color: selected ? Colors.white : tokens.textSecondary,
-                        ),
-                        const SizedBox(width: 5),
-                      ],
-                      Text(
-                        label,
-                        style: AppTextStyles.caption.copyWith(
-                          color: selected ? Colors.white : tokens.textSecondary,
-                          fontWeight: selected
-                              ? FontWeight.w700
-                              : FontWeight.w600,
-                          fontFeatures: AppTextStyles.tabular,
-                        ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (preset == ReportDatePreset.custom) ...[
+                      Icon(
+                        LucideIcons.calendar,
+                        size: 13,
+                        color: selected ? tokens.onPrimary : tokens.textSecondary,
                       ),
+                      const SizedBox(width: 5),
                     ],
-                  ),
+                    Text(
+                      label,
+                      style: AppTextStyles.caption.copyWith(
+                        color: selected ? tokens.onPrimary : tokens.textSecondary,
+                        fontWeight: selected
+                            ? FontWeight.w700
+                            : FontWeight.w600,
+                        fontFeatures: AppTextStyles.tabular,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -268,37 +267,35 @@ class _AddExpenseActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return Material(
-      color: tokens.electricApricot.withValues(alpha: 0.12),
+    return PgAsyncInkWell(
+      onTap: onPressed,
       borderRadius: AppRadius.controlBorder,
-      child: InkWell(
-        onTap: onPressed,
-        borderRadius: AppRadius.controlBorder,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 40),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-          decoration: BoxDecoration(
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: tokens.electricApricot),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                LucideIcons.plus,
-                size: 15,
-                color: tokens.electricApricot,
+      showProgressBar: false,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+        decoration: BoxDecoration(
+          color: tokens.primaryTint,
+          borderRadius: AppRadius.controlBorder,
+          border: Border.all(color: tokens.primary),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              LucideIcons.plus,
+              size: 15,
+              color: tokens.primary,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              'Add Expense',
+              style: AppTextStyles.caption.copyWith(
+                color: tokens.primary,
+                fontWeight: FontWeight.w700,
               ),
-              const SizedBox(width: 6),
-              Text(
-                'Add Expense',
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.electricApricot,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -333,7 +330,7 @@ class _ExportMenuButton extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(action.icon, size: 15, color: tokens.electricApricot),
+                Icon(action.icon, size: 15, color: tokens.primary),
                 const SizedBox(width: AppSpacing.sm),
                 Text(
                   action.label,

@@ -571,7 +571,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                     Icon(
                       LucideIcons.chefHat,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
@@ -582,7 +582,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    PgAsyncIconButton(
+                      showSuccessFeedback: false,
                       onPressed: () => Navigator.of(ctx).pop(),
                       icon: Icon(
                         LucideIcons.x,
@@ -629,7 +630,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                   Text(
                                     kot.kotNumber,
                                     style: AppTextStyles.monoSmall.copyWith(
-                                      color: tokens.electricApricot,
+                                      color: tokens.primary,
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
@@ -658,10 +659,10 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                     final served = kot
                                         .isItemEffectivelyServed(line);
                                     final badgeColor = line.isVoided
-                                        ? tokens.dangerRed
+                                        ? tokens.danger
                                         : (served
-                                              ? tokens.neonCyan
-                                              : tokens.amberWarn);
+                                              ? tokens.primary
+                                              : tokens.secondary);
                                     return Padding(
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 3,
@@ -674,7 +675,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                               style: AppTextStyles.caption
                                                   .copyWith(
                                                     color: line.isVoided
-                                                        ? tokens.dangerRed
+                                                        ? tokens.danger
                                                         : tokens.textPrimary,
                                                     decoration: line.isVoided
                                                         ? TextDecoration
@@ -834,7 +835,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                     Icon(
                       LucideIcons.arrowLeftRight,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -845,7 +846,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                         ),
                       ),
                     ),
-                    IconButton(
+                    PgAsyncIconButton(
+                      showSuccessFeedback: false,
                       onPressed: () => Navigator.of(ctx).pop(null),
                       icon: Icon(
                         LucideIcons.x,
@@ -868,8 +870,9 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                     return Material(
                       color: tokens.surfaceDefault,
                       borderRadius: AppRadius.controlBorder,
-                      child: InkWell(
+                      child: PgAsyncInkWell(
                         borderRadius: AppRadius.controlBorder,
+                        showProgressBar: false,
                         onTap: () => Navigator.of(ctx).pop(target),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
@@ -1222,9 +1225,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                             '$activeTablesCount of ${tables.length} Tables Active • $seatedGuestsCount Guests',
                             style: AppTextStyles.caption.copyWith(
                               fontSize: 12,
-                              color: tokens.isDark
-                                  ? const Color(0xFF94A3B8)
-                                  : tokens.textSecondary,
+                              color: tokens.textSecondary,
                               fontFeatures: AppTextStyles.tabular,
                             ),
                           ),
@@ -1274,10 +1275,10 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                               vertical: 8,
                             ),
                             decoration: BoxDecoration(
-                              color: tokens.neonCyan.withValues(alpha: 0.12),
+                              color: tokens.primary.withValues(alpha: 0.12),
                               borderRadius: AppRadius.controlBorder,
                               border: Border.all(
-                                color: tokens.neonCyan.withValues(alpha: 0.5),
+                                color: tokens.primary.withValues(alpha: 0.5),
                               ),
                             ),
                             child: SingleChildScrollView(
@@ -1287,13 +1288,13 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                   Icon(
                                     LucideIcons.bellRing,
                                     size: 14,
-                                    color: tokens.neonCyan,
+                                    color: tokens.primary,
                                   ),
                                   const SizedBox(width: 8),
                                   Text(
                                     'READY TO SERVE:',
                                     style: AppTextStyles.label.copyWith(
-                                      color: tokens.neonCyan,
+                                      color: tokens.primary,
                                       fontWeight: FontWeight.w800,
                                       fontSize: 10.5,
                                     ),
@@ -1323,7 +1324,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                           decoration: BoxDecoration(
                                             borderRadius: AppRadius.pillBorder,
                                             border: Border.all(
-                                              color: tokens.neonCyan.withValues(
+                                              color: tokens.primary.withValues(
                                                 alpha: 0.5,
                                               ),
                                             ),
@@ -1354,7 +1355,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                                         vertical: 3,
                                                       ),
                                                   decoration: BoxDecoration(
-                                                    color: tokens.neonCyan,
+                                                    color: tokens.primary,
                                                     borderRadius:
                                                         AppRadius.pillBorder,
                                                   ),
@@ -1363,7 +1364,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                                     style: AppTextStyles.label
                                                         .copyWith(
                                                           color: AppColors
-                                                              .carbonInk,
+                                                              .darkOnPrimary,
                                                           fontSize: 10,
                                                           fontWeight:
                                                               FontWeight.w800,

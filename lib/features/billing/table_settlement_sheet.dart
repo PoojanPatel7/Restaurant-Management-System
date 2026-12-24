@@ -610,11 +610,17 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         },
         child: Focus(
           autofocus: true,
-          child: ColoredBox(
-            color: tokens.surfaceLow,
-            child: Column(
-              children: [
-                _buildHeader(table, session, kotEntries.length),
+          child: PopScope(
+            canPop: !_isBusy,
+            child: ColoredBox(
+              color: tokens.surfaceLow,
+              child: Column(
+                children: [
+                  PgLinearProcessingBar(
+                    isProcessing: _isBusy,
+                    color: tokens.primary,
+                  ),
+                  _buildHeader(table, session, kotEntries.length),
                 const Divider(),
                 if (table == null || session == null)
                   Expanded(
@@ -711,6 +717,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             ),
           ),
         ),
+        ),
       ),
     );
   }
@@ -734,19 +741,17 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: tokens.electricApricot.withValues(
-                alpha: tokens.isDark ? 0.16 : 0.12,
-              ),
+              color: tokens.secondaryTint,
               borderRadius: AppRadius.controlBorder,
               border: Border.all(
-                color: tokens.electricApricot.withValues(alpha: 0.45),
+                color: tokens.secondary.withValues(alpha: 0.45),
               ),
             ),
             alignment: Alignment.center,
             child: Text(
               table?.code ?? '—',
               style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.electricApricot,
+                color: tokens.secondary,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -794,8 +799,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
               ],
             ),
           ),
-          IconButton(
+          PgAsyncIconButton(
             tooltip: 'Close',
+            showSuccessFeedback: false,
             constraints: const BoxConstraints(
               minWidth: AppSpacing.minTouchTarget,
               minHeight: AppSpacing.minTouchTarget,
@@ -863,7 +869,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
           const SizedBox(height: AppSpacing.xs),
           Text(
             '$voidedCount voided line item${voidedCount == 1 ? '' : 's'} automatically excluded from total.',
-            style: AppTextStyles.caption.copyWith(color: tokens.dangerRed),
+            style: AppTextStyles.caption.copyWith(color: tokens.danger),
           ),
         ],
         const SizedBox(height: AppSpacing.md),
@@ -878,12 +884,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             margin: const EdgeInsets.only(bottom: AppSpacing.md),
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: tokens.amberWarn.withValues(
-                alpha: tokens.isDark ? 0.16 : 0.12,
-              ),
+              color: tokens.secondaryTint,
               borderRadius: AppRadius.controlBorder,
               border: Border.all(
-                color: tokens.amberWarn.withValues(alpha: 0.42),
+                color: tokens.secondary.withValues(alpha: 0.42),
               ),
             ),
             child: Row(
@@ -891,14 +895,14 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 Icon(
                   LucideIcons.alertTriangle,
                   size: 16,
-                  color: tokens.amberWarn,
+                  color: tokens.secondary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
                     'Showing unverified draft cart items (no KOT fired yet).',
                     style: AppTextStyles.caption.copyWith(
-                      color: tokens.amberWarn,
+                      color: tokens.secondary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -973,12 +977,12 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             margin: const EdgeInsets.only(bottom: AppSpacing.md),
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: tokens.amberWarn.withValues(
+              color: tokens.secondary.withValues(
                 alpha: tokens.isDark ? 0.16 : 0.10,
               ),
               borderRadius: AppRadius.controlBorder,
               border: Border.all(
-                color: tokens.amberWarn.withValues(alpha: 0.48),
+                color: tokens.secondary.withValues(alpha: 0.48),
               ),
             ),
             child: Row(
@@ -987,7 +991,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 Icon(
                   LucideIcons.clock,
                   size: 16,
-                  color: tokens.amberWarn,
+                  color: tokens.secondary,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
@@ -996,7 +1000,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                         ? 'Settlement locked: $unservedItemCount ordered item${unservedItemCount == 1 ? '' : 's'} not marked Served in KOT yet. Complete kitchen serving first.'
                         : 'Settlement locked: verify and serve all KOT items before settling this table.',
                     style: AppTextStyles.caption.copyWith(
-                      color: tokens.amberWarn,
+                      color: tokens.secondary,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1008,13 +1012,13 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
             child: Material(
-              color: (_itemsVerified ? tokens.neonCyan : tokens.electricApricot)
+              color: (_itemsVerified ? tokens.primary : tokens.primary)
                   .withValues(alpha: tokens.isDark ? 0.14 : 0.10),
               shape: RoundedRectangleBorder(
                 borderRadius: AppRadius.controlBorder,
                 side: BorderSide(
                   color:
-                      (_itemsVerified ? tokens.neonCyan : tokens.electricApricot)
+                      (_itemsVerified ? tokens.primary : tokens.primary)
                           .withValues(alpha: 0.45),
                 ),
               ),
@@ -1029,8 +1033,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                   contentPadding: EdgeInsets.zero,
                   dense: true,
                   controlAffinity: ListTileControlAffinity.leading,
-                  activeColor: tokens.neonCyan,
-                  checkColor: AppColors.carbonInk,
+                  activeColor: tokens.primary,
+                  checkColor: AppColors.darkOnPrimary,
                   value: _itemsVerified,
                   onChanged: (v) => setState(() => _itemsVerified = v ?? false),
                   title: Text(
@@ -1056,12 +1060,12 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             margin: const EdgeInsets.only(bottom: AppSpacing.md),
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: tokens.dangerRed.withValues(
+              color: tokens.danger.withValues(
                 alpha: tokens.isDark ? 0.16 : 0.10,
               ),
               borderRadius: AppRadius.controlBorder,
               border: Border.all(
-                color: tokens.dangerRed.withValues(alpha: 0.4),
+                color: tokens.danger.withValues(alpha: 0.4),
               ),
             ),
             child: Row(
@@ -1069,14 +1073,14 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 Icon(
                   LucideIcons.shieldAlert,
                   size: 16,
-                  color: tokens.dangerRed,
+                  color: tokens.danger,
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
                     'Your role can print an interim bill, but settling requires "Close Session" permission.',
                     style: AppTextStyles.caption.copyWith(
-                      color: tokens.dangerRed,
+                      color: tokens.danger,
                     ),
                   ),
                 ),
@@ -1256,8 +1260,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                     decoration: BoxDecoration(
                       borderRadius: AppRadius.controlBorder,
                       boxShadow: canSettle && !_isBusy
-                          ? tokens.glowShadow(
-                              tokens.electricApricot,
+                          ? tokens.subtleGlow(
+                              tokens.primary,
                               intensity: 0.45,
                               reducedMotion: reducedMotion,
                             )
@@ -1285,10 +1289,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                       vertical: AppSpacing.sm,
                     ),
                     decoration: BoxDecoration(
-                      color: tokens.amberWarn.withValues(alpha: 0.14),
+                      color: tokens.secondary.withValues(alpha: 0.14),
                       borderRadius: AppRadius.controlBorder,
                       border: Border.all(
-                        color: tokens.amberWarn.withValues(alpha: 0.42),
+                        color: tokens.secondary.withValues(alpha: 0.42),
                       ),
                     ),
                     child: Row(
@@ -1297,7 +1301,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                         Icon(
                           LucideIcons.lock,
                           size: 14,
-                          color: tokens.amberWarn,
+                          color: tokens.secondary,
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -1305,7 +1309,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                               ? '$unservedItemCount Item${unservedItemCount == 1 ? '' : 's'} Pending Serve'
                               : 'Awaiting Served KOT',
                           style: AppTextStyles.caption.copyWith(
-                            color: tokens.amberWarn,
+                            color: tokens.secondary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -1441,7 +1445,7 @@ class _KotGroupCard extends StatelessWidget {
                             Text(
                               'Voided: ${item.voidReason}',
                               style: AppTextStyles.caption.copyWith(
-                                color: tokens.dangerRed,
+                                color: tokens.danger,
                                 fontSize: 11,
                               ),
                             ),
@@ -1475,7 +1479,7 @@ class _KotGroupCard extends StatelessWidget {
                       textAlign: TextAlign.right,
                       style: AppTextStyles.monoSmall.copyWith(
                         color: item.isVoided
-                            ? tokens.dangerRed
+                            ? tokens.danger
                             : tokens.textPrimary,
                       ),
                     ),

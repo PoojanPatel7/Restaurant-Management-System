@@ -293,98 +293,107 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
     final dialogWidth = screenWidth < 680 ? screenWidth - 24 : 660.0;
     final bodyPad = isCompact ? AppSpacing.lg : AppSpacing.xl;
 
-    return Dialog(
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: isCompact ? AppSpacing.md : AppSpacing.lg,
-        vertical: AppSpacing.xl,
-      ),
-      backgroundColor: tokens.surfaceHigh,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.cardBorder,
-        side: BorderSide(color: tokens.hairlineBorder),
-      ),
-      child: SizedBox(
-        width: dialogWidth,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Container(
-                padding: EdgeInsets.symmetric(
-                  horizontal: bodyPad,
-                  vertical: AppSpacing.lg,
+    return PopScope(
+      canPop: !_isSaving,
+      child: Dialog(
+        insetPadding: EdgeInsets.symmetric(
+          horizontal: isCompact ? AppSpacing.md : AppSpacing.lg,
+          vertical: AppSpacing.xl,
+        ),
+        backgroundColor: tokens.surfaceHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: AppRadius.cardBorder,
+          side: BorderSide(color: tokens.hairlineBorder),
+        ),
+        child: SizedBox(
+          width: dialogWidth,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.9,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PgLinearProcessingBar(
+                  isProcessing: _isSaving,
+                  color: tokens.primary,
                 ),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceLow,
-                  border: Border(
-                    bottom: BorderSide(color: tokens.hairlineBorder),
+                // Header
+                Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: bodyPad,
+                    vertical: AppSpacing.lg,
                   ),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(AppRadius.card),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceLow,
+                    border: Border(
+                      bottom: BorderSide(color: tokens.hairlineBorder),
+                    ),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(AppRadius.card),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: tokens.primary,
+                          borderRadius: AppRadius.controlBorder,
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          _isEditing
+                              ? LucideIcons.userPen
+                              : LucideIcons.userPlus,
+                          size: 18,
+                          color: tokens.onPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _isEditing
+                                  ? 'Edit Staff Account'
+                                  : 'New Staff Account',
+                              style: AppTextStyles.h2.copyWith(
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              _isEditing
+                                  ? '@${widget.existing!.username}'
+                                  : 'Configure credentials & granular RBAC permissions',
+                              style: AppTextStyles.caption.copyWith(
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      PgAsyncIconButton(
+                        tooltip: 'Close',
+                        showSuccessFeedback: false,
+                        constraints: const BoxConstraints(
+                          minWidth: AppSpacing.minTouchTarget,
+                          minHeight: AppSpacing.minTouchTarget,
+                        ),
+                        icon: Icon(
+                          LucideIcons.x,
+                          color: tokens.textSecondary,
+                        ),
+                        onPressed: _isSaving
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                      ),
+                    ],
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: tokens.electricApricot,
-                        borderRadius: AppRadius.controlBorder,
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        _isEditing ? LucideIcons.userPen : LucideIcons.userPlus,
-                        size: 18,
-                        color: AppColors.carbonInk,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            _isEditing
-                                ? 'Edit Staff Account'
-                                : 'New Staff Account',
-                            style: AppTextStyles.h2.copyWith(
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            _isEditing
-                                ? '@${widget.existing!.username}'
-                                : 'Configure credentials & granular RBAC permissions',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Close',
-                      constraints: const BoxConstraints(
-                        minWidth: AppSpacing.minTouchTarget,
-                        minHeight: AppSpacing.minTouchTarget,
-                      ),
-                      icon: Icon(
-                        LucideIcons.x,
-                        color: tokens.textSecondary,
-                      ),
-                      onPressed: _isSaving
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                    ),
-                  ],
-                ),
-              ),
 
               // Scrollable body
               Flexible(
@@ -479,13 +488,35 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            TextButton.icon(
+                            PgAsyncInkWell(
                               key: const Key('account_reset_role_defaults_btn'),
-                              onPressed: _resetPermissionsToRole,
-                              icon: const Icon(LucideIcons.rotateCcw, size: 14),
-                              label: const Text('Reset to role defaults'),
-                              style: TextButton.styleFrom(
-                                foregroundColor: tokens.electricApricot,
+                              onTap: _resetPermissionsToRole,
+                              borderRadius: AppRadius.controlBorder,
+                              showProgressBar: false,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.sm,
+                                  vertical: AppSpacing.xs,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      LucideIcons.rotateCcw,
+                                      size: 14,
+                                      color: tokens.primary,
+                                    ),
+                                    const SizedBox(width: AppSpacing.xs + 2),
+                                    Text(
+                                      'Reset to role defaults',
+                                      style: AppTextStyles.bodyMedium.copyWith(
+                                        color: tokens.primary,
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ],
@@ -549,8 +580,8 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                                 color: tokens.textSecondary,
                               ),
                             ),
-                            activeThumbColor: AppColors.carbonInk,
-                            activeTrackColor: tokens.neonCyan,
+                            activeThumbColor: tokens.onPrimary,
+                            activeTrackColor: tokens.primary,
                             value: _isActive,
                             onChanged: (next) {
                               if (lockedLastAdmin && !next) {
@@ -597,7 +628,8 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                                 hintText: _isEditing
                                     ? 'Leave blank to keep'
                                     : 'e.g. 6789',
-                                suffixIcon: IconButton(
+                                suffixIcon: PgAsyncIconButton(
+                                  showSuccessFeedback: false,
                                   icon: Icon(
                                     _obscurePin
                                         ? LucideIcons.eye
@@ -627,7 +659,8 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                                 hintText: _isEditing
                                     ? 'Leave blank to keep'
                                     : 'Minimum 6 characters',
-                                suffixIcon: IconButton(
+                                suffixIcon: PgAsyncIconButton(
+                                  showSuccessFeedback: false,
                                   icon: Icon(
                                     _obscurePassword
                                         ? LucideIcons.eye
@@ -704,13 +737,12 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                           padding: const EdgeInsets.all(AppSpacing.md),
                           decoration: BoxDecoration(
                             color: _permissions.canApplyDiscount
-                                ? tokens.electricApricot.withValues(alpha: 0.12)
+                                ? tokens.primaryTint
                                 : tokens.surfaceDefault,
                             borderRadius: AppRadius.controlBorder,
                             border: Border.all(
                               color: _permissions.canApplyDiscount
-                                  ? tokens.electricApricot
-                                        .withValues(alpha: 0.42)
+                                  ? tokens.primary.withValues(alpha: 0.42)
                                   : tokens.hairlineBorder,
                             ),
                           ),
@@ -796,8 +828,8 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                               ),
                               SliderTheme(
                                 data: SliderTheme.of(context).copyWith(
-                                  activeTrackColor: tokens.electricApricot,
-                                  thumbColor: tokens.electricApricot,
+                                  activeTrackColor: tokens.primary,
+                                  thumbColor: tokens.primary,
                                   inactiveTrackColor: tokens.surfaceHighest,
                                 ),
                                 child: Slider(
@@ -961,6 +993,7 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -1101,23 +1134,25 @@ class _ResetCredentialsDialogState
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return AlertDialog(
-      title: Row(
-        children: [
-          Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: tokens.amberWarn.withValues(alpha: 0.16),
-              borderRadius: AppRadius.controlBorder,
+    return PopScope(
+      canPop: !_isSaving,
+      child: AlertDialog(
+        title: Row(
+          children: [
+            Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: tokens.secondaryTint,
+                borderRadius: AppRadius.controlBorder,
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                LucideIcons.keyRound,
+                size: 18,
+                color: tokens.secondary,
+              ),
             ),
-            alignment: Alignment.center,
-            child: Icon(
-              LucideIcons.keyRound,
-              size: 18,
-              color: tokens.amberWarn,
-            ),
-          ),
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Column(
@@ -1165,7 +1200,8 @@ class _ResetCredentialsDialogState
                 decoration: InputDecoration(
                   labelText: 'New PIN (4–6 digits, optional)',
                   hintText: 'Leave blank to keep current PIN',
-                  suffixIcon: IconButton(
+                  suffixIcon: PgAsyncIconButton(
+                    showSuccessFeedback: false,
                     icon: Icon(
                       _obscurePin ? LucideIcons.eye : LucideIcons.eyeOff,
                       size: 16,
@@ -1187,7 +1223,8 @@ class _ResetCredentialsDialogState
                 decoration: InputDecoration(
                   labelText: 'New Password (min 6 chars, optional)',
                   hintText: 'Leave blank to keep current password',
-                  suffixIcon: IconButton(
+                  suffixIcon: PgAsyncIconButton(
+                    showSuccessFeedback: false,
                     icon: Icon(
                       _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
                       size: 16,
@@ -1233,6 +1270,7 @@ class _ResetCredentialsDialogState
           onPressed: _submit,
         ),
       ],
+    ),
     );
   }
 }
@@ -1248,7 +1286,7 @@ class _SectionHeader extends StatelessWidget {
     final tokens = context.pgTokens;
     return Row(
       children: [
-        Icon(icon, size: 16, color: tokens.electricApricot),
+        Icon(icon, size: 16, color: tokens.primary),
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Text(
@@ -1270,7 +1308,7 @@ class _DialogBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final fg = isWarning ? tokens.amberWarn : tokens.dangerRed;
+    final fg = isWarning ? tokens.secondary : tokens.danger;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -1321,14 +1359,15 @@ class _RoleSelectChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final color = staffRoleColor(role, tokens);
-    final ink = staffRoleInkColor(role);
+    final ink = staffRoleInkColor(role, tokens);
     return Material(
       color: selected ? color : tokens.surfaceDefault,
       borderRadius: AppRadius.pillBorder,
-      child: InkWell(
+      child: PgAsyncInkWell(
         key: Key('role_chip_${role.wireValue}'),
         onTap: onTap,
         borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
         child: Container(
           constraints: const BoxConstraints(
             minHeight: AppSpacing.minTouchTarget,
@@ -1397,7 +1436,7 @@ class _PermissionTile extends StatelessWidget {
           borderRadius: AppRadius.controlBorder,
           side: BorderSide(
             color: value
-                ? tokens.neonCyan.withValues(alpha: 0.45)
+                ? tokens.primary.withValues(alpha: 0.45)
                 : tokens.hairlineBorder,
           ),
         ),
@@ -1422,8 +1461,8 @@ class _PermissionTile extends StatelessWidget {
               color: tokens.textSecondary,
             ),
           ),
-          activeThumbColor: AppColors.carbonInk,
-          activeTrackColor: tokens.neonCyan,
+          activeThumbColor: tokens.onPrimary,
+          activeTrackColor: tokens.primary,
           value: value,
           onChanged: onChanged,
         ),

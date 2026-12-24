@@ -42,7 +42,7 @@ class ShellReadyPickupBellButton extends StatelessWidget {
       message:
           '$totalReadyItems ready item${totalReadyItems == 1 ? '' : 's'} for pickup ($tablePreview)',
       child: Material(
-        color: tokens.neonCyan.withValues(alpha: 0.16),
+        color: tokens.primary.withValues(alpha: 0.16),
         borderRadius: AppRadius.pillBorder,
         child: InkWell(
           key: const ValueKey('shell_ready_bell_btn'),
@@ -57,11 +57,11 @@ class ShellReadyPickupBellButton extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: AppRadius.pillBorder,
               border: Border.all(
-                color: tokens.neonCyan.withValues(alpha: 0.72),
+                color: tokens.primary.withValues(alpha: 0.72),
                 width: 1.2,
               ),
               boxShadow: tokens.glowShadow(
-                tokens.neonCyan,
+                tokens.primary,
                 intensity: 0.35,
                 reducedMotion: PgMotion.reduced(context),
               ),
@@ -72,14 +72,14 @@ class ShellReadyPickupBellButton extends StatelessWidget {
                 Icon(
                   LucideIcons.bellRing,
                   size: 15,
-                  color: tokens.neonCyan,
+                  color: tokens.primary,
                 ),
                 const SizedBox(width: 5),
                 if (compact)
                   Text(
                     '${alerts.length}',
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.neonCyan,
+                      color: tokens.primary,
                       fontWeight: FontWeight.w800,
                       fontSize: 12,
                     ),
@@ -91,7 +91,7 @@ class ShellReadyPickupBellButton extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.label.copyWith(
-                        color: tokens.neonCyan,
+                        color: tokens.primary,
                         fontWeight: FontWeight.w700,
                         fontSize: 11.5,
                       ),
@@ -177,7 +177,7 @@ class _ReadyPickupDialogBody extends ConsumerWidget {
           ),
           child: Row(
             children: [
-              Icon(LucideIcons.bellRing, size: 18, color: tokens.neonCyan),
+              Icon(LucideIcons.bellRing, size: 18, color: tokens.primary),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
@@ -224,7 +224,7 @@ class _ReadyPickupDialogBody extends ConsumerWidget {
                         color: tokens.surfaceDefault,
                         borderRadius: AppRadius.controlBorder,
                         border: Border.all(
-                          color: tokens.neonCyan.withValues(alpha: 0.55),
+                          color: tokens.primary.withValues(alpha: 0.55),
                         ),
                       ),
                       child: Column(
@@ -253,7 +253,7 @@ class _ReadyPickupDialogBody extends ConsumerWidget {
                                   elapsed.isNegative ? Duration.zero : elapsed,
                                 ),
                                 style: AppTextStyles.monoSmall.copyWith(
-                                  color: tokens.neonCyan,
+                                  color: tokens.primary,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -272,7 +272,7 @@ class _ReadyPickupDialogBody extends ConsumerWidget {
                             Text(
                               'Still cooking: ${alert.cookingItemsSummary}',
                               style: AppTextStyles.caption.copyWith(
-                                color: tokens.amberWarn,
+                                color: tokens.secondary,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),

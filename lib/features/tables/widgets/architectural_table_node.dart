@@ -118,12 +118,12 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
                   decoration: BoxDecoration(
                     color: tokens.surfaceHigh.withValues(alpha: 0.92),
                     borderRadius: AppRadius.pillBorder,
-                    border: Border.all(color: tokens.neonCyan),
+                    border: Border.all(color: tokens.primary),
                   ),
                   child: Icon(
                     LucideIcons.move,
                     size: 10,
-                    color: tokens.neonCyan,
+                    color: tokens.primary,
                   ),
                 ),
               ),
@@ -243,6 +243,14 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
         ? null
         : waiter.split(' ').first;
 
+    final badgeInk = switch (visual) {
+      FloorVisualState.rush => tokens.onDanger,
+      FloorVisualState.live => tokens.onSecondary,
+      FloorVisualState.dining => tokens.onPrimary,
+      FloorVisualState.billing => tokens.onInfo,
+      FloorVisualState.vacant => tokens.textPrimary,
+    };
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -264,9 +272,7 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
                         ? 'RUSH'
                         : visual.badgeTag.toUpperCase(),
                     style: AppTextStyles.label.copyWith(
-                      color: (visual == FloorVisualState.rush || !tokens.isDark)
-                          ? const Color(0xFFFFFFFF)
-                          : AppColors.carbonInk,
+                      color: badgeInk,
                       fontSize: 9,
                       fontWeight: FontWeight.w800,
                       letterSpacing: 0.4,
@@ -275,9 +281,7 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
                   Text(
                     ' • ${snap.activeGuestCount}p • $elapsedShort',
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: (visual == FloorVisualState.rush || !tokens.isDark)
-                          ? const Color(0xFFFFFFFF)
-                          : AppColors.carbonInk,
+                      color: badgeInk,
                       fontSize: 9,
                       fontWeight: FontWeight.w700,
                     ),
@@ -297,7 +301,7 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
             Text(
               table.code,
               style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.isDark ? const Color(0xFFFFFFFF) : tokens.textPrimary,
+                color: tokens.textPrimary,
                 fontWeight: FontWeight.w800,
                 fontSize: isCompact ? 11.5 : 13,
               ),
@@ -318,7 +322,7 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(
-              color: AppColors.carbonInk.withValues(alpha: 0.55),
+              color: tokens.canvas.withValues(alpha: 0.72),
               borderRadius: AppRadius.pillBorder,
             ),
             child: FittedBox(
@@ -329,7 +333,7 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
                   Text(
                     snap.kotSummaryText,
                     style: AppTextStyles.caption.copyWith(
-                      color: AppColors.lightAsh,
+                      color: tokens.textSecondary,
                       fontSize: 9.5,
                     ),
                     maxLines: 1,
@@ -339,7 +343,7 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
                     Text(
                       ' • $firstName',
                       style: AppTextStyles.caption.copyWith(
-                        color: AppColors.mutedAsh,
+                        color: tokens.textMuted,
                         fontSize: 9.5,
                       ),
                       maxLines: 1,

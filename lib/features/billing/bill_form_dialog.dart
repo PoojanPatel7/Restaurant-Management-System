@@ -360,14 +360,14 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: tokens.electricApricot.withValues(alpha: 0.16),
+                      color: tokens.primary.withValues(alpha: 0.16),
                       borderRadius: AppRadius.controlBorder,
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       _isEditing ? LucideIcons.pencil : LucideIcons.filePlus2,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -417,16 +417,16 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
                           margin: const EdgeInsets.only(bottom: AppSpacing.md),
                           padding: const EdgeInsets.all(AppSpacing.md),
                           decoration: BoxDecoration(
-                            color: tokens.dangerRed.withValues(alpha: 0.14),
+                            color: tokens.danger.withValues(alpha: 0.14),
                             borderRadius: AppRadius.controlBorder,
                             border: Border.all(
-                              color: tokens.dangerRed.withValues(alpha: 0.45),
+                              color: tokens.danger.withValues(alpha: 0.45),
                             ),
                           ),
                           child: Text(
                             _itemsError!,
                             style: AppTextStyles.caption.copyWith(
-                              color: tokens.dangerRed,
+                              color: tokens.danger,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -560,7 +560,7 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
                       Text(
                         PgFormatters.inr(computation.grandTotal),
                         style: AppTextStyles.monoLarge.copyWith(
-                          color: tokens.electricApricot,
+                          color: tokens.primary,
                         ),
                       ),
                     ],
@@ -753,7 +753,7 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
                     Text(
                       '${_items[i].qty}',
                       style: AppTextStyles.monoSmall.copyWith(
-                        color: tokens.electricApricot,
+                        color: tokens.primary,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -782,7 +782,7 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
                       icon: Icon(
                         LucideIcons.trash2,
                         size: 15,
-                        color: tokens.dangerRed,
+                        color: tokens.danger,
                       ),
                       onPressed: () => setState(() => _items.removeAt(i)),
                     ),

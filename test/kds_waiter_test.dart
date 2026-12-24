@@ -208,7 +208,7 @@ void main() {
       );
       expect(
         kdsTimerColorFor(KdsTimerSeverity.normal),
-        AppColors.textDarkSecondary,
+        AppColors.darkTextSecondary,
       );
 
       expect(
@@ -221,7 +221,7 @@ void main() {
       );
       expect(
         kdsTimerColorFor(KdsTimerSeverity.warning),
-        AppColors.warmAmber,
+        AppColors.darkSecondary,
       );
 
       expect(
@@ -230,7 +230,7 @@ void main() {
       );
       expect(
         kdsTimerColorFor(KdsTimerSeverity.overdue),
-        AppColors.crimson,
+        AppColors.darkDanger,
       );
     });
 
@@ -284,13 +284,14 @@ void main() {
         );
         await tester.pump();
 
-        // Source badges
-        expect(find.text('Table T01'), findsOneWidget);
-        expect(
-          find.text('Customer Self-Order'),
-          findsNWidgets(2),
-        ); // filter chip + badge
-        expect(find.text('Takeaway Direct Bill'), findsOneWidget);
+        // Source titles, QR badge, and dynamic station tabs
+        expect(find.textContaining('T01'), findsWidgets);
+        expect(find.text('QR ORDER'), findsOneWidget);
+        expect(find.text('Takeaway • KOT #003'), findsOneWidget);
+        expect(find.text('All Stations (3)'), findsOneWidget);
+        expect(find.text('Dine-In (1)'), findsOneWidget);
+        expect(find.text('Table QR (1)'), findsOneWidget);
+        expect(find.text('Takeaway / Direct (1)'), findsOneWidget);
 
         // Elapsed timers and color thresholds
         expect(find.text('05:00'), findsOneWidget);
@@ -300,9 +301,9 @@ void main() {
         final normalText = tester.widget<Text>(find.text('05:00'));
         final warningText = tester.widget<Text>(find.text('14:00'));
         final overdueText = tester.widget<Text>(find.text('22:00'));
-        expect(normalText.style?.color, AppColors.textDarkSecondary);
-        expect(warningText.style?.color, AppColors.warmAmber);
-        expect(overdueText.style?.color, AppColors.crimson);
+        expect(normalText.style?.color, AppColors.darkTextSecondary);
+        expect(warningText.style?.color, AppColors.darkSecondary);
+        expect(overdueText.style?.color, AppColors.darkDanger);
 
         // Overdue badge only on k-overdue
         expect(find.byKey(const ValueKey('kds_overdue_k-normal')), findsNothing);
@@ -368,8 +369,8 @@ void main() {
         expect(persisted.items[0].isDone, isTrue);
         expect(persisted.items[1].isDone, isFalse);
 
-        // Progress: NEW -> PREPARING
-        await tester.tap(find.text('Start Preparing'));
+        // Progress: QUEUED -> PREPARING
+        await tester.tap(find.text('Start Prep'));
         await waitUntil(
           tester,
           () =>
@@ -402,8 +403,8 @@ void main() {
         expect(persisted.status, KotStatus.ready);
         expect(persisted.readyAt, isNotNull);
 
-        // Progress: READY -> SERVED
-        await tester.tap(find.text('Mark Served'));
+        // Progress: READY -> SERVED (Bump / Dispatch)
+        await tester.tap(find.text('Bump / Dispatch'));
         await waitUntil(
           tester,
           () =>
@@ -1108,7 +1109,7 @@ void main() {
             ),
           );
           await tester.pump();
-          expect(find.text('Mark Served'), findsOneWidget);
+          expect(find.text('Bump / Dispatch'), findsOneWidget);
           expect(
             find.byKey(const ValueKey('kds_void_k-ready-narrow')),
             findsOneWidget,

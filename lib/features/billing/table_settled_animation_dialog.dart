@@ -100,7 +100,7 @@ class _TableSettledAnimationDialogState
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final reduced = PgMotion.reduced(context);
-    final accent = tokens.neonCyan;
+    final accent = tokens.primary;
 
     final scaleAnim = CurvedAnimation(
       parent: _entranceCtrl,
@@ -132,9 +132,9 @@ class _TableSettledAnimationDialogState
                         builder: (context, _) => CustomPaint(
                           painter: _SettledParticlesPainter(
                             progress: _burstCtrl.value,
-                            primary: tokens.neonCyan,
-                            secondary: tokens.electricApricot,
-                            tertiary: tokens.cyberViolet,
+                            primary: tokens.primary,
+                            secondary: tokens.primary,
+                            tertiary: tokens.tableBillingColor,
                           ),
                         ),
                       ),
@@ -204,7 +204,7 @@ class _TableSettledAnimationDialogState
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
                                       border: Border.all(
-                                        color: tokens.electricApricot
+                                        color: tokens.primary
                                             .withValues(alpha: ring2Opacity),
                                         width: 2,
                                       ),
@@ -243,7 +243,7 @@ class _TableSettledAnimationDialogState
                             child: const Icon(
                               LucideIcons.check,
                               size: 38,
-                              color: AppColors.carbonInk,
+                              color: AppColors.darkOnPrimary,
                             ),
                           ),
                         ),
@@ -330,7 +330,7 @@ class _TableSettledAnimationDialogState
                               ),
                               style: AppTextStyles.display.copyWith(
                                 fontSize: 30,
-                                color: tokens.electricApricot,
+                                color: tokens.primary,
                                 fontWeight: FontWeight.w800,
                                 fontFeatures: AppTextStyles.tabular,
                               ),

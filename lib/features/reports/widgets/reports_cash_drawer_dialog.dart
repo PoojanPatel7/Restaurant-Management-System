@@ -113,17 +113,17 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
                     width: 40,
                     height: 40,
                     decoration: BoxDecoration(
-                      color: tokens.electricApricot.withValues(alpha: 0.16),
+                      color: tokens.primaryTint,
                       borderRadius: AppRadius.controlBorder,
                       border: Border.all(
-                        color: tokens.electricApricot.withValues(alpha: 0.45),
+                        color: tokens.primary.withValues(alpha: 0.45),
                       ),
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       LucideIcons.calculator,
                       size: 18,
-                      color: tokens.electricApricot,
+                      color: tokens.primary,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -135,8 +135,9 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
                       ),
                     ),
                   ),
-                  IconButton(
+                  PgAsyncIconButton(
                     tooltip: 'Close',
+                    showSuccessFeedback: false,
                     onPressed: () => Navigator.of(context).pop(),
                     icon: Icon(
                       LucideIcons.x,
@@ -190,7 +191,7 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
               _DrawerLine(
                 label: 'Cash Sales (incl. split cash)',
                 value: PgFormatters.inr(p.cash, symbol: currency),
-                color: tokens.neonCyan,
+                color: tokens.primary,
               ),
               const SizedBox(height: AppSpacing.sm),
               _DrawerLine(
@@ -208,7 +209,7 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
               _DrawerLine(
                 label: 'Cash Expenses Out',
                 value: '-${PgFormatters.inr(p.cashExpenses, symbol: currency)}',
-                color: tokens.dangerRed,
+                color: tokens.danger,
               ),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
@@ -220,7 +221,7 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
                   color: tokens.surfaceLow,
                   borderRadius: AppRadius.controlBorder,
                   border: Border.all(
-                    color: tokens.neonCyan.withValues(alpha: 0.42),
+                    color: tokens.primary.withValues(alpha: 0.42),
                   ),
                 ),
                 child: Column(
@@ -250,7 +251,7 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
                         Text(
                           PgFormatters.inr(expected, symbol: currency),
                           style: AppTextStyles.monoMedium.copyWith(
-                            color: tokens.neonCyan,
+                            color: tokens.primary,
                             fontWeight: FontWeight.w700,
                             fontFeatures: AppTextStyles.tabular,
                           ),
@@ -272,10 +273,10 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
                                         : 'Short Cash Variance'),
                               style: AppTextStyles.caption.copyWith(
                                 color: variance.abs() < 0.01
-                                    ? tokens.neonCyan
+                                    ? tokens.primary
                                     : (variance > 0
-                                          ? tokens.amberWarn
-                                          : tokens.dangerRed),
+                                          ? tokens.secondary
+                                          : tokens.danger),
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
@@ -284,10 +285,10 @@ class _CashDrawerDialogState extends State<_CashDrawerDialog> {
                             '${variance > 0 ? '+' : ''}${PgFormatters.inr(variance, symbol: currency)}',
                             style: AppTextStyles.mono.copyWith(
                               color: variance.abs() < 0.01
-                                  ? tokens.neonCyan
+                                  ? tokens.primary
                                   : (variance > 0
-                                        ? tokens.amberWarn
-                                        : tokens.dangerRed),
+                                        ? tokens.secondary
+                                        : tokens.danger),
                               fontWeight: FontWeight.w700,
                               fontFeatures: AppTextStyles.tabular,
                             ),

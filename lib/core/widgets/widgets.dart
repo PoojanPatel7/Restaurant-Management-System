@@ -1,4 +1,5 @@
 export 'adaptive_shell.dart';
+export 'pg_async_action.dart';
 export 'pg_badge.dart';
 export 'pg_button.dart';
 export 'pg_card.dart';
@@ -8,6 +9,7 @@ export 'pg_motion_widgets.dart';
 export 'pg_responsive_layout.dart';
 export 'pg_search_field.dart';
 export 'pg_stat_tile.dart';
+export 'pg_theme_reveal.dart';
 export 'pg_toast.dart';
 export 'pg_veg_indicator.dart';
 export 'ready_pickup_dialog.dart';

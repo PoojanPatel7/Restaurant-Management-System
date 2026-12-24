@@ -267,7 +267,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               children: [
                 Icon(
                   LucideIcons.shieldAlert,
-                  color: tokens.dangerRed,
+                  color: tokens.danger,
                   size: 20,
                 ),
                 const SizedBox(width: AppSpacing.sm),
@@ -294,7 +294,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     picked.preview.errorMessage ?? 'Integrity check failed.',
-                    style: AppTextStyles.body.copyWith(color: tokens.dangerRed),
+                    style: AppTextStyles.body.copyWith(color: tokens.danger),
                   ),
                 ],
               ),
@@ -353,7 +353,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: PgCard(
-                borderColor: tokens.dangerRed,
+                borderColor: tokens.danger,
                 child: const PgEmptyState(
                   icon: LucideIcons.shieldAlert,
                   title: 'Restricted: LAN & Backup Admin Only',
@@ -514,7 +514,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
 
   Widget _buildBanner(PgDesignTokens tokens, LanUiState lanUi) {
     final isError = lanUi.errorMessage != null;
-    final fg = isError ? tokens.dangerRed : tokens.neonCyan;
+    final fg = isError ? tokens.danger : tokens.primary;
     final msg = lanUi.errorMessage ?? lanUi.noticeMessage ?? '';
 
     return Container(
@@ -544,8 +544,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           SizedBox(
             width: AppSpacing.minTouchTarget,
             height: AppSpacing.minTouchTarget,
-            child: IconButton(
+            child: PgAsyncIconButton(
               tooltip: 'Dismiss',
+              showSuccessFeedback: false,
               onPressed: () =>
                   ref.read(lanControllerProvider.notifier).clearMessages(),
               icon: Icon(LucideIcons.x, size: 18, color: fg),
@@ -589,15 +590,15 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           height: 44,
           decoration: BoxDecoration(
             color: isLive
-                ? tokens.lanSyncColor.withValues(alpha: 0.18)
+                ? tokens.lanOnlineColor.withValues(alpha: 0.18)
                 : tokens.surfaceHigh,
             borderRadius: AppRadius.controlBorder,
             border: Border.all(
-              color: isLive ? tokens.lanSyncColor : tokens.hairlineBorder,
+              color: isLive ? tokens.lanOnlineColor : tokens.hairlineBorder,
             ),
             boxShadow: isLive
-                ? tokens.glowShadow(
-                    tokens.lanSyncColor,
+                ? tokens.subtleGlow(
+                    tokens.lanOnlineColor,
                     intensity: 0.65,
                     reducedMotion: reducedMotion,
                   )
@@ -606,7 +607,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           alignment: Alignment.center,
           child: Icon(
             isHostSelected ? LucideIcons.server : LucideIcons.wifi,
-            color: isLive ? tokens.lanSyncColor : tokens.textSecondary,
+            color: isLive ? tokens.lanOnlineColor : tokens.textSecondary,
             size: 20,
           ),
         ),
@@ -650,7 +651,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     return PgCard(
       backgroundColor: tokens.surfaceLow,
       borderColor: isLive
-          ? tokens.lanSyncColor.withValues(alpha: 0.42)
+          ? tokens.lanOnlineColor.withValues(alpha: 0.42)
           : tokens.hairlineBorder,
       padding: EdgeInsets.all(isCompact ? AppSpacing.lg : AppSpacing.xl),
       child: Column(
@@ -696,12 +697,13 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
   }
 
   Widget _buildModeToggle(PgDesignTokens tokens, AppMode selected) {
-    final activeFg = tokens.isDark ? AppColors.carbonInk : Colors.white;
+    final activeFg = tokens.onPrimary;
     Widget segment(AppMode mode, String label, IconData icon) {
       final active = selected == mode;
-      return InkWell(
+      return PgAsyncInkWell(
         onTap: () => ref.read(lanControllerProvider.notifier).selectMode(mode),
         borderRadius: AppRadius.controlBorder,
+        showProgressBar: false,
         child: Container(
           constraints: const BoxConstraints(
             minHeight: AppSpacing.minTouchTarget,
@@ -711,7 +713,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
             vertical: AppSpacing.sm,
           ),
           decoration: BoxDecoration(
-            color: active ? tokens.electricApricot : Colors.transparent,
+            color: active ? tokens.primary : Colors.transparent,
             borderRadius: AppRadius.controlBorder,
           ),
           child: Row(
@@ -845,7 +847,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                         : '${lanStatus.hostIp}:$portText',
                     subtitle: 'Wi-Fi SSID: $ssidText',
                     icon: LucideIcons.globe,
-                    accentColor: tokens.neonCyan,
+                    accentColor: tokens.primary,
                   ),
                 ),
                 SizedBox(
@@ -856,7 +858,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                     subtitle:
                         '${lanStatus.connectedClientCount} authenticated staff device(s)',
                     icon: LucideIcons.activity,
-                    accentColor: tokens.electricApricot,
+                    accentColor: tokens.secondary,
                   ),
                 ),
               ],
@@ -905,20 +907,20 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppColors.lightSurfaceCard,
               borderRadius: AppRadius.controlBorder,
             ),
             child: QrImageView(
               data: qrPayload,
               size: 168,
-              backgroundColor: Colors.white,
+              backgroundColor: AppColors.lightSurfaceCard,
               eyeStyle: const QrEyeStyle(
                 eyeShape: QrEyeShape.square,
-                color: AppColors.carbonInk,
+                color: AppColors.darkCanvas,
               ),
               dataModuleStyle: const QrDataModuleStyle(
                 dataModuleShape: QrDataModuleShape.square,
-                color: AppColors.carbonInk,
+                color: AppColors.darkCanvas,
               ),
             ),
           ),
@@ -936,7 +938,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           const SizedBox(height: AppSpacing.xs),
           Text(
             displayHostPort,
-            style: AppTextStyles.monoSmall.copyWith(color: tokens.neonCyan),
+            style: AppTextStyles.monoSmall.copyWith(color: tokens.primary),
             overflow: TextOverflow.ellipsis,
           ),
         ],
@@ -1049,7 +1051,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                         ? 'Private-LAN & Bearer auth active'
                         : 'RFC1918 / .local connections only',
                     icon: LucideIcons.link,
-                    accentColor: tokens.neonCyan,
+                    accentColor: tokens.primary,
                   ),
                 ),
                 SizedBox(
@@ -1061,7 +1063,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                         ? 'Auto-reconnect active'
                         : 'Waiting for connection',
                     icon: LucideIcons.refreshCw,
-                    accentColor: tokens.amberWarn,
+                    accentColor: tokens.secondary,
                   ),
                 ),
               ],
@@ -1079,9 +1081,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     required String copyValue,
     required IconData icon,
   }) {
-    return InkWell(
+    return PgAsyncInkWell(
       onTap: () => _copyText(copyValue, label),
       borderRadius: AppRadius.controlBorder,
+      showProgressBar: false,
       child: Container(
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
         padding: const EdgeInsets.symmetric(
@@ -1158,7 +1161,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               Icon(
                 LucideIcons.shieldCheck,
                 size: 20,
-                color: tokens.neonCyan,
+                color: tokens.primary,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -1335,7 +1338,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           SizedBox(
             height: AppSpacing.minTouchTarget,
             child: Center(
-              child: Switch(
+              child: PgAsyncSwitch(
                 value: value,
                 onChanged: onChanged,
               ),
@@ -1510,10 +1513,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                     right: AppSpacing.xs,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.dangerRed.withValues(alpha: 0.14),
+                    color: tokens.danger.withValues(alpha: 0.14),
                     borderRadius: AppRadius.pillBorder,
                     border: Border.all(
-                      color: tokens.dangerRed.withValues(alpha: 0.42),
+                      color: tokens.danger.withValues(alpha: 0.42),
                     ),
                   ),
                   child: Row(
@@ -1522,20 +1525,21 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       Text(
                         ip,
                         style: AppTextStyles.monoSmall.copyWith(
-                          color: tokens.dangerRed,
+                          color: tokens.danger,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
                       SizedBox(
                         width: AppSpacing.minTouchTarget,
                         height: AppSpacing.minTouchTarget,
-                        child: IconButton(
+                        child: PgAsyncIconButton(
                           tooltip: 'Unban $ip',
+                          showSuccessFeedback: false,
                           onPressed: () => ctrl.unbanIp(ip),
                           icon: Icon(
                             LucideIcons.x,
                             size: 16,
-                            color: tokens.dangerRed,
+                            color: tokens.danger,
                           ),
                         ),
                       ),
@@ -1574,7 +1578,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               Icon(
                 LucideIcons.monitorSmartphone,
                 size: 18,
-                color: tokens.neonCyan,
+                color: tokens.primary,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -1642,10 +1646,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       width: 10,
                       height: 10,
                       decoration: BoxDecoration(
-                        color: tokens.lanSyncColor,
+                        color: tokens.lanOnlineColor,
                         shape: BoxShape.circle,
-                        boxShadow: tokens.glowShadow(
-                          tokens.lanSyncColor,
+                        boxShadow: tokens.subtleGlow(
+                          tokens.lanOnlineColor,
                           intensity: 0.7,
                           reducedMotion: reducedMotion,
                         ),
@@ -1730,7 +1734,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               Icon(
                 LucideIcons.qrCode,
                 size: 18,
-                color: tokens.electricApricot,
+                color: tokens.primary,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -1852,7 +1856,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
               Icon(
                 LucideIcons.databaseBackup,
                 size: 20,
-                color: tokens.electricApricot,
+                color: tokens.primary,
               ),
               const SizedBox(width: AppSpacing.sm),
               Expanded(
@@ -1939,12 +1943,36 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                   ),
                 ],
               ),
-              SizedBox(
-                height: AppSpacing.minTouchTarget,
-                child: TextButton.icon(
-                  onPressed: ctrl.refreshSnapshots,
-                  icon: const Icon(LucideIcons.refreshCw, size: 16),
-                  label: const Text('Refresh'),
+              PgAsyncInkWell(
+                onTap: ctrl.refreshSnapshots,
+                borderRadius: AppRadius.controlBorder,
+                showProgressBar: false,
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minHeight: AppSpacing.minTouchTarget,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm,
+                  ),
+                  alignment: Alignment.center,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        LucideIcons.refreshCw,
+                        size: 16,
+                        color: tokens.primary,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Text(
+                        'Refresh',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -1985,12 +2013,12 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       height: 40,
                       decoration: BoxDecoration(
                         color: isSafety
-                            ? tokens.amberWarn.withValues(alpha: 0.16)
+                            ? tokens.secondaryTint
                             : tokens.surfaceHigh,
                         borderRadius: AppRadius.controlBorder,
                         border: Border.all(
                           color: isSafety
-                              ? tokens.amberWarn.withValues(alpha: 0.4)
+                              ? tokens.secondary.withValues(alpha: 0.4)
                               : tokens.hairlineBorder,
                         ),
                       ),
@@ -2001,7 +2029,7 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                             : LucideIcons.fileJson,
                         size: 18,
                         color: isSafety
-                            ? tokens.amberWarn
+                            ? tokens.secondary
                             : tokens.textSecondary,
                       ),
                     ),
@@ -2052,8 +2080,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                     SizedBox(
                       width: AppSpacing.minTouchTarget,
                       height: AppSpacing.minTouchTarget,
-                      child: IconButton(
+                      child: PgAsyncIconButton(
                         tooltip: 'Share snapshot',
+                        showSuccessFeedback: false,
                         onPressed: () => ctrl.shareBackupSnapshot(snap),
                         icon: Icon(
                           LucideIcons.share2,
@@ -2077,10 +2106,11 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     required bool selected,
     required VoidCallback onTap,
   }) {
-    final selectedFg = tokens.isDark ? AppColors.carbonInk : Colors.white;
-    return InkWell(
+    final selectedFg = tokens.onPrimary;
+    return PgAsyncInkWell(
       onTap: onTap,
       borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
       child: Container(
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
         padding: const EdgeInsets.symmetric(
@@ -2089,10 +2119,10 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? tokens.electricApricot : tokens.surfaceHigh,
+          color: selected ? tokens.primary : tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
+            color: selected ? tokens.primary : tokens.hairlineBorder,
           ),
         ),
         child: Text(
@@ -2140,7 +2170,7 @@ class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
         children: [
           Icon(
             LucideIcons.shieldCheck,
-            color: tokens.neonCyan,
+            color: tokens.primary,
             size: 20,
           ),
           const SizedBox(width: AppSpacing.sm),
@@ -2171,8 +2201,9 @@ class _BackupPassphraseDialogState extends State<_BackupPassphraseDialog> {
               style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
               decoration: InputDecoration(
                 labelText: 'Integrity Passphrase (Optional)',
-                suffixIcon: IconButton(
+                suffixIcon: PgAsyncIconButton(
                   tooltip: _obscure ? 'Show' : 'Hide',
+                  showSuccessFeedback: false,
                   onPressed: () => setState(() => _obscure = !_obscure),
                   icon: Icon(
                     _obscure ? LucideIcons.eye : LucideIcons.eyeOff,
@@ -2251,13 +2282,13 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: tokens.amberWarn.withValues(alpha: 0.16),
+              color: tokens.secondaryTint,
               borderRadius: AppRadius.controlBorder,
             ),
             alignment: Alignment.center,
             child: Icon(
               LucideIcons.databaseBackup,
-              color: tokens.amberWarn,
+              color: tokens.secondary,
               size: 18,
             ),
           ),
@@ -2290,7 +2321,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                     ? 'SHA-256 + HMAC (${widget.preview.hmacKind}) · $checksumShort...'
                     : 'Checksum verified · sha256:$checksumShort...',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.neonCyan,
+                  color: tokens.primary,
                   fontSize: 11,
                 ),
               ),
@@ -2303,8 +2334,9 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                   decoration: InputDecoration(
                     labelText: 'Backup Integrity Passphrase (Required)',
                     prefixIcon: const Icon(LucideIcons.keyRound, size: 18),
-                    suffixIcon: IconButton(
+                    suffixIcon: PgAsyncIconButton(
                       tooltip: _obscure ? 'Show' : 'Hide',
+                      showSuccessFeedback: false,
                       onPressed: () => setState(() => _obscure = !_obscure),
                       icon: Icon(
                         _obscure ? LucideIcons.eye : LucideIcons.eyeOff,
@@ -2318,10 +2350,10 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
               Container(
                 padding: const EdgeInsets.all(AppSpacing.md),
                 decoration: BoxDecoration(
-                  color: tokens.amberWarn.withValues(alpha: 0.14),
+                  color: tokens.secondaryTint,
                   borderRadius: AppRadius.controlBorder,
                   border: Border.all(
-                    color: tokens.amberWarn.withValues(alpha: 0.45),
+                    color: tokens.secondary.withValues(alpha: 0.45),
                   ),
                 ),
                 child: Row(
@@ -2330,7 +2362,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                     Icon(
                       LucideIcons.shieldCheck,
                       size: 16,
-                      color: tokens.amberWarn,
+                      color: tokens.secondary,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
@@ -2434,7 +2466,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                                 '${widget.preview.counts[entry.key] ?? 0}',
                                 textAlign: TextAlign.right,
                                 style: AppTextStyles.monoSmall.copyWith(
-                                  color: tokens.electricApricot,
+                                  color: tokens.primary,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),

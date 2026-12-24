@@ -90,7 +90,7 @@ abstract final class ReportsPdfService {
                     style: pw.TextStyle(
                       fontSize: 12,
                       fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.deepOrange700,
+                      color: PdfColor.fromInt(0xFF008771),
                     ),
                   ),
                   pw.SizedBox(height: 2),

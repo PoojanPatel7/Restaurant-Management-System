@@ -8,19 +8,21 @@ import '../../../core/widgets/widgets.dart';
 /// Semantic role accent color for staff profile cards and avatars.
 Color staffRoleColor(UserRole role, PgDesignTokens tokens) {
   return switch (role) {
-    UserRole.admin || UserRole.manager => tokens.electricApricot,
-    UserRole.waiter => tokens.neonCyan,
-    UserRole.cashier => tokens.amberWarn,
-    UserRole.kitchen => tokens.cyberViolet,
+    UserRole.admin || UserRole.manager => tokens.primary,
+    UserRole.waiter => tokens.secondary,
+    UserRole.cashier => tokens.info,
+    UserRole.kitchen => tokens.danger,
   };
 }
 
 /// High-contrast foreground color inside filled role badges.
 Color staffRoleInkColor(UserRole role, [PgDesignTokens? tokens]) {
-  if (tokens != null && !tokens.isDark) return Colors.white;
+  final t = tokens ?? PgDesignTokens.dark;
   return switch (role) {
-    UserRole.kitchen => Colors.white,
-    _ => AppColors.carbonInk,
+    UserRole.admin || UserRole.manager => t.onPrimary,
+    UserRole.waiter => t.onSecondary,
+    UserRole.cashier => t.onInfo,
+    UserRole.kitchen => t.onDanger,
   };
 }
 
@@ -29,9 +31,9 @@ PgBadgeTone staffRoleBadgeTone(UserRole role) {
   return switch (role) {
     UserRole.admin => PgBadgeTone.brand,
     UserRole.manager => PgBadgeTone.success,
-    UserRole.cashier => PgBadgeTone.warning,
-    UserRole.waiter => PgBadgeTone.neutral,
-    UserRole.kitchen => PgBadgeTone.rush,
+    UserRole.cashier => PgBadgeTone.info,
+    UserRole.waiter => PgBadgeTone.warning,
+    UserRole.kitchen => PgBadgeTone.danger,
   };
 }
 
@@ -142,17 +144,15 @@ class _QuickMatchChip extends StatelessWidget {
           vertical: AppSpacing.sm + 2,
         ),
         decoration: BoxDecoration(
-          color: selected
-              ? tokens.electricApricot.withValues(alpha: 0.12)
-              : tokens.surfaceLow,
+          color: selected ? tokens.primaryTint : tokens.surfaceLow,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
+            color: selected ? tokens.primary : tokens.border,
             width: selected ? 1.5 : 1,
           ),
           boxShadow: selected
-              ? tokens.glowShadow(
-                  tokens.electricApricot,
+              ? tokens.subtleGlow(
+                  tokens.primary,
                   intensity: 0.35,
                   reducedMotion: reducedMotion,
                 )
@@ -167,15 +167,15 @@ class _QuickMatchChip extends StatelessWidget {
               height: 30,
               decoration: BoxDecoration(
                 color: selected
-                    ? tokens.electricApricot.withValues(alpha: 0.20)
-                    : tokens.surfaceHigh,
+                    ? tokens.primary.withValues(alpha: 0.20)
+                    : tokens.surfaceElevated,
                 shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
               child: Icon(
                 LucideIcons.keyRound,
                 size: 15,
-                color: selected ? tokens.electricApricot : tokens.textSecondary,
+                color: selected ? tokens.primary : tokens.textSecondary,
               ),
             ),
             const SizedBox(height: 6),
@@ -192,7 +192,7 @@ class _QuickMatchChip extends StatelessWidget {
             Text(
               'PIN Auto-Match',
               style: AppTextStyles.caption.copyWith(
-                color: selected ? tokens.electricApricot : tokens.textSecondary,
+                color: selected ? tokens.primary : tokens.textSecondary,
                 fontSize: 10.5,
               ),
               maxLines: 1,
@@ -233,17 +233,15 @@ class _StaffProfileCard extends StatelessWidget {
           vertical: AppSpacing.sm + 2,
         ),
         decoration: BoxDecoration(
-          color: selected
-              ? tokens.electricApricot.withValues(alpha: 0.12)
-              : tokens.surfaceLow,
+          color: selected ? tokens.primaryTint : tokens.surfaceLow,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
+            color: selected ? tokens.primary : tokens.border,
             width: selected ? 1.5 : 1,
           ),
           boxShadow: selected
-              ? tokens.glowShadow(
-                  tokens.electricApricot,
+              ? tokens.subtleGlow(
+                  tokens.primary,
                   intensity: 0.35,
                   reducedMotion: reducedMotion,
                 )

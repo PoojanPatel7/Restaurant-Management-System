@@ -389,7 +389,8 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                                     key: const ValueKey('bills_create_btn'),
                                     label: 'New Bill',
                                     icon: LucideIcons.plus,
-                                    onPressed: _handleCreateBill,
+                                    onPressed: () =>
+                                        unawaited(_handleCreateBill()),
                                   ),
                               ],
                             ),
@@ -414,7 +415,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                                         numericValue: totalSales,
                                         valueFormatter: PgFormatters.inr,
                                         icon: LucideIcons.indianRupee,
-                                        accentColor: tokens.neonCyan,
+                                        accentColor: tokens.primary,
                                       ),
                                     ),
                                     SizedBox(
@@ -423,7 +424,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                                         label: 'Active Bills',
                                         value: '${activeBills.length}',
                                         icon: LucideIcons.receipt,
-                                        accentColor: tokens.electricApricot,
+                                        accentColor: tokens.primary,
                                       ),
                                     ),
                                     SizedBox(
@@ -434,7 +435,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                                         numericValue: totalGst,
                                         valueFormatter: PgFormatters.inr,
                                         icon: LucideIcons.landmark,
-                                        accentColor: tokens.cyberViolet,
+                                        accentColor: tokens.tableBillingColor,
                                       ),
                                     ),
                                     SizedBox(
@@ -443,7 +444,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                                         label: 'Voided Bills',
                                         value: '$voidedCount',
                                         icon: LucideIcons.ban,
-                                        accentColor: tokens.dangerRed,
+                                        accentColor: tokens.danger,
                                       ),
                                     ),
                                   ],
@@ -591,14 +592,16 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                                   );
                                 }
                               },
-                              onReprint: () => showReceiptPreviewDialog(
-                                context,
-                                bill: bill,
-                                config: config,
+                              onReprint: () => unawaited(
+                                showReceiptPreviewDialog(
+                                  context,
+                                  bill: bill,
+                                  config: config,
+                                ),
                               ),
-                              onEdit: () => _handleEditBill(bill),
-                              onVoid: () => _handleVoidBill(bill),
-                              onDelete: () => _handleDeleteBill(bill),
+                              onEdit: () => unawaited(_handleEditBill(bill)),
+                              onVoid: () => unawaited(_handleVoidBill(bill)),
+                              onDelete: () => unawaited(_handleDeleteBill(bill)),
                             );
                           },
                         ),
@@ -710,7 +713,7 @@ class _BillPreviewSidePane extends StatelessWidget {
                           Icon(
                             LucideIcons.printer,
                             size: 16,
-                            color: tokens.electricApricot,
+                            color: tokens.primary,
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
@@ -842,8 +845,8 @@ class _BillLedgerCard extends StatelessWidget {
     return PgCard(
       onTap: onTap,
       borderColor: bill.isVoided
-          ? tokens.dangerRed.withValues(alpha: 0.45)
-          : (isSelected ? tokens.electricApricot : null),
+          ? tokens.danger.withValues(alpha: 0.45)
+          : (isSelected ? tokens.primary : null),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -862,7 +865,7 @@ class _BillLedgerCard extends StatelessWidget {
                     bill.billNumber,
                     style: AppTextStyles.monoMedium.copyWith(
                       color: bill.isVoided
-                          ? tokens.dangerRed
+                          ? tokens.danger
                           : tokens.textPrimary,
                       decoration: bill.isVoided
                           ? TextDecoration.lineThrough
@@ -1035,7 +1038,7 @@ class _BillLedgerCard extends StatelessWidget {
                           'Disc: -${PgFormatters.inr(bill.discountAmount)}',
                           style: AppTextStyles.monoSmall.copyWith(
                             fontSize: 11,
-                            color: tokens.neonCyan,
+                            color: tokens.primary,
                           ),
                         ),
                       if (bill.gstEnabled) ...[
@@ -1058,7 +1061,7 @@ class _BillLedgerCard extends StatelessWidget {
                         'Total: ${PgFormatters.inr(bill.grandTotal)}',
                         style: AppTextStyles.monoSmall.copyWith(
                           fontSize: 11.5,
-                          color: tokens.electricApricot,
+                          color: tokens.primary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -1086,17 +1089,17 @@ class _BillLedgerCard extends StatelessWidget {
                 vertical: AppSpacing.xs + 2,
               ),
               decoration: BoxDecoration(
-                color: tokens.dangerRed.withValues(
+                color: tokens.danger.withValues(
                   alpha: tokens.isDark ? 0.16 : 0.10,
                 ),
                 borderRadius: AppRadius.controlBorder,
                 border: Border.all(
-                  color: tokens.dangerRed.withValues(alpha: 0.35),
+                  color: tokens.danger.withValues(alpha: 0.35),
                 ),
               ),
               child: Text(
                 'Void Reason: ${bill.voidReason}',
-                style: AppTextStyles.caption.copyWith(color: tokens.dangerRed),
+                style: AppTextStyles.caption.copyWith(color: tokens.danger),
               ),
             ),
           ],
@@ -1156,15 +1159,15 @@ class _LedgerChip extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final FutureOr<void> Function() onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final colors = context.pgColors;
-    return InkWell(
+    return PgAsyncInkWell(
       borderRadius: AppRadius.pillBorder,
       onTap: onTap,
+      showProgressBar: false,
       child: Container(
         constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
         padding: const EdgeInsets.symmetric(
@@ -1173,16 +1176,16 @@ class _LedgerChip extends StatelessWidget {
         ),
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: selected ? tokens.electricApricot : tokens.surfaceHigh,
+          color: selected ? tokens.primary : tokens.surfaceHigh,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
-            color: selected ? tokens.electricApricot : tokens.hairlineBorder,
+            color: selected ? tokens.primary : tokens.hairlineBorder,
           ),
         ),
         child: Text(
           label,
           style: AppTextStyles.caption.copyWith(
-            color: selected ? colors.onPrimary : tokens.textSecondary,
+            color: selected ? tokens.onPrimary : tokens.textSecondary,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
           ),
         ),

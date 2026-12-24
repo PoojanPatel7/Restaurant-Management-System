@@ -653,10 +653,16 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
           '$activeTables of ${state.tables.length} Tables Active • $seatedGuests Guests';
     }
 
+    final isKdsRoute =
+        widget.currentRoute == AppRoutes.kds ||
+        widget.currentRoute.startsWith('${AppRoutes.kds}/');
+    final isKdsFullscreen = isKdsRoute && ref.watch(kdsFullscreenProvider);
+
     return AdaptiveShell(
       currentRoute: widget.currentRoute,
       title: shellTitle,
       subtitle: shellSubtitle,
+      fullscreenFocusMode: isKdsFullscreen,
       navItems: navItems,
       currentUser: user,
       lanStatus: effectiveLanStatus,
@@ -693,11 +699,14 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
           : null,
       onSearchShortcut: () => PlateGridShortcutBus.triggerSearch(),
       onPrintShortcut: () => PlateGridShortcutBus.triggerPrint(),
+      themeMode: ref.watch(themeModeProvider),
+      onSelectThemeMode: (mode) {
+        ref.read(themeModeProvider.notifier).setThemeMode(mode);
+      },
       onToggleTheme: () {
-        final current = ref.read(themeModeProvider);
-        ref.read(themeModeProvider.notifier).state = current == ThemeMode.dark
-            ? ThemeMode.light
-            : ThemeMode.dark;
+        ref
+            .read(themeModeProvider.notifier)
+            .toggle(platformBrightness: MediaQuery.platformBrightnessOf(context));
       },
       child: widget.child,
     );
