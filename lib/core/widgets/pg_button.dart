@@ -19,6 +19,7 @@ class PgButton extends StatefulWidget {
     this.onPressedAsync,
     this.variant = PgButtonVariant.primary,
     this.icon,
+    this.iconColor,
     this.trailingIcon,
     this.isLoading = false,
     this.isSuccess = false,
@@ -39,6 +40,7 @@ class PgButton extends StatefulWidget {
   final FutureOr<void> Function()? onPressedAsync;
   final PgButtonVariant variant;
   final IconData? icon;
+  final Color? iconColor;
   final IconData? trailingIcon;
   final bool isLoading;
   final bool isSuccess;
@@ -266,6 +268,7 @@ class _PgButtonState extends State<PgButton> {
             widget.icon,
             key: ValueKey('pg_btn_icon_${widget.icon!.codePoint}'),
             size: 18,
+            color: widget.iconColor,
           );
         } else {
           leadingWidget = const SizedBox.shrink(key: ValueKey('pg_btn_empty'));

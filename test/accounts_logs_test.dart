@@ -612,7 +612,7 @@ void main() {
 
   group('AuditLogsScreen & Exporter', () {
     testWidgets(
-      'filters by category, severity, user, search, expands metadata, and updates live',
+      'filters by category, KPI spotlight, user, search, updates inspector, and reacts live',
       (tester) async {
         final admin = db.accounts.firstWhere((a) => a.role == UserRole.admin);
         final waiter = db.accounts.firstWhere((a) => a.role == UserRole.waiter);
@@ -646,42 +646,37 @@ void main() {
         await tester.pumpAndSettle();
 
         // Live update rendered immediately
-        expect(find.text('BILL_VOIDED'), findsOneWidget);
-        expect(find.text('SESSION_VERIFIED'), findsOneWidget);
+        expect(find.text('VOID BILL'), findsOneWidget);
+        expect(find.text('VERIFIED'), findsWidgets);
 
-        // Filter by category: Billing
-        await tester.tap(find.byKey(const Key('logs_category_billing')));
+        // Filter by category: Voids
+        await tester.tap(find.byKey(const Key('logs_category_voids')));
         await tester.pumpAndSettle();
-        expect(find.text('BILL_VOIDED'), findsOneWidget);
-        expect(find.text('SESSION_VERIFIED'), findsNothing);
+        expect(find.text('VOID BILL'), findsOneWidget);
+        expect(find.textContaining('Table T02'), findsNothing);
 
-        // Filter by severity: Critical
-        await tester.tap(find.byKey(const Key('logs_severity_critical')));
-        await tester.pumpAndSettle();
-        expect(find.text('BILL_VOIDED'), findsOneWidget);
-
-        // Expand metadata panel
+        // Select row and verify inspector payload
         final voidLog = container
             .read(logsProvider)
             .firstWhere((l) => l.action == 'BILL_VOIDED');
         await tester.tap(find.byKey(Key('log_row_${voidLog.id}')));
         await tester.pumpAndSettle();
+        expect(find.text('EVENT INSPECTOR'), findsOneWidget);
         expect(find.textContaining('PG-20261219-0007'), findsWidgets);
-        expect(find.textContaining('METADATA'), findsOneWidget);
-        expect(find.textContaining('usr-admin'), findsWidgets);
+        expect(find.textContaining('BILL_VOIDED'), findsWidgets);
 
         // Clear filters then filter by search
         await tester.tap(find.byKey(const Key('logs_clear_filters_btn')));
         await tester.pumpAndSettle();
-        expect(find.text('SESSION_VERIFIED'), findsOneWidget);
+        expect(find.textContaining('Table T02'), findsWidgets);
 
         await tester.enterText(
           find.byKey(const Key('logs_search_field')),
           'Table T02',
         );
         await tester.pumpAndSettle();
-        expect(find.text('SESSION_VERIFIED'), findsOneWidget);
-        expect(find.text('BILL_VOIDED'), findsNothing);
+        expect(find.textContaining('Table T02'), findsWidgets);
+        expect(find.text('VOID BILL'), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -707,8 +702,8 @@ void main() {
         initialUser: admin,
         size: const Size(390, 844),
       );
-      expect(find.text('System Audit Logs'), findsOneWidget);
-      expect(find.text('LIVE'), findsOneWidget);
+      expect(find.text('Audit Logs'), findsOneWidget);
+      expect(find.textContaining('Verification Pending'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

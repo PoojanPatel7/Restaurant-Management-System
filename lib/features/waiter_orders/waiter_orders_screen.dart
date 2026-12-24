@@ -671,27 +671,6 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     _posMobileSheetSetState = null;
   }
 
-  Future<void> _markKotServed(KotOrder kot) async {
-    if (!_canAccessWaiterPos(ref.read(currentUserProvider))) return;
-    await _actionGuard.run<void>(() async {
-      try {
-        await ref
-            .read(appDataProvider.notifier)
-            .updateKotStatus(kot.id, KotStatus.served);
-        if (!mounted) return;
-        PgToast.success(
-          context,
-          '${kot.kotNumber}${kot.tableCode != null ? ' (Table ${kot.tableCode})' : ''} marked Served.',
-          dedupeKey: 'kot_served_${kot.id}',
-          duration: const Duration(seconds: 2),
-        );
-      } on LanMutationException catch (e) {
-        if (!mounted) return;
-        PgToast.error(context, e.message);
-      }
-    }, key: 'waiter_serve_${kot.id}');
-  }
-
   Future<void> _openTableKotsSheet(
     TableModel table,
     TableSession session,
