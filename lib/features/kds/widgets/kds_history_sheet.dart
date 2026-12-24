@@ -15,6 +15,7 @@ Future<void> showKdsHistorySheet(
   required List<KotOrder> historyKots,
   required Map<String, TableModel> tablesById,
   required FutureOr<void> Function(KotOrder kot) onRecallTicket,
+  bool Function(KotOrder kot)? isSettledLocked,
 }) {
   final reduced = PgMotion.reduced(context);
   final duration = reduced ? Duration.zero : PgMotion.medium;
@@ -42,6 +43,7 @@ Future<void> showKdsHistorySheet(
             child: KdsHistorySheet(
               historyKots: historyKots,
               tablesById: tablesById,
+              isSettledLocked: isSettledLocked,
               onRecallTicket: (kot) async {
                 await onRecallTicket(kot);
                 if (dialogContext.mounted) {
@@ -81,12 +83,14 @@ class KdsHistorySheet extends StatelessWidget {
     required this.tablesById,
     required this.onRecallTicket,
     required this.onClose,
+    this.isSettledLocked,
   });
 
   final List<KotOrder> historyKots;
   final Map<String, TableModel> tablesById;
   final FutureOr<void> Function(KotOrder kot) onRecallTicket;
   final VoidCallback onClose;
+  final bool Function(KotOrder kot)? isSettledLocked;
 
   @override
   Widget build(BuildContext context) {
@@ -193,6 +197,7 @@ class KdsHistorySheet extends StatelessWidget {
                           table: kot.tableId != null
                               ? tablesById[kot.tableId]
                               : null,
+                          isSettledLocked: isSettledLocked?.call(kot) ?? false,
                           onRecallTicket: () => onRecallTicket(kot),
                         );
                       },
@@ -210,11 +215,13 @@ class _HistoryTicketTile extends StatelessWidget {
     required this.kot,
     required this.table,
     required this.onRecallTicket,
+    this.isSettledLocked = false,
   });
 
   final KotOrder kot;
   final TableModel? table;
   final FutureOr<void> Function() onRecallTicket;
+  final bool isSettledLocked;
 
   String _title() {
     final tableCode = kot.tableCode?.trim();
@@ -347,7 +354,43 @@ class _HistoryTicketTile extends StatelessWidget {
                       ],
                     ),
                   ),
-                if (!isVoided) ...[
+                if (!isVoided && isSettledLocked) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  Container(
+                    key: ValueKey('kds_settled_locked_${kot.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm + 2,
+                      vertical: AppSpacing.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest,
+                      borderRadius: AppRadius.controlBorder,
+                      border: Border.all(color: colors.outlineVariant),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          LucideIcons.lock,
+                          size: 14,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: AppSpacing.xs + 2),
+                        Flexible(
+                          child: Text(
+                            'Settled & Table Freed · Locked',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption.copyWith(
+                              color: colors.onSurfaceVariant,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ] else if (!isVoided) ...[
                   const SizedBox(height: AppSpacing.sm),
                   PgButton(
                     key: ValueKey('kds_history_recall_${kot.id}'),

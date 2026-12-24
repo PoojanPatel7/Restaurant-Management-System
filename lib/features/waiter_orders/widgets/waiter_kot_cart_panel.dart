@@ -338,6 +338,13 @@ class WaiterKotCartPanel extends StatelessWidget {
                             enabled: !isLocked,
                             maxLines: 2,
                             minLines: 1,
+                            maxLength: 200,
+                            buildCounter: (
+                              _, {
+                              required currentLength,
+                              required isFocused,
+                              maxLength,
+                            }) => null,
                             style: AppTextStyles.caption.copyWith(
                               color: colors.onSurface,
                             ),

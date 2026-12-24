@@ -361,6 +361,9 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
             session.status == SessionStatus.draftQr &&
             session.draftItems.isNotEmpty);
 
+    final totalTrackedLines = snap.totalTrackedLines;
+    final servedLineCount = snap.servedLineCount;
+    final unservedLineCount = snap.unservedLineCount;
     final activeItems = snap.linkedKots.isNotEmpty
         ? snap.linkedKots
               .expand((k) => k.items.where((i) => !i.isVoided))
@@ -513,13 +516,25 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                           ),
                         )
                       : ListView.separated(
-                          itemCount: activeItems.length,
+                          itemCount: snap.trackedItems.isNotEmpty
+                              ? snap.trackedItems.length
+                              : activeItems.length,
                           separatorBuilder: (_, _) => Divider(
                             height: 12,
                             color: tokens.hairlineBorder.withValues(alpha: 0.6),
                           ),
                           itemBuilder: (context, index) {
-                            final line = activeItems[index];
+                            final tracked = snap.trackedItems.isNotEmpty
+                                ? snap.trackedItems[index]
+                                : null;
+                            final line = tracked?.item ?? activeItems[index];
+                            final badgeColor = tracked == null
+                                ? tokens.secondary
+                                : (tracked.isServed
+                                      ? tokens.primary
+                                      : (tracked.isReady
+                                            ? tokens.primary
+                                            : tokens.secondary));
                             return Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
@@ -554,6 +569,19 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
                                             fontSize: 11,
                                           ),
                                         ),
+                                      if (tracked != null) ...[
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          tracked.isServed
+                                              ? 'Served ✓'
+                                              : tracked.stageLabel,
+                                          style: AppTextStyles.label.copyWith(
+                                            color: badgeColor,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -682,14 +710,36 @@ class _TableInspectorPanelState extends State<TableInspectorPanel> {
               ),
               if (widget.canCloseSession) ...[
                 const SizedBox(height: AppSpacing.sm),
-                PgButton(
-                  label:
-                      'Pay & Settle • ${PgFormatters.inr(snap.total, symbol: widget.currencySymbol, trimZeroDecimals: true)}',
-                  icon: LucideIcons.receiptText,
-                  variant: PgButtonVariant.primary,
-                  expand: true,
-                  onPressed: widget.onSettleBill,
-                ),
+                if (snap.canSettleTable)
+                  PgButton(
+                    label:
+                        'Pay & Settle • ${PgFormatters.inr(snap.total, symbol: widget.currencySymbol, trimZeroDecimals: true)}',
+                    icon: LucideIcons.receiptText,
+                    variant: PgButtonVariant.primary,
+                    expand: true,
+                    onPressed: widget.onSettleBill,
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: tokens.secondary.withValues(alpha: 0.14),
+                      borderRadius: AppRadius.controlBorder,
+                      border: Border.all(
+                        color: tokens.secondary.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Text(
+                      totalTrackedLines == 0
+                          ? 'Verify & serve KOT items to unlock billing.'
+                          : '$servedLineCount/$totalTrackedLines Served · $unservedLineCount item(s) still processing.',
+                      textAlign: TextAlign.center,
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.secondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
               ],
               const SizedBox(height: AppSpacing.xs),
               Wrap(

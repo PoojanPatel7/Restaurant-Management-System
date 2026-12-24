@@ -14,3 +14,4 @@ export 'pg_theme_toggle_button.dart';
 export 'pg_toast.dart';
 export 'pg_veg_indicator.dart';
 export 'pos/pos.dart';
+export 'ready_pickup_dialog.dart';

@@ -10,6 +10,7 @@ import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
 import 'bill_calculator.dart';
 import 'bill_printer_service.dart';
@@ -254,67 +255,94 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     final phoneDraft = TextEditingController(
       text: _customerPhoneController.text,
     );
+    String? nameErr;
+    String? phoneErr;
     final saved = await showPgModalDialog<bool>(
       context: context,
       builder: (ctx) {
         final colors = ctx.pgColors;
-        return AlertDialog(
-          backgroundColor: colors.surfaceContainer,
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadius.cardBorder,
-            side: BorderSide(color: colors.outlineVariant),
-          ),
-          title: Text(
-            'Customer Details (Optional)',
-            style: AppTextStyles.h3.copyWith(color: colors.onSurface),
-          ),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameDraft,
-                  autofocus: true,
-                  maxLength: 80,
-                  decoration: const InputDecoration(
-                    labelText: 'Customer Name',
-                    hintText: 'Walk-in guest name',
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  controller: phoneDraft,
-                  keyboardType: TextInputType.phone,
-                  maxLength: 20,
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
-                  ],
-                  style: AppTextStyles.mono.copyWith(
-                    color: colors.onSurface,
-                    fontFeatures: AppTextStyles.tabular,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Phone Number',
-                    hintText: '+91 98765 43210',
-                  ),
-                ),
-              ],
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            backgroundColor: colors.surfaceContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadius.cardBorder,
+              side: BorderSide(color: colors.outlineVariant),
             ),
+            title: Text(
+              'Customer Details (Optional)',
+              style: AppTextStyles.h3.copyWith(color: colors.onSurface),
+            ),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameDraft,
+                    autofocus: true,
+                    maxLength: 80,
+                    onChanged: (v) => setDialogState(
+                      () => nameErr = PgValidators.personNameOptional(v),
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Customer Name',
+                      hintText: 'Walk-in guest name',
+                      errorText: nameErr,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: phoneDraft,
+                    keyboardType: TextInputType.phone,
+                    maxLength: 20,
+                    onChanged: (v) => setDialogState(
+                      () => phoneErr = PgValidators.phoneOptional(v),
+                    ),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9+\-\s()]')),
+                    ],
+                    style: AppTextStyles.mono.copyWith(
+                      color: colors.onSurface,
+                      fontFeatures: AppTextStyles.tabular,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Phone Number',
+                      hintText: '+91 98765 43210',
+                      errorText: phoneErr,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              PgButton(
+                label: 'Cancel',
+                variant: PgButtonVariant.outline,
+                compact: true,
+                onPressed: () => Navigator.of(ctx).pop(false),
+              ),
+              PgButton(
+                label: 'Save',
+                compact: true,
+                onPressed: () {
+                  final nextNameErr = PgValidators.personNameOptional(
+                    nameDraft.text,
+                  );
+                  final nextPhoneErr = PgValidators.phoneOptional(
+                    phoneDraft.text,
+                  );
+                  if (nextNameErr != null || nextPhoneErr != null) {
+                    setDialogState(() {
+                      nameErr = nextNameErr;
+                      phoneErr = nextPhoneErr;
+                    });
+                    return;
+                  }
+                  Navigator.of(ctx).pop(true);
+                },
+              ),
+            ],
           ),
-          actions: [
-            PgButton(
-              label: 'Cancel',
-              variant: PgButtonVariant.outline,
-              compact: true,
-              onPressed: () => Navigator.of(ctx).pop(false),
-            ),
-            PgButton(
-              label: 'Save',
-              compact: true,
-              onPressed: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
         );
       },
     );
@@ -498,6 +526,20 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     if (user == null || !user.permissions.canMakeDirectBill) return;
 
     final computation = _compute(user);
+    final nameErr = PgValidators.personNameOptional(
+      _customerNameController.text,
+    );
+    final phoneErr = PgValidators.phoneOptional(_customerPhoneController.text);
+    if (nameErr != null || phoneErr != null) {
+      if (mounted) {
+        PgToast.warning(
+          context,
+          nameErr ?? phoneErr!,
+          dedupeKey: 'direct_bill_contact_validation',
+        );
+      }
+      return;
+    }
     if (!computation.canFinalize) {
       if (mounted) {
         PgToast.warning(

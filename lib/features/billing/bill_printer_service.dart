@@ -1509,7 +1509,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.lg),
                   child: Center(
-                    child: _ReceiptPaperPreview(
+                    child: ReceiptPaperPreview(
                       bill: widget.bill,
                       config: widget.config,
                       paperSize: _paperSize,
@@ -1540,7 +1540,7 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
                     onPressed: _handleShare,
                   ),
                   PgButton(
-                    label: 'Print ${_paperSize.wireValue.toUpperCase()}',
+                    label: 'Print Bill (${_paperSize.wireValue.toUpperCase()})',
                     icon: LucideIcons.printer,
                     isLoading: _isBusy,
                     onPressed: _handlePrint,
@@ -1556,12 +1556,15 @@ class _ReceiptPreviewDialogState extends State<ReceiptPreviewDialog> {
   }
 }
 
-class _ReceiptPaperPreview extends StatelessWidget {
-  const _ReceiptPaperPreview({
+/// Crisp printable receipt/invoice preview shared by [ReceiptPreviewDialog]
+/// and the Bills Ledger detail panel.
+class ReceiptPaperPreview extends StatelessWidget {
+  const ReceiptPaperPreview({
+    super.key,
     required this.bill,
     required this.config,
     required this.paperSize,
-    required this.isInterim,
+    this.isInterim = false,
   });
 
   final BillModel bill;
@@ -1618,6 +1621,28 @@ class _ReceiptPaperPreview extends StatelessWidget {
               ),
             ),
           ],
+          Center(
+            child: Container(
+              width: 40,
+              height: 40,
+              margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: tokens.primary.withValues(
+                  alpha: tokens.isDark ? 0.16 : 0.12,
+                ),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: tokens.primary.withValues(alpha: 0.4),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                LucideIcons.utensilsCrossed,
+                size: 18,
+                color: tokens.primary,
+              ),
+            ),
+          ),
           Text(
             config.name.toUpperCase(),
             textAlign: paperSize == PrinterPaperSize.a4
@@ -1665,11 +1690,26 @@ class _ReceiptPaperPreview extends StatelessWidget {
           const Divider(),
           const SizedBox(height: AppSpacing.sm),
           Center(
-            child: PgBadge(
-              label: docTitle,
-              tone: isInterim
-                  ? PgBadgeTone.warning
-                  : (bill.gstEnabled ? PgBadgeTone.brand : PgBadgeTone.neutral),
+            child: Wrap(
+              spacing: AppSpacing.xs + 2,
+              runSpacing: AppSpacing.xs,
+              alignment: WrapAlignment.center,
+              children: [
+                PgBadge(
+                  label: docTitle,
+                  tone: isInterim
+                      ? PgBadgeTone.warning
+                      : (bill.gstEnabled
+                            ? PgBadgeTone.brand
+                            : PgBadgeTone.neutral),
+                ),
+                if (!isInterim && !bill.isVoided)
+                  const PgBadge(
+                    label: 'PAID',
+                    tone: PgBadgeTone.success,
+                    showDot: true,
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -1700,16 +1740,60 @@ class _ReceiptPaperPreview extends StatelessWidget {
           const SizedBox(height: AppSpacing.sm),
           const Divider(),
           const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: [
+              Expanded(
+                flex: 6,
+                child: Text(
+                  'ITEM',
+                  style: AppTextStyles.label.copyWith(
+                    color: tokens.textMuted,
+                    fontSize: 10,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ),
+              SizedBox(
+                width: 34,
+                child: Text(
+                  'QTY',
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.label.copyWith(
+                    color: tokens.textMuted,
+                    fontSize: 10,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  'AMOUNT',
+                  textAlign: TextAlign.right,
+                  style: AppTextStyles.label.copyWith(
+                    color: tokens.textMuted,
+                    fontSize: 10,
+                    letterSpacing: 0.7,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs + 2),
+          const Divider(),
+          const SizedBox(height: AppSpacing.sm),
           for (final item in activeItems) ...[
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
+                  flex: 6,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${item.qty}× ${item.name}',
+                        item.name,
                         style: AppTextStyles.bodyMedium.copyWith(
                           color: tokens.textPrimary,
                         ),
@@ -1734,23 +1818,38 @@ class _ReceiptPaperPreview extends StatelessWidget {
                             color: tokens.textMuted,
                           ),
                         ),
-                      if (bill.gstEnabled)
-                        Text(
-                          '@ ${PgFormatters.inr(item.effectiveUnitPrice)} • GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%',
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.textMuted,
-                            fontSize: 11,
-                          ),
+                      Text(
+                        '@ ${PgFormatters.inr(item.effectiveUnitPrice)}'
+                        '${bill.gstEnabled ? ' • GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%' : ''}',
+                        style: AppTextStyles.monoSmall.copyWith(
+                          color: tokens.textMuted,
+                          fontSize: 10.5,
                         ),
+                      ),
                     ],
                   ),
                 ),
+                SizedBox(
+                  width: 34,
+                  child: Text(
+                    '${item.qty}',
+                    textAlign: TextAlign.center,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: tokens.textSecondary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
                 const SizedBox(width: AppSpacing.sm),
-                Text(
-                  PgFormatters.inr(item.lineSubtotal),
-                  textAlign: TextAlign.right,
-                  style: AppTextStyles.mono.copyWith(
-                    color: tokens.textPrimary,
+                Expanded(
+                  flex: 3,
+                  child: Text(
+                    PgFormatters.inr(item.lineSubtotal),
+                    textAlign: TextAlign.right,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ],

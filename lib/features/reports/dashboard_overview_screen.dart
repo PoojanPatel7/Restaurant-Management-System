@@ -65,7 +65,10 @@ class _DashboardOverviewScreenState
         .where((s) => s.status == SessionStatus.draftQr)
         .toList();
     final readyKots = state.kots
-        .where((k) => k.status == KotStatus.ready)
+        .where(
+          (k) =>
+              !state.isKotLockedAfterSettlement(k) && k.hasItemsReadyForPickup,
+        )
         .toList();
     final recentLogs = state.logs.take(6).toList();
 
@@ -351,7 +354,15 @@ class _DashboardOverviewScreenState
                           ),
                         ),
                         Text(
-                          readyKots.map((k) => k.kotNumber).take(4).join(' · '),
+                          readyKots
+                              .map(
+                                (k) => k.tableCode != null &&
+                                        k.tableCode!.trim().isNotEmpty
+                                    ? 'Table ${k.tableCode!.trim()} (${k.kotNumber})'
+                                    : k.kotNumber,
+                              )
+                              .take(4)
+                              .join(' · '),
                           style: AppTextStyles.monoSmall.copyWith(
                             color: tokens.textPrimary,
                           ),

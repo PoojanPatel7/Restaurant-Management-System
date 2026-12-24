@@ -51,6 +51,8 @@ class KdsTicketCard extends StatefulWidget {
     this.session,
     this.onVoidKot,
     this.canVoid = false,
+    this.onToggleItemServed,
+    this.isSettledLocked = false,
     this.isNewlyArrived = false,
     this.isExiting = false,
     this.overdueThreshold = kdsOverdueThreshold,
@@ -62,9 +64,11 @@ class KdsTicketCard extends StatefulWidget {
   final TableModel? table;
   final TableSession? session;
   final FutureOr<void> Function(int itemIndex) onToggleItemDone;
+  final FutureOr<void> Function(int itemIndex)? onToggleItemServed;
   final FutureOr<void> Function(KotStatus nextStatus) onChangeStatus;
   final FutureOr<void> Function()? onVoidKot;
   final bool canVoid;
+  final bool isSettledLocked;
   final bool isNewlyArrived;
   final bool isExiting;
   final Duration overdueThreshold;
@@ -178,7 +182,9 @@ class _KdsTicketCardState extends State<KdsTicketCard>
     final Color stripColor = isOverdue ? colors.error : stageAccent;
 
     final activeItems = kot.items.where((i) => !i.isVoided).toList();
-    final doneCount = activeItems.where((i) => i.isDone).length;
+    final doneCount = activeItems.where((i) => i.isDone || i.isServed).length;
+    final servedCount = kot.servedItemLineCount;
+    final processingCount = kot.unservedItemLineCount;
     final totalActive = activeItems.length;
     final allItemsChecked = totalActive > 0 && doneCount == totalActive;
 
@@ -206,6 +212,8 @@ class _KdsTicketCardState extends State<KdsTicketCard>
       stageAccent: stageAccent,
       baseBorderColor: baseBorderColor,
       doneCount: doneCount,
+      servedCount: servedCount,
+      processingCount: processingCount,
       totalActive: totalActive,
       allItemsChecked: allItemsChecked,
     );
@@ -256,6 +264,8 @@ class _KdsTicketCardState extends State<KdsTicketCard>
     required Color stageAccent,
     required Color baseBorderColor,
     required int doneCount,
+    required int servedCount,
+    required int processingCount,
     required int totalActive,
     required bool allItemsChecked,
   }) {
@@ -335,6 +345,8 @@ class _KdsTicketCardState extends State<KdsTicketCard>
                         _buildProgressStrip(
                           colors: colors,
                           doneCount: doneCount,
+                          servedCount: servedCount,
+                          processingCount: processingCount,
                           totalActive: totalActive,
                           accent: stageAccent,
                         ),
@@ -345,16 +357,36 @@ class _KdsTicketCardState extends State<KdsTicketCard>
                       // Zone 3: Touch-Friendly Item Checklist
                       ...List.generate(
                         kot.items.length,
-                        (index) => _KdsItemRow(
-                          key: ValueKey('kds_item_${kot.id}_$index'),
-                          guardKey: 'kot_${kot.id}_item_$index',
-                          item: kot.items[index],
-                          interactive:
-                              isActive &&
-                              !kot.items[index].isVoided &&
-                              !widget.isExiting,
-                          onTap: () => widget.onToggleItemDone(index),
-                        ),
+                        (index) {
+                          final item = kot.items[index];
+                          final itemServed = kot.isItemEffectivelyServed(item);
+                          final canToggleServe =
+                              !widget.isSettledLocked &&
+                              widget.onToggleItemServed != null &&
+                              kot.status != KotStatus.voided &&
+                              !item.isVoided &&
+                              !widget.isExiting;
+                          return _KdsItemRow(
+                            key: ValueKey('kds_item_${kot.id}_$index'),
+                            guardKey: 'kot_${kot.id}_item_$index',
+                            serveKey: ValueKey('kds_item_serve_${kot.id}_$index'),
+                            item: item,
+                            kotStatus: kot.status,
+                            isEffectivelyServed: itemServed,
+                            isSettledLocked: widget.isSettledLocked,
+                            interactive:
+                                !widget.isSettledLocked &&
+                                isActive &&
+                                !item.isVoided &&
+                                !itemServed &&
+                                !widget.isExiting,
+                            showServeAction: canToggleServe,
+                            onTap: () => widget.onToggleItemDone(index),
+                            onToggleServed: canToggleServe
+                                ? () => widget.onToggleItemServed!(index)
+                                : null,
+                          );
+                        },
                       ),
                       if (kot.notes.trim().isNotEmpty) ...[
                         const SizedBox(height: AppSpacing.sm),
@@ -547,12 +579,52 @@ class _KdsTicketCardState extends State<KdsTicketCard>
   Widget _buildProgressStrip({
     required ColorScheme colors,
     required int doneCount,
+    required int servedCount,
+    required int processingCount,
     required int totalActive,
     required Color accent,
   }) {
-    final progress = totalActive == 0 ? 0.0 : doneCount / totalActive;
-    final allDone = doneCount == totalActive;
+    final isPartial = servedCount > 0 && processingCount > 0;
+    final progress = totalActive == 0
+        ? 0.0
+        : (servedCount > 0 ? servedCount : doneCount) / totalActive;
+    final allDone = (servedCount > 0 ? servedCount : doneCount) == totalActive;
     final fillColor = allDone ? colors.primary : accent;
+    final summary = isPartial
+        ? '$servedCount/$totalActive Served · $processingCount Processing'
+        : (servedCount == totalActive && totalActive > 0
+              ? '$servedCount/$totalActive Served'
+              : '$doneCount/$totalActive');
+
+    if (isPartial) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ClipRRect(
+            borderRadius: AppRadius.pillBorder,
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 5,
+              backgroundColor: colors.surfaceContainerHighest,
+              valueColor: AlwaysStoppedAnimation<Color>(fillColor),
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            summary,
+            textAlign: TextAlign.right,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.monoSmall.copyWith(
+              color: colors.secondary,
+              fontWeight: FontWeight.w700,
+              fontFeatures: AppTextStyles.tabular,
+            ),
+          ),
+        ],
+      );
+    }
 
     return Row(
       children: [
@@ -569,7 +641,7 @@ class _KdsTicketCardState extends State<KdsTicketCard>
         ),
         const SizedBox(width: AppSpacing.sm),
         Text(
-          '$doneCount/$totalActive',
+          summary,
           style: AppTextStyles.monoSmall.copyWith(
             color: allDone ? colors.primary : colors.onSurfaceVariant,
             fontWeight: FontWeight.w700,
@@ -628,6 +700,43 @@ class _KdsTicketCardState extends State<KdsTicketCard>
     required bool allItemsChecked,
   }) {
     final kot = widget.kot;
+    if (widget.isSettledLocked) {
+      return Container(
+        key: ValueKey('kds_settled_locked_${kot.id}'),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm + 2,
+          vertical: AppSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest,
+          borderRadius: AppRadius.controlBorder,
+          border: Border.all(color: colors.outlineVariant),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              LucideIcons.lock,
+              size: 14,
+              color: colors.onSurfaceVariant,
+            ),
+            const SizedBox(width: AppSpacing.xs + 2),
+            Flexible(
+              child: Text(
+                'Settled & Table Freed · Locked',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption.copyWith(
+                  color: colors.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
     final showVoid =
         widget.canVoid && widget.onVoidKot != null && kot.isActiveOnKds;
 
@@ -684,7 +793,9 @@ class _KdsTicketCardState extends State<KdsTicketCard>
       KotStatus.ready => PgButton(
         key: ValueKey('kds_action_${kot.id}'),
         guardKey: 'kot_${kot.id}',
-        label: 'Bump / Dispatch',
+        label: kot.isPartiallyServed
+            ? 'Mark Remaining Served (${kot.unservedItemLineCount})'
+            : 'Bump / Dispatch',
         icon: LucideIcons.arrowUpRight,
         variant: PgButtonVariant.primary,
         expand: true,
@@ -782,22 +893,36 @@ class _KdsItemRow extends StatelessWidget {
   const _KdsItemRow({
     super.key,
     required this.guardKey,
+    required this.serveKey,
     required this.item,
+    required this.kotStatus,
+    required this.isEffectivelyServed,
+    required this.isSettledLocked,
     required this.interactive,
+    required this.showServeAction,
     required this.onTap,
+    this.onToggleServed,
   });
 
   final Object guardKey;
+  final Key serveKey;
   final OrderLineItem item;
+  final KotStatus kotStatus;
+  final bool isEffectivelyServed;
+  final bool isSettledLocked;
   final bool interactive;
+  final bool showServeAction;
   final FutureOr<void> Function() onTap;
+  final FutureOr<void> Function()? onToggleServed;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pgColors;
     final tokens = context.pgTokens;
-    final struck = item.isDone || item.isVoided;
+    final struck = item.isDone || isEffectivelyServed || item.isVoided;
     final textColor = struck ? colors.onSurfaceVariant : colors.onSurface;
+    final isReady =
+        !isEffectivelyServed && (kotStatus == KotStatus.ready || item.isDone);
 
     final modifiers = <String>[
       if (item.variantName != null && item.variantName!.trim().isNotEmpty)
@@ -806,7 +931,177 @@ class _KdsItemRow extends StatelessWidget {
         item.addOns.map((a) => a.name).join(' • '),
     ];
 
-    final rowContent = ConstrainedBox(
+    final serveChipColor = isEffectivelyServed
+        ? colors.primary
+        : (isReady ? colors.secondary : colors.tertiary);
+    final serveLabel = isEffectivelyServed
+        ? 'Served ✓'
+        : (isReady ? 'Serve' : 'In Process');
+
+    final mainPart = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Container(
+            width: 20,
+            height: 20,
+            decoration: BoxDecoration(
+              color: item.isVoided
+                  ? colors.error.withValues(alpha: 0.18)
+                  : ((item.isDone || isEffectivelyServed)
+                        ? colors.primary
+                        : colors.surface.withValues(alpha: 0)),
+              borderRadius: BorderRadius.circular(5),
+              border: Border.all(
+                color: item.isVoided
+                    ? colors.error
+                    : ((item.isDone || isEffectivelyServed)
+                          ? colors.primary
+                          : colors.outline),
+                width: 1.5,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: item.isVoided
+                ? Icon(LucideIcons.x, size: 12, color: colors.error)
+                : ((item.isDone || isEffectivelyServed)
+                      ? Icon(
+                          LucideIcons.check,
+                          size: 13,
+                          color: colors.onPrimary,
+                        )
+                      : null),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: PgVegIndicator(dietaryType: item.dietaryType, size: 13),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            '${item.qty}x',
+            style: AppTextStyles.monoSmall.copyWith(
+              color: struck ? colors.onSurfaceVariant : colors.onSurface,
+              fontWeight: FontWeight.w700,
+              fontFeatures: AppTextStyles.tabular,
+              decoration: struck ? TextDecoration.lineThrough : null,
+              decorationColor: colors.onSurfaceVariant,
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                item.name,
+                style: AppTextStyles.bodyMedium.copyWith(
+                  fontSize: 14,
+                  color: textColor,
+                  fontWeight: FontWeight.w600,
+                  decoration: struck ? TextDecoration.lineThrough : null,
+                  decorationColor: colors.onSurfaceVariant,
+                ),
+              ),
+              if (modifiers.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  '↳ ${modifiers.join(' • ')}',
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 12,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (item.notes.trim().isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs + 2,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.secondary.withValues(
+                      alpha: tokens.isDark ? 0.14 : 0.10,
+                    ),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    '↳ ${item.notes.trim()}',
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 12,
+                      color: colors.secondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              if (item.isVoided && item.voidReason.trim().isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Voided: ${item.voidReason.trim()}',
+                  style: AppTextStyles.caption.copyWith(
+                    color: colors.error,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              if (!item.isVoided &&
+                  !isEffectivelyServed &&
+                  isReady &&
+                  kotStatus != KotStatus.ready) ...[
+                const SizedBox(height: 3),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs + 2,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: colors.primary.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: Text(
+                    '🔔 Ready · Waiter Notified',
+                    style: AppTextStyles.caption.copyWith(
+                      color: colors.primary,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ] else if (!item.isVoided &&
+                  !isEffectivelyServed &&
+                  !isReady &&
+                  kotStatus == KotStatus.preparing) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Cooking · Tap when ready',
+                  style: AppTextStyles.caption.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+
+    return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 42),
       child: Padding(
         padding: const EdgeInsets.symmetric(
@@ -814,140 +1109,97 @@ class _KdsItemRow extends StatelessWidget {
           vertical: AppSpacing.xs + 3,
         ),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(top: 1),
-              child: Container(
-                width: 20,
-                height: 20,
-                decoration: BoxDecoration(
-                  color: item.isVoided
-                      ? colors.error.withValues(alpha: 0.18)
-                      : (item.isDone
-                            ? colors.primary
-                            : colors.surface.withValues(alpha: 0)),
-                  borderRadius: BorderRadius.circular(5),
-                  border: Border.all(
-                    color: item.isVoided
-                        ? colors.error
-                        : (item.isDone ? colors.primary : colors.outline),
-                    width: 1.5,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: item.isVoided
-                    ? Icon(LucideIcons.x, size: 12, color: colors.error)
-                    : (item.isDone
-                          ? Icon(
-                              LucideIcons.check,
-                              size: 13,
-                              color: colors.onPrimary,
-                            )
-                          : null),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: PgVegIndicator(dietaryType: item.dietaryType, size: 13),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(
-                color: colors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(6),
-              ),
-              child: Text(
-                '${item.qty}x',
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: struck ? colors.onSurfaceVariant : colors.onSurface,
-                  fontWeight: FontWeight.w700,
-                  fontFeatures: AppTextStyles.tabular,
-                  decoration: struck ? TextDecoration.lineThrough : null,
-                  decorationColor: colors.onSurfaceVariant,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.name,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      fontSize: 14,
-                      color: textColor,
-                      fontWeight: FontWeight.w600,
-                      decoration: struck ? TextDecoration.lineThrough : null,
-                      decorationColor: colors.onSurfaceVariant,
-                    ),
-                  ),
-                  if (modifiers.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      '↳ ${modifiers.join(' • ')}',
-                      style: AppTextStyles.caption.copyWith(
-                        fontSize: 12,
-                        color: colors.onSurfaceVariant,
+              child: interactive
+                  ? Material(
+                      color: colors.surface.withValues(alpha: 0),
+                      borderRadius: AppRadius.controlBorder,
+                      child: PgAsyncInkWell(
+                        guardKey: guardKey,
+                        onTap: onTap,
+                        borderRadius: AppRadius.controlBorder,
+                        progressColor: colors.primary,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 2),
+                          child: mainPart,
+                        ),
                       ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: mainPart,
                     ),
-                  ],
-                  if (item.notes.trim().isNotEmpty) ...[
-                    const SizedBox(height: 3),
-                    Container(
+            ),
+            if (showServeAction && onToggleServed != null) ...[
+              const SizedBox(width: AppSpacing.xs + 2),
+              Tooltip(
+                message: isEffectivelyServed
+                    ? 'Tap to return item to Processing'
+                    : 'Tap to mark only this item as Served',
+                child: Material(
+                  color: serveChipColor.withValues(
+                    alpha: isEffectivelyServed ? 0.20 : (isReady ? 0.16 : 0.10),
+                  ),
+                  borderRadius: AppRadius.pillBorder,
+                  child: InkWell(
+                    key: serveKey,
+                    onTap: () => unawaited(Future.sync(onToggleServed!)),
+                    borderRadius: AppRadius.pillBorder,
+                    child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xs + 2,
-                        vertical: 2,
+                        horizontal: 9,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
-                        color: colors.secondary.withValues(
-                          alpha: tokens.isDark ? 0.14 : 0.10,
+                        borderRadius: AppRadius.pillBorder,
+                        border: Border.all(
+                          color: serveChipColor.withValues(
+                            alpha: isEffectivelyServed ? 0.7 : 0.45,
+                          ),
                         ),
-                        borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        '↳ ${item.notes.trim()}',
-                        style: AppTextStyles.caption.copyWith(
-                          fontSize: 12,
-                          color: colors.secondary,
-                          fontWeight: FontWeight.w600,
+                        serveLabel,
+                        style: AppTextStyles.label.copyWith(
+                          color: serveChipColor,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                  ],
-                  if (item.isVoided && item.voidReason.trim().isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      'Voided: ${item.voidReason.trim()}',
-                      style: AppTextStyles.caption.copyWith(
-                        color: colors.error,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ],
+                  ),
+                ),
               ),
-            ),
+            ] else if (isSettledLocked &&
+                isEffectivelyServed &&
+                !item.isVoided) ...[
+              const SizedBox(width: AppSpacing.xs + 2),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 9,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.primary.withValues(alpha: 0.14),
+                  borderRadius: AppRadius.pillBorder,
+                  border: Border.all(
+                    color: colors.primary.withValues(alpha: 0.45),
+                  ),
+                ),
+                child: Text(
+                  'Served ✓',
+                  style: AppTextStyles.label.copyWith(
+                    color: colors.primary,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
-      ),
-    );
-
-    if (!interactive) return rowContent;
-
-    return Material(
-      color: colors.surface.withValues(alpha: 0),
-      borderRadius: AppRadius.controlBorder,
-      child: PgAsyncInkWell(
-        guardKey: guardKey,
-        onTap: onTap,
-        borderRadius: AppRadius.controlBorder,
-        progressColor: colors.primary,
-        child: rowContent,
       ),
     );
   }

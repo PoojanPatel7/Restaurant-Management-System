@@ -27,6 +27,9 @@ class OrderLineItem {
     this.gstPercent = 5.0,
     this.notes = '',
     this.isDone = false,
+    this.readyAt,
+    this.isServed = false,
+    this.servedAt,
     this.isVoided = false,
     this.voidReason = '',
     this.dietaryType = DietaryType.veg,
@@ -41,6 +44,9 @@ class OrderLineItem {
   final double gstPercent;
   final String notes;
   final bool isDone;
+  final DateTime? readyAt;
+  final bool isServed;
+  final DateTime? servedAt;
   final bool isVoided;
   final String voidReason;
   final DietaryType dietaryType;
@@ -70,6 +76,11 @@ class OrderLineItem {
     double? gstPercent,
     String? notes,
     bool? isDone,
+    DateTime? readyAt,
+    bool clearReadyAt = false,
+    bool? isServed,
+    DateTime? servedAt,
+    bool clearServedAt = false,
     bool? isVoided,
     String? voidReason,
     DietaryType? dietaryType,
@@ -84,6 +95,9 @@ class OrderLineItem {
       gstPercent: gstPercent ?? this.gstPercent,
       notes: notes ?? this.notes,
       isDone: isDone ?? this.isDone,
+      readyAt: clearReadyAt ? null : (readyAt ?? this.readyAt),
+      isServed: isServed ?? this.isServed,
+      servedAt: clearServedAt ? null : (servedAt ?? this.servedAt),
       isVoided: isVoided ?? this.isVoided,
       voidReason: voidReason ?? this.voidReason,
       dietaryType: dietaryType ?? this.dietaryType,
@@ -100,6 +114,9 @@ class OrderLineItem {
     'gstPercent': gstPercent,
     'notes': notes,
     'isDone': isDone,
+    if (readyAt != null) 'readyAt': readyAt!.toIso8601String(),
+    'isServed': isServed,
+    if (servedAt != null) 'servedAt': servedAt!.toIso8601String(),
     'isVoided': isVoided,
     'voidReason': voidReason,
     'dietaryType': dietaryType.wireValue,
@@ -122,6 +139,13 @@ class OrderLineItem {
       gstPercent: (json['gstPercent'] as num?)?.toDouble() ?? 5.0,
       notes: (json['notes'] ?? '').toString(),
       isDone: json['isDone'] as bool? ?? false,
+      readyAt: json['readyAt'] != null
+          ? DateTime.tryParse(json['readyAt'].toString())
+          : null,
+      isServed: json['isServed'] as bool? ?? false,
+      servedAt: json['servedAt'] != null
+          ? DateTime.tryParse(json['servedAt'].toString())
+          : null,
       isVoided: json['isVoided'] as bool? ?? false,
       voidReason: (json['voidReason'] ?? '').toString(),
       dietaryType: DietaryType.fromWire(json['dietaryType']?.toString()),
@@ -211,6 +235,61 @@ class KotOrder {
       status == KotStatus.newOrder ||
       status == KotStatus.preparing ||
       status == KotStatus.ready;
+
+  List<OrderLineItem> get activeItems =>
+      items.where((i) => !i.isVoided).toList(growable: false);
+
+  bool isItemEffectivelyServed(OrderLineItem item) =>
+      item.isVoided || item.isServed || status == KotStatus.served;
+
+  bool isItemEffectivelyReadyForPickup(OrderLineItem item) =>
+      !item.isVoided &&
+      !isItemEffectivelyServed(item) &&
+      (status == KotStatus.ready || item.isDone);
+
+  bool isItemStillCooking(OrderLineItem item) =>
+      !item.isVoided &&
+      !isItemEffectivelyServed(item) &&
+      !isItemEffectivelyReadyForPickup(item);
+
+  List<OrderLineItem> get readyForPickupItems =>
+      activeItems.where(isItemEffectivelyReadyForPickup).toList(growable: false);
+
+  List<OrderLineItem> get cookingItems =>
+      activeItems.where(isItemStillCooking).toList(growable: false);
+
+  int get readyItemLineCount =>
+      activeItems.where(isItemEffectivelyReadyForPickup).length;
+
+  int get cookingItemLineCount =>
+      activeItems.where(isItemStillCooking).length;
+
+  bool get hasItemsReadyForPickup =>
+      status != KotStatus.voided &&
+      status != KotStatus.served &&
+      activeItems.any(isItemEffectivelyReadyForPickup);
+
+  int get servedItemLineCount =>
+      activeItems.where(isItemEffectivelyServed).length;
+
+  int get unservedItemLineCount =>
+      activeItems.where((i) => !isItemEffectivelyServed(i)).length;
+
+  bool get areAllItemsServed =>
+      status == KotStatus.voided || activeItems.every(isItemEffectivelyServed);
+
+  bool get isPartiallyServed =>
+      status != KotStatus.voided &&
+      !areAllItemsServed &&
+      activeItems.any((i) => i.isServed);
+
+  String itemStageLabel(OrderLineItem item) {
+    if (item.isVoided) return 'Voided';
+    if (isItemEffectivelyServed(item)) return 'Served';
+    if (status == KotStatus.ready || item.isDone) return 'Ready';
+    if (status == KotStatus.preparing) return 'Preparing';
+    return 'Processing';
+  }
 
   KotOrder copyWith({
     String? id,

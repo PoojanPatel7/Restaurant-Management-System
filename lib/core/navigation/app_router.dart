@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -190,7 +192,7 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       label: 'Waiter POS',
       icon: LucideIcons.clipboardList,
       isPrimary: true,
-      badgeCount: state.pendingDraftSessionsCount,
+      badgeCount: state.pendingDraftSessionsCount + state.readyToServeKotCount,
       canAccess: (u) => canAccessRoute(u, AppRoutes.waiter),
     ),
     PgNavItem(
@@ -537,14 +539,78 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   );
 });
 
-class _ShellHost extends ConsumerWidget {
+class _ShellHost extends ConsumerStatefulWidget {
   const _ShellHost({required this.currentRoute, required this.child});
 
   final String currentRoute;
   final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ShellHost> createState() => _ShellHostState();
+}
+
+class _ShellHostState extends ConsumerState<_ShellHost> {
+  Set<String> _knownReadySignatures = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _knownReadySignatures = ref
+        .read(appDataProvider)
+        .readyPickupAlerts
+        .map((a) => a.signature)
+        .toSet();
+  }
+
+  void _onAppStateChanged(PlateGridState? prev, PlateGridState next) {
+    final nextAlerts = next.readyPickupAlerts;
+    final nextSigs = nextAlerts.map((a) => a.signature).toSet();
+    final newlyReady = nextAlerts
+        .where((a) => !_knownReadySignatures.contains(a.signature))
+        .toList();
+    _knownReadySignatures = nextSigs;
+
+    if (newlyReady.isEmpty || !mounted) return;
+    final user = next.currentUser;
+    if (user == null) return;
+    final receivesWaiterAlerts =
+        canAccessRoute(user, AppRoutes.waiter) ||
+        canAccessRoute(user, AppRoutes.tables);
+    if (!receivesWaiterAlerts || widget.currentRoute == AppRoutes.kds) return;
+
+    if (widget.currentRoute != AppRoutes.waiter) {
+      unawaited(ref.read(kdsAudioChimeProvider).playReadyAlert());
+    }
+
+    final first = newlyReady.first;
+    final extraCount = newlyReady.length - 1;
+    final subtitle = extraCount > 0
+        ? '${first.readyItemsSummary} (+$extraCount more table${extraCount == 1 ? '' : 's'} ready)'
+        : '${first.readyItemsSummary} (${first.kot.kotNumber})${first.cookingItems.isNotEmpty ? ' • ${first.cookingItems.length} still cooking' : ''}';
+    PgToast.success(
+      context,
+      '${first.tableLabel} · Items Ready to Serve!',
+      subtitle: subtitle,
+      dedupeKey: 'global_ready_${first.signature}',
+      actionLabel: 'Serve Ready',
+      onAction: () {
+        unawaited(() async {
+          try {
+            await ref
+                .read(appDataProvider.notifier)
+                .serveReadyItemsForKot(first.kot.id);
+          } on LanMutationException catch (e) {
+            if (mounted) PgToast.error(context, e.message);
+          }
+        }());
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<PlateGridState>(appDataProvider, _onAppStateChanged);
+
     final state = ref.watch(appDataProvider);
     final user = state.currentUser;
     final navItems = buildPlateGridNavItems(state);
@@ -556,6 +622,11 @@ class _ShellHost extends ConsumerWidget {
             user.role == UserRole.manager ||
             user.permissions.canManageLanAndBackups);
     final canDirectBill = canAccessRoute(user, AppRoutes.directBill);
+    final readyAlerts = state.readyPickupAlerts;
+    final receivesWaiterAlerts =
+        user != null &&
+        (canAccessRoute(user, AppRoutes.waiter) ||
+            canAccessRoute(user, AppRoutes.tables));
     final effectiveLanStatus = state.lanStatus.copyWith(
       hostAlias: state.config.hostAlias,
       maskHostIp: state.config.maskHostIpInUi,
@@ -568,8 +639,8 @@ class _ShellHost extends ConsumerWidget {
 
     String? shellTitle;
     String? shellSubtitle;
-    if (currentRoute == AppRoutes.tables ||
-        currentRoute.startsWith('${AppRoutes.tables}/')) {
+    if (widget.currentRoute == AppRoutes.tables ||
+        widget.currentRoute.startsWith('${AppRoutes.tables}/')) {
       shellTitle = 'Live Floor Plan';
       var activeTables = 0;
       var seatedGuests = 0;
@@ -591,12 +662,12 @@ class _ShellHost extends ConsumerWidget {
     }
 
     final isKdsRoute =
-        currentRoute == AppRoutes.kds ||
-        currentRoute.startsWith('${AppRoutes.kds}/');
+        widget.currentRoute == AppRoutes.kds ||
+        widget.currentRoute.startsWith('${AppRoutes.kds}/');
     final isKdsFullscreen = isKdsRoute && ref.watch(kdsFullscreenProvider);
 
     return AdaptiveShell(
-      currentRoute: currentRoute,
+      currentRoute: widget.currentRoute,
       title: shellTitle,
       subtitle: shellSubtitle,
       fullscreenFocusMode: isKdsFullscreen,
@@ -606,6 +677,13 @@ class _ShellHost extends ConsumerWidget {
       restaurantName: state.config.name,
       maskHostIp: !isAdminOrManager && state.config.maskHostIpInUi,
       lanEndpointOverride: endpointLabel,
+      trailingActions: [
+        if (receivesWaiterAlerts && readyAlerts.isNotEmpty)
+          ShellReadyPickupBellButton(
+            alerts: readyAlerts,
+            onTap: () => unawaited(showReadyPickupDialog(context)),
+          ),
+      ],
       onNavigate: (route) {
         if (canAccessRoute(user, route)) {
           router.go(route);
@@ -638,7 +716,7 @@ class _ShellHost extends ConsumerWidget {
             .read(themeModeProvider.notifier)
             .toggle(platformBrightness: MediaQuery.platformBrightnessOf(context));
       },
-      child: child,
+      child: widget.child,
     );
   }
 }

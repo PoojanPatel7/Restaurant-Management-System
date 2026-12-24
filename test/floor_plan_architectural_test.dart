@@ -303,7 +303,12 @@ void main() {
         expect(find.text('2x Charcoal Paneer Tikka'), findsOneWidget);
         expect(find.text('+ Add Items'), findsOneWidget);
         expect(find.text('Print KOT'), findsOneWidget);
-        expect(find.textContaining('PAY & SETTLE'), findsOneWidget);
+        // Locked while KOT is preparing
+        expect(find.textContaining('PAY & SETTLE'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('table_settle_locked_tbl-t01')),
+          findsOneWidget,
+        );
 
         // Select Vacant table T03
         await tester.tap(find.text('T03'));

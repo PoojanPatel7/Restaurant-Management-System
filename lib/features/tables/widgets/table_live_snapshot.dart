@@ -28,6 +28,31 @@ enum FloorVisualState {
   }
 }
 
+/// Per-item live tracking entry for a table's linked KOT items.
+class TableTrackedOrderItem {
+  const TableTrackedOrderItem({
+    required this.kotId,
+    required this.kotNumber,
+    required this.kotStatus,
+    required this.itemIndex,
+    required this.item,
+    required this.isServed,
+    required this.isReady,
+    required this.isProcessing,
+    required this.stageLabel,
+  });
+
+  final String kotId;
+  final String kotNumber;
+  final KotStatus kotStatus;
+  final int itemIndex;
+  final OrderLineItem item;
+  final bool isServed;
+  final bool isReady;
+  final bool isProcessing;
+  final String stageLabel;
+}
+
 /// Computed live snapshot combining a [TableModel], its active [TableSession], and linked KOTs.
 class TableLiveSnapshot {
   const TableLiveSnapshot({
@@ -35,6 +60,7 @@ class TableLiveSnapshot {
     required this.effectiveStatus,
     required this.session,
     required this.linkedKots,
+    this.trackedItems = const [],
     required this.subtotal,
     required this.tax,
     required this.total,
@@ -48,6 +74,7 @@ class TableLiveSnapshot {
   final TableStatus effectiveStatus;
   final TableSession? session;
   final List<KotOrder> linkedKots;
+  final List<TableTrackedOrderItem> trackedItems;
   final double subtotal;
   final double tax;
   final double total;
@@ -55,6 +82,19 @@ class TableLiveSnapshot {
   final Duration elapsed;
   final DateTime? startedAt;
   final bool isRush;
+
+  int get totalTrackedLines => trackedItems.length;
+  int get servedLineCount => trackedItems.where((t) => t.isServed).length;
+  int get readyLineCount => trackedItems.where((t) => t.isReady).length;
+  int get processingLineCount =>
+      trackedItems.where((t) => t.isProcessing).length;
+  int get unservedLineCount => totalTrackedLines - servedLineCount;
+  bool get hasDraftOnly =>
+      linkedKots.isEmpty &&
+      (session?.draftItems.where((i) => !i.isVoided).isNotEmpty ?? false);
+  bool get allOrderedItemsServed =>
+      linkedKots.isNotEmpty && totalTrackedLines > 0 && unservedLineCount == 0;
+  bool get canSettleTable => allOrderedItemsServed && !hasDraftOnly;
 
   /// Resolves the live floor visual state:
   /// - Free (`vacant`)
@@ -103,22 +143,16 @@ class TableLiveSnapshot {
     if (linkedKots.isEmpty) {
       return 'Seated · No KOT yet';
     }
-    final readyCount =
-        linkedKots.where((k) => k.status == KotStatus.ready).length;
-    if (readyCount > 0) {
-      return '$itemCount items · $readyCount Ready';
+    if (allOrderedItemsServed) {
+      return '$servedLineCount/$totalTrackedLines Served · Ready to Bill';
     }
-    final prepCount = linkedKots
-        .where(
-          (k) =>
-              k.status == KotStatus.newOrder ||
-              k.status == KotStatus.preparing,
-        )
-        .length;
-    if (prepCount > 0) {
-      return '$itemCount items · Kitchen';
+    if (servedLineCount > 0) {
+      return '$servedLineCount/$totalTrackedLines Served · $unservedLineCount Processing';
     }
-    return '$itemCount items · Served';
+    if (readyLineCount > 0) {
+      return '$readyLineCount Ready · $processingLineCount Cooking';
+    }
+    return '$unservedLineCount items · Processing';
   }
 
   /// Resolves live floor metrics for [table] against [sessions] and [kots].
@@ -153,14 +187,33 @@ class TableLiveSnapshot {
     double subtotal = 0;
     double tax = 0;
     int itemCount = 0;
+    final trackedItems = <TableTrackedOrderItem>[];
 
     if (linkedKots.isNotEmpty) {
       for (final kot in linkedKots) {
-        for (final line in kot.items) {
+        for (var idx = 0; idx < kot.items.length; idx++) {
+          final line = kot.items[idx];
           if (line.isVoided) continue;
           subtotal += line.lineSubtotal;
           tax += line.lineTax;
           itemCount += line.qty;
+          final isServed = kot.isItemEffectivelyServed(line);
+          final isReady =
+              !isServed && (kot.status == KotStatus.ready || line.isDone);
+          final isProcessing = !isServed && !isReady;
+          trackedItems.add(
+            TableTrackedOrderItem(
+              kotId: kot.id,
+              kotNumber: kot.kotNumber,
+              kotStatus: kot.status,
+              itemIndex: idx,
+              item: line,
+              isServed: isServed,
+              isReady: isReady,
+              isProcessing: isProcessing,
+              stageLabel: kot.itemStageLabel(line),
+            ),
+          );
         }
       }
     } else if (session != null && session.draftItems.isNotEmpty) {
@@ -210,6 +263,7 @@ class TableLiveSnapshot {
       effectiveStatus: effectiveStatus,
       session: session,
       linkedKots: linkedKots,
+      trackedItems: trackedItems,
       subtotal: PgFormatters.roundMoney(subtotal),
       tax: PgFormatters.roundMoney(tax),
       total: PgFormatters.roundMoney(subtotal + tax),

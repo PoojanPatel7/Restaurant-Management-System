@@ -51,6 +51,8 @@ class TableOrderInspector extends StatefulWidget {
     required this.onFreeTable,
     required this.onEditTable,
     required this.onDeleteTable,
+    this.onToggleItemServed,
+    this.onServeAllReady,
   });
 
   final TableLiveSnapshot? snapshot;
@@ -74,6 +76,8 @@ class TableOrderInspector extends StatefulWidget {
   final VoidCallback onFreeTable;
   final VoidCallback onEditTable;
   final VoidCallback onDeleteTable;
+  final void Function(String kotId, int itemIndex)? onToggleItemServed;
+  final VoidCallback? onServeAllReady;
 
   @override
   State<TableOrderInspector> createState() => _TableOrderInspectorState();
@@ -545,12 +549,20 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
             session.status == SessionStatus.draftQr &&
             session.draftItems.isNotEmpty);
 
-    final activeItems = snap.linkedKots.isNotEmpty
-        ? snap.linkedKots
-              .expand((k) => k.items.where((i) => !i.isVoided))
-              .toList()
-        : (session?.draftItems.where((i) => !i.isVoided).toList() ??
-              const <OrderLineItem>[]);
+    final hasTracked = snap.trackedItems.isNotEmpty;
+    final draftItems = !hasTracked
+        ? (session?.draftItems.where((i) => !i.isVoided).toList() ??
+              const <OrderLineItem>[])
+        : const <OrderLineItem>[];
+
+    final unservedTracked = snap.trackedItems
+        .where((t) => !t.isServed)
+        .toList();
+    final servedTracked = snap.trackedItems.where((t) => t.isServed).toList();
+    final orderedDisplay = [...unservedTracked, ...servedTracked];
+    final serveProgress = snap.totalTrackedLines == 0
+        ? 0.0
+        : snap.servedLineCount / snap.totalTrackedLines;
 
     final totalDisplay = PgFormatters.inr(
       snap.total,
@@ -576,37 +588,82 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
             ),
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
-          child: Row(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                'RUNNING ORDER',
-                style: AppTextStyles.label.copyWith(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 0.9,
-                  color: tokens.textMuted,
-                ),
+              Row(
+                children: [
+                  Text(
+                    'RUNNING ORDER',
+                    style: AppTextStyles.label.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.9,
+                      color: tokens.textMuted,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${snap.activeGuestCount}p • ${snap.itemCount} items',
+                      textAlign: TextAlign.right,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.caption.copyWith(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                        fontFeatures: AppTextStyles.tabular,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  '${snap.activeGuestCount}p • ${snap.itemCount} items',
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.caption.copyWith(
-                    fontSize: 11.5,
-                    color: tokens.textSecondary,
-                    fontFeatures: AppTextStyles.tabular,
+              if (hasTracked) ...[
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: AppRadius.pillBorder,
+                  child: LinearProgressIndicator(
+                    value: serveProgress,
+                    minHeight: 4,
+                    backgroundColor: tokens.surfaceHigh,
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      snap.allOrderedItemsServed
+                          ? tokens.primary
+                          : tokens.primary,
+                    ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    _StageCountChip(
+                      label: 'Served',
+                      count: snap.servedLineCount,
+                      color: tokens.primary,
+                    ),
+                    if (snap.readyLineCount > 0)
+                      _StageCountChip(
+                        label: 'Ready',
+                        count: snap.readyLineCount,
+                        color: tokens.primary,
+                      ),
+                    if (snap.processingLineCount > 0)
+                      _StageCountChip(
+                        label: 'Processing',
+                        count: snap.processingLineCount,
+                        color: tokens.secondary,
+                      ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
         Expanded(
-          child: activeItems.isEmpty
+          child: !hasTracked && draftItems.isEmpty
               ? Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -620,13 +677,88 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                     ),
                   ),
                 )
+              : hasTracked
+              ? Column(
+                  children: [
+                    if (snap.readyLineCount > 0 &&
+                        widget.onServeAllReady != null)
+                      Container(
+                        key: ValueKey('inspector_serve_ready_${snap.table.id}'),
+                        margin: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.primary.withValues(alpha: 0.14),
+                          borderRadius: AppRadius.controlBorder,
+                          border: Border.all(
+                            color: tokens.primary.withValues(alpha: 0.55),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              LucideIcons.bellRing,
+                              size: 14,
+                              color: tokens.primary,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                '${snap.readyLineCount} Ready at Kitchen',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: tokens.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            PgButton(
+                              label: 'Serve Ready',
+                              variant: PgButtonVariant.secondary,
+                              compact: true,
+                              onPressed: widget.onServeAllReady,
+                            ),
+                          ],
+                        ),
+                      ),
+                    Expanded(
+                      child: ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                        itemCount: orderedDisplay.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, index) {
+                          final tracked = orderedDisplay[index];
+                          return _OrderLineRow(
+                            item: tracked.item,
+                            currencySymbol: widget.currencySymbol,
+                            kotNumber: tracked.kotNumber,
+                            stageLabel: tracked.stageLabel,
+                            isServed: tracked.isServed,
+                            isReady: tracked.isReady,
+                            onToggleServed: widget.onToggleItemServed == null
+                                ? null
+                                : () => widget.onToggleItemServed!(
+                                    tracked.kotId,
+                                    tracked.itemIndex,
+                                  ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                )
               : ListView.separated(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                  itemCount: activeItems.length,
+                  itemCount: draftItems.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) => _OrderLineRow(
-                    item: activeItems[index],
+                    item: draftItems[index],
                     currencySymbol: widget.currencySymbol,
+                    stageLabel: 'Draft QR',
                   ),
                 ),
         ),
@@ -705,10 +837,50 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
               ),
               if (widget.canCloseSession) ...[
                 const SizedBox(height: 10),
-                _PrimaryApricotCta(
-                  label: 'PAY & SETTLE • $totalDisplay',
-                  onPressed: widget.onSettleBill,
-                ),
+                if (snap.canSettleTable)
+                  _PrimaryApricotCta(
+                    label: 'PAY & SETTLE • $totalDisplay',
+                    onPressed: widget.onSettleBill,
+                  )
+                else
+                  Container(
+                    key: ValueKey('table_settle_locked_${snap.table.id}'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.secondary.withValues(
+                        alpha: tokens.isDark ? 0.14 : 0.10,
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: tokens.secondary.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          LucideIcons.lock,
+                          size: 15,
+                          color: tokens.secondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            snap.linkedKots.isEmpty
+                                ? 'Verify draft cart & serve KOT items to unlock Settlement.'
+                                : '${snap.unservedLineCount} of ${snap.totalTrackedLines} item${snap.totalTrackedLines == 1 ? '' : 's'} not served yet. Mark all KOT items Served to settle.',
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.secondary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
               ],
             ],
           ),
@@ -718,14 +890,56 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
   }
 }
 
+class _StageCountChip extends StatelessWidget {
+  const _StageCountChip({
+    required this.label,
+    required this.count,
+    required this.color,
+  });
+
+  final String label;
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: AppRadius.pillBorder,
+        border: Border.all(color: color.withValues(alpha: 0.42)),
+      ),
+      child: Text(
+        '$label: $count',
+        style: AppTextStyles.monoSmall.copyWith(
+          fontSize: 10.5,
+          color: color,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    );
+  }
+}
+
 class _OrderLineRow extends StatelessWidget {
   const _OrderLineRow({
     required this.item,
     required this.currencySymbol,
+    this.kotNumber,
+    this.stageLabel,
+    this.isServed = false,
+    this.isReady = false,
+    this.onToggleServed,
   });
 
   final OrderLineItem item;
   final String currencySymbol;
+  final String? kotNumber;
+  final String? stageLabel;
+  final bool isServed;
+  final bool isReady;
+  final VoidCallback? onToggleServed;
 
   @override
   Widget build(BuildContext context) {
@@ -740,6 +954,10 @@ class _OrderLineRow extends StatelessWidget {
       if (item.notes.trim().isNotEmpty) item.notes.trim(),
     ];
     final modifierLine = modifierParts.join(' • ');
+
+    final badgeColor = isServed
+        ? tokens.primary
+        : (isReady ? tokens.primary : tokens.secondary);
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -770,6 +988,76 @@ class _OrderLineRow extends StatelessWidget {
                     fontSize: 11.5,
                     color: tokens.textMuted,
                   ),
+                ),
+              ],
+              if (stageLabel != null) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (onToggleServed != null)
+                      InkWell(
+                        borderRadius: AppRadius.pillBorder,
+                        onTap: onToggleServed,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: badgeColor.withValues(
+                              alpha: isServed ? 0.2 : 0.14,
+                            ),
+                            borderRadius: AppRadius.pillBorder,
+                            border: Border.all(
+                              color: badgeColor.withValues(alpha: 0.55),
+                            ),
+                          ),
+                          child: Text(
+                            isServed
+                                ? 'Served ✓'
+                                : '$stageLabel · Tap to Serve',
+                            style: AppTextStyles.label.copyWith(
+                              fontSize: 10,
+                              color: badgeColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeColor.withValues(alpha: 0.14),
+                          borderRadius: AppRadius.pillBorder,
+                          border: Border.all(
+                            color: badgeColor.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Text(
+                          isServed ? 'Served ✓' : stageLabel!,
+                          style: AppTextStyles.label.copyWith(
+                            fontSize: 10,
+                            color: badgeColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    if (kotNumber != null && kotNumber!.isNotEmpty)
+                      Text(
+                        kotNumber!,
+                        style: AppTextStyles.monoSmall.copyWith(
+                          fontSize: 10,
+                          color: tokens.textMuted,
+                        ),
+                      ),
+                  ],
                 ),
               ],
             ],

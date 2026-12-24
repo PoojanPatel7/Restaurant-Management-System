@@ -115,6 +115,15 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
 
   void _save() {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    final todayEnd = DateTime.now().add(const Duration(days: 1));
+    if (_selectedDate.isAfter(todayEnd)) {
+      PgToast.warning(
+        context,
+        'Expense date cannot be more than 1 day in the future.',
+        dedupeKey: 'expense_future_date',
+      );
+      return;
+    }
     final amount = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     final existing = widget.existing;
     final item = ExpenseItem(
@@ -210,8 +219,11 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                     labelText: 'Expense Title',
                     hintText: 'e.g., Fresh Paneer & Milk Supply',
                   ),
-                  validator: (v) =>
-                      (v == null || v.trim().isEmpty) ? 'Enter a title' : null,
+                  validator: (v) {
+                    final t = (v ?? '').trim();
+                    if (t.length < 2) return 'Enter at least 2 characters';
+                    return PgValidators.maxLength(t, 100, label: 'Title');
+                  },
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TextFormField(
@@ -221,9 +233,11 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                     labelText: 'Category',
                     hintText: 'Ingredients, Utilities, Staff Wages...',
                   ),
-                  validator: (v) => (v == null || v.trim().isEmpty)
-                      ? 'Enter a category'
-                      : null,
+                  validator: (v) {
+                    final c = (v ?? '').trim();
+                    if (c.length < 2) return 'Enter at least 2 characters';
+                    return PgValidators.maxLength(c, 50, label: 'Category');
+                  },
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 Wrap(
@@ -265,13 +279,13 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                         labelText: 'Amount (${widget.currencySymbol})',
                         prefixText: '${widget.currencySymbol} ',
                       ),
-                      validator: (v) {
-                        final parsed = double.tryParse((v ?? '').trim());
-                        if (parsed == null || parsed <= 0) {
-                          return 'Enter amount > 0';
-                        }
-                        return null;
-                      },
+                      validator: (v) => PgValidators.moneyRange(
+                        v,
+                        label: 'Amount',
+                        min: 0,
+                        max: 10000000,
+                        allowZero: false,
+                      ),
                     );
                     final dateField = PgAsyncInkWell(
                       onTap: _pickDate,
@@ -343,6 +357,8 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
                 TextFormField(
                   controller: _notesCtrl,
                   maxLines: 2,
+                  validator: (v) =>
+                      PgValidators.notesOptional(v, max: 300),
                   style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
                   decoration: const InputDecoration(
                     labelText: 'Notes (Optional)',

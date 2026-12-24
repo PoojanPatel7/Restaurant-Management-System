@@ -11,10 +11,12 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/security_utils.dart';
+import '../../core/utils/validators.dart';
 import '../../core/widgets/widgets.dart';
 import 'bill_calculator.dart';
 import 'bill_printer_service.dart';
 import 'direct_bill_screen.dart';
+import 'table_settled_animation_dialog.dart';
 
 class _SettlementPrintIntent extends Intent {
   const _SettlementPrintIntent();
@@ -113,6 +115,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
   double _splitCash = 0;
   double _splitUpi = 0;
   double _splitCard = 0;
+  bool _itemsVerified = false;
+  String? _customerNameError;
+  String? _customerPhoneError;
   bool _isBusy = false;
   VoidCallback? _unregisterPrintShortcut;
 
@@ -142,10 +147,14 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         ? session.draftItems.where((i) => !i.isVoided).toList()
         : BillCalculator.mergeKots(sessionKots);
     final computation = _compute(mergedItems, user);
+    final allKotsServed =
+        !usingDraftFallback &&
+        sessionKots.isNotEmpty &&
+        sessionKots.every((k) => k.areAllItemsServed);
     final canPrintInterim = user != null && user.role != UserRole.kitchen;
     final canClose = user?.permissions.canCloseSession ?? false;
 
-    if (canClose && computation.canFinalize) {
+    if (canClose && allKotsServed && _itemsVerified && computation.canFinalize) {
       _settleBillAndFreeTable(
         table: table,
         session: session,
@@ -338,6 +347,42 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
       );
       return;
     }
+
+    final latestKots = _resolveSessionKots(
+      table,
+      session,
+      ref.read(kotsProvider),
+    );
+    final allServedNow =
+        latestKots.isNotEmpty && latestKots.every((k) => k.areAllItemsServed);
+    if (!allServedNow) {
+      PgToast.warning(
+        context,
+        'All KOT ordered items must be marked Served before settling.',
+        dedupeKey: 'settlement_unserved_guard',
+      );
+      return;
+    }
+    if (!_itemsVerified) {
+      PgToast.warning(
+        context,
+        'Confirm the ordered items verification checkbox first.',
+        dedupeKey: 'settlement_verify_guard',
+      );
+      return;
+    }
+    final nameErr = PgValidators.personNameOptional(
+      _customerNameController.text,
+    );
+    final phoneErr = PgValidators.phoneOptional(_customerPhoneController.text);
+    if (nameErr != null || phoneErr != null) {
+      setState(() {
+        _customerNameError = nameErr;
+        _customerPhoneError = phoneErr;
+      });
+      return;
+    }
+
     if (!computation.canFinalize) {
       PgToast.warning(
         context,
@@ -455,6 +500,13 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
       if (!mounted) return;
       setState(() => _isBusy = false);
       final rootNavigator = Navigator.of(context, rootNavigator: true);
+      await showTableSettledAnimationDialog(
+        context,
+        tableCode: table.code,
+        bill: savedBill,
+        config: config,
+      );
+      if (!mounted) return;
       await showReceiptPreviewDialog(context, bill: savedBill, config: config);
 
       if (mounted) {
@@ -527,6 +579,14 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         : BillCalculator.mergeKots(sessionKots);
 
     final computation = _compute(mergedItems, user);
+    final allKotsServed =
+        !usingDraftFallback &&
+        sessionKots.isNotEmpty &&
+        sessionKots.every((k) => k.areAllItemsServed);
+    final unservedItemCount = sessionKots.fold<int>(
+      0,
+      (s, k) => s + k.unservedItemLineCount,
+    );
     final canPrintInterim = user != null && user.role != UserRole.kitchen;
     final canClose = user?.permissions.canCloseSession ?? false;
 
@@ -592,6 +652,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                           user: user,
                           computation: computation,
                           canClose: canClose,
+                          allKotsServed: allKotsServed,
+                          unservedItemCount: unservedItemCount,
                         );
 
                         if (isSplit) {
@@ -629,6 +691,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                                 user: user,
                                 computation: computation,
                                 canClose: canClose,
+                                allKotsServed: allKotsServed,
+                                unservedItemCount: unservedItemCount,
                               ),
                             ),
                           ],
@@ -645,6 +709,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                     config: config,
                     canPrintInterim: canPrintInterim,
                     canClose: canClose,
+                    allKotsServed: allKotsServed,
+                    unservedItemCount: unservedItemCount,
                   ),
                 ],
               ],
@@ -855,6 +921,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
           for (final entry in kotEntries) ...[
             _KotGroupCard(
               title: entry.kotNumber,
+              kotStatus: entry.status,
               sourceBadgeLabel: switch (entry.source) {
                 KotSource.customerSelfOrder => 'Customer Self-Order',
                 KotSource.takeawayDirectBill => 'Takeaway',
@@ -878,6 +945,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     required UserAccount? user,
     required BillComputation computation,
     required bool canClose,
+    required bool allKotsServed,
+    required int unservedItemCount,
   }) {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -885,6 +954,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         user: user,
         computation: computation,
         canClose: canClose,
+        allKotsServed: allKotsServed,
+        unservedItemCount: unservedItemCount,
       ),
     );
   }
@@ -893,11 +964,97 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     required UserAccount? user,
     required BillComputation computation,
     required bool canClose,
+    required bool allKotsServed,
+    required int unservedItemCount,
   }) {
     final tokens = context.pgTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (!allKotsServed)
+          Container(
+            key: const ValueKey('settlement_unserved_banner'),
+            margin: const EdgeInsets.only(bottom: AppSpacing.md),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: tokens.secondary.withValues(
+                alpha: tokens.isDark ? 0.16 : 0.10,
+              ),
+              borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: tokens.secondary.withValues(alpha: 0.48),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  LucideIcons.clock,
+                  size: 16,
+                  color: tokens.secondary,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    unservedItemCount > 0
+                        ? 'Settlement locked: $unservedItemCount ordered item${unservedItemCount == 1 ? '' : 's'} not marked Served in KOT yet. Complete kitchen serving first.'
+                        : 'Settlement locked: verify and serve all KOT items before settling this table.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.secondary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          )
+        else
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.md),
+            child: Material(
+              color: (_itemsVerified ? tokens.primary : tokens.primary)
+                  .withValues(alpha: tokens.isDark ? 0.14 : 0.10),
+              shape: RoundedRectangleBorder(
+                borderRadius: AppRadius.controlBorder,
+                side: BorderSide(
+                  color:
+                      (_itemsVerified ? tokens.primary : tokens.primary)
+                          .withValues(alpha: 0.45),
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
+                ),
+                child: CheckboxListTile(
+                  key: const ValueKey('settlement_verify_items_checkbox'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: tokens.primary,
+                  checkColor: AppColors.darkOnPrimary,
+                  value: _itemsVerified,
+                  onChanged: (v) => setState(() => _itemsVerified = v ?? false),
+                  title: Text(
+                    'Verify all ${computation.itemCount} ordered & served item${computation.itemCount == 1 ? '' : 's'} with guest',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  subtitle: Text(
+                    'All KOT items are Served. Confirm items before settling.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.textSecondary,
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (!canClose) ...[
           Container(
             margin: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -937,6 +1094,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
               child: TextField(
                 controller: _customerNameController,
                 maxLength: 80,
+                onChanged: (v) => setState(
+                  () => _customerNameError = PgValidators.personNameOptional(v),
+                ),
                 buildCounter: (
                   _, {
                   required currentLength,
@@ -946,9 +1106,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 style: AppTextStyles.caption.copyWith(
                   color: tokens.textPrimary,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Customer Name (opt)',
                   isDense: true,
+                  errorText: _customerNameError,
                 ),
               ),
             ),
@@ -958,6 +1119,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 controller: _customerPhoneController,
                 keyboardType: TextInputType.phone,
                 maxLength: 20,
+                onChanged: (v) => setState(
+                  () => _customerPhoneError = PgValidators.phoneOptional(v),
+                ),
                 buildCounter: (
                   _, {
                   required currentLength,
@@ -970,9 +1134,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                 style: AppTextStyles.monoSmall.copyWith(
                   color: tokens.textPrimary,
                 ),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: 'Phone (opt)',
                   isDense: true,
+                  errorText: _customerPhoneError,
                 ),
               ),
             ),
@@ -1026,10 +1191,19 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     required RestaurantConfig config,
     required bool canPrintInterim,
     required bool canClose,
+    required bool allKotsServed,
+    required int unservedItemCount,
   }) {
     final tokens = context.pgTokens;
     final reducedMotion = PgMotion.reduced(context);
-    final canSettle = canClose && computation.canFinalize;
+    final hasContactErrors =
+        _customerNameError != null || _customerPhoneError != null;
+    final canSettle =
+        canClose &&
+        allKotsServed &&
+        _itemsVerified &&
+        computation.canFinalize &&
+        !hasContactErrors;
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -1081,32 +1255,67 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                           config: config,
                         ),
                 ),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: AppRadius.controlBorder,
-                    boxShadow: canSettle && !_isBusy
-                        ? tokens.subtleGlow(
-                            tokens.primary,
-                            intensity: 0.45,
-                            reducedMotion: reducedMotion,
-                          )
-                        : const [],
+                if (allKotsServed)
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadius.controlBorder,
+                      boxShadow: canSettle && !_isBusy
+                          ? tokens.subtleGlow(
+                              tokens.primary,
+                              intensity: 0.45,
+                              reducedMotion: reducedMotion,
+                            )
+                          : const [],
+                    ),
+                    child: PgButton(
+                      label: 'Settle Bill & Free Table',
+                      icon: LucideIcons.checkCircle2,
+                      isLoading: _isBusy,
+                      onPressed: canSettle
+                          ? () => _settleBillAndFreeTable(
+                              table: table,
+                              session: session,
+                              computation: computation,
+                              user: user,
+                              config: config,
+                            )
+                          : null,
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
+                      vertical: AppSpacing.sm,
+                    ),
+                    decoration: BoxDecoration(
+                      color: tokens.secondary.withValues(alpha: 0.14),
+                      borderRadius: AppRadius.controlBorder,
+                      border: Border.all(
+                        color: tokens.secondary.withValues(alpha: 0.42),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          LucideIcons.lock,
+                          size: 14,
+                          color: tokens.secondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          unservedItemCount > 0
+                              ? '$unservedItemCount Item${unservedItemCount == 1 ? '' : 's'} Pending Serve'
+                              : 'Awaiting Served KOT',
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.secondary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: PgButton(
-                    label: 'Settle Bill & Free Table',
-                    icon: LucideIcons.checkCircle2,
-                    isLoading: _isBusy,
-                    onPressed: canSettle
-                        ? () => _settleBillAndFreeTable(
-                            table: table,
-                            session: session,
-                            computation: computation,
-                            user: user,
-                            config: config,
-                          )
-                        : null,
-                  ),
-                ),
               ],
             ),
           ],
@@ -1123,6 +1332,7 @@ class _KotGroupCard extends StatelessWidget {
     required this.sourceTone,
     required this.timestamp,
     required this.items,
+    this.kotStatus,
   });
 
   final String title;
@@ -1130,6 +1340,7 @@ class _KotGroupCard extends StatelessWidget {
   final PgBadgeTone sourceTone;
   final DateTime timestamp;
   final List<OrderLineItem> items;
+  final KotStatus? kotStatus;
 
   @override
   Widget build(BuildContext context) {
@@ -1242,6 +1453,25 @@ class _KotGroupCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
+                    if (!item.isVoided && kotStatus != null) ...[
+                      Builder(
+                        builder: (_) {
+                          final isItemServed =
+                              item.isServed || kotStatus == KotStatus.served;
+                          return PgBadge(
+                            label: isItemServed
+                                ? 'Served'
+                                : (kotStatus == KotStatus.ready || item.isDone
+                                      ? 'Ready'
+                                      : 'Processing'),
+                            tone: isItemServed
+                                ? PgBadgeTone.success
+                                : PgBadgeTone.warning,
+                          );
+                        },
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                    ],
                     Text(
                       item.isVoided
                           ? 'VOID'

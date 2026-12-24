@@ -939,6 +939,14 @@ void main() {
               grandTotal: 315,
               createdAt: fixedNow.subtract(const Duration(days: 3)),
               paymentMode: PaymentMode.cash,
+              items: const [
+                OrderLineItem(
+                  menuItemId: 'dish-cash-1',
+                  name: 'Masala Chai',
+                  qty: 2,
+                  unitPrice: 150,
+                ),
+              ],
             ),
           );
         });

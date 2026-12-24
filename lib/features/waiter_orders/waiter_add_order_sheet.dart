@@ -238,8 +238,11 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
       final nextQty = item.qty + delta;
       if (nextQty <= 0) {
         _cart.removeAt(index);
+      } else if (nextQty > 99) {
+        _errorMessage = 'Maximum 99 units per line item.';
       } else {
         _cart[index] = item.copyWith(qty: nextQty);
+        _errorMessage = null;
       }
     });
   }
@@ -336,6 +339,18 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
         _errorMessage =
             'Only authenticated floor staff can place table orders.';
       });
+      return;
+    }
+    if (_cart.isEmpty) {
+      setState(() => _errorMessage = 'Add at least one dish before firing KOT.');
+      return;
+    }
+    final noteErr = PgValidators.notesOptional(
+      _ticketNoteController.text,
+      max: 200,
+    );
+    if (noteErr != null) {
+      setState(() => _errorMessage = noteErr);
       return;
     }
 

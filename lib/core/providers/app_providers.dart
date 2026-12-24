@@ -171,6 +171,27 @@ class PlateGridState {
   /// Count of active KDS tickets (`newOrder`, `preparing`, `ready`).
   int get activeKotCount => kots.where((k) => k.isActiveOnKds).length;
 
+  /// Returns `true` when [kot] belongs to a closed table session or settled bill.
+  bool isKotLockedAfterSettlement(KotOrder kot) =>
+      KotWorkflow.isKotLockedAfterSettlement(
+        kot,
+        sessions: sessions,
+        bills: bills,
+      );
+
+  /// Table-specific pickup alerts for full-ready or split-timing partially-ready KOTs.
+  List<ReadyPickupAlert> get readyPickupAlerts =>
+      KotWorkflow.computeReadyPickupAlerts(
+        kots: kots,
+        sessions: sessions,
+        bills: bills,
+      );
+
+  int get readyToServeKotCount => readyPickupAlerts.length;
+
+  int get readyToServeItemCount =>
+      readyPickupAlerts.fold<int>(0, (s, a) => s + a.readyItems.length);
+
   PlateGridState copyWith({
     RestaurantConfig? config,
     List<UserAccount>? accounts,
@@ -1038,6 +1059,20 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   Future<KotOrder> createKot(KotOrder kot) async {
+    final validationErr = KotWorkflow.validateNewKot(
+      kot,
+      sessions: state.sessions,
+      bills: state.bills,
+    );
+    if (validationErr != null) {
+      if (validationErr.statusCode == 400) {
+        throw ArgumentError(validationErr.message);
+      }
+      throw LanMutationException(
+        validationErr.message,
+        statusCode: validationErr.statusCode,
+      );
+    }
     final now = DateTime.now().toUtc();
 
     if (_isClientMode && _lanSyncDelegate != null) {
@@ -1079,8 +1114,10 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   Future<void> upsertKot(KotOrder kot) async {
-    final stamped = kot.copyWith(updatedAt: DateTime.now().toUtc());
+    final now = DateTime.now().toUtc();
+    final existing = state.kots.where((k) => k.id == kot.id).firstOrNull;
     if (_isClientMode && _lanSyncDelegate != null) {
+      final stamped = kot.copyWith(updatedAt: now);
       final resp = await _forwardOrThrow(
         method: 'PUT',
         path: '/api/kots/${Uri.encodeComponent(stamped.id)}',
@@ -1096,10 +1133,119 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       }
       return;
     }
-    final next = _upsertById(state.kots, stamped, (k) => k.id);
+    final outcome = KotWorkflow.validateAndNormalizeUpsert(
+      existing: existing,
+      incoming: kot,
+      now: now,
+      sessions: state.sessions,
+      bills: state.bills,
+    );
+    if (!outcome.isOk) {
+      throw LanMutationException(
+        outcome.errorMessage!,
+        statusCode: outcome.statusCode,
+      );
+    }
+    final normalized = outcome.kot!;
+    final next = _upsertById(state.kots, normalized, (k) => k.id);
     await _db.saveKots(next);
     state = state.copyWith(kots: next);
-    await _emit(WsEventType.kotUpdated, stamped.toJson());
+    await _emit(WsEventType.kotUpdated, normalized.toJson());
+  }
+
+  Future<void> toggleKotItemReady(String kotId, int itemIndex) async {
+    if (_isClientMode && _lanSyncDelegate != null) {
+      final resp = await _forwardOrThrow(
+        method: 'POST',
+        path: '/api/kots/${Uri.encodeComponent(kotId)}/items/$itemIndex/ready',
+      );
+      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
+        final hydrated = KotOrder.fromJson(resp);
+        state = state.copyWith(
+          kots: _upsertById(state.kots, hydrated, (k) => k.id),
+        );
+      }
+      return;
+    }
+    final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
+    if (existing == null) return;
+    final outcome = KotWorkflow.applyToggleItemReady(
+      existing,
+      itemIndex,
+      DateTime.now().toUtc(),
+      sessions: state.sessions,
+      bills: state.bills,
+    );
+    if (!outcome.isOk) {
+      throw LanMutationException(
+        outcome.errorMessage!,
+        statusCode: outcome.statusCode,
+      );
+    }
+    await upsertKot(outcome.kot!);
+  }
+
+  Future<void> toggleKotItemServed(String kotId, int itemIndex) async {
+    if (_isClientMode && _lanSyncDelegate != null) {
+      final resp = await _forwardOrThrow(
+        method: 'POST',
+        path: '/api/kots/${Uri.encodeComponent(kotId)}/items/$itemIndex/serve',
+      );
+      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
+        final hydrated = KotOrder.fromJson(resp);
+        state = state.copyWith(
+          kots: _upsertById(state.kots, hydrated, (k) => k.id),
+        );
+      }
+      return;
+    }
+    final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
+    if (existing == null) return;
+    final outcome = KotWorkflow.applyToggleItemServed(
+      existing,
+      itemIndex,
+      DateTime.now().toUtc(),
+      sessions: state.sessions,
+      bills: state.bills,
+    );
+    if (!outcome.isOk) {
+      throw LanMutationException(
+        outcome.errorMessage!,
+        statusCode: outcome.statusCode,
+      );
+    }
+    await upsertKot(outcome.kot!);
+  }
+
+  Future<void> serveReadyItemsForKot(String kotId) async {
+    if (_isClientMode && _lanSyncDelegate != null) {
+      final resp = await _forwardOrThrow(
+        method: 'POST',
+        path: '/api/kots/${Uri.encodeComponent(kotId)}/serve-ready',
+      );
+      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
+        final hydrated = KotOrder.fromJson(resp);
+        state = state.copyWith(
+          kots: _upsertById(state.kots, hydrated, (k) => k.id),
+        );
+      }
+      return;
+    }
+    final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
+    if (existing == null) return;
+    final outcome = KotWorkflow.applyServeReadyItems(
+      existing,
+      DateTime.now().toUtc(),
+      sessions: state.sessions,
+      bills: state.bills,
+    );
+    if (!outcome.isOk) {
+      throw LanMutationException(
+        outcome.errorMessage!,
+        statusCode: outcome.statusCode,
+      );
+    }
+    await upsertKot(outcome.kot!);
   }
 
   Future<void> updateKotStatus(String kotId, KotStatus status) async {
@@ -1119,21 +1265,20 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     }
     final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
     if (existing == null) return;
-    final now = DateTime.now().toUtc();
-    final updated = existing.copyWith(
-      status: status,
-      updatedAt: now,
-      preparedAt: status == KotStatus.preparing
-          ? (existing.preparedAt ?? now)
-          : existing.preparedAt,
-      readyAt: status == KotStatus.ready
-          ? (existing.readyAt ?? now)
-          : existing.readyAt,
-      servedAt: status == KotStatus.served
-          ? (existing.servedAt ?? now)
-          : existing.servedAt,
+    final outcome = KotWorkflow.applyStatusChange(
+      existing,
+      status,
+      DateTime.now().toUtc(),
+      sessions: state.sessions,
+      bills: state.bills,
     );
-    await upsertKot(updated);
+    if (!outcome.isOk) {
+      throw LanMutationException(
+        outcome.errorMessage!,
+        statusCode: outcome.statusCode,
+      );
+    }
+    await upsertKot(outcome.kot!);
   }
 
   // --- Bills ---
@@ -1143,7 +1288,18 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     return _db.allocateNextBillNumber();
   }
 
+  void _validateBillPayload(BillModel bill) {
+    final activeLines = bill.items.where((i) => !i.isVoided && i.qty > 0);
+    if (activeLines.isEmpty) {
+      throw ArgumentError('A bill must contain at least one active item.');
+    }
+    if (!bill.grandTotal.isFinite || bill.grandTotal < 0) {
+      throw ArgumentError('Bill grand total must be a valid non-negative amount.');
+    }
+  }
+
   Future<BillModel> createBill(BillModel bill) async {
+    _validateBillPayload(bill);
     if (_isClientMode && _lanSyncDelegate != null) {
       final outbound = bill.copyWith(billNumber: '');
       final resp = await _forwardOrThrow(
@@ -1174,6 +1330,71 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     return ready;
   }
 
+  Future<BillModel> updateBill(BillModel bill) async {
+    _validateBillPayload(bill);
+    if (_isClientMode && _lanSyncDelegate != null) {
+      final resp = await _forwardOrThrow(
+        method: 'PUT',
+        path: '/api/bills/${Uri.encodeComponent(bill.id)}',
+        body: bill.toJson(),
+      );
+      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
+          ? BillModel.fromJson(resp)
+          : bill;
+      if (mounted) {
+        state = state.copyWith(
+          bills: _upsertById(state.bills, hydrated, (b) => b.id),
+        );
+      }
+      return hydrated;
+    }
+
+    final next = _upsertById(state.bills, bill, (b) => b.id);
+    await _db.saveBills(next);
+    if (!mounted) return bill;
+    state = state.copyWith(bills: next);
+    await _emit(WsEventType.billUpdated, bill.toJson());
+    if (!mounted) return bill;
+    await logEvent(
+      category: AuditCategory.billing,
+      action: 'BILL_UPDATED',
+      message: 'Updated bill ${bill.billNumber}.',
+      metadata: {'billId': bill.id, 'grandTotal': bill.grandTotal},
+    );
+    return bill;
+  }
+
+  Future<void> deleteBill(String billId) async {
+    if (_isClientMode && _lanSyncDelegate != null) {
+      await _forwardOrThrow(
+        method: 'DELETE',
+        path: '/api/bills/${Uri.encodeComponent(billId)}',
+      );
+      if (mounted) {
+        state = state.copyWith(
+          bills: state.bills.where((b) => b.id != billId).toList(),
+        );
+      }
+      return;
+    }
+
+    final existing = state.bills.where((b) => b.id == billId).firstOrNull;
+    if (existing == null) return;
+    final next = state.bills.where((b) => b.id != billId).toList();
+    await _db.saveBills(next);
+    if (!mounted) return;
+    state = state.copyWith(bills: next);
+    await _emit(WsEventType.billDeleted, {'deletedId': billId});
+    if (!mounted) return;
+    await logEvent(
+      category: AuditCategory.billing,
+      severity: AuditSeverity.critical,
+      action: 'BILL_DELETED',
+      message: 'Deleted bill ${existing.billNumber}.',
+      metadata: {'billId': billId, 'billNumber': existing.billNumber},
+    );
+  }
+
   Future<void> voidBill(String billId, {required String reason}) async {
     if (_isClientMode && _lanSyncDelegate != null) {
       final resp = await _forwardOrThrow(
@@ -1198,8 +1419,10 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     );
     final next = _upsertById(state.bills, updated, (b) => b.id);
     await _db.saveBills(next);
+    if (!mounted) return;
     state = state.copyWith(bills: next);
     await _emit(WsEventType.billCreated, updated.toJson());
+    if (!mounted) return;
     await logEvent(
       category: AuditCategory.billing,
       severity: AuditSeverity.critical,
@@ -1270,6 +1493,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       return;
     }
     await _db.appendLog(entry);
+    if (!mounted) return;
     state = state.copyWith(logs: _db.logs);
     await _emit(WsEventType.logAdded, entry.toJson());
   }
@@ -1282,6 +1506,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     UserAccount? user,
     Map<String, dynamic> metadata = const {},
   }) {
+    if (!mounted && user == null) return Future<void>.value();
     final actor = user ?? state.currentUser;
     return addLog(
       AuditLog(
@@ -1474,10 +1699,18 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           );
         }
       case WsEventType.billCreated:
+      case WsEventType.billUpdated:
         final bill = BillModel.fromJson(event.payload);
         if (bill.id.isNotEmpty) {
           state = state.copyWith(
             bills: _upsertById(state.bills, bill, (b) => b.id, prepend: true),
+          );
+        }
+      case WsEventType.billDeleted:
+        final deletedId = event.payload['deletedId']?.toString();
+        if (deletedId != null && deletedId.isNotEmpty) {
+          state = state.copyWith(
+            bills: state.bills.where((b) => b.id != deletedId).toList(),
           );
         }
       case WsEventType.tableUpdated:
@@ -1711,6 +1944,10 @@ final sessionsProvider = Provider<List<TableSession>>(
 
 final kotsProvider = Provider<List<KotOrder>>(
   (ref) => ref.watch(appDataProvider.select((s) => s.kots)),
+);
+
+final readyPickupAlertsProvider = Provider<List<ReadyPickupAlert>>(
+  (ref) => ref.watch(appDataProvider.select((s) => s.readyPickupAlerts)),
 );
 
 final billsProvider = Provider<List<BillModel>>(

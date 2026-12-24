@@ -243,4 +243,92 @@ abstract final class PgValidators {
     }
     return null;
   }
+
+  /// Validates an integer within `[min, max]`.
+  static String? positiveInt(
+    String? value, {
+    String label = 'Quantity',
+    int min = 1,
+    int max = 999,
+  }) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return '$label is required';
+    final parsed = int.tryParse(v);
+    if (parsed == null) return 'Enter a whole number for $label';
+    if (parsed < min) return '$label must be at least $min';
+    if (parsed > max) return '$label cannot exceed $max';
+    return null;
+  }
+
+  /// Validates dish preparation time in minutes (1–300).
+  static String? prepMinutes(String? value) {
+    return positiveInt(value, label: 'Prep time', min: 1, max: 300);
+  }
+
+  /// Validates a finite amount within `[min, max]`.
+  static String? moneyRange(
+    String? value, {
+    String label = 'Amount',
+    double min = 0,
+    double max = 10000000,
+    bool allowZero = true,
+  }) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return '$label is required';
+    final parsed = double.tryParse(v);
+    if (parsed == null || parsed.isNaN || parsed.isInfinite) {
+      return 'Enter a valid number for $label';
+    }
+    if (allowZero ? parsed < min : parsed <= min) {
+      return allowZero
+          ? '$label cannot be less than $min'
+          : '$label must be greater than $min';
+    }
+    if (parsed > max) {
+      return '$label cannot exceed $max';
+    }
+    return null;
+  }
+
+  /// Validates maximum string length.
+  static String? maxLength(
+    String? value,
+    int max, {
+    String label = 'This field',
+  }) {
+    final v = value?.trim() ?? '';
+    if (v.length > max) {
+      return '$label cannot exceed $max characters';
+    }
+    return null;
+  }
+
+  /// Validates an optional person/customer name (rejects control chars & pure punctuation).
+  static String? personNameOptional(String? value, {int max = 80}) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return null;
+    if (v.length > max) {
+      return 'Name cannot exceed $max characters';
+    }
+    if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(v)) {
+      return 'Name contains invalid characters';
+    }
+    if (!RegExp(r'[A-Za-z0-9\u00C0-\u024F\u0900-\u0DFF]').hasMatch(v)) {
+      return 'Enter a valid name';
+    }
+    return null;
+  }
+
+  /// Validates optional freeform notes length and control characters.
+  static String? notesOptional(String? value, {int max = 300}) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return null;
+    if (v.length > max) {
+      return 'Notes cannot exceed $max characters';
+    }
+    if (RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]').hasMatch(v)) {
+      return 'Notes contain invalid characters';
+    }
+    return null;
+  }
 }
