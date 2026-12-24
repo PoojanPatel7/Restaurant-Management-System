@@ -368,7 +368,7 @@ void main() {
     );
   });
 
-  group('Agave Teal & Antique Brass Dual-Mode Theme & Responsive Metrics', () {
+  group('Apple HIG Dual-Mode Theme & Responsive Metrics', () {
     testWidgets('PlateGridTheme.dark resolves PgDesignTokens and M3 colors', (
       tester,
     ) async {
@@ -389,27 +389,29 @@ void main() {
       );
 
       expect(tokens.isDark, isTrue);
-      expect(tokens.canvas, const Color(0xFF0A120E));
-      expect(tokens.surfaceCard, const Color(0xFF131E19));
-      expect(tokens.primary, const Color(0xFF00D6B4));
-      expect(tokens.onPrimary, const Color(0xFF061A15));
-      expect(tokens.secondary, const Color(0xFFDCA52E));
-      expect(tokens.info, const Color(0xFF4EA8DE));
-      expect(tokens.danger, const Color(0xFFF43F5E));
-      expect(tokens.toastSurface, const Color(0xFFEDF5F0));
-      expect(scheme.surface, const Color(0xFF0A120E));
-      expect(scheme.primary, const Color(0xFF00D6B4));
-      expect(scheme.secondary, const Color(0xFFDCA52E));
-      expect(scheme.tertiary, const Color(0xFF4EA8DE));
-      expect(scheme.error, const Color(0xFFF43F5E));
+      expect(tokens.canvas, const Color(0xFF000000));
+      expect(tokens.surfaceCard, const Color(0xFF1C1C1E));
+      expect(tokens.primary, const Color(0xFF0A84FF));
+      expect(tokens.onPrimary, const Color(0xFFFFFFFF));
+      expect(tokens.success, const Color(0xFF30D158));
+      expect(tokens.switchActive, const Color(0xFF30D158));
+      expect(tokens.secondary, const Color(0xFFFF9F0A));
+      expect(tokens.info, const Color(0xFF64D2FF));
+      expect(tokens.danger, const Color(0xFFFF453A));
+      expect(tokens.toastSurface, const Color(0xFF2C2C2E));
+      expect(scheme.surface, const Color(0xFF000000));
+      expect(scheme.primary, const Color(0xFF0A84FF));
+      expect(scheme.secondary, const Color(0xFFFF9F0A));
+      expect(scheme.tertiary, const Color(0xFF64D2FF));
+      expect(scheme.error, const Color(0xFFFF453A));
       expect(
         tokens.subtleGlow(tokens.primary, reducedMotion: true),
         isEmpty,
       );
-      expect(tokens.subtleGlow(tokens.primary), hasLength(2));
+      expect(tokens.subtleGlow(tokens.primary), hasLength(1));
     });
 
-    testWidgets('PlateGridTheme.light resolves 60-30-10 Alabaster & Agave Teal tokens', (
+    testWidgets('PlateGridTheme.light resolves Apple HIG Light tokens', (
       tester,
     ) async {
       late PgDesignTokens tokens;
@@ -429,17 +431,19 @@ void main() {
       );
 
       expect(tokens.isDark, isFalse);
-      expect(tokens.canvas, const Color(0xFFF6F9F6));
-      expect(tokens.surfaceLowest, const Color(0xFFECF2EC));
+      expect(tokens.canvas, const Color(0xFFF2F2F7));
+      expect(tokens.surfaceLowest, const Color(0xFFE9E9EF));
       expect(tokens.surfaceCard, const Color(0xFFFFFFFF));
-      expect(tokens.primary, const Color(0xFF008771));
+      expect(tokens.primary, const Color(0xFF0071E3));
       expect(tokens.onPrimary, const Color(0xFFFFFFFF));
-      expect(tokens.secondary, const Color(0xFFB68524));
-      expect(tokens.info, const Color(0xFF1B6B93));
-      expect(tokens.danger, const Color(0xFFC81E3A));
-      expect(scheme.surface, const Color(0xFFF6F9F6));
-      expect(scheme.primary, const Color(0xFF008771));
-      expect(scheme.secondary, const Color(0xFFB68524));
+      expect(tokens.success, const Color(0xFF248A3D));
+      expect(tokens.switchActive, const Color(0xFF34C759));
+      expect(tokens.secondary, const Color(0xFFC96A00));
+      expect(tokens.info, const Color(0xFF5856D6));
+      expect(tokens.danger, const Color(0xFFD70015));
+      expect(scheme.surface, const Color(0xFFF2F2F7));
+      expect(scheme.primary, const Color(0xFF0071E3));
+      expect(scheme.secondary, const Color(0xFFC96A00));
       expect(tokens.subtleGlow(tokens.primary), hasLength(2));
     });
 

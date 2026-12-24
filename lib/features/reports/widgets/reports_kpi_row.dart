@@ -50,36 +50,42 @@ class ReportsKpiRow extends StatelessWidget {
 
     final gap = PgScreenMetrics.gridGapFor(innerWidth);
     if (innerWidth >= 1180) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < cards.length; i++) ...[
-            Expanded(child: cards[i]),
-            if (i < cards.length - 1) SizedBox(width: gap),
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              Expanded(child: cards[i]),
+              if (i < cards.length - 1) SizedBox(width: gap),
+            ],
           ],
-        ],
+        ),
       );
     }
 
     if (innerWidth >= 680) {
       return Column(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: cards[0]),
-              SizedBox(width: gap),
-              Expanded(child: cards[1]),
-            ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: cards[0]),
+                SizedBox(width: gap),
+                Expanded(child: cards[1]),
+              ],
+            ),
           ),
           SizedBox(height: gap),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: cards[2]),
-              SizedBox(width: gap),
-              Expanded(child: cards[3]),
-            ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: cards[2]),
+                SizedBox(width: gap),
+                Expanded(child: cards[3]),
+              ],
+            ),
           ),
         ],
       );
@@ -126,20 +132,15 @@ class _BentoKpiShellState extends State<_BentoKpiShell> {
       constraints: const BoxConstraints(minHeight: 144),
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: tokens.surfaceDefault,
+        color: tokens.surfaceCard,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _hovered ? tokens.focusBorder : tokens.hairlineBorder,
+          color: _hovered ? tokens.borderStrong : tokens.border,
         ),
-        boxShadow: _hovered && tokens.isDark
-            ? [
-                BoxShadow(
-                  color: tokens.focusBorder.withValues(alpha: 0.16),
-                  blurRadius: 14,
-                  offset: const Offset(0, 4),
-                ),
-              ]
-            : null,
+        boxShadow: tokens.cardShadow(
+          elevated: _hovered,
+          reducedMotion: PgMotion.reduced(context),
+        ),
       ),
       child: widget.child,
     );
@@ -183,7 +184,7 @@ class _NetProfitKpiCard extends StatelessWidget {
     final isPositive = summary.netProfit >= 0;
     final pillColor = margin == null
         ? tokens.textSecondary
-        : (isPositive ? tokens.primary : tokens.danger);
+        : (isPositive ? tokens.success : tokens.danger);
     final pillText = margin == null
         ? '— Margin'
         : '${margin.toStringAsFixed(1)}% Margin';
@@ -248,7 +249,7 @@ class _NetProfitKpiCard extends StatelessWidget {
                     painter: _CyanSparklinePainter(
                       values: profitValues,
                       lineColor: isPositive
-                          ? tokens.primary
+                          ? tokens.success
                           : tokens.danger,
                       baselineColor: tokens.hairlineBorder,
                     ),
@@ -290,7 +291,7 @@ class _SalesMomentumKpiCard extends StatelessWidget {
     final isPositive = (delta ?? 0) >= 0;
     final pillColor = delta == null
         ? tokens.textSecondary
-        : (isPositive ? tokens.primary : tokens.danger);
+        : (isPositive ? tokens.success : tokens.danger);
     final pillText = delta == null
         ? 'No prior baseline'
         : '${isPositive ? '+' : ''}${delta.toStringAsFixed(1)}% vs ${summary.previousPeriodLabel}';
@@ -356,7 +357,7 @@ class _SalesMomentumKpiCard extends StatelessWidget {
                   child: CustomPaint(
                     painter: _ApricotMiniBarsPainter(
                       values: salesValues,
-                      barColor: tokens.chartSecondary,
+                      barColor: tokens.primary,
                       trackColor: tokens.hairlineBorder,
                     ),
                   ),
@@ -450,11 +451,10 @@ class _TaxAovKpiCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: tokens.primaryTint,
+                  color: tokens.isDark
+                      ? tokens.surfaceElevated.withValues(alpha: 0.65)
+                      : tokens.canvas,
                   borderRadius: AppRadius.pillBorder,
-                  border: Border.all(
-                    color: tokens.primary.withValues(alpha: 0.24),
-                  ),
                 ),
                 child: Text(
                   'CGST ${PgFormatters.inrCompact(summary.totalCgst, symbol: currencySymbol)} • SGST ${PgFormatters.inrCompact(summary.totalSgst, symbol: currencySymbol)}',
@@ -521,7 +521,7 @@ class _CashDrawerKpiCard extends StatelessWidget {
       statusLabel =
           'Over +${PgFormatters.inr(variance, symbol: currencySymbol, trimZeroDecimals: true)}';
     } else {
-      statusColor = tokens.primary;
+      statusColor = tokens.success;
       statusLabel = 'Balanced';
     }
 
@@ -593,14 +593,6 @@ class _CashDrawerKpiCard extends StatelessWidget {
                           decoration: BoxDecoration(
                             color: statusColor,
                             shape: BoxShape.circle,
-                            boxShadow: tokens.isDark
-                                ? [
-                                    BoxShadow(
-                                      color: statusColor.withValues(alpha: 0.65),
-                                      blurRadius: 6,
-                                    ),
-                                  ]
-                                : null,
                           ),
                         ),
                         const SizedBox(width: 6),

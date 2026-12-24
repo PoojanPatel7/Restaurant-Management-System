@@ -160,16 +160,19 @@ class _MenuItemInspectorState extends State<MenuItemInspector> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     final item = widget.item;
 
     return Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
+        color: tokens.surfaceCard,
         borderRadius: widget.isModalSheet
             ? const BorderRadius.vertical(top: Radius.circular(20))
             : BorderRadius.circular(16),
-        border: Border.all(color: colors.outlineVariant),
+        border: Border.all(color: tokens.border),
+        boxShadow: widget.isModalSheet
+            ? null
+            : tokens.cardShadow(reducedMotion: PgMotion.reduced(context)),
       ),
       clipBehavior: Clip.antiAlias,
       child: item == null
@@ -284,23 +287,34 @@ class _MenuItemInspectorState extends State<MenuItemInspector> {
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  'Code: ${item.sku.isNotEmpty ? item.sku : '—'} • $categoryName',
+                  'Code: ${item.sku.isNotEmpty ? item.sku : '—'} · $categoryName',
                   style: AppTextStyles.caption.copyWith(
                     fontSize: 12,
-                    color: colors.onSurfaceVariant,
+                    color: tokens.textSecondary,
                     fontFeatures: AppTextStyles.tabular,
                   ),
                 ),
+                if (item.description.trim().isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    item.description.trim(),
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 12.5,
+                      height: 1.35,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.sm),
                 Align(
                   alignment: Alignment.centerLeft,
                   child: PgBadge(
                     label: isInStock
-                        ? 'Active • Synced to KDS & QR'
+                        ? 'Active · Synced to KDS & QR'
                         : 'Out of Stock',
                     tone: isInStock ? PgBadgeTone.success : PgBadgeTone.danger,
                     showDot: true,
-                    pulseDot: isInStock,
+                    pulseDot: false,
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -313,26 +327,23 @@ class _MenuItemInspectorState extends State<MenuItemInspector> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: colors.secondary.withValues(alpha: 0.13),
+                      color: tokens.secondaryTint,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: colors.secondary.withValues(alpha: 0.40),
-                      ),
                     ),
                     child: Row(
                       children: [
                         Icon(
                           LucideIcons.star,
                           size: 14,
-                          color: colors.secondary,
+                          color: tokens.secondary,
                         ),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            '${widget.weeklyStats.orderCount} Orders This Week • ${PgFormatters.inr(widget.weeklyStats.revenue, symbol: widget.currencySymbol, trimZeroDecimals: true)} Revenue',
+                            '${widget.weeklyStats.orderCount} Orders This Week · ${PgFormatters.inr(widget.weeklyStats.revenue, symbol: widget.currencySymbol, trimZeroDecimals: true)} Revenue',
                             style: AppTextStyles.caption.copyWith(
-                              fontWeight: FontWeight.w700,
-                              color: colors.secondary,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.secondary,
                               fontFeatures: AppTextStyles.tabular,
                             ),
                           ),
@@ -341,33 +352,11 @@ class _MenuItemInspectorState extends State<MenuItemInspector> {
                     ),
                   )
                 else
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerLowest,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.outlineVariant),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          LucideIcons.barChart2,
-                          size: 14,
-                          color: tokens.textMuted,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'No orders in last 7 days',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textMuted,
-                            ),
-                          ),
-                        ),
-                      ],
+                  Text(
+                    'No orders in last 7 days',
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 12,
+                      color: tokens.textMuted,
                     ),
                   ),
                 const SizedBox(height: AppSpacing.md),
@@ -376,9 +365,10 @@ class _MenuItemInspectorState extends State<MenuItemInspector> {
                 Container(
                   padding: const EdgeInsets.all(AppSpacing.md),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLowest,
+                    color: tokens.isDark
+                        ? tokens.surfaceElevated.withValues(alpha: 0.45)
+                        : tokens.canvas,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.outlineVariant),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -596,9 +586,10 @@ class _MenuItemInspectorState extends State<MenuItemInspector> {
                     vertical: AppSpacing.sm,
                   ),
                   decoration: BoxDecoration(
-                    color: colors.surfaceContainerLow,
+                    color: tokens.isDark
+                        ? tokens.surfaceElevated.withValues(alpha: 0.45)
+                        : tokens.canvas,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: colors.outlineVariant),
                   ),
                   child: Column(
                     children: [
@@ -665,7 +656,7 @@ class _MenuItemInspectorState extends State<MenuItemInspector> {
                           Icon(
                             LucideIcons.qrCode,
                             size: 15,
-                            color: isInStock ? colors.primary : colors.error,
+                            color: isInStock ? tokens.success : tokens.danger,
                           ),
                           const SizedBox(width: AppSpacing.sm),
                           Expanded(
@@ -850,13 +841,14 @@ class _ModifierChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
+        color: tokens.isDark
+            ? tokens.surfaceElevated.withValues(alpha: 0.6)
+            : tokens.canvas,
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: colors.outlineVariant),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -866,7 +858,7 @@ class _ModifierChip extends StatelessWidget {
             style: AppTextStyles.caption.copyWith(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: colors.onSurface,
+              color: tokens.textPrimary,
             ),
           ),
           const SizedBox(width: 5),
@@ -875,7 +867,7 @@ class _ModifierChip extends StatelessWidget {
             style: AppTextStyles.monoSmall.copyWith(
               fontSize: 11,
               fontWeight: FontWeight.w700,
-              color: isVariant ? colors.primary : colors.secondary,
+              color: isVariant ? tokens.primary : tokens.secondary,
               fontFeatures: AppTextStyles.tabular,
             ),
           ),

@@ -55,12 +55,34 @@ class DashboardAuditFeed extends StatelessWidget {
                   ],
                 ),
                 if (canViewAllLogs && onViewAllLogs != null)
-                  PgButton(
-                    label: 'View All Logs',
-                    variant: PgButtonVariant.ghost,
-                    compact: true,
-                    trailingIcon: LucideIcons.arrowRight,
-                    onPressed: onViewAllLogs,
+                  PgAsyncInkWell(
+                    onTap: onViewAllLogs,
+                    borderRadius: AppRadius.pillBorder,
+                    showProgressBar: false,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 4,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'View All Logs',
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.primary,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            LucideIcons.chevronRight,
+                            size: 14,
+                            color: tokens.primary,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -78,6 +100,7 @@ class DashboardAuditFeed extends StatelessWidget {
                 if (i < logs.length - 1)
                   Divider(
                     height: 1,
+                    indent: 20,
                     color: tokens.border,
                   ),
               ],
@@ -165,16 +188,15 @@ class _AuditFeedRowState extends State<_AuditFeedRow> {
             final actionPill = Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.15),
+                color: accent.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
                 borderRadius: AppRadius.pillBorder,
-                border: Border.all(color: accent.withValues(alpha: 0.35)),
               ),
               child: Text(
                 log.action,
                 style: AppTextStyles.monoSmall.copyWith(
                   color: accent,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
                   fontFeatures: AppTextStyles.tabular,
                 ),
                 maxLines: 1,

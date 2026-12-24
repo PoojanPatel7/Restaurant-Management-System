@@ -566,10 +566,10 @@ void main() {
       expect(html, contains('pg-theme-wave-ring'));
       expect(html, contains('prefers-reduced-motion: reduce'));
       expect(html, contains('data-theme="light"'));
-      expect(html, contains('#00D6B4'));
-      expect(html, contains('#008771'));
-      expect(html, contains('#DCA52E'));
-      expect(html, contains('#B68524'));
+      expect(html, contains('#0A84FF'));
+      expect(html, contains('#0071E3'));
+      expect(html, contains('#FF9F0A'));
+      expect(html, contains('#C96A00'));
     });
   });
 }

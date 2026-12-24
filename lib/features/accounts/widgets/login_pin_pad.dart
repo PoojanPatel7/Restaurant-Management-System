@@ -78,68 +78,39 @@ class LoginPinPad extends StatelessWidget {
           },
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: List.generate(slotCount, (index) {
-                final filled = index < pin.length;
-                final isActiveNext = index == pin.length && !_isLockedOut;
-                final borderColor = hasError
-                    ? tokens.danger
-                    : (filled || isActiveNext ? tokens.primary : tokens.border);
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: List.generate(slotCount, (index) {
+                  final filled = index < pin.length;
+                  final isActiveNext = index == pin.length && !_isLockedOut;
+                  final dotColor = hasError
+                      ? tokens.danger
+                      : (filled
+                            ? tokens.primary
+                            : (isActiveNext
+                                  ? tokens.primary.withValues(alpha: 0.55)
+                                  : tokens.borderStrong));
 
-                return AnimatedContainer(
-                  duration: PgMotion.duration(context, PgMotion.fast),
-                  curve: PgMotion.standardEasing,
-                  width: 48,
-                  height: 52,
-                  margin: const EdgeInsets.symmetric(horizontal: 5),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceLow,
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(
-                      color: borderColor,
-                      width: (hasError || filled || isActiveNext) ? 1.5 : 1.0,
+                  return AnimatedContainer(
+                    duration: PgMotion.duration(context, PgMotion.fast),
+                    curve: PgMotion.standardEasing,
+                    width: filled ? 16 : 14,
+                    height: filled ? 16 : 14,
+                    margin: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      color: filled ? dotColor : Colors.transparent,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: dotColor,
+                        width: filled ? 0 : 1.75,
+                      ),
                     ),
-                    boxShadow: filled && !hasError
-                        ? tokens.subtleGlow(
-                            tokens.primary,
-                            intensity: 0.25,
-                            reducedMotion: reducedMotion,
-                          )
-                        : null,
-                  ),
-                  alignment: Alignment.center,
-                  child: filled
-                      ? AnimatedScale(
-                          scale: 1.0,
-                          duration: PgMotion.duration(context, PgMotion.instant),
-                          child: Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: hasError ? tokens.danger : tokens.primary,
-                              shape: BoxShape.circle,
-                              boxShadow: tokens.subtleGlow(
-                                hasError ? tokens.danger : tokens.primary,
-                                intensity: 0.45,
-                                reducedMotion: reducedMotion,
-                              ),
-                            ),
-                          ),
-                        )
-                      : isActiveNext
-                      ? Container(
-                          width: 2,
-                          height: 18,
-                          decoration: BoxDecoration(
-                            color: tokens.primary.withValues(alpha: 0.8),
-                            borderRadius: AppRadius.pillBorder,
-                          ),
-                        )
-                      : null,
-                );
-              }),
+                  );
+                }),
+              ),
             ),
           ),
         ),
@@ -325,17 +296,14 @@ class _TactilePinKeyTileState extends State<_TactilePinKeyTile> {
         pressedScale: 0.96,
         child: AnimatedContainer(
           duration: PgMotion.duration(context, PgMotion.instant),
-          constraints: const BoxConstraints(minHeight: 52),
+          constraints: const BoxConstraints(minHeight: 54),
           decoration: BoxDecoration(
             color: _hovered && enabled
-                ? tokens.surfaceHighest
-                : tokens.surfaceHigh,
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(
-              color: _hovered && enabled
-                  ? tokens.primary.withValues(alpha: 0.72)
-                  : tokens.border,
-            ),
+                ? tokens.surfaceHover
+                : (tokens.isDark
+                      ? tokens.surfaceElevated.withValues(alpha: 0.85)
+                      : tokens.canvas),
+            borderRadius: BorderRadius.circular(14),
           ),
           child: content,
         ),
@@ -365,9 +333,8 @@ class LoginLockoutBanner extends StatelessWidget {
         vertical: AppSpacing.sm + 2,
       ),
       decoration: BoxDecoration(
-        color: tokens.danger.withValues(alpha: 0.12),
+        color: tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
@@ -416,9 +383,8 @@ class LoginErrorBanner extends StatelessWidget {
         vertical: AppSpacing.sm + 2,
       ),
       decoration: BoxDecoration(
-        color: tokens.danger.withValues(alpha: 0.12),
+        color: tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
         borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [

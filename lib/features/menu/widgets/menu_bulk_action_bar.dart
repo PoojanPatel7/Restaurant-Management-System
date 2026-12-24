@@ -35,7 +35,7 @@ class MenuBulkActionBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     final animDuration = PgMotion.duration(context, PgMotion.medium);
 
     return AnimatedSize(
@@ -50,10 +50,13 @@ class MenuBulkActionBar extends StatelessWidget {
                 vertical: AppSpacing.md,
               ),
               decoration: BoxDecoration(
-                color: colors.surfaceContainerHigh,
+                color: tokens.surfaceCard,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(
-                  color: colors.primary.withValues(alpha: 0.45),
+                  color: tokens.primary.withValues(alpha: 0.35),
+                ),
+                boxShadow: tokens.cardShadow(
+                  reducedMotion: PgMotion.reduced(context),
                 ),
               ),
               child: Wrap(
@@ -71,16 +74,13 @@ class MenuBulkActionBar extends StatelessWidget {
                           vertical: 5,
                         ),
                         decoration: BoxDecoration(
-                          color: colors.primary.withValues(alpha: 0.16),
+                          color: tokens.primaryTint,
                           borderRadius: AppRadius.pillBorder,
-                          border: Border.all(
-                            color: colors.primary.withValues(alpha: 0.4),
-                          ),
                         ),
                         child: Text(
                           '$selectedCount selected',
                           style: AppTextStyles.monoSmall.copyWith(
-                            color: colors.primary,
+                            color: tokens.primary,
                             fontWeight: FontWeight.w700,
                             fontFeatures: AppTextStyles.tabular,
                           ),

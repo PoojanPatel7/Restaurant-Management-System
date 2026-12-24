@@ -380,4 +380,45 @@ void main() {
       },
     );
   });
+
+  group('Ticker Stability Regression', () {
+    testWidgets(
+      'toggling PgBadge pulseDot repeatedly does not trigger SingleTickerProviderStateMixin error',
+      (tester) async {
+        final pulse = ValueNotifier<bool>(true);
+        addTearDown(pulse.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: PlateGridTheme.light(),
+            home: MediaQuery(
+              data: const MediaQueryData(disableAnimations: false),
+              child: Scaffold(
+                body: Center(
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: pulse,
+                    builder: (_, isPulsing, _) => PgBadge(
+                      label: isPulsing ? 'Active' : 'Out of Stock',
+                      tone: isPulsing
+                          ? PgBadgeTone.success
+                          : PgBadgeTone.danger,
+                      showDot: true,
+                      pulseDot: isPulsing,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+
+        for (final next in [false, true, false, true]) {
+          pulse.value = next;
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
+  });
 }

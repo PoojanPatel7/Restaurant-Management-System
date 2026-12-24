@@ -866,8 +866,8 @@ class _PgToastCardState extends State<_PgToastCard>
     final isDark = tokens.isDark;
     final reduced = PgMotion.reduced(context);
 
-    // Theme 04 crisp Light Ash toast pill over dark Carbon Ink canvas
-    // (or dark slate pill in light mode) for unmistakable instant visibility.
+    // Authentic Apple Notification Banner styling (crisp white in light mode,
+    // elevated charcoal in dark mode, neutral shadow).
     final Color surfaceColor = tokens.toastSurface;
     final Color titleColor = tokens.toastOnSurface;
     final Color subColor = tokens.toastSubtleInk;
@@ -876,40 +876,40 @@ class _PgToastCardState extends State<_PgToastCard>
     final (Color accent, Color actionInk, Color softBg, String semanticPrefix) =
         switch (entry.variant) {
           PgToastVariant.success => (
-            tokens.primary,
-            lightPill ? AppColors.lightPrimary : tokens.primary,
-            tokens.primary.withValues(alpha: lightPill ? 0.16 : 0.20),
+            tokens.success,
+            lightPill ? AppColors.lightSuccess : tokens.success,
+            tokens.success.withValues(alpha: lightPill ? 0.12 : 0.18),
             'Success',
           ),
           PgToastVariant.error => (
             tokens.danger,
             lightPill ? AppColors.lightDanger : tokens.danger,
-            tokens.danger.withValues(alpha: lightPill ? 0.14 : 0.20),
+            tokens.danger.withValues(alpha: lightPill ? 0.12 : 0.18),
             'Error',
           ),
           PgToastVariant.warning => (
             tokens.secondary,
             lightPill ? AppColors.lightSecondary : tokens.secondary,
-            tokens.secondary.withValues(alpha: lightPill ? 0.16 : 0.20),
+            tokens.secondary.withValues(alpha: lightPill ? 0.12 : 0.18),
             'Warning',
           ),
           PgToastVariant.info => (
             tokens.info,
             lightPill ? AppColors.lightInfo : tokens.info,
-            tokens.info.withValues(alpha: lightPill ? 0.15 : 0.20),
+            tokens.info.withValues(alpha: lightPill ? 0.12 : 0.18),
             'Info',
           ),
           PgToastVariant.loading => (
             tokens.primary,
             lightPill ? AppColors.lightPrimary : tokens.primary,
-            tokens.primary.withValues(alpha: lightPill ? 0.15 : 0.20),
+            tokens.primary.withValues(alpha: lightPill ? 0.12 : 0.18),
             'Loading',
           ),
         };
 
     final borderColor = entry.variant == PgToastVariant.error
-        ? accent.withValues(alpha: 0.55)
-        : (lightPill ? AppColors.lightBorder : tokens.border);
+        ? accent.withValues(alpha: 0.42)
+        : (lightPill ? AppColors.lightBorder : AppColors.darkBorderStrong);
 
     final dismissDirection = widget.isWide
         ? DismissDirection.horizontal
@@ -928,9 +928,14 @@ class _PgToastCardState extends State<_PgToastCard>
         border: Border.all(color: borderColor),
         boxShadow: [
           BoxShadow(
-            color: AppColors.darkCanvas.withValues(alpha: isDark ? 0.42 : 0.14),
-            blurRadius: 20,
+            color: Colors.black.withValues(alpha: isDark ? 0.48 : 0.12),
+            blurRadius: 24,
             offset: const Offset(0, 8),
+          ),
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.04),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
         ],
       ),

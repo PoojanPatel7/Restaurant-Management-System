@@ -47,9 +47,12 @@ class _ReportsExpensesLedgerCardState extends State<ReportsExpensesLedgerCard> {
       child: Container(
         padding: const EdgeInsets.all(AppSpacing.lg),
         decoration: BoxDecoration(
-          color: tokens.surfaceDefault,
+          color: tokens.surfaceCard,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: tokens.hairlineBorder),
+          border: Border.all(color: tokens.border),
+          boxShadow: tokens.cardShadow(
+            reducedMotion: PgMotion.reduced(context),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -96,19 +99,16 @@ class _ReportsExpensesLedgerCardState extends State<ReportsExpensesLedgerCard> {
                 ],
                 PgAsyncInkWell(
                   onTap: widget.onAddExpense,
-                  borderRadius: AppRadius.controlBorder,
+                  borderRadius: AppRadius.pillBorder,
                   showProgressBar: false,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
+                      horizontal: 11,
                       vertical: 6,
                     ),
                     decoration: BoxDecoration(
                       color: tokens.primaryTint,
-                      borderRadius: AppRadius.controlBorder,
-                      border: Border.all(
-                        color: tokens.primary.withValues(alpha: 0.65),
-                      ),
+                      borderRadius: AppRadius.pillBorder,
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -123,7 +123,7 @@ class _ReportsExpensesLedgerCardState extends State<ReportsExpensesLedgerCard> {
                           'Log Expense',
                           style: AppTextStyles.caption.copyWith(
                             color: tokens.primary,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],
@@ -133,7 +133,7 @@ class _ReportsExpensesLedgerCardState extends State<ReportsExpensesLedgerCard> {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            Divider(color: tokens.hairlineBorder, height: 1),
+            Divider(color: tokens.border, height: 1),
             const SizedBox(height: AppSpacing.md),
             if (expenses.isEmpty)
               Padding(
@@ -257,9 +257,8 @@ class _LedgerExpenseRow extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
             decoration: BoxDecoration(
-              color: catColor.withValues(alpha: 0.14),
+              color: catColor.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
               borderRadius: AppRadius.pillBorder,
-              border: Border.all(color: catColor.withValues(alpha: 0.38)),
             ),
             child: Text(
               item.category,

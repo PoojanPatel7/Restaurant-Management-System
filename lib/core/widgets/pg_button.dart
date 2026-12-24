@@ -92,7 +92,6 @@ class _PgButtonState extends State<PgButton> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final colors = context.pgColors;
-    final reducedMotion = PgMotion.reduced(context);
     final guard = _guard;
 
     return ListenableBuilder(
@@ -133,8 +132,8 @@ class _PgButtonState extends State<PgButton> {
             pressedBg = tokens.dangerPressed;
             fg = tokens.onDanger;
           case PgButtonVariant.outline:
-            bg = tokens.surfaceCard;
-            pressedBg = tokens.surfaceElevated;
+            bg = tokens.isDark ? tokens.surfaceElevated : tokens.surfaceCard;
+            pressedBg = tokens.surfaceHover;
             fg = tokens.textPrimary;
             side = BorderSide(
               color: effectiveLoading ? tokens.primary : tokens.border,
@@ -213,13 +212,9 @@ class _PgButtonState extends State<PgButton> {
             }
             return fg;
           }),
-          shadowColor: WidgetStatePropertyAll(
-            widget.variant == PgButtonVariant.primary && !reducedMotion
-                ? tokens.primary.withValues(alpha: 0.28)
-                : Colors.transparent,
-          ),
+          shadowColor: const WidgetStatePropertyAll(Colors.transparent),
           textStyle: WidgetStatePropertyAll(
-            AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w700),
+            AppTextStyles.bodyMedium.copyWith(fontWeight: FontWeight.w600),
           ),
         );
 

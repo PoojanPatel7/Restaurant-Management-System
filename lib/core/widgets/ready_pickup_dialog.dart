@@ -42,7 +42,7 @@ class ShellReadyPickupBellButton extends StatelessWidget {
       message:
           '$totalReadyItems ready item${totalReadyItems == 1 ? '' : 's'} for pickup ($tablePreview)',
       child: Material(
-        color: tokens.primary.withValues(alpha: 0.16),
+        color: tokens.successTint,
         borderRadius: AppRadius.pillBorder,
         child: InkWell(
           key: const ValueKey('shell_ready_bell_btn'),
@@ -56,15 +56,6 @@ class ShellReadyPickupBellButton extends StatelessWidget {
             ),
             decoration: BoxDecoration(
               borderRadius: AppRadius.pillBorder,
-              border: Border.all(
-                color: tokens.primary.withValues(alpha: 0.72),
-                width: 1.2,
-              ),
-              boxShadow: tokens.glowShadow(
-                tokens.primary,
-                intensity: 0.35,
-                reducedMotion: PgMotion.reduced(context),
-              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -72,15 +63,15 @@ class ShellReadyPickupBellButton extends StatelessWidget {
                 Icon(
                   LucideIcons.bellRing,
                   size: 15,
-                  color: tokens.primary,
+                  color: tokens.success,
                 ),
                 const SizedBox(width: 5),
                 if (compact)
                   Text(
                     '${alerts.length}',
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.primary,
-                      fontWeight: FontWeight.w800,
+                      color: tokens.success,
+                      fontWeight: FontWeight.w700,
                       fontSize: 12,
                     ),
                   )
@@ -91,8 +82,8 @@ class ShellReadyPickupBellButton extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: AppTextStyles.label.copyWith(
-                        color: tokens.primary,
-                        fontWeight: FontWeight.w700,
+                        color: tokens.success,
+                        fontWeight: FontWeight.w600,
                         fontSize: 11.5,
                       ),
                     ),

@@ -40,9 +40,10 @@ class PgEmptyState extends StatelessWidget {
                 width: 60,
                 height: 60,
                 decoration: BoxDecoration(
-                  color: tokens.surfaceHigh,
-                  borderRadius: AppRadius.cardBorder,
-                  border: Border.all(color: tokens.hairlineBorder),
+                  color: tokens.isDark
+                      ? tokens.surfaceElevated
+                      : tokens.surfaceLowest,
+                  shape: BoxShape.circle,
                 ),
                 alignment: Alignment.center,
                 child: Icon(

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -230,6 +231,202 @@ void main() {
         expect(snap.overdueCount, 1);
         expect(snap.avgPrepMinutes, 13.0);
         expect(snap.shiftName, 'Lunch Shift');
+        expect(snap.liveOpenTablesValue, 294.0);
+        expect(snap.weeklyTrend.length, 7);
+        expect(snap.weeklyTrend.last.isToday, isTrue);
+        expect(snap.weeklyTrend.last.netSales, 1500.0);
+        expect(snap.busyHourBuckets, isNotEmpty);
+        expect(snap.busiestWindowLabel, '1 PM – 3 PM');
+        expect(snap.busiestPeriodLabel, 'Lunch Rush');
+        expect(snap.serviceSlots.length, 4);
+      },
+    );
+
+    test(
+      'computes expenses, net profit, menu availability, and top dishes fallback cleanly',
+      () {
+        final now = DateTime(2026, 12, 23, 19, 10);
+        final bills = [
+          BillModel(
+            id: 'b-d1',
+            billNumber: 'PG-D1',
+            orderType: OrderType.takeaway,
+            items: const [
+              OrderLineItem(
+                menuItemId: 'm-1',
+                name: 'Paneer Butter Masala',
+                qty: 3,
+                unitPrice: 300,
+              ),
+            ],
+            subtotal: 900,
+            grandTotal: 900,
+            paymentMode: PaymentMode.upi,
+            createdByUserId: 'u1',
+            createdByName: 'Admin',
+            createdAt: DateTime(2026, 12, 23, 18, 15),
+          ),
+        ];
+        final expenses = [
+          ExpenseItem(
+            id: 'e-1',
+            title: 'Fresh Dairy',
+            category: 'Dairy & Produce',
+            amount: 250,
+            date: now,
+            paymentMode: PaymentMode.cash,
+            createdByUserId: 'u1',
+            createdByName: 'Admin',
+            createdAt: now,
+          ),
+        ];
+        const menu = [
+          MenuItem(
+            id: 'm-1',
+            categoryId: 'c1',
+            name: 'Paneer Butter Masala',
+            price: 300,
+            isAvailable: true,
+          ),
+          MenuItem(
+            id: 'm-2',
+            categoryId: 'c1',
+            name: 'Garlic Naan',
+            price: 80,
+            isAvailable: false,
+          ),
+        ];
+
+        final snap = ReportsCalculator.calculateDashboardSnapshot(
+          bills: bills,
+          tables: const [],
+          sessions: const [],
+          kots: const [],
+          expenses: expenses,
+          menuItems: menu,
+          now: now,
+        );
+
+        expect(snap.todayExpenses, 250.0);
+        expect(snap.todayNetProfit, 650.0);
+        expect(snap.todayItemsSoldCount, 3);
+        expect(snap.totalMenuItems, 2);
+        expect(snap.unavailableMenuItems, 1);
+        expect(snap.topDishes.length, 1);
+        expect(snap.topDishes.first.name, 'Paneer Butter Masala');
+        expect(snap.topDishesIsWeeklyFallback, isFalse);
+        expect(snap.channelBreakdown.takeawayCount, 1);
+        expect(snap.paymentBreakdown.upi, 900.0);
+      },
+    );
+
+    test(
+      'computes range-filtered sales curve, busy hours, momentum, and mix/dishes helpers accurately',
+      () {
+        final now = DateTime(2026, 12, 23, 15, 0);
+        final bills = [
+          BillModel(
+            id: 'r-today',
+            billNumber: 'PG-R1',
+            orderType: OrderType.directCounter,
+            items: const [
+              OrderLineItem(
+                menuItemId: 'm1',
+                name: 'Cold Coffee',
+                qty: 2,
+                unitPrice: 120,
+              ),
+            ],
+            subtotal: 240,
+            grandTotal: 240,
+            paymentMode: PaymentMode.cash,
+            createdByUserId: 'u1',
+            createdByName: 'Admin',
+            createdAt: DateTime(2026, 12, 23, 11, 30),
+          ),
+          BillModel(
+            id: 'r-d5',
+            billNumber: 'PG-R2',
+            orderType: OrderType.table,
+            items: const [
+              OrderLineItem(
+                menuItemId: 'm2',
+                name: 'Butter Paneer',
+                qty: 1,
+                unitPrice: 360,
+              ),
+            ],
+            subtotal: 360,
+            grandTotal: 360,
+            paymentMode: PaymentMode.upi,
+            createdByUserId: 'u1',
+            createdByName: 'Admin',
+            createdAt: DateTime(2026, 12, 19, 13, 15),
+          ),
+        ];
+
+        final todayRange = ReportDateRange.resolve(
+          ReportDatePreset.today,
+          now: now,
+        );
+        final weekRange = ReportDateRange.resolve(
+          ReportDatePreset.last7Days,
+          now: now,
+        );
+        final custom30 = ReportDateRange(
+          start: DateTime(2026, 11, 24),
+          end: DateTime(2026, 12, 23, 23, 59, 59, 999),
+        );
+
+        final curveToday = ReportsCalculator.calculateSalesCurveForRange(
+          bills: bills,
+          range: todayRange,
+          now: now,
+        );
+        expect(curveToday.isMultiDay, isFalse);
+        expect(curveToday.totalSales, 240.0);
+
+        final curveWeek = ReportsCalculator.calculateSalesCurveForRange(
+          bills: bills,
+          range: weekRange,
+          now: now,
+        );
+        expect(curveWeek.isMultiDay, isTrue);
+        expect(curveWeek.buckets.length, 7);
+        expect(curveWeek.totalSales, 600.0);
+
+        final busyWeek = ReportsCalculator.calculateBusyHoursForRange(
+          bills: bills,
+          range: weekRange,
+        );
+        expect(busyWeek.totalOrders, 2);
+        expect(busyWeek.serviceSlots.length, 4);
+
+        final momToday = ReportsCalculator.calculateMomentumForRange(
+          bills: bills,
+          range: todayRange,
+          now: now,
+        );
+        expect(momToday.isSingleDay, isTrue);
+        expect(momToday.points.length, 8);
+        expect(momToday.totalSales, 240.0);
+
+        final mom30 = ReportsCalculator.calculateMomentumForRange(
+          bills: bills,
+          range: custom30,
+          now: now,
+        );
+        expect(mom30.isSingleDay, isFalse);
+        expect(mom30.points.length, 30);
+        expect(mom30.totalSales, 600.0);
+
+        final mix = ReportsCalculator.calculateMixAndDishesForRange(
+          bills: bills,
+          range: weekRange,
+          now: now,
+        );
+        expect(mix.activeBillCount, 2);
+        expect(mix.topDishes.first.name, 'Butter Paneer');
       },
     );
   });
@@ -254,6 +451,7 @@ void main() {
       WidgetTester tester, {
       required Size size,
       required void Function(String) onNavigate,
+      ThemeData? theme,
     }) async {
       tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1.0;
@@ -274,7 +472,7 @@ void main() {
         UncontrolledProviderScope(
           container: container,
           child: MaterialApp(
-            theme: PlateGridTheme.dark(),
+            theme: theme ?? PlateGridTheme.dark(),
             home: Scaffold(
               body: DashboardOverviewScreen(
                 clock: () => DateTime(2026, 12, 23, 13, 15),
@@ -305,18 +503,78 @@ void main() {
         expect(find.text('Open KOTs (Kitchen)'), findsOneWidget);
         expect(find.text('Hourly Sales & Lunch Shift Peak'), findsOneWidget);
         expect(find.text('Live Table Floor Plan Mini-Map'), findsOneWidget);
+        expect(find.text('Most Busy Times & Rush Hours'), findsOneWidget);
+        expect(find.text('7-Day Sales Momentum'), findsOneWidget);
+        expect(find.text('Payment & Order Channel Mix'), findsOneWidget);
+        expect(find.text('Top Selling Dishes'), findsOneWidget);
+        expect(find.text('Live Kitchen Queue'), findsOneWidget);
+        expect(find.text('Recent Settled Bills'), findsOneWidget);
         expect(find.text('Recent Audit Activity'), findsOneWidget);
+        // Pulse strip was removed per user request.
+        expect(find.text('Open Floor Value'), findsNothing);
         expect(
           find.text('Sales curve will populate as bills are settled today'),
           findsOneWidget,
         );
 
+        // Hover over first table tile -> animated live status popover appears.
+        final tableCenter = tester.getCenter(find.text(firstTableCode).first);
+        final gesture = await tester.createGesture(
+          kind: PointerDeviceKind.mouse,
+        );
+        await gesture.addPointer(location: Offset.zero);
+        await gesture.moveTo(tableCenter);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('table_hover_popover_$firstTableCode')),
+          findsOneWidget,
+        );
+        expect(find.text('Tap table to open Floor Plan →'), findsOneWidget);
+        await gesture.moveTo(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(ValueKey('table_hover_popover_$firstTableCode')),
+          findsNothing,
+        );
+        await gesture.removePointer();
+
+        // Independent per-graph range switching settles smoothly.
+        await tester.ensureVisible(find.byKey(const ValueKey('sales_range_days7')));
+        await tester.tap(find.byKey(const ValueKey('sales_range_days7')));
+        await tester.pumpAndSettle();
+        expect(find.text('Sales Trend · Last 7 Days'), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const ValueKey('busy_range_today')));
+        await tester.tap(find.byKey(const ValueKey('busy_range_today')));
+        await tester.pumpAndSettle();
+        expect(find.text('No bills settled yet today'), findsOneWidget);
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('momentum_range_days30')),
+        );
+        await tester.tap(find.byKey(const ValueKey('momentum_range_days30')));
+        await tester.pumpAndSettle();
+        expect(find.text('30-Day Sales Momentum'), findsOneWidget);
+
+        await tester.ensureVisible(find.byKey(const ValueKey('mix_range_days7')));
+        await tester.tap(find.byKey(const ValueKey('mix_range_days7')));
+        await tester.pumpAndSettle();
+
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('dishes_range_days30')),
+        );
+        await tester.tap(find.byKey(const ValueKey('dishes_range_days30')));
+        await tester.pumpAndSettle();
+        expect(find.text('No dish sales in last 30 days'), findsOneWidget);
+
         // Tap Active Tables KPI card -> navigates to /tables.
+        await tester.ensureVisible(find.text('Active Tables'));
         await tester.tap(find.text('Active Tables'));
         await tester.pumpAndSettle();
         expect(navigated, contains(AppRoutes.tables));
 
         // Tap Open KOTs KPI card -> navigates to /kds.
+        await tester.ensureVisible(find.text('Open KOTs (Kitchen)'));
         await tester.tap(find.text('Open KOTs (Kitchen)'));
         await tester.pumpAndSettle();
         expect(navigated, contains(AppRoutes.kds));
@@ -330,18 +588,36 @@ void main() {
       },
     );
 
-    testWidgets('renders mobile 390x844 layout with zero RenderFlex overflows', (
-      tester,
-    ) async {
-      await pumpCommandCenter(
-        tester,
-        size: const Size(390, 844),
-        onNavigate: (_) {},
-      );
+    testWidgets(
+      'renders tablet 820x1180 and mobile 390x844 layouts in Light & Dark mode with zero overflows',
+      (tester) async {
+        for (final size in [const Size(820, 1180), const Size(390, 844)]) {
+          for (final theme in [PlateGridTheme.light(), PlateGridTheme.dark()]) {
+            await pumpCommandCenter(
+              tester,
+              size: size,
+              onNavigate: (_) {},
+              theme: theme,
+            );
 
-      expect(tester.takeException(), isNull);
-      expect(find.text('Live Table Floor Plan Mini-Map'), findsOneWidget);
-      expect(find.text('Recent Audit Activity'), findsOneWidget);
-    });
+            expect(
+              tester.takeException(),
+              isNull,
+              reason:
+                  'Unexpected exception at ${size.width}x${size.height} (${theme.brightness})',
+            );
+            expect(find.text('Live Table Floor Plan Mini-Map'), findsOneWidget);
+            expect(find.text('Most Busy Times & Rush Hours'), findsOneWidget);
+            expect(find.text('7-Day Sales Momentum'), findsOneWidget);
+            expect(find.text('Payment & Order Channel Mix'), findsOneWidget);
+            expect(find.text('Top Selling Dishes'), findsOneWidget);
+            expect(find.text('Live Kitchen Queue'), findsOneWidget);
+            expect(find.text('Recent Settled Bills'), findsOneWidget);
+            expect(find.text('Recent Audit Activity'), findsOneWidget);
+            expect(find.text('Open Floor Value'), findsNothing);
+          }
+        }
+      },
+    );
   });
 }

@@ -506,7 +506,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          SizedBox(width: 248, child: selectorPanel),
+                          SizedBox(width: 224, child: selectorPanel),
                           const SizedBox(width: AppSpacing.lg),
                           Expanded(flex: 5, child: controlsPanel),
                           const SizedBox(width: AppSpacing.lg),
@@ -556,12 +556,18 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           children: [
             Text(
               'Custom Table QR Studio',
-              style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
+              style: AppTextStyles.display.copyWith(
+                fontSize: 24,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.5,
+                color: tokens.textPrimary,
+              ),
             ),
-            const SizedBox(height: AppSpacing.xs),
+            const SizedBox(height: 2),
             Text(
-              'Design branded offline-printable A4 table tents with embedded logos.',
-              style: AppTextStyles.body.copyWith(
+              'Design and print offline A4 table tents with your brand color and logo.',
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 13,
                 color: tokens.textSecondary,
               ),
             ),
@@ -650,132 +656,111 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     );
 
     if (!vertical) {
-      return PgCard(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text('Tables (${tables.length})', style: AppTextStyles.h3),
-                toggleAllButton,
-              ],
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: tables.map((table) {
-                  final isActive = table.id == activeTable.id;
-                  final isChecked = _selectedExportIds.contains(table.id);
-                  return Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.sm),
-                    child: PgAsyncInkWell(
-                      borderRadius: AppRadius.controlBorder,
-                      showProgressBar: false,
-                      onTap: () => _selectTable(table, config),
-                      child: Container(
-                        constraints: const BoxConstraints(
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.xs,
-                        ),
-                        decoration: BoxDecoration(
-                          color: isActive
-                              ? tokens.primaryTint
-                              : tokens.surfaceLow,
-                          borderRadius: AppRadius.controlBorder,
-                          border: Border.all(
-                            color: isActive
-                                ? tokens.primary
-                                : tokens.hairlineBorder,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Checkbox(
-                              value: isChecked,
-                              visualDensity: VisualDensity.compact,
-                              activeColor: tokens.primary,
-                              onChanged: (v) {
-                                setState(() {
-                                  if (v == true) {
-                                    _selectedExportIds.add(table.id);
-                                  } else {
-                                    _selectedExportIds.remove(table.id);
-                                  }
-                                });
-                              },
-                            ),
-                            Text(
-                              table.code,
-                              style: AppTextStyles.monoSmall.copyWith(
-                                color: isActive
-                                    ? tokens.primary
-                                    : tokens.textPrimary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
+            toggleAllButton,
+            const SizedBox(width: AppSpacing.xs),
+            ...tables.map((table) {
+              final isActive = table.id == activeTable.id;
+              final isChecked = _selectedExportIds.contains(table.id);
+              return Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.xs + 2),
+                child: PgAsyncInkWell(
+                  borderRadius: AppRadius.pillBorder,
+                  showProgressBar: false,
+                  onTap: () => _selectTable(table, config),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 38),
+                    padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
+                    decoration: BoxDecoration(
+                      color: isActive ? tokens.primaryTint : tokens.surfaceCard,
+                      borderRadius: AppRadius.pillBorder,
+                      border: Border.all(
+                        color: isActive
+                            ? tokens.primary.withValues(alpha: 0.35)
+                            : tokens.border,
                       ),
                     ),
-                  );
-                }).toList(),
-              ),
-            ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Checkbox(
+                          value: isChecked,
+                          visualDensity: VisualDensity.compact,
+                          activeColor: tokens.primary,
+                          onChanged: (v) {
+                            setState(() {
+                              if (v == true) {
+                                _selectedExportIds.add(table.id);
+                              } else {
+                                _selectedExportIds.remove(table.id);
+                              }
+                            });
+                          },
+                        ),
+                        Text(
+                          table.code,
+                          style: AppTextStyles.monoSmall.copyWith(
+                            color: isActive
+                                ? tokens.primary
+                                : tokens.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
           ],
         ),
       );
     }
 
     return PgCard(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.all(AppSpacing.sm + 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Tables (${tables.length})',
-                  style: AppTextStyles.h3,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(6, 2, 0, 4),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'TABLES (${tables.length})',
+                    style: AppTextStyles.label.copyWith(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.7,
+                      color: tokens.textMuted,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-              ),
-              toggleAllButton,
-            ],
+                toggleAllButton,
+              ],
+            ),
           ),
-          const Divider(),
-          const SizedBox(height: AppSpacing.sm),
+          Divider(height: 1, color: tokens.border),
+          const SizedBox(height: 6),
           for (final table in tables) ...[
             PgAsyncInkWell(
-              borderRadius: AppRadius.controlBorder,
+              borderRadius: BorderRadius.circular(10),
               showProgressBar: false,
               onTap: () => _selectTable(table, config),
               child: Container(
-                constraints: const BoxConstraints(
-                  minHeight: AppSpacing.minTouchTarget,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.sm,
-                  vertical: AppSpacing.xs,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 decoration: BoxDecoration(
                   color: table.id == activeTable.id
                       ? tokens.primaryTint
                       : Colors.transparent,
-                  borderRadius: AppRadius.controlBorder,
-                  border: table.id == activeTable.id
-                      ? Border.all(
-                          color: tokens.primary.withValues(alpha: 0.35),
-                        )
-                      : null,
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Row(
                   children: [
@@ -807,8 +792,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                             ),
                           ),
                           Text(
-                            '${table.name} · ${table.zone}',
+                            table.zone,
                             style: AppTextStyles.caption.copyWith(
+                              fontSize: 11,
                               color: tokens.textSecondary,
                             ),
                             maxLines: 1,
@@ -818,19 +804,19 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                       ),
                     ),
                     Container(
-                      width: 12,
-                      height: 12,
+                      width: 10,
+                      height: 10,
+                      margin: const EdgeInsets.only(right: 6),
                       decoration: BoxDecoration(
                         color: resolveQrSwatch(table.qrAccentColorHex).color,
                         shape: BoxShape.circle,
-                        border: Border.all(color: tokens.hairlineBorder),
                       ),
                     ),
                   ],
                 ),
               ),
             ),
-            const SizedBox(height: AppSpacing.xs),
+            const SizedBox(height: 2),
           ],
         ],
       ),
@@ -879,43 +865,44 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
 
           // Host IP & Port override (Admin/Manager only, strictly private LAN / .local validated)
           if (isAdminOrManager) ...[
+            Text(
+              'NETWORK & SERVER',
+              style: AppTextStyles.label.copyWith(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.7,
+                color: tokens.textMuted,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
             Row(
               children: [
                 Expanded(
                   child: Text(
                     hasAlias
                         ? 'Host Alias Active (${config.hostAlias.trim()})'
-                        : 'Server Address in QR (Private LAN / .local)',
+                        : 'Server Address in QR (LAN / .local)',
                     style: AppTextStyles.caption.copyWith(
                       color: tokens.textSecondary,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                PgAsyncInkWell(
-                  borderRadius: AppRadius.controlBorder,
-                  showProgressBar: false,
+                InkWell(
+                  borderRadius: BorderRadius.circular(7),
                   onTap: () => _useDetectedEndpoint(lanStatus, config),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: AppSpacing.minTouchTarget,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 5,
                     ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.sm,
-                        vertical: AppSpacing.xs,
-                      ),
-                      child: Center(
-                        child: Text(
-                          'Use Detected',
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: tokens.primary,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                    child: Text(
+                      'Use Detected',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.primary,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -964,16 +951,26 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
 
           // Brand-safe QR color swatches
           Text(
-            'QR Foreground Color',
+            'APPEARANCE',
+            style: AppTextStyles.label.copyWith(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.7,
+              color: tokens.textMuted,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs + 2),
+          Text(
+            'QR Color',
             style: AppTextStyles.caption.copyWith(
               color: tokens.textSecondary,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
           Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
+            spacing: AppSpacing.xs + 2,
+            runSpacing: AppSpacing.xs + 2,
             children: kQrBrandSwatches.map((swatch) {
               final selected =
                   swatch.hex.toUpperCase() == _selectedColorHex.toUpperCase();
@@ -981,34 +978,35 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 message: '${swatch.name} (${swatch.hex})',
                 child: PgAsyncInkWell(
                   key: ValueKey<String>('qr-swatch-${swatch.hex}'),
-                  borderRadius: AppRadius.controlBorder,
+                  borderRadius: AppRadius.pillBorder,
                   showProgressBar: false,
                   onTap: () => setState(() => _selectedColorHex = swatch.hex),
-                  child: Container(
-                    constraints: const BoxConstraints(
-                      minWidth: AppSpacing.minTouchTarget,
-                      minHeight: AppSpacing.minTouchTarget,
-                    ),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm,
-                    ),
+                  child: AnimatedContainer(
+                    duration: PgMotion.duration(context, PgMotion.fast),
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
                     decoration: BoxDecoration(
                       color: selected
-                          ? swatch.color.withValues(alpha: 0.16)
-                          : tokens.surfaceLow,
-                      borderRadius: AppRadius.controlBorder,
+                          ? swatch.color.withValues(
+                              alpha: tokens.isDark ? 0.22 : 0.12,
+                            )
+                          : (tokens.isDark
+                                ? tokens.surfaceElevated.withValues(alpha: 0.45)
+                                : tokens.canvas),
+                      borderRadius: AppRadius.pillBorder,
                       border: Border.all(
-                        color: selected ? swatch.color : tokens.hairlineBorder,
-                        width: selected ? 2 : 1,
+                        color: selected
+                            ? swatch.color.withValues(alpha: 0.65)
+                            : Colors.transparent,
+                        width: 1.4,
                       ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
-                          width: 20,
-                          height: 20,
+                          width: 18,
+                          height: 18,
                           decoration: BoxDecoration(
                             color: swatch.color,
                             shape: BoxShape.circle,
@@ -1017,18 +1015,18 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                           child: selected
                               ? const Icon(
                                   LucideIcons.check,
-                                  size: 12,
+                                  size: 11,
                                   color: Color(0xFFFFFFFF),
                                 )
                               : null,
                         ),
-                        const SizedBox(width: AppSpacing.xs),
+                        const SizedBox(width: 6),
                         Text(
                           swatch.name,
                           style: AppTextStyles.caption.copyWith(
                             color: tokens.textPrimary,
                             fontWeight: selected
-                                ? FontWeight.w700
+                                ? FontWeight.w600
                                 : FontWeight.w500,
                           ),
                         ),
@@ -1041,21 +1039,22 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
 
-          // Custom Cafe Logo Upload
+          // Custom Cafe Logo Upload (borderless Apple inset box)
           Text(
             'Center Logo (Error Correction H)',
             style: AppTextStyles.caption.copyWith(
               color: tokens.textSecondary,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w500,
             ),
           ),
           const SizedBox(height: AppSpacing.sm),
           Container(
             padding: const EdgeInsets.all(AppSpacing.md),
             decoration: BoxDecoration(
-              color: tokens.surfaceLow,
-              borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: tokens.hairlineBorder),
+              color: tokens.isDark
+                  ? tokens.surfaceElevated.withValues(alpha: 0.45)
+                  : tokens.canvas,
+              borderRadius: BorderRadius.circular(12),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1063,12 +1062,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 Row(
                   children: [
                     Container(
-                      width: 48,
-                      height: 48,
+                      width: 44,
+                      height: 44,
                       decoration: BoxDecoration(
                         color: AppColors.lightSurfaceCard,
-                        borderRadius: AppRadius.controlBorder,
-                        border: Border.all(color: tokens.hairlineBorder),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: tokens.border),
                       ),
                       alignment: Alignment.center,
                       clipBehavior: Clip.antiAlias,
@@ -1084,7 +1083,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                             )
                           : Icon(
                               LucideIcons.imagePlus,
-                              size: 20,
+                              size: 18,
                               color: tokens.textMuted,
                             ),
                     ),
@@ -1099,6 +1098,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                                 : 'No logo uploaded',
                             style: AppTextStyles.bodyMedium.copyWith(
                               fontWeight: FontWeight.w600,
+                              color: tokens.textPrimary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1107,6 +1107,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                             'PNG or JPG · white quiet-zone pad',
                             style: AppTextStyles.caption.copyWith(
                               color: tokens.textMuted,
+                              fontSize: 11.5,
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -1145,6 +1146,17 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
 
+          Text(
+            'TENT CONTENT',
+            style: AppTextStyles.label.copyWith(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.7,
+              color: tokens.textMuted,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+
           // Tent Headline
           TextField(
             controller: _headlineCtrl,
@@ -1181,54 +1193,72 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
 
-          Material(
-            type: MaterialType.transparency,
-            child: Column(
-              children: [
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  activeThumbColor: tokens.primary,
-                  title: Text(
-                    'Show Cafe Name',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: tokens.textPrimary,
+          // Grouped Apple Settings toggles
+          Container(
+            decoration: BoxDecoration(
+              color: tokens.isDark
+                  ? tokens.surfaceElevated.withValues(alpha: 0.45)
+                  : tokens.canvas,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                children: [
+                  SwitchListTile.adaptive(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
                     ),
-                  ),
-                  subtitle: Text(
-                    config.name,
-                    style: AppTextStyles.caption.copyWith(
-                      color: tokens.textMuted,
+                    activeThumbColor: tokens.switchActive,
+                    title: Text(
+                      'Show Cafe Name',
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: tokens.textPrimary,
+                      ),
                     ),
-                  ),
-                  value: _showCafeName,
-                  onChanged: (v) => setState(() => _showCafeName = v),
-                ),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  activeThumbColor: tokens.primary,
-                  title: Text(
-                    'Hide Raw IP on Printed Tent',
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: tokens.textPrimary,
+                    subtitle: Text(
+                      config.name,
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textMuted,
+                      ),
                     ),
+                    value: _showCafeName,
+                    onChanged: (v) => setState(() => _showCafeName = v),
                   ),
-                  subtitle: Text(
-                    'Prints a clean Wi-Fi scan prompt instead of internal LAN IP.',
-                    style: AppTextStyles.caption.copyWith(
-                      color: tokens.textMuted,
+                  Divider(
+                    height: 1,
+                    indent: AppSpacing.md,
+                    color: tokens.border,
+                  ),
+                  SwitchListTile.adaptive(
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.md,
                     ),
+                    activeThumbColor: tokens.switchActive,
+                    title: Text(
+                      'Hide Raw IP on Printed Tent',
+                      style: AppTextStyles.bodyMedium.copyWith(
+                        fontWeight: FontWeight.w500,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Prints a clean Wi-Fi scan prompt instead of internal LAN IP.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textMuted,
+                      ),
+                    ),
+                    value: _maskIpOnPrintedTent,
+                    onChanged: (v) => setState(() => _maskIpOnPrintedTent = v),
                   ),
-                  value: _maskIpOnPrintedTent,
-                  onChanged: (v) => setState(() => _maskIpOnPrintedTent = v),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: AppSpacing.md),
 
-          // Tents per A4 page
+          // Tents per A4 page (Apple segmented control)
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1239,50 +1269,64 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 'Batch PDF Layout',
                 style: AppTextStyles.caption.copyWith(
                   color: tokens.textSecondary,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
-              Wrap(
-                spacing: AppSpacing.xs,
-                runSpacing: AppSpacing.xs,
-                children: [
-                  for (final count in const [2, 4])
-                    PgAsyncInkWell(
-                      borderRadius: AppRadius.pillBorder,
-                      showProgressBar: false,
-                      onTap: () => setState(() => _tentsPerPage = count),
-                      child: Container(
-                        constraints: const BoxConstraints(
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.md,
-                          vertical: AppSpacing.sm,
-                        ),
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: _tentsPerPage == count
-                              ? tokens.primary
-                              : tokens.surfaceLow,
-                          borderRadius: AppRadius.pillBorder,
-                          border: Border.all(
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceLowest,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (final count in const [2, 4])
+                      PgAsyncInkWell(
+                        borderRadius: BorderRadius.circular(7),
+                        debounceCooldown: Duration.zero,
+                        showProgressBar: false,
+                        onTap: () => setState(() => _tentsPerPage = count),
+                        child: AnimatedContainer(
+                          duration: PgMotion.duration(context, PgMotion.fast),
+                          constraints: const BoxConstraints(minHeight: 32),
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
                             color: _tentsPerPage == count
-                                ? tokens.primary
-                                : tokens.hairlineBorder,
+                                ? (tokens.isDark
+                                      ? tokens.surfaceElevated
+                                      : tokens.surfaceCard)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(7),
+                            boxShadow: _tentsPerPage == count
+                                ? [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: tokens.isDark ? 0.32 : 0.08,
+                                      ),
+                                      blurRadius: 4,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ]
+                                : null,
                           ),
-                        ),
-                        child: Text(
-                          '$count / A4',
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: _tentsPerPage == count
-                                ? tokens.onPrimary
-                                : tokens.textPrimary,
-                            fontWeight: FontWeight.w700,
+                          child: Text(
+                            '$count / A4',
+                            style: AppTextStyles.caption.copyWith(
+                              color: _tentsPerPage == count
+                                  ? tokens.textPrimary
+                                  : tokens.textSecondary,
+                              fontWeight: _tentsPerPage == count
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                              fontFeatures: AppTextStyles.tabular,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
@@ -1305,8 +1349,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 label: 'Apply to All Tables',
                 icon: LucideIcons.layers,
                 variant: PgButtonVariant.outline,
+                antiDoubleClick: false,
+                showSuccessFeedback: false,
                 onPressed: (canManageTables && !_isBusy)
-                    ? () => _applyStyleToAll(tables)
+                    ? () {
+                        _applyStyleToAll(tables);
+                      }
                     : null,
               ),
             ],
@@ -1348,21 +1396,35 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Live Printable Table Tent Card Preview (white paper mockup for print accuracy)
-        Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 380),
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppColors.lightSurfaceCard,
-                borderRadius: AppRadius.cardBorder,
-                border: Border.all(color: tokens.hairlineBorder, width: 1.5),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Container(height: 10, color: swatch.color),
+        // Studio Stage housing the Live Printable Table Tent Card
+        Container(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          decoration: BoxDecoration(
+            color: tokens.isDark ? tokens.surfaceLow : tokens.surfaceLowest,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: AppColors.lightSurfaceCard,
+                  borderRadius: AppRadius.cardBorder,
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(
+                        alpha: tokens.isDark ? 0.45 : 0.10,
+                      ),
+                      blurRadius: 24,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(height: 8, color: swatch.color),
                   Padding(
                     padding: const EdgeInsets.all(AppSpacing.xl),
                     child: Column(
@@ -1528,6 +1590,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
               ),
             ),
           ),
+          ),
         ),
         const SizedBox(height: AppSpacing.lg),
 
@@ -1600,9 +1663,10 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                     vertical: AppSpacing.xs,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.surfaceLow,
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(color: tokens.hairlineBorder),
+                    color: tokens.isDark
+                        ? tokens.surfaceElevated.withValues(alpha: 0.45)
+                        : tokens.canvas,
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: [

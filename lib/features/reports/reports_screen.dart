@@ -348,7 +348,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 460),
               child: PgCard(
-                borderColor: tokens.danger,
+                borderColor: tokens.danger.withValues(alpha: 0.45),
                 child: const PgEmptyState(
                   icon: LucideIcons.shieldAlert,
                   title: 'Reports Access Restricted',
@@ -426,6 +426,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                           child: RevenueProfitTrendChart(
                             summary: summary,
                             currencySymbol: currency,
+                            fixedHeight: 368,
                           ),
                         ),
                         const SizedBox(width: AppSpacing.lg),
@@ -435,6 +436,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                             channels: summary.channels,
                             breakdown: summary.paymentBreakdown,
                             currencySymbol: currency,
+                            fixedHeight: 368,
                           ),
                         ),
                       ],

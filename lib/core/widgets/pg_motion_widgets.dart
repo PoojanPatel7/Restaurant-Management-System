@@ -355,26 +355,35 @@ class PgShimmerSkeleton extends StatefulWidget {
 
 class _PgShimmerSkeletonState extends State<PgShimmerSkeleton>
     with SingleTickerProviderStateMixin {
-  AnimationController? _ctrl;
+  late final AnimationController _ctrl;
+  bool _animating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1350),
+    );
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final shouldAnimate = PgMotion.shouldAnimateAmbient(context);
-    if (shouldAnimate && _ctrl == null) {
-      _ctrl = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1350),
-      )..repeat();
-    } else if (!shouldAnimate && _ctrl != null) {
-      _ctrl?.dispose();
-      _ctrl = null;
+    if (shouldAnimate && !_animating) {
+      _animating = true;
+      _ctrl.repeat();
+    } else if (!shouldAnimate && _animating) {
+      _animating = false;
+      _ctrl.stop();
+      _ctrl.value = 0.0;
     }
   }
 
   @override
   void dispose() {
-    _ctrl?.dispose();
+    _ctrl.dispose();
     super.dispose();
   }
 
@@ -384,8 +393,7 @@ class _PgShimmerSkeletonState extends State<PgShimmerSkeleton>
     final baseColor = tokens.surfaceHigh;
     final highlightColor = tokens.focusBorder.withValues(alpha: 0.65);
 
-    final ctrl = _ctrl;
-    if (ctrl == null) {
+    if (!_animating) {
       return Container(
         width: widget.width,
         height: widget.height,
@@ -398,9 +406,9 @@ class _PgShimmerSkeletonState extends State<PgShimmerSkeleton>
 
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: ctrl,
+        animation: _ctrl,
         builder: (context, _) {
-          final slide = (ctrl.value * 2.4) - 1.2;
+          final slide = (_ctrl.value * 2.4) - 1.2;
           return Container(
             width: widget.width,
             height: widget.height,
@@ -502,7 +510,7 @@ class PgSkeletonListTile extends StatelessWidget {
 class PgAnimatedCheckmark extends StatefulWidget {
   const PgAnimatedCheckmark({
     super.key,
-    this.color = AppColors.darkPrimary,
+    this.color = AppColors.darkSuccess,
     this.size = 20,
     this.strokeWidth = 2.4,
     this.duration = PgMotion.medium,
@@ -636,7 +644,7 @@ Future<T?> showPgModalDialog<T>({
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: resolvedLabel,
-    barrierColor: AppColors.darkCanvas.withValues(alpha: 0.52),
+    barrierColor: Colors.black.withValues(alpha: 0.36),
     transitionDuration: duration,
     pageBuilder: (dialogContext, animation, secondaryAnimation) {
       return Builder(builder: builder);
@@ -660,7 +668,7 @@ Future<T?> showPgModalDialog<T>({
 
       if (!useBlur || opacity <= 0.02) return dialogWidget;
 
-      final sigma = 3.5 * opacity;
+      final sigma = 8.0 * opacity;
       return Stack(
         fit: StackFit.expand,
         children: [
@@ -696,9 +704,11 @@ Future<T?> showPgBottomSheet<T>({
     useSafeArea: useSafeArea,
     showDragHandle: showDragHandle,
     backgroundColor: bg,
-    barrierColor: AppColors.darkCanvas.withValues(alpha: 0.62),
+    barrierColor: Colors.black.withValues(alpha: 0.46),
     shape: RoundedRectangleBorder(
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      borderRadius: const BorderRadius.vertical(
+        top: Radius.circular(AppRadius.sheet),
+      ),
       side: BorderSide(color: tokens.hairlineBorder),
     ),
     builder: builder,

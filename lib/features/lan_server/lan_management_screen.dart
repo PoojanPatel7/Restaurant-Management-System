@@ -567,7 +567,6 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     PgBreakpoint breakpoint, {
     required double innerWidth,
   }) {
-    final reducedMotion = PgMotion.reduced(context);
     final isCompact = breakpoint == PgBreakpoint.phone;
     final isHostSelected = lanUi.selectedMode == AppMode.host;
     final lanStatus = appState.lanStatus;
@@ -590,19 +589,9 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
           height: 44,
           decoration: BoxDecoration(
             color: isLive
-                ? tokens.lanOnlineColor.withValues(alpha: 0.18)
-                : tokens.surfaceHigh,
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(
-              color: isLive ? tokens.lanOnlineColor : tokens.hairlineBorder,
-            ),
-            boxShadow: isLive
-                ? tokens.subtleGlow(
-                    tokens.lanOnlineColor,
-                    intensity: 0.65,
-                    reducedMotion: reducedMotion,
-                  )
-                : null,
+                ? tokens.lanOnlineColor.withValues(alpha: 0.14)
+                : tokens.surfaceLowest,
+            borderRadius: BorderRadius.circular(12),
           ),
           alignment: Alignment.center,
           child: Icon(
@@ -1560,7 +1549,6 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
     PlateGridState appState,
     PgBreakpoint breakpoint,
   ) {
-    final reducedMotion = PgMotion.reduced(context);
     final devices = appState.connectedDevices;
     final user = appState.currentUser;
     final canDisconnect =
@@ -1648,11 +1636,6 @@ class _LanManagementScreenState extends ConsumerState<LanManagementScreen> {
                       decoration: BoxDecoration(
                         color: tokens.lanOnlineColor,
                         shape: BoxShape.circle,
-                        boxShadow: tokens.subtleGlow(
-                          tokens.lanOnlineColor,
-                          intensity: 0.7,
-                          reducedMotion: reducedMotion,
-                        ),
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),

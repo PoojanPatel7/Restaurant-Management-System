@@ -856,12 +856,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xxl),
       decoration: BoxDecoration(
-        color: tokens.surfaceDefault,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.hairlineBorder),
-        boxShadow: tokens.subtleGlow(
-          tokens.borderStrong,
-          intensity: tokens.isDark ? 0.50 : 0.75,
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: tokens.isDark
+              ? tokens.border
+              : tokens.border.withValues(alpha: 0.7),
+        ),
+        boxShadow: tokens.cardShadow(
+          elevated: true,
           reducedMotion: PgMotion.reduced(context),
         ),
       ),
@@ -928,13 +931,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
           const SizedBox(height: AppSpacing.lg),
 
-          // Segmented auth mode toggle
+          // Authentic iOS / macOS segmented control
           Container(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: tokens.surfaceLow,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: tokens.hairlineBorder),
+              color: tokens.surfaceLowest,
+              borderRadius: BorderRadius.circular(11),
             ),
             child: Row(
               children: [
@@ -947,7 +949,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                     onTap: () => _switchMode(_AuthMode.pin),
                   ),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 Expanded(
                   child: _ModeTabButton(
                     key: const Key('login_tab_password'),
@@ -1077,17 +1079,30 @@ class _ModeTabButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final fg = selected ? tokens.onPrimary : tokens.textSecondary;
+    final fg = selected ? tokens.textPrimary : tokens.textSecondary;
 
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(9),
       child: AnimatedContainer(
         duration: PgMotion.duration(context, PgMotion.fast),
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
         decoration: BoxDecoration(
-          color: selected ? tokens.primary : Colors.transparent,
+          color: selected
+              ? (tokens.isDark ? tokens.surfaceElevated : tokens.surfaceCard)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: tokens.isDark ? 0.35 : 0.08,
+                    ),
+                    blurRadius: 6,
+                    offset: const Offset(0, 1),
+                  ),
+                ]
+              : null,
         ),
         child: FittedBox(
           fit: BoxFit.scaleDown,
@@ -1095,13 +1110,19 @@ class _ModeTabButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, size: 15, color: fg),
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? tokens.primary : tokens.textSecondary,
+              ),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: AppTextStyles.label.copyWith(
                   color: fg,
-                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  letterSpacing: 0,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
             ],
@@ -1140,7 +1161,13 @@ class _ThemeTogglePill extends StatelessWidget {
           decoration: BoxDecoration(
             color: tokens.surfaceCard,
             borderRadius: AppRadius.pillBorder,
-            border: Border.all(color: tokens.border),
+            border: Border.all(
+              color: tokens.isDark ? tokens.border : Colors.transparent,
+            ),
+            boxShadow: tokens.cardShadow(
+              elevated: false,
+              reducedMotion: PgMotion.reduced(context),
+            ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

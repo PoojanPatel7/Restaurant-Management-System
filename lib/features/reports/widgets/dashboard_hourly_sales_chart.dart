@@ -1,26 +1,33 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../reports_calculator.dart';
+import 'dashboard_graph_range_selector.dart';
 
-/// Interactive dual-curve cubic Bezier area chart showing today's Total Hourly
-/// Sales (Electric Apricot) and Digital/UPI+Card Sales (Neon Cyan) with hover/tap
-/// tooltips and a calm zero-data empty baseline.
+/// Interactive dual-curve cubic Bezier area chart with independent
+/// `Today | 7D | 30D | Custom` range selection and smooth resampled curve
+/// morphing animations.
 class DashboardHourlySalesChart extends StatefulWidget {
   const DashboardHourlySalesChart({
     super.key,
     required this.snapshot,
     required this.currencySymbol,
+    this.bills = const [],
+    this.matchDesktopHeight = false,
     this.onOpenDirectBill,
   });
 
   final DashboardSnapshot snapshot;
   final String currencySymbol;
+  final List<BillModel> bills;
+  final bool matchDesktopHeight;
   final VoidCallback? onOpenDirectBill;
 
   @override
@@ -28,8 +35,128 @@ class DashboardHourlySalesChart extends StatefulWidget {
       _DashboardHourlySalesChartState();
 }
 
-class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
+class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart>
+    with SingleTickerProviderStateMixin {
+  DashboardGraphRange _range = const DashboardGraphRange(
+    preset: DashboardGraphPreset.today,
+  );
   int? _hoveredIndex;
+
+  late final AnimationController _morphCtrl;
+  late final CurvedAnimation _morphCurve;
+
+  List<double> _fromTotal = const [];
+  List<double> _fromDigital = const [];
+  double _fromMax = 1000.0;
+  late DashboardSalesCurveData _currentData;
+
+  @override
+  void initState() {
+    super.initState();
+    _morphCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 460),
+      value: 1.0,
+    );
+    _morphCurve = CurvedAnimation(
+      parent: _morphCtrl,
+      curve: PgMotion.emphasizedDecelerate,
+    );
+    _currentData = _computeData(_range);
+    _snapshotFrom(_currentData);
+  }
+
+  @override
+  void didUpdateWidget(covariant DashboardHourlySalesChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bills != widget.bills ||
+        oldWidget.snapshot.asOf != widget.snapshot.asOf) {
+      final next = _computeData(_range);
+      _transitionTo(next, animate: false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _morphCurve.dispose();
+    _morphCtrl.dispose();
+    super.dispose();
+  }
+
+  DashboardSalesCurveData _computeData(DashboardGraphRange range) {
+    final resolved = range.resolve(widget.snapshot.asOf);
+    return ReportsCalculator.calculateSalesCurveForRange(
+      bills: widget.bills,
+      range: resolved,
+      now: widget.snapshot.asOf,
+    );
+  }
+
+  void _snapshotFrom(DashboardSalesCurveData data) {
+    _fromTotal = data.buckets.map((b) => b.totalSales).toList(growable: false);
+    _fromDigital =
+        data.buckets.map((b) => b.digitalSales).toList(growable: false);
+    final rawMax = data.buckets.fold<double>(
+      0.0,
+      (m, b) => math.max(m, math.max(b.totalSales, b.digitalSales)),
+    );
+    _fromMax = rawMax <= 0 ? 1000.0 : rawMax * 1.15;
+  }
+
+  void _transitionTo(DashboardSalesCurveData next, {required bool animate}) {
+    final t = _morphCurve.value;
+    final currentMax = _maxForData(_currentData);
+    _fromTotal = _currentData.buckets
+        .asMap()
+        .entries
+        .map((e) {
+          final normX = _currentData.buckets.length <= 1
+              ? 0.0
+              : e.key / (_currentData.buckets.length - 1);
+          final prev = _sampleLinear(_fromTotal, normX);
+          return lerpDouble(prev, e.value.totalSales, t) ?? e.value.totalSales;
+        })
+        .toList(growable: false);
+    _fromDigital = _currentData.buckets
+        .asMap()
+        .entries
+        .map((e) {
+          final normX = _currentData.buckets.length <= 1
+              ? 0.0
+              : e.key / (_currentData.buckets.length - 1);
+          final prev = _sampleLinear(_fromDigital, normX);
+          return lerpDouble(prev, e.value.digitalSales, t) ??
+              e.value.digitalSales;
+        })
+        .toList(growable: false);
+    _fromMax = lerpDouble(_fromMax, currentMax, t) ?? currentMax;
+
+    setState(() {
+      _currentData = next;
+      _hoveredIndex = null;
+    });
+
+    if (animate && !PgMotion.reduced(context)) {
+      _morphCtrl.forward(from: 0.0);
+    } else {
+      _snapshotFrom(next);
+      _morphCtrl.value = 1.0;
+    }
+  }
+
+  double _maxForData(DashboardSalesCurveData data) {
+    final rawMax = data.buckets.fold<double>(
+      0.0,
+      (m, b) => math.max(m, math.max(b.totalSales, b.digitalSales)),
+    );
+    return rawMax <= 0 ? 1000.0 : rawMax * 1.15;
+  }
+
+  void _onRangeChanged(DashboardGraphRange nextRange) {
+    if (nextRange == _range) return;
+    _range = nextRange;
+    _transitionTo(_computeData(nextRange), animate: true);
+  }
 
   void _updateHoverIndex(Offset localPosition, double width, int count) {
     if (count < 2) return;
@@ -50,21 +177,30 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final snap = widget.snapshot;
-    final buckets = snap.hourlyBuckets;
-    final hasSales = snap.todaySettledBillsCount > 0;
+    final data = _currentData;
+    final buckets = data.buckets;
+    final hasSales = data.billCount > 0;
     final activeIdx =
         _hoveredIndex != null && _hoveredIndex! < buckets.length
             ? _hoveredIndex
             : null;
 
+    final title = _range.preset == DashboardGraphPreset.today
+        ? 'Hourly Sales & ${snap.shiftName} Peak'
+        : 'Sales Trend · ${_range.labelFor(snap.asOf)}';
+
+    final summaryText =
+        'Peak ${data.peakLabel}  ·  Cash ${PgFormatters.inrCompact(data.cashSales, symbol: widget.currencySymbol)}  ·  Digital ${PgFormatters.inrCompact(data.digitalSales, symbol: widget.currencySymbol)}';
+
     return PgFadeSlideIn(
-      beginOffset: const Offset(0, 10),
+      beginOffset: const Offset(0, 8),
       child: PgCard(
+        padding: const EdgeInsets.all(AppSpacing.lg + 2),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Wrap(
-              spacing: AppSpacing.md,
+              spacing: AppSpacing.sm,
               runSpacing: AppSpacing.sm,
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -74,61 +210,58 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                   children: [
                     Icon(
                       LucideIcons.trendingUp,
-                      size: 18,
+                      size: 17,
                       color: tokens.chartPrimary,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Flexible(
                       child: Text(
-                        'Hourly Sales & ${snap.shiftName} Peak',
+                        title,
                         style: AppTextStyles.h3.copyWith(
                           color: tokens.textPrimary,
+                          fontSize: 15,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
                 ),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.xs,
-                  children: [
-                    _MetaPill(
-                      icon: LucideIcons.clock,
-                      label: 'Peak Hour: ${snap.peakHourLabel}',
-                      accent: tokens.chartPrimary,
-                    ),
-                    _MetaPill(
-                      label:
-                          'Cash: ${PgFormatters.inrCompact(snap.cashSalesToday, symbol: widget.currencySymbol)}',
-                      accent: tokens.textSecondary,
-                    ),
-                    _MetaPill(
-                      label:
-                          'Digital: ${PgFormatters.inrCompact(snap.digitalSalesToday, symbol: widget.currencySymbol)}',
-                      accent: tokens.chartSecondary,
-                    ),
-                  ],
+                DashboardGraphRangeSelector(
+                  keyPrefix: 'sales_range',
+                  value: _range,
+                  referenceNow: snap.asOf,
+                  onChanged: _onRangeChanged,
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: AppSpacing.sm + 2),
             Wrap(
               spacing: AppSpacing.lg,
-              runSpacing: AppSpacing.xs,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 _LegendDot(
                   color: tokens.chartPrimary,
-                  label: 'Total Hourly Sales',
+                  label: data.isMultiDay ? 'Daily Sales' : 'Total Hourly Sales',
                 ),
                 _LegendDot(
                   color: tokens.chartSecondary,
                   label: 'Digital / UPI & Card',
                 ),
+                Text(
+                  summaryText,
+                  style: AppTextStyles.caption.copyWith(
+                    color: tokens.textSecondary,
+                    fontSize: 11.5,
+                    fontFeatures: AppTextStyles.tabular,
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
             SizedBox(
-              height: 224,
+              height: widget.matchDesktopHeight ? 236 : 220,
               child: LayoutBuilder(
                 builder: (context, constraints) {
                   return MouseRegion(
@@ -163,16 +296,23 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                         children: [
                           Positioned.fill(
                             child: RepaintBoundary(
-                              child: CustomPaint(
-                                painter: _HourlySalesPainter(
-                                  buckets: buckets,
-                                  currencySymbol: widget.currencySymbol,
-                                  primaryColor: tokens.chartPrimary,
-                                  secondaryColor: tokens.chartSecondary,
-                                  gridColor: tokens.hairlineBorder,
-                                  labelColor: tokens.textMuted,
-                                  peakIndex: snap.peakHourIndex,
-                                  hoveredIndex: activeIdx,
+                              child: AnimatedBuilder(
+                                animation: _morphCurve,
+                                builder: (context, _) => CustomPaint(
+                                  painter: _HourlySalesPainter(
+                                    buckets: buckets,
+                                    fromTotal: _fromTotal,
+                                    fromDigital: _fromDigital,
+                                    fromMax: _fromMax,
+                                    morphProgress: _morphCurve.value,
+                                    currencySymbol: widget.currencySymbol,
+                                    primaryColor: tokens.chartPrimary,
+                                    secondaryColor: tokens.chartSecondary,
+                                    gridColor: tokens.hairlineBorder,
+                                    labelColor: tokens.textMuted,
+                                    peakIndex: data.peakIndex,
+                                    hoveredIndex: activeIdx,
+                                  ),
                                 ),
                               ),
                             ),
@@ -193,12 +333,13 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                                   vertical: AppSpacing.sm + 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: tokens.surfaceLow.withValues(
-                                    alpha: 0.94,
-                                  ),
+                                  color: tokens.isDark
+                                      ? tokens.surfaceElevated
+                                      : tokens.surfaceCard,
                                   borderRadius: AppRadius.pillBorder,
-                                  border: Border.all(
-                                    color: tokens.hairlineBorder,
+                                  boxShadow: tokens.cardShadow(
+                                    elevated: true,
+                                    reducedMotion: PgMotion.reduced(context),
                                   ),
                                 ),
                                 child: Wrap(
@@ -208,13 +349,18 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                                   alignment: WrapAlignment.center,
                                   children: [
                                     Text(
-                                      'Sales curve will populate as bills are settled today',
+                                      _range.preset ==
+                                              DashboardGraphPreset.today
+                                          ? 'Sales curve will populate as bills are settled today'
+                                          : 'No settled bills in selected range',
                                       style: AppTextStyles.caption.copyWith(
                                         color: tokens.textSecondary,
                                       ),
                                       textAlign: TextAlign.center,
                                     ),
-                                    if (widget.onOpenDirectBill != null)
+                                    if (widget.onOpenDirectBill != null &&
+                                        _range.preset ==
+                                            DashboardGraphPreset.today)
                                       PgAsyncInkWell(
                                         onTap: widget.onOpenDirectBill,
                                         borderRadius: AppRadius.pillBorder,
@@ -228,9 +374,9 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
                                             'Open Direct Bill (F2)',
                                             style: AppTextStyles.caption
                                                 .copyWith(
-                                              color: tokens.primary,
-                                              fontWeight: FontWeight.w700,
-                                            ),
+                                                  color: tokens.primary,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
                                           ),
                                         ),
                                       ),
@@ -252,47 +398,15 @@ class _DashboardHourlySalesChartState extends State<DashboardHourlySalesChart> {
   }
 }
 
-class _MetaPill extends StatelessWidget {
-  const _MetaPill({
-    this.icon,
-    required this.label,
-    required this.accent,
-  });
-
-  final IconData? icon;
-  final String label;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: tokens.hairlineBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 12, color: accent),
-            const SizedBox(width: 5),
-          ],
-          Text(
-            label,
-            style: AppTextStyles.monoSmall.copyWith(
-              color: accent,
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              fontFeatures: AppTextStyles.tabular,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+double _sampleLinear(List<double> values, double tNorm) {
+  if (values.isEmpty) return 0.0;
+  if (values.length == 1) return values.first;
+  final clamped = tNorm.clamp(0.0, 1.0);
+  final pos = clamped * (values.length - 1);
+  final low = pos.floor();
+  final high = pos.ceil();
+  if (low == high) return values[low];
+  return lerpDouble(values[low], values[high], pos - low) ?? values[low];
 }
 
 class _LegendDot extends StatelessWidget {
@@ -351,9 +465,7 @@ class _ChartHoverTooltip extends StatelessWidget {
       right: alignRight ? 16 : null,
       child: IgnorePointer(
         child: Container(
-          constraints: BoxConstraints(
-            maxWidth: math.min(220, chartWidth - 68),
-          ),
+          constraints: BoxConstraints(maxWidth: math.min(220, chartWidth - 68)),
           padding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.md,
             vertical: AppSpacing.sm,
@@ -361,17 +473,11 @@ class _ChartHoverTooltip extends StatelessWidget {
           decoration: BoxDecoration(
             color: tokens.surfaceHigh.withValues(alpha: 0.96),
             borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: tokens.focusBorder),
-            boxShadow: [
-              BoxShadow(
-                color: (tokens.isDark
-                        ? AppColors.darkCanvas
-                        : AppColors.lightTextPrimary)
-                    .withValues(alpha: tokens.isDark ? 0.28 : 0.10),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
+            border: Border.all(color: tokens.borderStrong),
+            boxShadow: tokens.cardShadow(
+              elevated: true,
+              reducedMotion: PgMotion.reduced(context),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -413,6 +519,10 @@ class _ChartHoverTooltip extends StatelessWidget {
 class _HourlySalesPainter extends CustomPainter {
   const _HourlySalesPainter({
     required this.buckets,
+    required this.fromTotal,
+    required this.fromDigital,
+    required this.fromMax,
+    required this.morphProgress,
     required this.currencySymbol,
     required this.primaryColor,
     required this.secondaryColor,
@@ -423,6 +533,10 @@ class _HourlySalesPainter extends CustomPainter {
   });
 
   final List<DashboardHourlyBucket> buckets;
+  final List<double> fromTotal;
+  final List<double> fromDigital;
+  final double fromMax;
+  final double morphProgress;
   final String currencySymbol;
   final Color primaryColor;
   final Color secondaryColor;
@@ -451,7 +565,12 @@ class _HourlySalesPainter extends CustomPainter {
       0.0,
       (m, b) => math.max(m, math.max(b.totalSales, b.digitalSales)),
     );
-    final maxVal = rawMax <= 0 ? 1000.0 : rawMax * 1.15;
+    final targetMax = rawMax <= 0 ? 1000.0 : rawMax * 1.15;
+    final t = morphProgress.clamp(0.0, 1.0);
+    final maxVal = (lerpDouble(fromMax, targetMax, t) ?? targetMax).clamp(
+      1.0,
+      double.infinity,
+    );
 
     // Subtle horizontal dashed gridlines + Y labels.
     const gridSteps = 3;
@@ -471,7 +590,7 @@ class _HourlySalesPainter extends CustomPainter {
         x += dashW + dashGap;
       }
 
-      final tickVal = rawMax <= 0 ? 0.0 : maxVal * frac;
+      final tickVal = rawMax <= 0 && t > 0.9 ? 0.0 : maxVal * frac;
       final yText = TextPainter(
         text: TextSpan(
           text: PgFormatters.inrCompact(tickVal, symbol: currencySymbol),
@@ -488,8 +607,12 @@ class _HourlySalesPainter extends CustomPainter {
       );
     }
 
-    // Bottom X-axis time labels (keep readable spacing on compact widths).
-    final stepInterval = buckets.length > 10 ? 3 : (buckets.length > 6 ? 2 : 1);
+    // Bottom X-axis labels thinned cleanly on wide/narrow widths.
+    final stepInterval = plotRect.width < 320
+        ? math.max(2, (buckets.length / 4).ceil())
+        : (buckets.length > 14
+              ? (buckets.length / 6).ceil()
+              : (buckets.length > 10 ? 3 : (buckets.length > 6 ? 2 : 1)));
     for (var i = 0; i < buckets.length; i++) {
       final isEdge = i == 0 || i == buckets.length - 1;
       if (!isEdge && i % stepInterval != 0) continue;
@@ -502,7 +625,7 @@ class _HourlySalesPainter extends CustomPainter {
           text: buckets[i].shortLabel,
           style: AppTextStyles.monoSmall.copyWith(
             color: labelColor,
-            fontSize: 10.5,
+            fontSize: 10,
           ),
         ),
         textDirection: TextDirection.ltr,
@@ -516,19 +639,23 @@ class _HourlySalesPainter extends CustomPainter {
       xText.paint(canvas, Offset(dx, plotRect.bottom + 7));
     }
 
-    List<Offset> mapSeries(double Function(DashboardHourlyBucket) selector) {
+    List<Offset> mapSeries(
+      double Function(DashboardHourlyBucket) selector,
+      List<double> fromValues,
+    ) {
       return [
         for (var i = 0; i < buckets.length; i++)
-          Offset(
-            buckets.length == 1
-                ? plotRect.center.dx
-                : plotRect.left + (i / (buckets.length - 1)) * plotRect.width,
-            rawMax <= 0
+          () {
+            final normX = buckets.length == 1 ? 0.0 : i / (buckets.length - 1);
+            final targetVal = selector(buckets[i]);
+            final prevVal = _sampleLinear(fromValues, normX);
+            final v = lerpDouble(prevVal, targetVal, t) ?? targetVal;
+            final y = v <= 0 && rawMax <= 0
                 ? plotRect.bottom - 2
                 : plotRect.bottom -
-                    ((selector(buckets[i]) / maxVal).clamp(0.0, 1.0) *
-                        plotRect.height),
-          ),
+                      ((v / maxVal).clamp(0.0, 1.0) * plotRect.height);
+            return Offset(plotRect.left + normX * plotRect.width, y);
+          }(),
       ];
     }
 
@@ -547,7 +674,7 @@ class _HourlySalesPainter extends CustomPainter {
         path.cubicTo(midX, p0.dy, midX, p1.dy, p1.dx, p1.dy);
       }
 
-      if (rawMax > 0) {
+      if (rawMax > 0 || t < 0.99) {
         final area = Path.from(path)
           ..lineTo(pts.last.dx, plotRect.bottom)
           ..lineTo(pts.first.dx, plotRect.bottom)
@@ -576,8 +703,8 @@ class _HourlySalesPainter extends CustomPainter {
       );
     }
 
-    final totalPts = mapSeries((b) => b.totalSales);
-    final digitalPts = mapSeries((b) => b.digitalSales);
+    final totalPts = mapSeries((b) => b.totalSales, fromTotal);
+    final digitalPts = mapSeries((b) => b.digitalSales, fromDigital);
 
     drawSmoothSeries(digitalPts, secondaryColor, topAlpha: 0.18, strokeWidth: 2);
     drawSmoothSeries(totalPts, primaryColor, topAlpha: 0.24, strokeWidth: 2.5);
@@ -607,6 +734,7 @@ class _HourlySalesPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _HourlySalesPainter oldDelegate) {
     return oldDelegate.buckets != buckets ||
+        oldDelegate.morphProgress != morphProgress ||
         oldDelegate.currencySymbol != currencySymbol ||
         oldDelegate.primaryColor != primaryColor ||
         oldDelegate.secondaryColor != secondaryColor ||

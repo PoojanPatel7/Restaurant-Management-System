@@ -110,12 +110,11 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
         title: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 40,
+              height: 40,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.14),
-                borderRadius: AppRadius.controlBorder,
-                border: Border.all(color: accent.withValues(alpha: 0.35)),
+                color: accent.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
+                shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
               child: Icon(
@@ -235,12 +234,11 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
         title: Row(
           children: [
             Container(
-              width: 38,
-              height: 38,
+              width: 40,
+              height: 40,
               decoration: BoxDecoration(
-                color: accent.withValues(alpha: 0.14),
-                borderRadius: AppRadius.controlBorder,
-                border: Border.all(color: accent.withValues(alpha: 0.35)),
+                color: accent.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
+                shape: BoxShape.circle,
               ),
               alignment: Alignment.center,
               child: Icon(

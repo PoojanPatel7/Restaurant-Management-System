@@ -32,9 +32,12 @@ class ReportsCaExportCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: tokens.surfaceDefault,
+        color: tokens.surfaceCard,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tokens.hairlineBorder),
+        border: Border.all(color: tokens.border),
+        boxShadow: tokens.cardShadow(
+          reducedMotion: PgMotion.reduced(context),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -84,7 +87,7 @@ class ReportsCaExportCard extends StatelessWidget {
                 taxLine:
                     'CGST ${PgFormatters.inr(g.gstCgst, symbol: currency)} · SGST ${PgFormatters.inr(g.gstSgst, symbol: currency)}',
                 total: PgFormatters.inr(g.gstGrandTotal, symbol: currency),
-                accent: tokens.primary,
+                accent: tokens.success,
                 isGst: true,
               );
               final nonGstBox = _TaxSplitBox(
@@ -94,7 +97,7 @@ class ReportsCaExportCard extends StatelessWidget {
                 discount: PgFormatters.inr(g.nonGstDiscount, symbol: currency),
                 taxLine: 'GST Exempt / Not Charged',
                 total: PgFormatters.inr(g.nonGstGrandTotal, symbol: currency),
-                accent: tokens.textSecondary,
+                accent: tokens.textPrimary,
                 isGst: false,
               );
               if (!twoCol) {
@@ -107,12 +110,15 @@ class ReportsCaExportCard extends StatelessWidget {
                   ],
                 );
               }
-              return Row(
-                children: [
-                  Expanded(child: gstBox),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(child: nonGstBox),
-                ],
+              return IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: gstBox),
+                    const SizedBox(width: AppSpacing.md),
+                    Expanded(child: nonGstBox),
+                  ],
+                ),
               );
             },
           ),
@@ -183,9 +189,10 @@ class _TaxSplitBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.hairlineBorder),
+        color: tokens.isDark
+            ? tokens.surfaceElevated.withValues(alpha: 0.45)
+            : tokens.canvas,
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

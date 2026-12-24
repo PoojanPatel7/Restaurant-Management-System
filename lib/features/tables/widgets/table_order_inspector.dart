@@ -1261,7 +1261,6 @@ class _PrimaryApricotCtaState extends State<_PrimaryApricotCta> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final reduced = PgMotion.reduced(context);
     final bg = tokens.primary;
 
     return MouseRegion(
@@ -1277,11 +1276,8 @@ class _PrimaryApricotCtaState extends State<_PrimaryApricotCta> {
           duration: PgMotion.duration(context, PgMotion.fast),
           height: 48,
           decoration: BoxDecoration(
-            color: bg,
+            color: _hovered ? tokens.primaryPressed : bg,
             borderRadius: BorderRadius.circular(12),
-            boxShadow: _hovered && !reduced
-                ? tokens.subtleGlow(bg, intensity: 0.9, reducedMotion: reduced)
-                : const [],
           ),
           child: Material(
             color: Colors.transparent,

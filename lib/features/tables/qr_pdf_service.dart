@@ -26,37 +26,37 @@ class QrBrandSwatch {
   final Color color;
 }
 
-/// Exact PlateGrid-approved QR foreground colors.
+/// Exact PlateGrid-approved QR foreground colors (Apple HIG + retained brand teal).
 const List<QrBrandSwatch> kQrBrandSwatches = <QrBrandSwatch>[
   QrBrandSwatch(
-    name: 'Agave Teal',
-    hex: '#008771',
+    name: 'Apple Blue',
+    hex: '#0071E3',
     color: AppColors.lightPrimary,
   ),
   QrBrandSwatch(
-    name: 'Antique Brass',
-    hex: '#B68524',
+    name: 'Graphite',
+    hex: '#1D1D1F',
+    color: AppColors.lightTextPrimary,
+  ),
+  QrBrandSwatch(
+    name: 'Forest Green',
+    hex: '#248A3D',
+    color: AppColors.lightSuccess,
+  ),
+  QrBrandSwatch(
+    name: 'Warm Orange',
+    hex: '#C96A00',
     color: AppColors.lightSecondary,
   ),
   QrBrandSwatch(
-    name: 'Deep Ink',
-    hex: '#0A120E',
-    color: AppColors.darkCanvas,
-  ),
-  QrBrandSwatch(
-    name: 'Steel Blue',
-    hex: '#1B6B93',
+    name: 'Indigo',
+    hex: '#5856D6',
     color: AppColors.lightInfo,
   ),
   QrBrandSwatch(
-    name: 'Deep Agave',
-    hex: '#006D5B',
-    color: AppColors.lightPrimaryPressed,
-  ),
-  QrBrandSwatch(
-    name: 'Forest Slate',
-    hex: '#4B6356',
-    color: AppColors.lightTextSecondary,
+    name: 'Classic Teal',
+    hex: '#008771',
+    color: Color(0xFF008771),
   ),
 ];
 

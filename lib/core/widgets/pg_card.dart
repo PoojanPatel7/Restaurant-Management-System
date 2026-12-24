@@ -84,7 +84,6 @@ class _PgCardState extends State<PgCard> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final dark = widget.isDark ?? tokens.isDark;
     final bg = widget.backgroundColor ?? tokens.surfaceCard;
     final baseBorder =
         widget.borderColor ??
@@ -117,13 +116,10 @@ class _PgCardState extends State<PgCard> {
               color: effectiveBorder,
               width: (widget.isSelected || processing) ? 1.5 : 1,
             ),
-            boxShadow: (_hovered && interactive)
-                ? tokens.subtleGlow(
-                    widget.isSelected ? tokens.primary : tokens.borderStrong,
-                    intensity: dark ? 0.45 : 0.75,
-                    reducedMotion: PgMotion.reduced(context),
-                  )
-                : null,
+            boxShadow: tokens.cardShadow(
+              elevated: _hovered && interactive,
+              reducedMotion: PgMotion.reduced(context),
+            ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(AppRadius.card - 1),

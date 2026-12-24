@@ -740,10 +740,9 @@ class _ReadyAlertsBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surfaceDefault,
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: tokens.primary, width: 1.5),
-        boxShadow: tokens.subtleGlow(
-          tokens.primary,
-          intensity: 0.45,
+        border: Border.all(color: tokens.success, width: 1.5),
+        boxShadow: tokens.cardShadow(
+          elevated: true,
           reducedMotion: PgMotion.reduced(context),
         ),
       ),
@@ -753,7 +752,7 @@ class _ReadyAlertsBanner extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
-              color: tokens.primary,
+              color: tokens.success,
               padding: const EdgeInsets.symmetric(
                 horizontal: AppSpacing.md,
                 vertical: AppSpacing.sm,
@@ -1250,7 +1249,7 @@ class _WaiterTableCard extends StatelessWidget {
         borderRadius: AppRadius.cardBorder,
         border: Border.all(
           color: (readyCount > 0 || readyLines > 0)
-              ? tokens.primary
+              ? tokens.success
               : (hasDraftOnly
                     ? tokens.secondary
                     : (table.status == TableStatus.billPrinted
@@ -1261,19 +1260,11 @@ class _WaiterTableCard extends StatelessWidget {
               ? 1.5
               : 1,
         ),
-        boxShadow: table.status == TableStatus.billPrinted
-            ? tokens.subtleGlow(
-                tokens.tableBillingColor,
-                intensity: 0.4,
-                reducedMotion: PgMotion.reduced(context),
-              )
-            : ((readyCount > 0 || readyLines > 0)
-                  ? tokens.subtleGlow(
-                      tokens.primary,
-                      intensity: 0.35,
-                      reducedMotion: PgMotion.reduced(context),
-                    )
-                  : null),
+        boxShadow: tokens.cardShadow(
+          elevated: readyCount > 0 || readyLines > 0 ||
+              table.status == TableStatus.billPrinted,
+          reducedMotion: PgMotion.reduced(context),
+        ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(AppRadius.card - 1),

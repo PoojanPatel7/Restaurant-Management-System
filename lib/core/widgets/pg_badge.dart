@@ -28,36 +28,26 @@ class PgBadge extends StatelessWidget {
     final tokens = context.pgTokens;
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
-    final (Color bg, Color fg, Color border) = switch (tone) {
-      PgBadgeTone.brand || PgBadgeTone.success => (
-        tokens.primaryTint,
-        tokens.primary,
-        tokens.primary.withValues(alpha: 0.40),
-      ),
-      PgBadgeTone.warning => (
-        tokens.secondaryTint,
-        tokens.secondary,
-        tokens.secondary.withValues(alpha: 0.42),
-      ),
+    final (Color bg, Color fg) = switch (tone) {
+      PgBadgeTone.brand => (tokens.primaryTint, tokens.primary),
+      PgBadgeTone.success => (tokens.successTint, tokens.success),
+      PgBadgeTone.warning => (tokens.secondaryTint, tokens.secondary),
       PgBadgeTone.danger || PgBadgeTone.rush => (
-        tokens.danger.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
+        tokens.danger.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
         tokens.danger,
-        tokens.danger.withValues(alpha: 0.44),
       ),
       PgBadgeTone.info => (
-        tokens.info.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
+        tokens.info.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
         tokens.info,
-        tokens.info.withValues(alpha: 0.42),
       ),
       PgBadgeTone.neutral => (
-        tokens.surfaceElevated,
+        tokens.isDark ? tokens.surfaceElevated : tokens.surfaceLowest,
         tokens.textSecondary,
-        tokens.border,
       ),
     };
 
     final textStyle = (monospace ? AppTextStyles.monoSmall : AppTextStyles.label)
-        .copyWith(color: fg, fontWeight: FontWeight.w600);
+        .copyWith(color: fg, fontWeight: FontWeight.w600, letterSpacing: 0.2);
 
     return AnimatedContainer(
       duration: animDuration,
@@ -69,7 +59,6 @@ class PgBadge extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -107,7 +96,17 @@ class _PgBadgeDot extends StatefulWidget {
 
 class _PgBadgeDotState extends State<_PgBadgeDot>
     with SingleTickerProviderStateMixin {
-  AnimationController? _ctrl;
+  late final AnimationController _ctrl;
+  bool _animating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -125,38 +124,36 @@ class _PgBadgeDotState extends State<_PgBadgeDot>
 
   void _syncAnimation() {
     final animate = widget.pulse && PgMotion.shouldAnimateAmbient(context);
-    if (animate && _ctrl == null) {
-      _ctrl = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1100),
-      )..repeat(reverse: true);
-    } else if (!animate && _ctrl != null) {
-      _ctrl?.dispose();
-      _ctrl = null;
+    if (animate && !_animating) {
+      _animating = true;
+      _ctrl.repeat(reverse: true);
+    } else if (!animate && _animating) {
+      _animating = false;
+      _ctrl.stop();
+      _ctrl.value = 0.0;
     }
   }
 
   @override
   void dispose() {
-    _ctrl?.dispose();
+    _ctrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final ctrl = _ctrl;
     final coreDot = Container(
       width: 7,
       height: 7,
       decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
     );
-    if (ctrl == null) return coreDot;
+    if (!_animating) return coreDot;
 
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: ctrl,
+        animation: _ctrl,
         builder: (context, child) {
-          final t = ctrl.value;
+          final t = _ctrl.value;
           return Stack(
             alignment: Alignment.center,
             children: [

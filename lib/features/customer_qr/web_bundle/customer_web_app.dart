@@ -133,83 +133,85 @@ abstract final class CustomerWebAppBundle {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0A120E" id="pgThemeColorMeta">
+<meta name="theme-color" content="#000000" id="pgThemeColorMeta">
 <title>$safeTitle — PlateGrid Local</title>
 <script>(function(){try{var t=window.localStorage.getItem('pg_customer_theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}else if(window.matchMedia&&window.matchMedia('(prefers-color-scheme: light)').matches){document.documentElement.setAttribute('data-theme','light');}else{document.documentElement.setAttribute('data-theme','dark');}}catch(_){document.documentElement.setAttribute('data-theme','dark');}})();</script>
 <style>
   :root {
     color-scheme: dark light;
-    --bg-canvas: #0A120E;
-    --bg-surface: #131E19;
-    --bg-elevated: #1A2922;
-    --bg-lowest: #070D0A;
-    --bg-low: #0F1713;
-    --border-subtle: #23352C;
-    --border-focus: #344E41;
-    --accent-primary: #00D6B4;
-    --accent-primary-press: #00B89A;
-    --accent-primary-ink: #061A15;
-    --accent-primary-tint: rgba(0, 214, 180, 0.14);
-    --accent-primary-border: rgba(0, 214, 180, 0.44);
-    --accent-primary-glow: rgba(0, 214, 180, 0.24);
-    --accent-secondary: #DCA52E;
-    --accent-secondary-ink: #1A1405;
-    --accent-secondary-tint: rgba(220, 165, 46, 0.15);
-    --accent-secondary-border: rgba(220, 165, 46, 0.44);
-    --accent-info: #4EA8DE;
-    --accent-info-tint: rgba(78, 168, 222, 0.16);
-    --accent-info-border: rgba(78, 168, 222, 0.44);
-    --danger-red: #F43F5E;
-    --danger-tint: rgba(244, 63, 94, 0.15);
-    --danger-border: rgba(244, 63, 94, 0.45);
-    --text-primary: #EDF5F0;
-    --text-muted: #95ADA0;
-    --text-subtle: #6B8275;
-    --toast-bg: #EDF5F0;
-    --toast-ink: #0A120E;
-    --topbar-bg: rgba(15, 23, 19, 0.94);
-    --sticky-fade: linear-gradient(to top, rgba(10, 18, 14, 0.96) 65%, rgba(10, 18, 14, 0));
-    --banner-danger-ink: #FFE4E9;
-    --r-card: 14px;
+    --bg-canvas: #000000;
+    --bg-surface: #1C1C1E;
+    --bg-elevated: #2C2C2E;
+    --bg-lowest: #0D0D0F;
+    --bg-low: #141416;
+    --border-subtle: #2C2C2E;
+    --border-focus: #48484A;
+    --accent-primary: #0A84FF;
+    --accent-primary-press: #409CFF;
+    --accent-primary-ink: #FFFFFF;
+    --accent-primary-tint: rgba(10, 132, 255, 0.16);
+    --accent-primary-border: rgba(10, 132, 255, 0.44);
+    --accent-primary-glow: rgba(10, 132, 255, 0.22);
+    --accent-success: #30D158;
+    --accent-secondary: #FF9F0A;
+    --accent-secondary-ink: #1C1C1E;
+    --accent-secondary-tint: rgba(255, 159, 10, 0.16);
+    --accent-secondary-border: rgba(255, 159, 10, 0.42);
+    --accent-info: #64D2FF;
+    --accent-info-tint: rgba(100, 210, 255, 0.16);
+    --accent-info-border: rgba(100, 210, 255, 0.42);
+    --danger-red: #FF453A;
+    --danger-tint: rgba(255, 69, 58, 0.16);
+    --danger-border: rgba(255, 69, 58, 0.42);
+    --text-primary: #F5F5F7;
+    --text-muted: #A1A1A6;
+    --text-subtle: #6E6E73;
+    --toast-bg: #2C2C2E;
+    --toast-ink: #F5F5F7;
+    --topbar-bg: rgba(20, 20, 22, 0.82);
+    --sticky-fade: linear-gradient(to top, rgba(0, 0, 0, 0.96) 65%, rgba(0, 0, 0, 0));
+    --banner-danger-ink: #FFD1CE;
+    --r-card: 16px;
     --r-ctrl: 12px;
     --r-pill: 999px;
-    --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
-    --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace;
+    --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', Roboto, Arial, sans-serif;
+    --font-mono: 'SF Mono', ui-monospace, 'Cascadia Mono', Consolas, Menlo, monospace;
     --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
     --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   }
   :root[data-theme="light"] {
-    --bg-canvas: #F6F9F6;
+    --bg-canvas: #F2F2F7;
     --bg-surface: #FFFFFF;
-    --bg-elevated: #F0F5F1;
-    --bg-lowest: #ECF2EC;
-    --bg-low: #F0F5F1;
-    --border-subtle: #D8E2DC;
-    --border-focus: #B7C8BE;
-    --accent-primary: #008771;
-    --accent-primary-press: #006E5C;
+    --bg-elevated: #F7F7FA;
+    --bg-lowest: #E9E9EF;
+    --bg-low: #F7F7FA;
+    --border-subtle: #E5E5EA;
+    --border-focus: #C7C7CC;
+    --accent-primary: #0071E3;
+    --accent-primary-press: #005BBF;
     --accent-primary-ink: #FFFFFF;
-    --accent-primary-tint: rgba(0, 135, 113, 0.10);
-    --accent-primary-border: rgba(0, 135, 113, 0.38);
-    --accent-primary-glow: rgba(0, 135, 113, 0.18);
-    --accent-secondary: #B68524;
+    --accent-primary-tint: rgba(0, 113, 227, 0.11);
+    --accent-primary-border: rgba(0, 113, 227, 0.38);
+    --accent-primary-glow: rgba(0, 113, 227, 0.16);
+    --accent-success: #248A3D;
+    --accent-secondary: #C96A00;
     --accent-secondary-ink: #FFFFFF;
-    --accent-secondary-tint: rgba(182, 133, 36, 0.12);
-    --accent-secondary-border: rgba(182, 133, 36, 0.40);
-    --accent-info: #1B6B93;
-    --accent-info-tint: rgba(27, 107, 147, 0.12);
-    --accent-info-border: rgba(27, 107, 147, 0.38);
-    --danger-red: #C81E3A;
-    --danger-tint: rgba(200, 30, 58, 0.10);
-    --danger-border: rgba(200, 30, 58, 0.38);
-    --text-primary: #14221A;
-    --text-muted: #4B6356;
-    --text-subtle: #6E8578;
-    --toast-bg: #14221A;
-    --toast-ink: #F6F9F6;
-    --topbar-bg: rgba(246, 249, 246, 0.94);
-    --sticky-fade: linear-gradient(to top, rgba(246, 249, 246, 0.96) 65%, rgba(246, 249, 246, 0));
-    --banner-danger-ink: #7F1D2E;
+    --accent-secondary-tint: rgba(201, 106, 0, 0.12);
+    --accent-secondary-border: rgba(201, 106, 0, 0.38);
+    --accent-info: #5856D6;
+    --accent-info-tint: rgba(88, 86, 214, 0.12);
+    --accent-info-border: rgba(88, 86, 214, 0.38);
+    --danger-red: #D70015;
+    --danger-tint: rgba(215, 0, 21, 0.10);
+    --danger-border: rgba(215, 0, 21, 0.36);
+    --text-primary: #1D1D1F;
+    --text-muted: #6E6E73;
+    --text-subtle: #8E8E93;
+    --toast-bg: #FFFFFF;
+    --toast-ink: #1D1D1F;
+    --topbar-bg: rgba(247, 247, 250, 0.84);
+    --sticky-fade: linear-gradient(to top, rgba(242, 242, 247, 0.96) 65%, rgba(242, 242, 247, 0));
+    --banner-danger-ink: #8A000D;
   }
 
   /* Native View Transitions API Circular Theme Reveal */

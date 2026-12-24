@@ -1034,7 +1034,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                   dense: true,
                   controlAffinity: ListTileControlAffinity.leading,
                   activeColor: tokens.primary,
-                  checkColor: AppColors.darkOnPrimary,
+                  checkColor: tokens.onPrimary,
                   value: _itemsVerified,
                   onChanged: (v) => setState(() => _itemsVerified = v ?? false),
                   title: Text(
@@ -1195,7 +1195,6 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     required int unservedItemCount,
   }) {
     final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
     final hasContactErrors =
         _customerNameError != null || _customerPhoneError != null;
     final canSettle =
@@ -1256,31 +1255,19 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
                         ),
                 ),
                 if (allKotsServed)
-                  DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: AppRadius.controlBorder,
-                      boxShadow: canSettle && !_isBusy
-                          ? tokens.subtleGlow(
-                              tokens.primary,
-                              intensity: 0.45,
-                              reducedMotion: reducedMotion,
-                            )
-                          : const [],
-                    ),
-                    child: PgButton(
-                      label: 'Settle Bill & Free Table',
-                      icon: LucideIcons.checkCircle2,
-                      isLoading: _isBusy,
-                      onPressed: canSettle
-                          ? () => _settleBillAndFreeTable(
-                              table: table,
-                              session: session,
-                              computation: computation,
-                              user: user,
-                              config: config,
-                            )
-                          : null,
-                    ),
+                  PgButton(
+                    label: 'Settle Bill & Free Table',
+                    icon: LucideIcons.checkCircle2,
+                    isLoading: _isBusy,
+                    onPressed: canSettle
+                        ? () => _settleBillAndFreeTable(
+                            table: table,
+                            session: session,
+                            computation: computation,
+                            user: user,
+                            config: config,
+                          )
+                        : null,
                   )
                 else
                   Container(

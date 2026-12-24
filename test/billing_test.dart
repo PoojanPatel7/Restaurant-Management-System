@@ -646,13 +646,22 @@ void main() {
               s.kots.isNotEmpty &&
               hasLog &&
               find.byType(CircularProgressIndicator).evaluate().isEmpty &&
-              find.text('Receipt Preview').evaluate().isNotEmpty) {
+              find.text('Bill Generated!').evaluate().isNotEmpty) {
             break;
           }
         }
         await tester.pumpAndSettle();
 
-        // Receipt preview modal opens.
+        // Bill Generated animation appears FIRST before Receipt Preview.
+        expect(find.text('Bill Generated!'), findsOneWidget);
+        expect(find.text('Receipt Preview'), findsNothing);
+        expect(find.text('Change ₹311.00'), findsOneWidget);
+
+        // Tap View & Print Bill -> Receipt preview modal opens next.
+        await tester.tap(
+          find.byKey(const ValueKey('bill_generated_view_print_btn')),
+        );
+        await tester.pumpAndSettle();
         expect(find.text('Receipt Preview'), findsOneWidget);
 
         final state = container.read(appDataProvider);
@@ -1325,6 +1334,266 @@ void main() {
         });
         await tester.pumpAndSettle();
         expect(container.read(billsProvider), isEmpty);
+      },
+    );
+
+    testWidgets(
+      'BillsHistoryScreen defaults to Table view, paginates 10 bills at a time, and expands only the selected Card in Card view',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final container = (await tester.runAsync(
+          () => buildContainer(loginUsername: 'admin', loginPin: '1234'),
+        ))!;
+        addTearDown(container.dispose);
+
+        final repo = container.read(appDataProvider.notifier);
+        final admin = container.read(currentUserProvider)!;
+        final baseTime = DateTime(2026, 12, 24, 18, 0);
+
+        // Seed 14 bills (newest first will be PG-T14 .. PG-T01)
+        await tester.runAsync(() async {
+          for (var i = 1; i <= 14; i++) {
+            final numStr = i.toString().padLeft(2, '0');
+            await repo.createBill(
+              BillModel(
+                id: 'bill-page-$numStr',
+                billNumber: 'PG-T$numStr',
+                orderType: OrderType.directCounter,
+                items: [
+                  OrderLineItem(
+                    menuItemId: 'itm-$numStr',
+                    name: 'Special Dish $numStr',
+                    qty: 1,
+                    unitPrice: 100 + i * 10,
+                    gstPercent: 5,
+                  ),
+                ],
+                subtotal: 100 + i * 10,
+                gstEnabled: true,
+                cgstAmount: (100 + i * 10) * 0.025,
+                sgstAmount: (100 + i * 10) * 0.025,
+                grandTotal: (100 + i * 10) * 1.05,
+                paymentMode: PaymentMode.upi,
+                customerName: 'Guest $numStr',
+                createdByUserId: admin.id,
+                createdByName: admin.displayName,
+                createdAt: baseTime.add(Duration(minutes: i)),
+              ),
+            );
+          }
+        });
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.light(),
+              builder: (_, c) =>
+                  PgToastScope(child: c ?? const SizedBox.shrink()),
+              home: const Scaffold(body: BillsHistoryScreen()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Default view is Table View (shows table column header 'GUEST & ITEMS')
+        expect(find.text('GUEST & ITEMS'), findsOneWidget);
+        // Header reflects 10 of 14 invoices loaded initially
+        expect(find.textContaining('Showing 10 of 14 invoices'), findsOneWidget);
+        expect(find.text('PG-T14'), findsWidgets);
+        // Scroll to bottom of ledger to inspect pagination footer & rows 5..10
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('bills_load_more_btn')),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Showing 10 of 14 bills'), findsOneWidget);
+        expect(find.text('PG-T05'), findsOneWidget);
+        expect(find.text('PG-T04'), findsNothing);
+        expect(find.text('Load 4 More'), findsOneWidget);
+
+        // 2. Tap Load More -> all 14 bills appear
+        await tester.tap(find.byKey(const ValueKey('bills_load_more_btn')));
+        await tester.pumpAndSettle();
+
+        await tester.scrollUntilVisible(
+          find.text('PG-T01'),
+          300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Showing 14 of 14 bills'), findsOneWidget);
+        expect(find.text('PG-T04'), findsOneWidget);
+        expect(find.text('PG-T01'), findsOneWidget);
+
+        // 3. Scroll back up & switch to Card View -> all cards collapsed by default
+        await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('bills_view_cards')),
+          -300,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('bills_view_cards')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('GUEST & ITEMS'), findsNothing);
+        // Full card detail actions ('Print / Preview') are not mounted while collapsed
+        expect(find.text('Print / Preview'), findsNothing);
+
+        // Tap newest card (PG-T14) -> ONLY that card expands
+        await tester.ensureVisible(find.text('PG-T14').first);
+        await tester.tap(find.text('PG-T14').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Print / Preview'), findsOneWidget);
+        expect(find.byKey(const ValueKey('bill_edit_bill-page-14')), findsOneWidget);
+        expect(find.byKey(const ValueKey('bill_edit_bill-page-13')), findsNothing);
+
+        // Tap second card (PG-T13) -> collapses PG-T14, expands ONLY PG-T13
+        await tester.ensureVisible(find.text('PG-T13').first);
+        await tester.tap(find.text('PG-T13').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Print / Preview'), findsOneWidget);
+        expect(find.byKey(const ValueKey('bill_edit_bill-page-14')), findsNothing);
+        expect(find.byKey(const ValueKey('bill_edit_bill-page-13')), findsOneWidget);
+
+        // Check zero overflows on 390x844 phone too
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey('bills_view_table')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'DirectBillScreen keeps discount segments and quick tender pills inline on single rows',
+      (tester) async {
+        tester.view.physicalSize = const Size(1440, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final container = (await tester.runAsync(
+          () => buildContainer(loginUsername: 'cashier', loginPin: '5555'),
+        ))!;
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.light(),
+              home: const Scaffold(body: DirectBillScreen()),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Discount segments share one horizontal row.
+        final noneDy = tester.getCenter(find.text('None')).dy;
+        final flatDy = tester.getCenter(find.text('₹ Flat')).dy;
+        final pctDy = tester.getCenter(find.text('% Percent')).dy;
+        expect((noneDy - flatDy).abs(), lessThan(2.0));
+        expect((noneDy - pctDy).abs(), lessThan(2.0));
+
+        // Quick tender pills share one horizontal row (not stretched full width).
+        await tester.ensureVisible(find.text('Exact'));
+        await tester.pumpAndSettle();
+        final exactDy = tester.getCenter(find.text('Exact')).dy;
+        final hundredDy = tester.getCenter(find.text('₹100')).dy;
+        expect((exactDy - hundredDy).abs(), lessThan(2.0));
+
+        // Customer details are collapsed by default and expand on tap.
+        expect(find.text('Customer (opt)'), findsNothing);
+        await tester.ensureVisible(find.text('Add Customer (optional)'));
+        await tester.tap(find.text('Add Customer (optional)'));
+        await tester.pumpAndSettle();
+        expect(find.text('Customer (opt)'), findsOneWidget);
+        expect(find.text('Phone (opt)'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'BillGeneratedAnimationDialog renders cleanly on Phone (390x844) in Light and Dark mode',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final bill = BillModel(
+          id: 'bill-anim-1',
+          billNumber: 'PG-2026-0042',
+          orderType: OrderType.takeaway,
+          items: const [
+            OrderLineItem(
+              menuItemId: 'm-1',
+              name: 'Masala Chai',
+              qty: 2,
+              unitPrice: 90,
+              gstPercent: 5,
+            ),
+          ],
+          subtotal: 180,
+          gstEnabled: true,
+          cgstAmount: 4.5,
+          sgstAmount: 4.5,
+          totalTax: 9,
+          grandTotal: 189,
+          paymentMode: PaymentMode.cash,
+          cashReceived: 500,
+          changeDue: 311,
+          createdByUserId: 'u-cashier',
+          createdByName: 'Cashier',
+          createdAt: DateTime(2026, 12, 24, 17, 0),
+        );
+        final config = RestaurantConfig(
+          name: 'PlateGrid Bistro',
+          address: 'MG Road',
+          phone: '9876543210',
+          currencySymbol: '₹',
+          updatedAt: DateTime(2026, 12, 24, 17, 0),
+        );
+
+        for (final theme in [PlateGridTheme.light(), PlateGridTheme.dark()]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Center(
+                  child: BillGeneratedAnimationDialog(
+                    bill: bill,
+                    config: config,
+                    kotNumber: 'KOT-0018',
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('Bill Generated!'), findsOneWidget);
+          expect(find.text('Takeaway'), findsOneWidget);
+          expect(find.text('KOT Sent • KOT-0018'), findsOneWidget);
+          expect(find.text('PG-2026-0042'), findsOneWidget);
+          expect(find.text('2 items'), findsOneWidget);
+          expect(find.text('₹189.00'), findsOneWidget);
+          expect(find.text('Paid via Cash'), findsOneWidget);
+          expect(find.text('Change ₹311.00'), findsOneWidget);
+          expect(find.text('Opening print preview...'), findsOneWidget);
+          expect(find.text('View & Print Bill'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }
       },
     );
   });
