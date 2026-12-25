@@ -96,7 +96,6 @@ class KdsElapsedTimerBadge extends StatelessWidget {
   Widget _buildForTime(BuildContext context, DateTime currentTime) {
     final tokens = context.pgTokens;
     final colors = context.pgColors;
-    final reducedMotion = PgMotion.reduced(context);
 
     final elapsed = kdsElapsedForKot(kot, currentTime);
     final severity = kot.isActiveOnKds
@@ -116,13 +115,8 @@ class KdsElapsedTimerBadge extends StatelessWidget {
           color: colors.error.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
           borderRadius: AppRadius.controlBorder,
           border: Border.all(
-            color: colors.error.withValues(alpha: 0.72),
-            width: 1.25,
-          ),
-          boxShadow: tokens.subtleGlow(
-            colors.error,
-            intensity: 0.55,
-            reducedMotion: reducedMotion,
+            color: colors.error.withValues(alpha: 0.55),
+            width: 1.0,
           ),
         ),
         child: Column(

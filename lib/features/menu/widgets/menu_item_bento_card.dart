@@ -9,8 +9,12 @@ import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import 'menu_catalog_models.dart';
 
-/// Photo-free Menu Item Bento Card (Grid) & Dense Row (List) with Agave Teal
-/// selection highlight, inset price chip, and anti-double-click footer controls.
+/// Clean, scannable Apple HIG Menu Item Card (Grid) & Horizontal Row (List).
+///
+/// Grid cards use a calm 3-zone layout:
+/// 1. Veg/Non-Veg indicator + Dish name (left) and Price (right)
+/// 2. Single quiet subtitle line (code, category, prep time, GST, options)
+/// 3. Footer divider + availability toggle + edit/duplicate icons
 class MenuItemBentoCard extends StatefulWidget {
   const MenuItemBentoCard({
     super.key,
@@ -50,6 +54,22 @@ class MenuItemBentoCard extends StatefulWidget {
 class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
   bool _hovered = false;
 
+  String _metaLine(MenuItem item) {
+    final modifierCount = item.variants.length + item.addOns.length;
+    final gstText = item.gstPercent % 1 == 0
+        ? item.gstPercent.toInt().toString()
+        : item.gstPercent.toStringAsFixed(1);
+    final parts = <String>[
+      if (item.sku.isNotEmpty) item.sku,
+      if (widget.showCategoryBadge) widget.categoryName,
+      '${item.prepTimeMinutes}m',
+      '+$gstText% GST',
+      if (modifierCount > 0)
+        '$modifierCount ${modifierCount == 1 ? 'option' : 'options'}',
+    ];
+    return parts.join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
     return widget.viewMode == MenuViewMode.list
@@ -57,25 +77,7 @@ class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
         : _buildGridCard(context);
   }
 
-  (String label, Color color, IconData? icon) _semanticBadge(
-    ColorScheme colors,
-  ) {
-    final item = widget.item;
-    if (!item.isAvailable) {
-      return ('Out of Stock', colors.error, LucideIcons.pauseCircle);
-    }
-    if (item.isBestSeller) {
-      return ('Best Seller', colors.secondary, LucideIcons.sparkles);
-    }
-    return switch (item.dietaryType) {
-      DietaryType.veg => ('Veg', colors.primary, null),
-      DietaryType.nonVeg => ('Non-Veg', colors.error, null),
-      DietaryType.egg => ('Egg', colors.secondary, null),
-    };
-  }
-
   Widget _buildGridCard(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     final reduced = PgMotion.reduced(context);
     final animDuration = PgMotion.duration(context, PgMotion.fast);
@@ -85,15 +87,10 @@ class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
         ? widget.isBulkChecked
         : widget.isSelected;
     final borderColor = isHighlighted
-        ? colors.primary
+        ? tokens.primary
         : (!isInStock
-              ? colors.error.withValues(alpha: 0.35)
-              : (_hovered ? tokens.borderStrong : colors.outlineVariant));
-    final (badgeLabel, badgeColor, badgeIcon) = _semanticBadge(colors);
-    final modifierCount = item.variants.length + item.addOns.length;
-    final gstText = item.gstPercent % 1 == 0
-        ? item.gstPercent.toInt().toString()
-        : item.gstPercent.toStringAsFixed(1);
+              ? tokens.danger.withValues(alpha: 0.30)
+              : (_hovered ? tokens.borderStrong : tokens.border));
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -101,268 +98,183 @@ class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
       child: PgPressable(
         pressedScale: 0.988,
         enableHoverTint: false,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: animDuration,
           curve: PgMotion.standardEasing,
-          padding: const EdgeInsets.all(AppSpacing.lg),
+          padding: const EdgeInsets.fromLTRB(15, 15, 15, 10),
           decoration: BoxDecoration(
-            color: isInStock
-                ? colors.surfaceContainer
-                : colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(16),
+            color: isInStock ? tokens.surfaceCard : tokens.surfaceLow,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: borderColor,
-              width: isHighlighted ? 1.6 : 1.0,
+              width: isHighlighted ? 1.5 : 1.0,
             ),
-            boxShadow: isHighlighted
-                ? tokens.subtleGlow(
-                    colors.primary,
-                    intensity: tokens.isDark ? 0.55 : 0.75,
-                    reducedMotion: reduced,
-                  )
-                : (_hovered
-                      ? tokens.subtleGlow(
-                          tokens.borderStrong,
-                          intensity: 0.35,
-                          reducedMotion: reduced,
-                        )
-                      : null),
+            boxShadow: tokens.cardShadow(
+              elevated: isHighlighted || _hovered,
+              reducedMotion: reduced,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              // Body dims gently when out of stock while keeping footer switch crisp.
+              // Zones 1 & 2 dim slightly when out of stock; footer switch stays crisp.
               Opacity(
-                opacity: isInStock ? 1.0 : 0.72,
+                opacity: isInStock ? 1.0 : 0.65,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    // 1. Top Badge Row
+                    // Zone 1: Dietary dot + Name + Price
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         if (widget.isBulkMode) ...[
-                          _BulkCheckPill(checked: widget.isBulkChecked),
-                          const SizedBox(width: AppSpacing.xs),
-                        ],
-                        Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHigh,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: colors.outlineVariant),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: _BulkCheckPill(checked: widget.isBulkChecked),
                           ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            resolveMenuCategoryIcon(widget.categoryName),
-                            size: 17,
-                            color: item.isBestSeller
-                                ? colors.secondary
-                                : colors.primary,
+                          const SizedBox(width: 8),
+                        ],
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: PgVegIndicator(
+                            dietaryType: item.dietaryType,
+                            size: 13,
                           ),
                         ),
-                        const SizedBox(width: AppSpacing.xs),
+                        const SizedBox(width: 8),
                         Expanded(
-                          child: Align(
-                            alignment: Alignment.centerRight,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: _SemanticPill(
-                                label: badgeLabel,
-                                color: badgeColor,
-                                icon: badgeIcon,
-                              ),
+                          child: Text(
+                            item.name,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              height: 1.25,
+                              color: tokens.textPrimary,
+                              decoration: isInStock
+                                  ? TextDecoration.none
+                                  : TextDecoration.lineThrough,
                             ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          PgFormatters.inr(
+                            item.price,
+                            symbol: widget.currencySymbol,
+                            trimZeroDecimals: true,
+                          ),
+                          style: AppTextStyles.monoMedium.copyWith(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                            fontFeatures: AppTextStyles.tabular,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.md),
-
-                    // 2. Identity Block
-                    if (item.sku.isNotEmpty) ...[
-                      Text(
-                        item.sku,
-                        style: AppTextStyles.monoSmall.copyWith(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: colors.primary,
-                          fontFeatures: AppTextStyles.tabular,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      const SizedBox(height: 2),
-                    ],
-                    Text(
-                      item.name,
-                      style: AppTextStyles.h3.copyWith(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                        decoration: isInStock
-                            ? TextDecoration.none
-                            : TextDecoration.lineThrough,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (item.description.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      Text(
-                        item.description,
-                        style: AppTextStyles.caption.copyWith(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.md),
-
-                    // 3. Inset Price Chip
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: colors.outlineVariant),
-                      ),
-                      child: Row(
-                        children: [
-                          Text(
-                            PgFormatters.inr(
-                              item.price,
-                              symbol: widget.currencySymbol,
-                              trimZeroDecimals: true,
-                            ),
-                            style: AppTextStyles.monoMedium.copyWith(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: colors.onSurface,
+                    const SizedBox(height: 8),
+                    // Zone 2: Single quiet subtitle line + optional Popular marker
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            _metaLine(item),
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 12,
+                              color: tokens.textSecondary,
                               fontFeatures: AppTextStyles.tabular,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          const Spacer(),
+                        ),
+                        if (item.isBestSeller && isInStock) ...[
+                          const SizedBox(width: 8),
                           Text(
-                            '+$gstText% GST',
-                            style: AppTextStyles.monoSmall.copyWith(
+                            '★ Popular',
+                            style: AppTextStyles.caption.copyWith(
                               fontSize: 11,
-                              color: colors.onSurfaceVariant,
-                              fontFeatures: AppTextStyles.tabular,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.secondary,
                             ),
                           ),
                         ],
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-
-                    // 4. Compact Operational Meta Row
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: 4,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            PgVegIndicator(
-                              dietaryType: item.dietaryType,
-                              size: 13,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              item.dietaryType.label,
-                              style: AppTextStyles.caption.copyWith(
-                                fontSize: 11.5,
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                        _MetaLabel(
-                          icon: LucideIcons.clock,
-                          text: '${item.prepTimeMinutes}m prep',
-                          color: colors.onSurfaceVariant,
-                        ),
-                        if (modifierCount > 0)
-                          _MetaLabel(
-                            icon: LucideIcons.slidersHorizontal,
-                            text:
-                                '$modifierCount ${modifierCount == 1 ? 'Modifier' : 'Modifiers'}',
-                            color: colors.secondary,
-                          ),
-                        if (widget.showCategoryBadge)
-                          _MetaLabel(
-                            icon: LucideIcons.tag,
-                            text: widget.categoryName,
-                            color: colors.onSurfaceVariant,
-                          ),
                       ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: AppSpacing.md),
-              Divider(height: 1, color: colors.outlineVariant),
-              const SizedBox(height: AppSpacing.xs),
 
-              // 5. Interactive Action Footer
-              Row(
+              // Zone 3: Calm availability switch & quick actions
+              Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  PgAsyncSwitch(
-                    value: isInStock,
-                    onChanged: widget.canEditMenu ? widget.onToggleStock : null,
+                  const SizedBox(height: 12),
+                  Divider(height: 1, color: tokens.border),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      PgAsyncSwitch(
+                        value: isInStock,
+                        onChanged: widget.canEditMenu
+                            ? widget.onToggleStock
+                            : null,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          isInStock ? 'Available' : 'Out of Stock',
+                          style: AppTextStyles.caption.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: isInStock
+                                ? tokens.textSecondary
+                                : tokens.danger,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (widget.canEditMenu) ...[
+                        PgAsyncIconButton(
+                          tooltip: 'Edit ${item.name}',
+                          showSuccessFeedback: false,
+                          onPressed: widget.onEdit,
+                          icon: Icon(
+                            LucideIcons.pencil,
+                            size: 15,
+                            color: tokens.textSecondary,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                        ),
+                        const SizedBox(width: 2),
+                        PgAsyncIconButton(
+                          tooltip: 'Duplicate ${item.name}',
+                          onPressed: widget.onDuplicate,
+                          icon: Icon(
+                            LucideIcons.copy,
+                            size: 15,
+                            color: tokens.textSecondary,
+                          ),
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          padding: EdgeInsets.zero,
+                        ),
+                      ],
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      isInStock ? 'Available' : 'Out of Stock',
-                      style: AppTextStyles.caption.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: isInStock ? colors.onSurface : colors.error,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (widget.canEditMenu) ...[
-                    PgAsyncIconButton(
-                      tooltip: 'Edit ${item.name}',
-                      showSuccessFeedback: false,
-                      onPressed: widget.onEdit,
-                      icon: Icon(
-                        LucideIcons.pencil,
-                        size: 16,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      constraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 40,
-                      ),
-                    ),
-                    PgAsyncIconButton(
-                      tooltip: 'Duplicate ${item.name}',
-                      onPressed: widget.onDuplicate,
-                      icon: Icon(
-                        LucideIcons.copy,
-                        size: 16,
-                        color: colors.onSurfaceVariant,
-                      ),
-                      constraints: const BoxConstraints(
-                        minWidth: 40,
-                        minHeight: 40,
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ],
@@ -373,7 +285,6 @@ class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
   }
 
   Widget _buildListRow(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     final animDuration = PgMotion.duration(context, PgMotion.fast);
     final item = widget.item;
@@ -381,10 +292,6 @@ class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
     final isHighlighted = widget.isBulkMode
         ? widget.isBulkChecked
         : widget.isSelected;
-    final modifierCount = item.variants.length + item.addOns.length;
-    final gstText = item.gstPercent % 1 == 0
-        ? item.gstPercent.toInt().toString()
-        : item.gstPercent.toStringAsFixed(1);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -395,58 +302,45 @@ class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: animDuration,
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            color: isInStock
-                ? colors.surfaceContainer
-                : colors.surfaceContainerLow,
+            color: isInStock ? tokens.surfaceCard : tokens.surfaceLow,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isHighlighted
-                  ? colors.primary
-                  : (_hovered ? tokens.borderStrong : colors.outlineVariant),
+                  ? tokens.primary
+                  : (_hovered ? tokens.borderStrong : tokens.border),
               width: isHighlighted ? 1.5 : 1.0,
+            ),
+            boxShadow: tokens.cardShadow(
+              elevated: isHighlighted || _hovered,
+              reducedMotion: PgMotion.reduced(context),
             ),
           ),
           child: Row(
             children: [
               if (widget.isBulkMode) ...[
                 _BulkCheckPill(checked: widget.isBulkChecked),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: 10),
               ],
-              PgVegIndicator(dietaryType: item.dietaryType, size: 15),
-              const SizedBox(width: AppSpacing.sm),
+              PgVegIndicator(dietaryType: item.dietaryType, size: 13),
+              const SizedBox(width: 10),
               Expanded(
-                flex: 4,
                 child: Opacity(
-                  opacity: isInStock ? 1.0 : 0.72,
+                  opacity: isInStock ? 1.0 : 0.65,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Row(
                         children: [
-                          if (item.sku.isNotEmpty) ...[
-                            Text(
-                              item.sku,
-                              style: AppTextStyles.monoSmall.copyWith(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: colors.primary,
-                                fontFeatures: AppTextStyles.tabular,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                          ],
-                          Expanded(
+                          Flexible(
                             child: Text(
                               item.name,
                               style: AppTextStyles.bodyMedium.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: colors.onSurface,
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textPrimary,
                                 decoration: isInStock
                                     ? TextDecoration.none
                                     : TextDecoration.lineThrough,
@@ -455,113 +349,82 @@ class _MenuItemBentoCardState extends State<MenuItemBentoCard> {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (item.isBestSeller && isInStock) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              '★',
+                              style: AppTextStyles.caption.copyWith(
+                                fontSize: 11.5,
+                                color: tokens.secondary,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
-                      const SizedBox(height: 2),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            widget.categoryName,
-                            style: AppTextStyles.caption.copyWith(
-                              fontSize: 11,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          Text(
-                            '${item.prepTimeMinutes}m prep',
-                            style: AppTextStyles.monoSmall.copyWith(
-                              fontSize: 11,
-                              color: colors.onSurfaceVariant,
-                              fontFeatures: AppTextStyles.tabular,
-                            ),
-                          ),
-                          if (modifierCount > 0)
-                            Text(
-                              '$modifierCount mod',
-                              style: AppTextStyles.monoSmall.copyWith(
-                                fontSize: 11,
-                                color: colors.secondary,
-                                fontFeatures: AppTextStyles.tabular,
-                              ),
-                            ),
-                          if (item.isBestSeller)
-                            Text(
-                              '★ Best Seller',
-                              style: AppTextStyles.caption.copyWith(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: colors.secondary,
-                              ),
-                            ),
-                        ],
+                      const SizedBox(height: 1),
+                      Text(
+                        _metaLine(item),
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                          fontFeatures: AppTextStyles.tabular,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLowest,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: colors.outlineVariant),
+              const SizedBox(width: 12),
+              Text(
+                PgFormatters.inr(
+                  item.price,
+                  symbol: widget.currencySymbol,
+                  trimZeroDecimals: true,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      PgFormatters.inr(
-                        item.price,
-                        symbol: widget.currencySymbol,
-                        trimZeroDecimals: true,
-                      ),
-                      style: AppTextStyles.mono.copyWith(
-                        fontWeight: FontWeight.w700,
-                        color: colors.onSurface,
-                        fontFeatures: AppTextStyles.tabular,
-                      ),
-                    ),
-                    Text(
-                      '+$gstText% GST',
-                      style: AppTextStyles.monoSmall.copyWith(
-                        fontSize: 10,
-                        color: colors.onSurfaceVariant,
-                        fontFeatures: AppTextStyles.tabular,
-                      ),
-                    ),
-                  ],
+                style: AppTextStyles.mono.copyWith(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                  fontFeatures: AppTextStyles.tabular,
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
+              const SizedBox(width: 12),
               PgAsyncSwitch(
                 value: isInStock,
                 onChanged: widget.canEditMenu ? widget.onToggleStock : null,
               ),
               if (widget.canEditMenu) ...[
+                const SizedBox(width: 4),
                 PgAsyncIconButton(
                   tooltip: 'Edit ${item.name}',
                   showSuccessFeedback: false,
                   onPressed: widget.onEdit,
                   icon: Icon(
                     LucideIcons.pencil,
-                    size: 16,
-                    color: colors.onSurfaceVariant,
+                    size: 15,
+                    color: tokens.textSecondary,
                   ),
-                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                  constraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
+                  ),
+                  padding: EdgeInsets.zero,
                 ),
                 PgAsyncIconButton(
                   tooltip: 'Duplicate ${item.name}',
                   onPressed: widget.onDuplicate,
                   icon: Icon(
                     LucideIcons.copy,
-                    size: 16,
-                    color: colors.onSurfaceVariant,
+                    size: 15,
+                    color: tokens.textSecondary,
                   ),
-                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
+                  constraints: const BoxConstraints(
+                    minWidth: 34,
+                    minHeight: 34,
+                  ),
+                  padding: EdgeInsets.zero,
                 ),
               ],
             ],
@@ -578,96 +441,23 @@ class _BulkCheckPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     return AnimatedContainer(
       duration: PgMotion.duration(context, PgMotion.instant),
-      width: 22,
-      height: 22,
+      width: 20,
+      height: 20,
       decoration: BoxDecoration(
-        color: checked ? colors.primary : colors.surfaceContainerLowest,
+        color: checked ? tokens.primary : Colors.transparent,
         borderRadius: BorderRadius.circular(6),
         border: Border.all(
-          color: checked ? colors.primary : colors.outline,
+          color: checked ? tokens.primary : tokens.borderStrong,
           width: 1.5,
         ),
       ),
       alignment: Alignment.center,
       child: checked
-          ? Icon(LucideIcons.check, size: 14, color: colors.onPrimary)
+          ? const Icon(LucideIcons.check, size: 13, color: Colors.white)
           : null,
-    );
-  }
-}
-
-class _SemanticPill extends StatelessWidget {
-  const _SemanticPill({
-    required this.label,
-    required this.color,
-    this.icon,
-  });
-
-  final String label;
-  final Color color;
-  final IconData? icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.13),
-        borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: color.withValues(alpha: 0.42)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 11, color: color),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            label,
-            style: AppTextStyles.label.copyWith(
-              fontSize: 10.5,
-              letterSpacing: 0.3,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _MetaLabel extends StatelessWidget {
-  const _MetaLabel({
-    required this.icon,
-    required this.text,
-    required this.color,
-  });
-
-  final IconData icon;
-  final String text;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 12, color: color),
-        const SizedBox(width: 3),
-        Text(
-          text,
-          style: AppTextStyles.caption.copyWith(
-            fontSize: 11.5,
-            color: color,
-            fontFeatures: AppTextStyles.tabular,
-          ),
-        ),
-      ],
     );
   }
 }

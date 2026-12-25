@@ -40,9 +40,12 @@ class _ReportsTopDishesCardState extends State<ReportsTopDishesCard> {
         child: Container(
           padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
-            color: tokens.surfaceDefault,
+            color: tokens.surfaceCard,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.hairlineBorder),
+            border: Border.all(color: tokens.border),
+            boxShadow: tokens.cardShadow(
+              reducedMotion: PgMotion.reduced(context),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -93,7 +96,7 @@ class _ReportsTopDishesCardState extends State<ReportsTopDishesCard> {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              Divider(color: tokens.hairlineBorder, height: 1),
+              Divider(color: tokens.border, height: 1),
               const SizedBox(height: AppSpacing.md),
               if (dishes.isEmpty)
                 const Padding(
@@ -151,15 +154,21 @@ class _DishLeaderboardRow extends StatelessWidget {
       children: [
         Row(
           children: [
-            SizedBox(
-              width: 28,
+            Container(
+              width: 30,
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+              margin: const EdgeInsets.only(right: 10),
+              decoration: BoxDecoration(
+                color: isTopThree ? tokens.primaryTint : tokens.surfaceLowest,
+                borderRadius: BorderRadius.circular(7),
+              ),
+              alignment: Alignment.center,
               child: Text(
                 '#$rank',
                 style: AppTextStyles.monoSmall.copyWith(
-                  color: isTopThree
-                      ? tokens.primary
-                      : tokens.textSecondary,
+                  color: isTopThree ? tokens.primary : tokens.textSecondary,
                   fontWeight: FontWeight.w700,
+                  fontSize: 10.5,
                   fontFeatures: AppTextStyles.tabular,
                 ),
               ),
@@ -205,7 +214,7 @@ class _DishLeaderboardRow extends StatelessWidget {
         Container(
           height: 5,
           decoration: BoxDecoration(
-            color: tokens.surfaceHigh,
+            color: tokens.surfaceLowest,
             borderRadius: AppRadius.pillBorder,
           ),
           child: ClipRRect(
@@ -221,7 +230,7 @@ class _DishLeaderboardRow extends StatelessWidget {
                     widthFactor: animatedRatio,
                     child: Container(
                       decoration: BoxDecoration(
-                        color: tokens.chartPrimary,
+                        color: tokens.primary,
                         borderRadius: AppRadius.pillBorder,
                       ),
                     ),

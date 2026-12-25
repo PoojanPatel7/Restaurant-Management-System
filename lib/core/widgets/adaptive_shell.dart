@@ -115,7 +115,6 @@ class LanStatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
     final tone = status.isOnline
         ? PgBadgeTone.success
         : (status.mode == AppMode.offline
@@ -165,20 +164,10 @@ class LanStatusPill extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: tokens.surfaceLow,
+                  color: tokens.isDark
+                      ? tokens.surfaceCard
+                      : tokens.surfaceLowest,
                   borderRadius: AppRadius.pillBorder,
-                  border: Border.all(
-                    color: status.isOnline
-                        ? color.withValues(alpha: 0.45)
-                        : tokens.hairlineBorder,
-                  ),
-                  boxShadow: status.isOnline
-                      ? tokens.subtleGlow(
-                          color,
-                          intensity: 0.45,
-                          reducedMotion: reducedMotion,
-                        )
-                      : null,
                 ),
                 alignment: Alignment.center,
                 child: _LanPulseDot(color: color, active: status.isOnline),
@@ -196,13 +185,10 @@ class LanStatusPill extends StatelessWidget {
               vertical: AppSpacing.sm + 2,
             ),
             decoration: BoxDecoration(
-              color: tokens.surfaceLow,
+              color: tokens.isDark
+                  ? tokens.surfaceCard
+                  : tokens.surfaceLowest.withValues(alpha: 0.8),
               borderRadius: AppRadius.controlBorder,
-              border: Border.all(
-                color: status.isOnline
-                    ? color.withValues(alpha: 0.42)
-                    : tokens.hairlineBorder,
-              ),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -285,7 +271,17 @@ class _LanPulseDot extends StatefulWidget {
 
 class _LanPulseDotState extends State<_LanPulseDot>
     with SingleTickerProviderStateMixin {
-  AnimationController? _ctrl;
+  late final AnimationController _ctrl;
+  bool _animating = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+  }
 
   @override
   void didChangeDependencies() {
@@ -301,20 +297,19 @@ class _LanPulseDotState extends State<_LanPulseDot>
 
   void _sync() {
     final animate = widget.active && PgMotion.shouldAnimateAmbient(context);
-    if (animate && _ctrl == null) {
-      _ctrl = AnimationController(
-        vsync: this,
-        duration: const Duration(milliseconds: 1400),
-      )..repeat(reverse: true);
-    } else if (!animate && _ctrl != null) {
-      _ctrl?.dispose();
-      _ctrl = null;
+    if (animate && !_animating) {
+      _animating = true;
+      _ctrl.repeat(reverse: true);
+    } else if (!animate && _animating) {
+      _animating = false;
+      _ctrl.stop();
+      _ctrl.value = 0.0;
     }
   }
 
   @override
   void dispose() {
-    _ctrl?.dispose();
+    _ctrl.dispose();
     super.dispose();
   }
 
@@ -329,14 +324,13 @@ class _LanPulseDotState extends State<_LanPulseDot>
         shape: BoxShape.circle,
       ),
     );
-    final ctrl = _ctrl;
-    if (ctrl == null) return core;
+    if (!_animating) return core;
 
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: ctrl,
+        animation: _ctrl,
         builder: (context, child) {
-          final t = ctrl.value;
+          final t = _ctrl.value;
           return Stack(
             alignment: Alignment.center,
             children: [
@@ -938,7 +932,6 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
     final lanColor = lanStatus.isOnline
         ? tokens.lanOnlineColor
         : tokens.lanOfflineColor;
@@ -1024,9 +1017,10 @@ class _TopBar extends StatelessWidget {
                       vertical: 7,
                     ),
                     decoration: BoxDecoration(
-                      color: tokens.surfaceCard,
+                      color: tokens.isDark
+                          ? tokens.surfaceCard
+                          : tokens.surfaceLowest,
                       borderRadius: AppRadius.pillBorder,
-                      border: Border.all(color: tokens.border),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -1034,8 +1028,9 @@ class _TopBar extends StatelessWidget {
                         Icon(
                           tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
                           size: 14,
-                          color:
-                              tokens.isDark ? tokens.secondary : tokens.primary,
+                          color: tokens.isDark
+                              ? tokens.secondary
+                              : tokens.primary,
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -1070,20 +1065,10 @@ class _TopBar extends StatelessWidget {
                     vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.surfaceLow,
+                    color: tokens.isDark
+                        ? tokens.surfaceCard
+                        : tokens.surfaceLowest,
                     borderRadius: AppRadius.pillBorder,
-                    border: Border.all(
-                      color: lanStatus.isOnline
-                          ? lanColor.withValues(alpha: 0.40)
-                          : tokens.border,
-                    ),
-                    boxShadow: lanStatus.isOnline
-                        ? tokens.subtleGlow(
-                            lanColor,
-                            intensity: 0.25,
-                            reducedMotion: reducedMotion,
-                          )
-                        : null,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1230,12 +1215,12 @@ class _ObsidianSidebar extends StatelessWidget {
                     height: 34,
                     decoration: BoxDecoration(
                       color: tokens.primary,
-                      borderRadius: AppRadius.controlBorder,
+                      borderRadius: BorderRadius.circular(10),
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       LucideIcons.grid,
-                      size: 18,
+                      size: 17,
                       color: tokens.onPrimary,
                     ),
                   ),
@@ -1283,71 +1268,43 @@ class _ObsidianSidebar extends StatelessWidget {
             Expanded(
               child: Builder(
                 builder: (context) {
-                  final selectedIndex = items.indexWhere(
-                    (i) => _isNavItemActive(currentRoute, i, items),
-                  );
-                  const tileHeight = AppSpacing.minTouchTarget;
-                  const tileStride = tileHeight + AppSpacing.xs;
-                  final pillDuration = PgMotion.duration(
-                    context,
-                    PgMotion.medium,
-                  );
-
-                  return SingleChildScrollView(
+                  final sections = _groupSidebarItems(items);
+                  return ListView(
                     padding: const EdgeInsets.symmetric(
                       horizontal: AppSpacing.md,
-                      vertical: AppSpacing.md,
+                      vertical: AppSpacing.sm + 2,
                     ),
-                    child: Stack(
-                      children: [
-                        if (selectedIndex >= 0)
-                          AnimatedPositioned(
-                            duration: pillDuration,
-                            curve: PgMotion.emphasizedDecelerate,
-                            top: selectedIndex * tileStride,
-                            left: 0,
-                            right: 0,
-                            height: tileHeight,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: tokens.primaryTint,
-                                borderRadius: AppRadius.controlBorder,
-                                border: Border.all(
-                                  color: tokens.primary.withValues(alpha: 0.28),
-                                ),
-                              ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Container(
-                                  width: 3,
-                                  height: 28,
-                                  decoration: BoxDecoration(
-                                    color: tokens.primary,
-                                    borderRadius: const BorderRadius.horizontal(
-                                      right: Radius.circular(3),
-                                    ),
-                                  ),
-                                ),
-                              ),
+                    children: [
+                      for (var sIdx = 0; sIdx < sections.length; sIdx++) ...[
+                        if (sIdx > 0) const SizedBox(height: AppSpacing.md),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            AppSpacing.xs,
+                            AppSpacing.md,
+                            AppSpacing.xs + 2,
+                          ),
+                          child: Text(
+                            sections[sIdx].title,
+                            style: AppTextStyles.label.copyWith(
+                              color: tokens.textMuted,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.6,
                             ),
                           ),
-                        Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            for (final item in items)
-                              _SidebarTile(
-                                item: item,
-                                isSelected: _isNavItemActive(
-                                  currentRoute,
-                                  item,
-                                  items,
-                                ),
-                                onTap: () => onNavigate(item.route),
-                              ),
-                          ],
                         ),
+                        for (final item in sections[sIdx].items)
+                          _SidebarTile(
+                            item: item,
+                            isSelected: _matchesShellRoute(
+                              currentRoute,
+                              item.route,
+                            ),
+                            onTap: () => onNavigate(item.route),
+                          ),
                       ],
-                    ),
+                    ],
                   );
                 },
               ),
@@ -1374,6 +1331,24 @@ class _ObsidianSidebar extends StatelessWidget {
                   const SizedBox(height: AppSpacing.md),
                   Row(
                     children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          color: tokens.primaryTint,
+                          shape: BoxShape.circle,
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _shellUserInitials(currentUser?.displayName),
+                          style: AppTextStyles.label.copyWith(
+                            color: tokens.primary,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1391,8 +1366,11 @@ class _ObsidianSidebar extends StatelessWidget {
                               currentUser?.role.label ?? '',
                               style: AppTextStyles.label.copyWith(
                                 color: tokens.textSecondary,
-                                letterSpacing: 0.4,
+                                fontSize: 10.5,
+                                letterSpacing: 0.2,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
@@ -1400,19 +1378,29 @@ class _ObsidianSidebar extends StatelessWidget {
                       if (onLockTerminal != null)
                         PgAsyncIconButton(
                           tooltip: 'Lock terminal',
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
+                          padding: const EdgeInsets.all(6),
                           onPressed: onLockTerminal,
                           icon: Icon(
                             LucideIcons.lock,
-                            size: 18,
+                            size: 16,
                             color: tokens.textSecondary,
                           ),
                         ),
                       PgAsyncIconButton(
                         tooltip: 'Sign out',
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        padding: const EdgeInsets.all(6),
                         onPressed: onLogout,
                         icon: Icon(
                           LucideIcons.logOut,
-                          size: 18,
+                          size: 16,
                           color: tokens.textSecondary,
                         ),
                       ),
@@ -1445,33 +1433,36 @@ class _SidebarTile extends StatelessWidget {
     final iconColor = isSelected ? tokens.primary : tokens.textSecondary;
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      padding: const EdgeInsets.only(bottom: 2),
       child: PgAsyncInkWell(
         onTap: onTap,
-        borderRadius: AppRadius.controlBorder,
+        borderRadius: BorderRadius.circular(10),
         showProgressBar: false,
         hoverColor: isSelected
             ? Colors.transparent
-            : tokens.surfaceElevated.withValues(alpha: 0.7),
-        child: Container(
-          height: AppSpacing.minTouchTarget,
+            : tokens.surfaceHover.withValues(alpha: 0.55),
+        child: AnimatedContainer(
+          duration: PgMotion.duration(context, PgMotion.fast),
+          curve: PgMotion.standardEasing,
+          height: 40,
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-          decoration: const BoxDecoration(
-            color: Colors.transparent,
-            borderRadius: AppRadius.controlBorder,
+          decoration: BoxDecoration(
+            color: isSelected ? tokens.primaryTint : Colors.transparent,
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: [
-              Icon(item.icon, size: 18, color: iconColor),
+              Icon(item.icon, size: 17, color: iconColor),
               const SizedBox(width: AppSpacing.md),
               Expanded(
                 child: AnimatedDefaultTextStyle(
                   duration: PgMotion.duration(context, PgMotion.fast),
                   style: AppTextStyles.bodyMedium.copyWith(
+                    fontSize: 13.5,
                     color: isSelected
-                        ? tokens.textPrimary
-                        : tokens.textSecondary,
-                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                        ? tokens.primary
+                        : tokens.textPrimary.withValues(alpha: 0.88),
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1485,14 +1476,14 @@ class _SidebarTile extends StatelessWidget {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: tokens.secondary,
+                    color: isSelected ? tokens.primary : tokens.danger,
                     borderRadius: AppRadius.pillBorder,
                   ),
                   child: Text(
                     '${item.badgeCount}',
                     style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.onSecondary,
-                      fontSize: 11,
+                      color: Colors.white,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
@@ -1542,13 +1533,6 @@ class _CompactRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final selectedIndex = items.indexWhere(
-      (i) => _isNavItemActive(currentRoute, i, items),
-    );
-    const tileHeight = AppSpacing.minTouchTarget;
-    const tilePaddingV = AppSpacing.xs;
-    const tileStride = tileHeight + (tilePaddingV * 2);
-    final pillDuration = PgMotion.duration(context, PgMotion.medium);
 
     return Material(
       color: tokens.surfaceLow,
@@ -1567,88 +1551,70 @@ class _CompactRail extends StatelessWidget {
               ),
               onPressed: onExpandToggle,
               icon: Icon(
-                LucideIcons.menu,
-                size: 20,
+                LucideIcons.panelLeftOpen,
+                size: 19,
                 color: tokens.textPrimary,
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
             Divider(color: tokens.hairlineBorder),
             Expanded(
-              child: SingleChildScrollView(
+              child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                child: Stack(
-                  children: [
-                    if (selectedIndex >= 0)
-                      AnimatedPositioned(
-                        duration: pillDuration,
-                        curve: PgMotion.emphasizedDecelerate,
-                        top: (selectedIndex * tileStride) + tilePaddingV,
-                        left: AppSpacing.md,
-                        right: AppSpacing.md,
-                        height: tileHeight,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: tokens.primaryTint,
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(
-                              color: tokens.primary.withValues(alpha: 0.35),
+                children: [
+                  for (final item in items) ...[
+                    Builder(
+                      builder: (context) {
+                        final isSelected = _matchesShellRoute(
+                          currentRoute,
+                          item.route,
+                        );
+                        return Tooltip(
+                          message: item.badgeCount > 0
+                              ? '${item.label} (${item.badgeCount})'
+                              : item.label,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.md,
+                              vertical: 2,
                             ),
-                          ),
-                        ),
-                      ),
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        for (final item in items)
-                          Tooltip(
-                            message: item.badgeCount > 0
-                                ? '${item.label} (${item.badgeCount})'
-                                : item.label,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.md,
-                                vertical: tilePaddingV,
-                              ),
-                              child: PgAsyncInkWell(
-                                onTap: () => onNavigate(item.route),
-                                borderRadius: AppRadius.controlBorder,
-                                showProgressBar: false,
-                                hoverColor: _isNavItemActive(
-                                        currentRoute,
-                                        item,
-                                        items,
-                                      )
-                                    ? Colors.transparent
-                                    : tokens.surfaceElevated.withValues(alpha: 0.7),
-                                child: SizedBox(
-                                  height: tileHeight,
-                                  child: Center(
-                                    child: _NavBadgeIcon(
-                                      icon: item.icon,
-                                      badgeCount: item.badgeCount,
-                                      color: _isNavItemActive(
-                                              currentRoute,
-                                              item,
-                                              items,
-                                            )
-                                          ? tokens.primary
-                                          : tokens.textSecondary,
-                                      selectedOnBrand: _isNavItemActive(
-                                        currentRoute,
-                                        item,
-                                        items,
-                                      ),
-                                    ),
+                            child: PgAsyncInkWell(
+                              onTap: () => onNavigate(item.route),
+                              borderRadius: BorderRadius.circular(10),
+                              showProgressBar: false,
+                              hoverColor: isSelected
+                                  ? Colors.transparent
+                                  : tokens.surfaceHover.withValues(alpha: 0.55),
+                              child: AnimatedContainer(
+                                duration: PgMotion.duration(
+                                  context,
+                                  PgMotion.fast,
+                                ),
+                                height: 42,
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? tokens.primaryTint
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Center(
+                                  child: _NavBadgeIcon(
+                                    icon: item.icon,
+                                    badgeCount: item.badgeCount,
+                                    color: isSelected
+                                        ? tokens.primary
+                                        : tokens.textSecondary,
+                                    selectedOnBrand: isSelected,
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                      ],
+                        );
+                      },
                     ),
                   ],
-                ),
+                ],
               ),
             ),
             Divider(color: tokens.border),
@@ -1723,13 +1689,13 @@ class _NavBadgeIcon extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
             decoration: BoxDecoration(
-              color: selectedOnBrand ? tokens.primary : tokens.secondary,
+              color: selectedOnBrand ? tokens.primary : tokens.danger,
               borderRadius: AppRadius.pillBorder,
             ),
             child: Text(
               badgeCount > 99 ? '99+' : '$badgeCount',
               style: AppTextStyles.monoSmall.copyWith(
-                color: selectedOnBrand ? tokens.onPrimary : tokens.onSecondary,
+                color: Colors.white,
                 fontSize: 9,
                 fontWeight: FontWeight.w700,
               ),
@@ -1835,11 +1801,10 @@ class _ThemeModeSegmentedPill extends StatelessWidget {
     ];
 
     return Container(
-      padding: const EdgeInsets.all(3),
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: tokens.surfaceLowest,
-        borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: tokens.border),
+        borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         children: [
@@ -1865,62 +1830,135 @@ class _ThemeModeSegmentedPill extends StatelessWidget {
                     );
                   },
                   debounceCooldown: Duration.zero,
-                  borderRadius: AppRadius.pillBorder,
+                  borderRadius: BorderRadius.circular(8),
                   showProgressBar: false,
                   child: AnimatedContainer(
-                  duration: PgMotion.duration(context, PgMotion.fast),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 2,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: currentMode == opt.$1
-                        ? tokens.surfaceCard
-                        : Colors.transparent,
-                    borderRadius: AppRadius.pillBorder,
-                    border: currentMode == opt.$1
-                        ? Border.all(color: tokens.border)
-                        : null,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        opt.$3,
-                        size: 11,
-                        color: currentMode == opt.$1
-                            ? tokens.primary
-                            : tokens.textMuted,
-                      ),
-                      const SizedBox(width: 3),
-                      Flexible(
-                        child: Text(
-                          opt.$2,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTextStyles.label.copyWith(
-                            fontSize: 10,
-                            letterSpacing: 0,
-                            color: currentMode == opt.$1
-                                ? tokens.textPrimary
-                                : tokens.textMuted,
-                            fontWeight: currentMode == opt.$1
-                                ? FontWeight.w700
-                                : FontWeight.w500,
+                    duration: PgMotion.duration(context, PgMotion.fast),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 2,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: currentMode == opt.$1
+                          ? (tokens.isDark
+                                ? tokens.surfaceElevated
+                                : tokens.surfaceCard)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(8),
+                      boxShadow: currentMode == opt.$1
+                          ? [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: tokens.isDark ? 0.35 : 0.08,
+                                ),
+                                blurRadius: 4,
+                                offset: const Offset(0, 1),
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          opt.$3,
+                          size: 11,
+                          color: currentMode == opt.$1
+                              ? tokens.textPrimary
+                              : tokens.textMuted,
+                        ),
+                        const SizedBox(width: 3),
+                        Flexible(
+                          child: Text(
+                            opt.$2,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.label.copyWith(
+                              fontSize: 10.5,
+                              letterSpacing: 0,
+                              color: currentMode == opt.$1
+                                  ? tokens.textPrimary
+                                  : tokens.textSecondary,
+                              fontWeight: currentMode == opt.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
               ),
             ),
         ],
       ),
     );
   }
+}
+
+class _SidebarSection {
+  const _SidebarSection(this.title, this.items);
+  final String title;
+  final List<PgNavItem> items;
+}
+
+List<_SidebarSection> _groupSidebarItems(List<PgNavItem> items) {
+  const opsRoutes = <String>{
+    '/dashboard',
+    '/tables',
+    '/waiter',
+    '/kds',
+    '/direct-bill',
+  };
+  const catalogRoutes = <String>{
+    '/bills',
+    '/menu',
+    '/qr-studio',
+    '/reports',
+  };
+  const systemRoutes = <String>{
+    '/accounts',
+    '/logs',
+    '/lan',
+  };
+
+  final ops = <PgNavItem>[];
+  final catalog = <PgNavItem>[];
+  final system = <PgNavItem>[];
+  final other = <PgNavItem>[];
+
+  for (final item in items) {
+    if (opsRoutes.contains(item.route)) {
+      ops.add(item);
+    } else if (catalogRoutes.contains(item.route)) {
+      catalog.add(item);
+    } else if (systemRoutes.contains(item.route)) {
+      system.add(item);
+    } else {
+      other.add(item);
+    }
+  }
+
+  return [
+    if (ops.isNotEmpty) _SidebarSection('OPERATIONS', ops),
+    if (catalog.isNotEmpty) _SidebarSection('CATALOG & SALES', catalog),
+    if (system.isNotEmpty) _SidebarSection('SYSTEM', system),
+    if (other.isNotEmpty) _SidebarSection('MORE', other),
+  ];
+}
+
+String _shellUserInitials(String? name) {
+  if (name == null || name.trim().isEmpty) return '?';
+  final parts = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return '?';
+  if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
 }
 
 class _DirectBillIntent extends Intent {

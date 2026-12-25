@@ -465,10 +465,10 @@ class _DotGridPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     const spacing = 24.0;
-    const dotRadius = 0.75; // 1.5px diameter
+    const dotRadius = 0.7;
     final dotColor = isDark
-        ? AppColors.darkBorderStrong.withValues(alpha: 0.6)
-        : AppColors.lightBorderStrong.withValues(alpha: 0.55);
+        ? AppColors.darkBorderStrong.withValues(alpha: 0.28)
+        : AppColors.lightBorderStrong.withValues(alpha: 0.28);
 
     final paint = Paint()
       ..color = dotColor

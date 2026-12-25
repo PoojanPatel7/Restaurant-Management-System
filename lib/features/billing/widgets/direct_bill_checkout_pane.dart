@@ -867,23 +867,28 @@ class _RecessedTotalsBox extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.xs + 2),
-                  Wrap(
-                    spacing: AppSpacing.xs + 2,
-                    runSpacing: AppSpacing.xs,
+                  Row(
                     children: [
-                      for (final type in DiscountType.values)
-                        _MiniChoiceChip(
-                          label: switch (type) {
-                            DiscountType.none => 'None',
-                            DiscountType.flatInr => '₹ Flat',
-                            DiscountType.percent => '% Percent',
-                          },
-                          selected: discountType == type,
-                          enabled:
-                              !locked &&
-                              (canApplyDiscount || type == DiscountType.none),
-                          onTap: () => onDiscountTypeChanged(type),
+                      for (var i = 0; i < DiscountType.values.length; i++) ...[
+                        if (i > 0) const SizedBox(width: AppSpacing.xs + 2),
+                        Expanded(
+                          child: _MiniChoiceChip(
+                            label: switch (DiscountType.values[i]) {
+                              DiscountType.none => 'None',
+                              DiscountType.flatInr => '₹ Flat',
+                              DiscountType.percent => '% Percent',
+                            },
+                            selected: discountType == DiscountType.values[i],
+                            enabled:
+                                !locked &&
+                                (canApplyDiscount ||
+                                    DiscountType.values[i] ==
+                                        DiscountType.none),
+                            onTap: () =>
+                                onDiscountTypeChanged(DiscountType.values[i]),
+                          ),
                         ),
+                      ],
                     ],
                   ),
                   if (discountType != DiscountType.none) ...[
@@ -1130,7 +1135,6 @@ class _MiniChoiceChip extends StatelessWidget {
         child: Container(
           constraints: const BoxConstraints(minHeight: 32),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected ? colors.primaryContainer : colors.surfaceContainer,
             borderRadius: AppRadius.pillBorder,
@@ -1138,13 +1142,19 @@ class _MiniChoiceChip extends StatelessWidget {
               color: selected ? colors.primary : colors.outlineVariant,
             ),
           ),
-          child: Text(
-            label,
-            style: AppTextStyles.label.copyWith(
-              fontSize: 10.5,
-              letterSpacing: 0.1,
-              color: selected ? colors.primary : colors.onSurfaceVariant,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.label.copyWith(
+                fontSize: 10.5,
+                letterSpacing: 0.1,
+                color: selected ? colors.primary : colors.onSurfaceVariant,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              ),
             ),
           ),
         ),

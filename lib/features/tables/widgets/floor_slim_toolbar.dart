@@ -38,14 +38,15 @@ class FloorSlimToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final cardBg = tokens.isDark ? const Color(0xFF121A28) : tokens.surfaceLow;
+    final cardBg = tokens.surfaceCard;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
         color: cardBg,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: tokens.hairlineBorder),
+        boxShadow: tokens.cardShadow(reducedMotion: PgMotion.reduced(context)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

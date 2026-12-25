@@ -67,12 +67,15 @@ class LoginTerminalPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xxl),
       decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border),
-        boxShadow: tokens.subtleGlow(
-          tokens.borderStrong,
-          intensity: tokens.isDark ? 0.45 : 0.7,
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(
+          color: tokens.isDark
+              ? tokens.border
+              : tokens.border.withValues(alpha: 0.7),
+        ),
+        boxShadow: tokens.cardShadow(
+          elevated: true,
           reducedMotion: PgMotion.reduced(context),
         ),
       ),
@@ -87,13 +90,15 @@ class LoginTerminalPanel extends StatelessWidget {
                 width: 52,
                 height: 52,
                 decoration: BoxDecoration(
-                  color: tokens.primary,
-                  borderRadius: BorderRadius.circular(14),
-                  boxShadow: tokens.subtleGlow(
-                    tokens.primary,
-                    intensity: 0.32,
-                    reducedMotion: PgMotion.reduced(context),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      tokens.primary,
+                      Color.lerp(tokens.primary, Colors.black, 0.16)!,
+                    ],
                   ),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
@@ -155,9 +160,10 @@ class LoginTerminalPanel extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(AppSpacing.lg),
             decoration: BoxDecoration(
-              color: tokens.isDark ? tokens.surfaceDefault : tokens.surfaceHigh,
+              color: tokens.isDark
+                  ? tokens.surfaceElevated.withValues(alpha: 0.55)
+                  : tokens.canvas,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: tokens.hairlineBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -215,11 +221,6 @@ class LoginTerminalPanel extends StatelessWidget {
                         decoration: BoxDecoration(
                           color: statusColor,
                           shape: BoxShape.circle,
-                          boxShadow: tokens.subtleGlow(
-                            statusColor,
-                            intensity: 0.55,
-                            reducedMotion: PgMotion.reduced(context),
-                          ),
                         ),
                       ),
                     ),

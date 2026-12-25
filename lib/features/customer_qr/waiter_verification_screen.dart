@@ -1929,7 +1929,6 @@ class _WaiterVerificationScreenState
 
   Widget _buildSuccessCard(VerificationResult result) {
     final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
     final totalQty = result.kot.items.fold<int>(0, (sum, i) => sum + i.qty);
     return Center(
       child: SingleChildScrollView(
@@ -1946,22 +1945,14 @@ class _WaiterVerificationScreenState
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color: tokens.primaryTint,
+                      color: tokens.successTint,
                       shape: BoxShape.circle,
-                      border: Border.all(
-                        color: tokens.primary.withValues(alpha: 0.45),
-                      ),
-                      boxShadow: tokens.subtleGlow(
-                        tokens.primary,
-                        intensity: 0.65,
-                        reducedMotion: reducedMotion,
-                      ),
                     ),
                     alignment: Alignment.center,
                     child: Icon(
                       LucideIcons.checkCircle2,
                       size: 32,
-                      color: tokens.primary,
+                      color: tokens.success,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),

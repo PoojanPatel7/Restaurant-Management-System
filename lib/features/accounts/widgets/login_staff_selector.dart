@@ -131,7 +131,6 @@ class _QuickMatchChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
 
     return PgPressable(
       onTap: onTap,
@@ -144,19 +143,16 @@ class _QuickMatchChip extends StatelessWidget {
           vertical: AppSpacing.sm + 2,
         ),
         decoration: BoxDecoration(
-          color: selected ? tokens.primaryTint : tokens.surfaceLow,
+          color: selected
+              ? tokens.primaryTint
+              : (tokens.isDark
+                    ? tokens.surfaceElevated.withValues(alpha: 0.65)
+                    : tokens.canvas),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? tokens.primary : tokens.border,
-            width: selected ? 1.5 : 1,
+            color: selected ? tokens.primary : Colors.transparent,
+            width: 1.5,
           ),
-          boxShadow: selected
-              ? tokens.subtleGlow(
-                  tokens.primary,
-                  intensity: 0.35,
-                  reducedMotion: reducedMotion,
-                )
-              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -219,7 +215,6 @@ class _StaffProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
     final roleAccent = staffRoleColor(account.role, tokens);
 
     return PgPressable(
@@ -233,19 +228,16 @@ class _StaffProfileCard extends StatelessWidget {
           vertical: AppSpacing.sm + 2,
         ),
         decoration: BoxDecoration(
-          color: selected ? tokens.primaryTint : tokens.surfaceLow,
+          color: selected
+              ? tokens.primaryTint
+              : (tokens.isDark
+                    ? tokens.surfaceElevated.withValues(alpha: 0.65)
+                    : tokens.canvas),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
-            color: selected ? tokens.primary : tokens.border,
-            width: selected ? 1.5 : 1,
+            color: selected ? tokens.primary : Colors.transparent,
+            width: 1.5,
           ),
-          boxShadow: selected
-              ? tokens.subtleGlow(
-                  tokens.primary,
-                  intensity: 0.35,
-                  reducedMotion: reducedMotion,
-                )
-              : null,
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -257,11 +249,8 @@ class _StaffProfileCard extends StatelessWidget {
                   width: 30,
                   height: 30,
                   decoration: BoxDecoration(
-                    color: roleAccent.withValues(alpha: 0.16),
+                    color: roleAccent.withValues(alpha: 0.14),
                     shape: BoxShape.circle,
-                    border: Border.all(
-                      color: roleAccent.withValues(alpha: 0.45),
-                    ),
                   ),
                   alignment: Alignment.center,
                   child: Text(

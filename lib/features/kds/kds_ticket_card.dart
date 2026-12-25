@@ -172,9 +172,9 @@ class _KdsTicketCardState extends State<KdsTicketCard>
     final isOverdue = isActive && severity == KdsTimerSeverity.overdue;
 
     final Color stageAccent = switch (kot.status) {
-      KotStatus.newOrder => colors.tertiary,
+      KotStatus.newOrder => colors.primary,
       KotStatus.preparing => colors.secondary,
-      KotStatus.ready => colors.primary,
+      KotStatus.ready => tokens.success,
       KotStatus.served => colors.onSurfaceVariant,
       KotStatus.voided => colors.error,
     };
@@ -278,20 +278,12 @@ class _KdsTicketCardState extends State<KdsTicketCard>
       final borderWidth = isOverdue || flashStrength > 0.35 ? 1.5 : 1.0;
 
       final List<BoxShadow>? shadows;
-      if (flashStrength > 0.05) {
-        shadows = tokens.subtleGlow(
-          colors.primary,
-          intensity: 0.85 * flashStrength,
-          reducedMotion: reducedMotion,
-        );
-      } else if (isOverdue) {
-        shadows = tokens.subtleGlow(
-          colors.error,
-          intensity: 0.80,
-          reducedMotion: reducedMotion,
-        );
+      if (isOverdue) {
+        shadows = tokens.cardShadow(elevated: true, reducedMotion: reducedMotion);
+      } else if (flashStrength > 0.05) {
+        shadows = tokens.cardShadow(elevated: true, reducedMotion: reducedMotion);
       } else {
-        shadows = null;
+        shadows = tokens.cardShadow(elevated: false, reducedMotion: reducedMotion);
       }
 
       return AnimatedContainer(
@@ -766,29 +758,17 @@ class _KdsTicketCardState extends State<KdsTicketCard>
             ? null
             : () => widget.onChangeStatus(KotStatus.preparing),
       ),
-      KotStatus.preparing => DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: AppRadius.controlBorder,
-          boxShadow: allItemsChecked
-              ? tokens.subtleGlow(
-                  colors.primary,
-                  intensity: 0.70,
-                  reducedMotion: PgMotion.reduced(context),
-                )
-              : null,
-        ),
-        child: PgButton(
-          key: ValueKey('kds_action_${kot.id}'),
-          guardKey: 'kot_${kot.id}',
-          label: 'Mark Ready',
-          icon: LucideIcons.check,
-          variant: PgButtonVariant.primary,
-          expand: true,
-          compact: true,
-          onPressed: widget.isExiting
-              ? null
-              : () => widget.onChangeStatus(KotStatus.ready),
-        ),
+      KotStatus.preparing => PgButton(
+        key: ValueKey('kds_action_${kot.id}'),
+        guardKey: 'kot_${kot.id}',
+        label: 'Mark Ready',
+        icon: LucideIcons.check,
+        variant: PgButtonVariant.primary,
+        expand: true,
+        compact: true,
+        onPressed: widget.isExiting
+            ? null
+            : () => widget.onChangeStatus(KotStatus.ready),
       ),
       KotStatus.ready => PgButton(
         key: ValueKey('kds_action_${kot.id}'),

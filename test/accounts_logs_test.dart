@@ -608,6 +608,52 @@ void main() {
         expect(admin.role, UserRole.admin);
       },
     );
+
+    testWidgets(
+      'defaults to Table view, toggles to Card view, and renders cleanly on 390x844 phone',
+      (tester) async {
+        final admin = db.accounts.firstWhere((a) => a.role == UserRole.admin);
+        await pumpWithScope(
+          tester,
+          const AccountsManagementScreen(),
+          initialUser: admin,
+          size: const Size(1440, 900),
+        );
+
+        // Default view is Table View
+        expect(find.text('STAFF MEMBER'), findsOneWidget);
+        expect(find.text('PERMISSIONS'), findsOneWidget);
+        expect(find.text('Owner Admin'), findsOneWidget);
+
+        // Role filter pills must sit inline on the same row (not stretched full width)
+        expect(
+          tester.getCenter(find.text('All (5)')).dy,
+          closeTo(tester.getCenter(find.text('Admin (1)')).dy, 1.0),
+        );
+
+        // Switch to Card View
+        await tester.tap(find.byKey(const ValueKey('accounts_view_cards')));
+        await tester.pumpAndSettle();
+        expect(find.text('STAFF MEMBER'), findsNothing);
+        expect(find.text('Owner Admin'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        // Switch back to Table View
+        await tester.tap(find.byKey(const ValueKey('accounts_view_table')));
+        await tester.pumpAndSettle();
+        expect(find.text('STAFF MEMBER'), findsOneWidget);
+
+        // Phone 390x844 zero-overflow in both views
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1.0;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.byKey(const ValueKey('accounts_view_cards')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 
   group('AuditLogsScreen & Exporter', () {

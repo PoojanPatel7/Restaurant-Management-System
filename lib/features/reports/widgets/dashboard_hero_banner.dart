@@ -3,11 +3,10 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
-import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import '../reports_calculator.dart';
 
-/// Descriptor for a role-filtered quick-navigation bento tile on the dashboard.
+/// Descriptor for a role-filtered quick-action tile on the Home page.
 class DashboardQuickAction {
   const DashboardQuickAction({
     required this.label,
@@ -26,8 +25,7 @@ class DashboardQuickAction {
   final bool needsAttention;
 }
 
-/// Top Command Center hero banner displaying brand identity, LAN host pill,
-/// shift summary pill, and 7 role-filtered quick-action bento tiles.
+/// Calm, Apple-style Home page header and aligned 4-column quick-action row.
 class DashboardHeroBanner extends StatelessWidget {
   const DashboardHeroBanner({
     super.key,
@@ -53,7 +51,6 @@ class DashboardHeroBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final reducedMotion = PgMotion.reduced(context);
 
     final isAdminOrManager =
         user != null &&
@@ -70,199 +67,115 @@ class DashboardHeroBanner extends StatelessWidget {
     final lanColor = effectiveLan.isOnline
         ? tokens.lanOnlineColor
         : tokens.danger;
-    final lanPrefix = switch (effectiveLan.mode) {
-      AppMode.host => effectiveLan.isOnline ? 'HOST ACTIVE' : 'HOST OFF',
-      AppMode.client => effectiveLan.isOnline ? 'CLIENT SYNC' : 'SYNC LOST',
-      AppMode.offline => 'HOST OFF',
-    };
 
-    final shiftText = snapshot.shiftDuration > Duration.zero
-        ? PgFormatters.uptime(snapshot.shiftDuration)
-        : '0m';
+    final userPart = user == null
+        ? 'Guest'
+        : '${user!.displayName} (${user!.role.label})';
+    final billsLabel = snapshot.todaySettledBillsCount == 1
+        ? '1 bill settled'
+        : '${snapshot.todaySettledBillsCount} bills settled';
 
     return PgFadeSlideIn(
-      beginOffset: const Offset(0, 8),
-      child: Container(
-        padding: EdgeInsets.all(isCompact ? AppSpacing.lg : AppSpacing.xl),
-        decoration: BoxDecoration(
-          color: tokens.surfaceDefault,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: tokens.hairlineBorder),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Wrap(
-              spacing: AppSpacing.md,
-              runSpacing: AppSpacing.md,
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 680),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.xs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: BoxDecoration(
-                              color: tokens.primary,
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            alignment: Alignment.center,
-                            child: Icon(
-                              LucideIcons.grid,
-                              size: 15,
-                              color: tokens.onPrimary,
-                            ),
-                          ),
-                          Text(
-                            'PLATEGRID LOCAL',
-                            style: AppTextStyles.label.copyWith(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: tokens.primary,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                          _HeroLanBadge(
-                            prefix: lanPrefix,
-                            endpoint: endpointLabel,
-                            color: lanColor,
-                            isOnline: effectiveLan.isOnline,
-                            onTap: onLanTap,
-                            reducedMotion: reducedMotion,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      Text(
-                        config.name,
-                        style: AppTextStyles.h1.copyWith(
-                          color: tokens.textPrimary,
-                          fontSize: isCompact ? 20 : 22,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xs + 2),
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.xs,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            'Logged in as ${user?.displayName ?? 'Guest'} • System Role:',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                          if (user != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: tokens.primaryTint,
-                                borderRadius: AppRadius.pillBorder,
-                                border: Border.all(
-                                  color: tokens.primary.withValues(
-                                    alpha: 0.48,
-                                  ),
-                                ),
-                              ),
-                              child: Text(
-                                user!.role.label,
-                                style: AppTextStyles.label.copyWith(
-                                  color: tokens.primary,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.4,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ],
+      beginOffset: const Offset(0, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // Clean borderless Apple page header sitting directly on the canvas
+          Wrap(
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.sm,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    config.name,
+                    style: AppTextStyles.display.copyWith(
+                      color: tokens.textPrimary,
+                      fontSize: isCompact ? 22 : 26,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.6,
+                    ),
                   ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md + 2,
-                    vertical: AppSpacing.sm + 2,
+                  const SizedBox(height: 3),
+                  Text(
+                    '${snapshot.shiftName} · $billsLabel · $userPart',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.textSecondary,
+                      fontSize: 13,
+                      fontFeatures: AppTextStyles.tabular,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  decoration: BoxDecoration(
-                    color: tokens.surfaceLow,
-                    borderRadius: AppRadius.controlBorder,
-                    border: Border.all(color: tokens.hairlineBorder),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        LucideIcons.clock,
-                        size: 15,
-                        color: tokens.primary,
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Flexible(
-                        child: Text(
-                          'Shift Active: $shiftText • ${snapshot.todaySettledBillsCount} Bills Settled',
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.textPrimary,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: AppTextStyles.tabular,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            if (actions.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.lg),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  if (constraints.maxWidth >= 1040 && actions.length >= 4) {
-                    return Row(
-                      children: [
-                        for (var i = 0; i < actions.length; i++) ...[
-                          Expanded(
-                            child: _QuickActionTile(
-                              action: actions[i],
-                              onTap: () => onNavigate(actions[i].route),
-                            ),
-                          ),
-                          if (i < actions.length - 1)
-                            const SizedBox(width: AppSpacing.sm),
-                        ],
-                      ],
-                    );
-                  }
-                  return Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      for (final action in actions)
-                        _QuickActionTile(
-                          action: action,
-                          onTap: () => onNavigate(action.route),
-                        ),
-                    ],
-                  );
-                },
+                ],
+              ),
+              _HeroLanBadge(
+                endpoint: endpointLabel,
+                color: lanColor,
+                isOnline: effectiveLan.isOnline,
+                onTap: onLanTap,
               ),
             ],
+          ),
+          if (actions.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.lg),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                final gap = PgScreenMetrics.gridGapFor(width);
+                if (width >= 1040) {
+                  return Row(
+                    children: [
+                      for (var i = 0; i < actions.length; i++) ...[
+                        Expanded(
+                          child: _QuickActionTile(
+                            action: actions[i],
+                            onTap: () => onNavigate(actions[i].route),
+                          ),
+                        ),
+                        if (i < actions.length - 1) SizedBox(width: gap),
+                      ],
+                    ],
+                  );
+                }
+
+                // Tablet & phone: clean 2-column grid
+                final rows = <Widget>[];
+                for (var i = 0; i < actions.length; i += 2) {
+                  final first = actions[i];
+                  final second = i + 1 < actions.length ? actions[i + 1] : null;
+                  if (rows.isNotEmpty) rows.add(SizedBox(height: gap));
+                  rows.add(
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _QuickActionTile(
+                            action: first,
+                            onTap: () => onNavigate(first.route),
+                          ),
+                        ),
+                        SizedBox(width: gap),
+                        Expanded(
+                          child: second != null
+                              ? _QuickActionTile(
+                                  action: second,
+                                  onTap: () => onNavigate(second.route),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return Column(children: rows);
+              },
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -270,41 +183,27 @@ class DashboardHeroBanner extends StatelessWidget {
 
 class _HeroLanBadge extends StatelessWidget {
   const _HeroLanBadge({
-    required this.prefix,
     required this.endpoint,
     required this.color,
     required this.isOnline,
-    required this.reducedMotion,
     this.onTap,
   });
 
-  final String prefix;
   final String endpoint;
   final Color color;
   final bool isOnline;
-  final bool reducedMotion;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final badge = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: tokens.surfaceLow,
+        color: isOnline
+            ? color.withValues(alpha: tokens.isDark ? 0.16 : 0.10)
+            : tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(
-          color: isOnline
-              ? color.withValues(alpha: 0.42)
-              : tokens.danger.withValues(alpha: 0.42),
-        ),
-        boxShadow: isOnline
-            ? tokens.subtleGlow(
-                color,
-                intensity: 0.22,
-                reducedMotion: reducedMotion,
-              )
-            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -314,20 +213,12 @@ class _HeroLanBadge extends StatelessWidget {
             height: 7,
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
-          const SizedBox(width: 6),
-          Text(
-            '$prefix • ',
-            style: AppTextStyles.label.copyWith(
-              color: color,
-              fontSize: 10,
-              letterSpacing: 0.5,
-            ),
-          ),
+          const SizedBox(width: 7),
           Text(
             endpoint,
             style: AppTextStyles.monoSmall.copyWith(
               color: tokens.textPrimary,
-              fontSize: 11,
+              fontSize: 11.5,
               fontWeight: FontWeight.w600,
               fontFeatures: AppTextStyles.tabular,
             ),
@@ -366,10 +257,7 @@ class _QuickActionTileState extends State<_QuickActionTile> {
     final attention = action.needsAttention;
     final borderColor = attention
         ? tokens.primary
-        : (_hovered ? tokens.focusBorder : tokens.hairlineBorder);
-    final fillColor = attention
-        ? tokens.primaryTint
-        : tokens.surfaceLow;
+        : (_hovered ? tokens.borderStrong : tokens.border);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
@@ -377,48 +265,55 @@ class _QuickActionTileState extends State<_QuickActionTile> {
       child: PgAsyncInkWell(
         onTap: widget.onTap,
         enablePressable: true,
-        pressedScale: 0.97,
+        pressedScale: 0.98,
         showProgressBar: false,
-        borderRadius: AppRadius.controlBorder,
+        borderRadius: AppRadius.cardBorder,
         child: AnimatedContainer(
           duration: PgMotion.duration(context, PgMotion.fast),
           curve: PgMotion.standardEasing,
-          constraints: const BoxConstraints(
-            minHeight: AppSpacing.minTouchTarget,
-          ),
+          constraints: const BoxConstraints(minHeight: 68),
           padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm + 2,
+            horizontal: AppSpacing.lg - 2,
+            vertical: AppSpacing.md,
           ),
           decoration: BoxDecoration(
-            color: fillColor,
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: borderColor),
+            color: tokens.surfaceCard,
+            borderRadius: AppRadius.cardBorder,
+            border: Border.all(
+              color: borderColor,
+              width: attention ? 1.5 : 1,
+            ),
+            boxShadow: tokens.cardShadow(
+              elevated: _hovered,
+              reducedMotion: PgMotion.reduced(context),
+            ),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 30,
-                height: 30,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(
-                  color: action.color.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(8),
+                  color: action.color.withValues(
+                    alpha: tokens.isDark ? 0.18 : 0.11,
+                  ),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
-                child: Icon(action.icon, size: 15, color: action.color),
+                child: Icon(action.icon, size: 18, color: action.color),
               ),
-              const SizedBox(width: AppSpacing.sm),
-              Flexible(
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
                       action.label,
-                      style: AppTextStyles.caption.copyWith(
+                      style: AppTextStyles.bodyMedium.copyWith(
                         color: tokens.textPrimary,
-                        fontWeight: FontWeight.w700,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -426,14 +321,14 @@ class _QuickActionTileState extends State<_QuickActionTile> {
                     const SizedBox(height: 1),
                     Text(
                       action.subtitle,
-                      style: AppTextStyles.monoSmall.copyWith(
+                      style: AppTextStyles.caption.copyWith(
                         color: attention
                             ? tokens.primary
                             : tokens.textSecondary,
-                        fontSize: 10.5,
+                        fontSize: 11.5,
                         fontWeight: attention
-                            ? FontWeight.w700
-                            : FontWeight.w500,
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                         fontFeatures: AppTextStyles.tabular,
                       ),
                       maxLines: 1,
@@ -441,6 +336,11 @@ class _QuickActionTileState extends State<_QuickActionTile> {
                     ),
                   ],
                 ),
+              ),
+              Icon(
+                LucideIcons.chevronRight,
+                size: 15,
+                color: tokens.textMuted,
               ),
             ],
           ),

@@ -55,36 +55,42 @@ class DashboardKpiRow extends StatelessWidget {
 
     final gap = PgScreenMetrics.gridGapFor(innerWidth);
     if (innerWidth >= 1100) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < cards.length; i++) ...[
-            Expanded(child: cards[i]),
-            if (i < cards.length - 1) SizedBox(width: gap),
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < cards.length; i++) ...[
+              Expanded(child: cards[i]),
+              if (i < cards.length - 1) SizedBox(width: gap),
+            ],
           ],
-        ],
+        ),
       );
     }
 
     if (innerWidth >= 640) {
       return Column(
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: cards[0]),
-              SizedBox(width: gap),
-              Expanded(child: cards[1]),
-            ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: cards[0]),
+                SizedBox(width: gap),
+                Expanded(child: cards[1]),
+              ],
+            ),
           ),
           SizedBox(height: gap),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(child: cards[2]),
-              SizedBox(width: gap),
-              Expanded(child: cards[3]),
-            ],
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: cards[2]),
+                SizedBox(width: gap),
+                Expanded(child: cards[3]),
+              ],
+            ),
           ),
         ],
       );
@@ -121,7 +127,7 @@ class _NetSalesSparklineCard extends StatelessWidget {
     final isPositive = (delta ?? 0) >= 0;
     final deltaColor = !hasDelta
         ? tokens.textSecondary
-        : (isPositive ? tokens.primary : tokens.danger);
+        : (isPositive ? tokens.success : tokens.danger);
     final deltaLabel = !hasDelta
         ? 'First day tracking'
         : '${isPositive ? '↗ +' : '↘ '}${delta.toStringAsFixed(1)}% vs yesterday';
@@ -601,18 +607,17 @@ class _MiniStatusChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: active ? color.withValues(alpha: 0.16) : tokens.surfaceLow,
+        color: active
+            ? color.withValues(alpha: tokens.isDark ? 0.18 : 0.11)
+            : (tokens.isDark ? tokens.surfaceElevated : tokens.surfaceLowest),
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(
-          color: active ? color.withValues(alpha: 0.42) : tokens.hairlineBorder,
-        ),
       ),
       child: Text(
         label,
         style: AppTextStyles.monoSmall.copyWith(
           color: effectiveColor,
           fontSize: 10,
-          fontWeight: FontWeight.w700,
+          fontWeight: FontWeight.w600,
           fontFeatures: AppTextStyles.tabular,
         ),
       ),

@@ -692,7 +692,7 @@ class _PgAsyncSwitchState extends State<PgAsyncSwitch> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final guard = _guard;
-    final active = widget.activeColor ?? tokens.primary;
+    final active = widget.activeColor ?? tokens.switchActive;
 
     return ListenableBuilder(
       listenable: guard,
@@ -720,7 +720,7 @@ class _PgAsyncSwitchState extends State<PgAsyncSwitch> {
             ],
             Switch.adaptive(
               value: widget.value,
-              activeThumbColor: tokens.onPrimary,
+              activeThumbColor: Colors.white,
               activeTrackColor: active,
               onChanged: (widget.onChanged == null || locked)
                   ? null

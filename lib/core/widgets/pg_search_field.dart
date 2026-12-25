@@ -131,17 +131,8 @@ class _PgSearchFieldState extends State<PgSearchField> {
       duration: animDuration,
       curve: PgMotion.standardEasing,
       constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
-      decoration: BoxDecoration(
+      decoration: const BoxDecoration(
         borderRadius: AppRadius.controlBorder,
-        boxShadow: _hasFocus
-            ? [
-                BoxShadow(
-                  color: tokens.primary.withValues(alpha: 0.16),
-                  blurRadius: 10,
-                  spreadRadius: 1,
-                ),
-              ]
-            : null,
       ),
       child: TextField(
         controller: _controller,

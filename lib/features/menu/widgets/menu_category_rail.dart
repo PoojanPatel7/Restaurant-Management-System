@@ -8,8 +8,8 @@ import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
 import 'menu_catalog_models.dart';
 
-/// Left category rail for desktop/tablet (`220px` / `200px`) or horizontal
-/// scrollable pill strip on mobile (`< 840px`).
+/// Clean macOS Finder-style category sidebar on desktop/tablet,
+/// or horizontal pill strip on mobile (`< 840px`).
 class MenuCategoryRail extends StatelessWidget {
   const MenuCategoryRail({
     super.key,
@@ -41,14 +41,14 @@ class MenuCategoryRail extends StatelessWidget {
   }
 
   Widget _buildVerticalRail(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<PgDesignTokens>()!;
 
     return Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
+        color: tokens.surfaceCard,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.outlineVariant),
+        border: Border.all(color: tokens.border),
+        boxShadow: tokens.cardShadow(reducedMotion: PgMotion.reduced(context)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -58,7 +58,7 @@ class MenuCategoryRail extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(
               AppSpacing.md,
               AppSpacing.md,
-              AppSpacing.sm,
+              AppSpacing.sm + 2,
               AppSpacing.sm,
             ),
             child: Row(
@@ -68,44 +68,38 @@ class MenuCategoryRail extends StatelessWidget {
                     'CATEGORIES',
                     style: AppTextStyles.label.copyWith(
                       fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.9,
-                      color: colors.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.7,
+                      color: tokens.textMuted,
                     ),
                   ),
                 ),
                 if (canEditMenu)
-                  PgAsyncInkWell(
-                    borderRadius: AppRadius.controlBorder,
-                    showProgressBar: false,
-                    onTap: onOpenCategoryManager,
-                    child: Container(
+                  InkWell(
+                    borderRadius: BorderRadius.circular(7),
+                    onTap: () {
+                      onOpenCategoryManager();
+                    },
+                    child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.primary.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: colors.primary.withValues(alpha: 0.35),
-                        ),
+                        horizontal: 6,
+                        vertical: 4,
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
                             LucideIcons.plus,
-                            size: 12,
-                            color: colors.primary,
+                            size: 13,
+                            color: tokens.primary,
                           ),
-                          const SizedBox(width: 3),
+                          const SizedBox(width: 2),
                           Text(
                             'Add',
                             style: AppTextStyles.caption.copyWith(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w700,
-                              color: colors.primary,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: tokens.primary,
                             ),
                           ),
                         ],
@@ -115,10 +109,14 @@ class MenuCategoryRail extends StatelessWidget {
               ],
             ),
           ),
-          Divider(height: 1, color: colors.outlineVariant),
           Expanded(
             child: ListView(
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.sm,
+                2,
+                AppSpacing.sm,
+                AppSpacing.sm,
+              ),
               children: [
                 _VerticalCategoryRow(
                   icon: LucideIcons.layoutGrid,
@@ -129,7 +127,7 @@ class MenuCategoryRail extends StatelessWidget {
                   canEdit: false,
                   onTap: () => onSelectCategory('all'),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 2),
                 for (final cat in categories) ...[
                   _VerticalCategoryRow(
                     icon: resolveMenuCategoryIcon(cat.name),
@@ -141,70 +139,46 @@ class MenuCategoryRail extends StatelessWidget {
                     onTap: () => onSelectCategory(cat.id),
                     onEdit: canEditMenu ? onOpenCategoryManager : null,
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 2),
                 ],
               ],
             ),
           ),
-          Divider(height: 1, color: colors.outlineVariant),
-          Padding(
-            padding: const EdgeInsets.all(AppSpacing.sm),
-            child: PgAsyncInkWell(
-              borderRadius: AppRadius.controlBorder,
-              showProgressBar: false,
-              onTap: onOpenCategoryManager,
-              child: Container(
-                constraints: const BoxConstraints(
-                  minHeight: AppSpacing.minTouchTarget - 6,
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.sm,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      LucideIcons.layers,
-                      size: 15,
-                      color: tokens.secondary,
+          Divider(height: 1, color: tokens.border),
+          InkWell(
+            onTap: () {
+              onOpenCategoryManager();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: 12,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    LucideIcons.layers,
+                    size: 14,
+                    color: tokens.textSecondary,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Manage Categories',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        'Manage Categories',
-                        style: AppTextStyles.caption.copyWith(
-                          color: colors.onSurface,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerHigh,
-                        borderRadius: AppRadius.pillBorder,
-                      ),
-                      child: Text(
-                        categories.length.toString(),
-                        style: AppTextStyles.monoSmall.copyWith(
-                          fontSize: 11,
-                          color: colors.onSurfaceVariant,
-                          fontFeatures: AppTextStyles.tabular,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                  Icon(
+                    LucideIcons.chevronRight,
+                    size: 14,
+                    color: tokens.textMuted,
+                  ),
+                ],
               ),
             ),
           ),
@@ -214,77 +188,65 @@ class MenuCategoryRail extends StatelessWidget {
   }
 
   Widget _buildHorizontalBar(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
+    final tokens = Theme.of(context).extension<PgDesignTokens>()!;
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          _HorizontalCategoryPill(
+            label: 'All Items',
+            count: totalItemCount,
+            selected: activeCategoryId == 'all',
+            onTap: () => onSelectCategory('all'),
+          ),
+          for (final cat in categories) ...[
+            const SizedBox(width: AppSpacing.xs + 2),
             _HorizontalCategoryPill(
-              icon: LucideIcons.layoutGrid,
-              label: 'All Items',
-              count: totalItemCount,
-              selected: activeCategoryId == 'all',
-              onTap: () => onSelectCategory('all'),
-            ),
-            for (final cat in categories) ...[
-              const SizedBox(width: AppSpacing.xs),
-              _HorizontalCategoryPill(
-                icon: resolveMenuCategoryIcon(cat.name),
-                label: cat.isActive ? cat.name : '${cat.name} (Hidden)',
-                count: categoryItemCounts[cat.id] ?? 0,
-                selected: activeCategoryId == cat.id,
-                muted: !cat.isActive,
-                onTap: () => onSelectCategory(cat.id),
-              ),
-            ],
-            const SizedBox(width: AppSpacing.xs),
-            PgAsyncInkWell(
-              borderRadius: AppRadius.pillBorder,
-              showProgressBar: false,
-              onTap: onOpenCategoryManager,
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 40),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.md,
-                  vertical: AppSpacing.xs,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: AppRadius.pillBorder,
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      LucideIcons.layers,
-                      size: 14,
-                      color: colors.secondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      'Categories',
-                      style: AppTextStyles.caption.copyWith(
-                        color: colors.onSurface,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              label: cat.isActive ? cat.name : '${cat.name} (Hidden)',
+              count: categoryItemCounts[cat.id] ?? 0,
+              selected: activeCategoryId == cat.id,
+              muted: !cat.isActive,
+              onTap: () => onSelectCategory(cat.id),
             ),
           ],
-        ),
+          const SizedBox(width: AppSpacing.xs + 2),
+          PgAsyncInkWell(
+            borderRadius: AppRadius.pillBorder,
+            showProgressBar: false,
+            onTap: onOpenCategoryManager,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 36),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: tokens.surfaceCard,
+                borderRadius: AppRadius.pillBorder,
+                border: Border.all(color: tokens.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    LucideIcons.layers,
+                    size: 13.5,
+                    color: tokens.textSecondary,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    'Categories',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -320,22 +282,18 @@ class _VerticalCategoryRowState extends State<_VerticalCategoryRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
     final bg = widget.selected
-        ? colors.primary.withValues(alpha: 0.14)
-        : (_hovered ? colors.surfaceContainerHigh : Colors.transparent);
-    final borderColor = widget.selected
-        ? colors.primary.withValues(alpha: 0.45)
-        : Colors.transparent;
+        ? tokens.primaryTint
+        : (_hovered ? tokens.surfaceHover : Colors.transparent);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: PgAsyncInkWell(
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(9),
         showProgressBar: false,
         onTap: widget.onTap,
         onLongPress: widget.onEdit == null ? null : () => widget.onEdit!(),
@@ -345,37 +303,20 @@ class _VerticalCategoryRowState extends State<_VerticalCategoryRow> {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: BorderRadius.circular(11),
-            border: Border.all(color: borderColor),
+            borderRadius: BorderRadius.circular(9),
           ),
           child: Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: widget.selected
-                      ? colors.primary.withValues(alpha: 0.16)
-                      : colors.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: widget.selected
-                        ? colors.primary.withValues(alpha: 0.35)
-                        : colors.outlineVariant,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  widget.icon,
-                  size: 14,
-                  color: widget.selected
-                      ? colors.primary
-                      : (widget.isHidden
-                            ? tokens.textMuted
-                            : colors.onSurfaceVariant),
-                ),
+              Icon(
+                widget.icon,
+                size: 15,
+                color: widget.selected
+                    ? tokens.primary
+                    : (widget.isHidden
+                          ? tokens.textMuted
+                          : tokens.textSecondary),
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,15 +325,15 @@ class _VerticalCategoryRowState extends State<_VerticalCategoryRow> {
                     Text(
                       widget.label,
                       style: AppTextStyles.bodyMedium.copyWith(
-                        fontSize: 13,
+                        fontSize: 13.5,
                         fontWeight: widget.selected
-                            ? FontWeight.w700
+                            ? FontWeight.w600
                             : FontWeight.w500,
                         color: widget.selected
-                            ? colors.primary
+                            ? tokens.primary
                             : (widget.isHidden
                                   ? tokens.textMuted
-                                  : colors.onSurface),
+                                  : tokens.textPrimary),
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -402,7 +343,7 @@ class _VerticalCategoryRowState extends State<_VerticalCategoryRow> {
                         'Hidden on QR',
                         style: AppTextStyles.label.copyWith(
                           fontSize: 10,
-                          letterSpacing: 0.2,
+                          letterSpacing: 0.1,
                           color: tokens.textMuted,
                         ),
                       ),
@@ -414,34 +355,25 @@ class _VerticalCategoryRowState extends State<_VerticalCategoryRow> {
                   onTap: () => widget.onEdit!(),
                   borderRadius: BorderRadius.circular(6),
                   child: Padding(
-                    padding: const EdgeInsets.all(4),
+                    padding: const EdgeInsets.all(3),
                     child: Icon(
                       LucideIcons.pencil,
-                      size: 13,
-                      color: colors.onSurfaceVariant,
+                      size: 12.5,
+                      color: tokens.textSecondary,
                     ),
                   ),
                 ),
-                const SizedBox(width: 2),
+                const SizedBox(width: 4),
               ],
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: widget.selected
-                      ? colors.primary.withValues(alpha: 0.18)
-                      : colors.surfaceContainerLow,
-                  borderRadius: AppRadius.pillBorder,
-                ),
-                child: Text(
-                  widget.count.toString(),
-                  style: AppTextStyles.monoSmall.copyWith(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: widget.selected
-                        ? colors.primary
-                        : colors.onSurfaceVariant,
-                    fontFeatures: AppTextStyles.tabular,
-                  ),
+              Text(
+                widget.count.toString(),
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 12,
+                  fontWeight: widget.selected
+                      ? FontWeight.w600
+                      : FontWeight.w500,
+                  color: widget.selected ? tokens.primary : tokens.textMuted,
+                  fontFeatures: AppTextStyles.tabular,
                 ),
               ),
             ],
@@ -454,7 +386,6 @@ class _VerticalCategoryRowState extends State<_VerticalCategoryRow> {
 
 class _HorizontalCategoryPill extends StatelessWidget {
   const _HorizontalCategoryPill({
-    required this.icon,
     required this.label,
     required this.count,
     required this.selected,
@@ -462,7 +393,6 @@ class _HorizontalCategoryPill extends StatelessWidget {
     this.muted = false,
   });
 
-  final IconData icon;
   final String label;
   final int count;
   final bool selected;
@@ -471,7 +401,6 @@ class _HorizontalCategoryPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final tokens = Theme.of(context).extension<PgDesignTokens>()!;
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
@@ -481,58 +410,36 @@ class _HorizontalCategoryPill extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: animDuration,
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md,
-          vertical: AppSpacing.xs,
-        ),
+        constraints: const BoxConstraints(minHeight: 36),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
         decoration: BoxDecoration(
-          color: selected
-              ? colors.primary.withValues(alpha: 0.14)
-              : colors.surfaceContainerLow,
+          color: selected ? tokens.primaryTint : tokens.surfaceCard,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
             color: selected
-                ? colors.primary.withValues(alpha: 0.55)
-                : colors.outlineVariant,
+                ? tokens.primary.withValues(alpha: 0.35)
+                : tokens.border,
           ),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              icon,
-              size: 14,
-              color: selected
-                  ? colors.primary
-                  : (muted ? tokens.textMuted : colors.onSurfaceVariant),
-            ),
-            const SizedBox(width: 6),
             Text(
               label,
               style: AppTextStyles.caption.copyWith(
                 color: selected
-                    ? colors.primary
-                    : (muted ? tokens.textMuted : colors.onSurface),
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    ? tokens.primary
+                    : (muted ? tokens.textMuted : tokens.textPrimary),
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
             const SizedBox(width: 6),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-              decoration: BoxDecoration(
-                color: selected
-                    ? colors.primary.withValues(alpha: 0.18)
-                    : colors.surfaceContainerHigh,
-                borderRadius: AppRadius.pillBorder,
-              ),
-              child: Text(
-                count.toString(),
-                style: AppTextStyles.monoSmall.copyWith(
-                  fontSize: 11,
-                  color: selected ? colors.primary : colors.onSurfaceVariant,
-                  fontFeatures: AppTextStyles.tabular,
-                ),
+            Text(
+              count.toString(),
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 11.5,
+                color: selected ? tokens.primary : tokens.textMuted,
+                fontFeatures: AppTextStyles.tabular,
               ),
             ),
           ],

@@ -77,23 +77,21 @@ class MinimalTableNode extends StatelessWidget {
       surfaceColor = tokens.tableFreeBg;
       borderColor = isSelected ? tokens.primary : tokens.tableFreeBorder;
       borderWidth = isSelected ? 2.0 : 1.0;
-      shadows = isSelected && !reduced
-          ? tokens.subtleGlow(tokens.primary, intensity: 0.7, reducedMotion: reduced)
-          : const [];
+      shadows = tokens.cardShadow(
+        elevated: isSelected,
+        reducedMotion: reduced,
+      );
     } else {
       surfaceColor = Color.alphaBlend(
-        statusColor.withValues(alpha: tokens.isDark ? 0.12 : 0.08),
+        statusColor.withValues(alpha: tokens.isDark ? 0.14 : 0.08),
         tokens.surfaceDefault,
       );
       borderColor = statusColor;
-      borderWidth = isSelected ? 2.2 : 1.6;
-      shadows = !reduced
-          ? tokens.subtleGlow(
-              statusColor,
-              intensity: isSelected ? 1.0 : 0.65,
-              reducedMotion: reduced,
-            )
-          : const [];
+      borderWidth = isSelected ? 2.2 : 1.5;
+      shadows = tokens.cardShadow(
+        elevated: isSelected,
+        reducedMotion: reduced,
+      );
     }
 
     final double cornerRadius = table.capacity <= 4 ? 16 : 18;

@@ -18,7 +18,7 @@ class PgVegIndicator extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final color = switch (dietaryType) {
-      DietaryType.veg => tokens.primary,
+      DietaryType.veg => tokens.success,
       DietaryType.nonVeg => tokens.danger,
       DietaryType.egg => tokens.secondary,
     };

@@ -15,10 +15,12 @@ class RevenueProfitTrendChart extends StatefulWidget {
     super.key,
     required this.summary,
     required this.currencySymbol,
+    this.fixedHeight,
   });
 
   final ReportSummary summary;
   final String currencySymbol;
+  final double? fixedHeight;
 
   @override
   State<RevenueProfitTrendChart> createState() =>
@@ -60,16 +62,108 @@ class _RevenueProfitTrendChartState extends State<RevenueProfitTrendChart> {
             : null;
     final c = widget.currencySymbol;
 
+    final plotArea = LayoutBuilder(
+      builder: (context, constraints) {
+        return MouseRegion(
+          onHover: hasActivity
+              ? (e) => _updateHoverIndex(
+                  e.localPosition,
+                  constraints.maxWidth,
+                  buckets.length,
+                )
+              : null,
+          onExit: (_) {
+            if (_hoveredIndex != null) {
+              setState(() => _hoveredIndex = null);
+            }
+          },
+          child: GestureDetector(
+            onTapDown: hasActivity
+                ? (d) => _updateHoverIndex(
+                    d.localPosition,
+                    constraints.maxWidth,
+                    buckets.length,
+                  )
+                : null,
+            onHorizontalDragUpdate: hasActivity
+                ? (d) => _updateHoverIndex(
+                    d.localPosition,
+                    constraints.maxWidth,
+                    buckets.length,
+                  )
+                : null,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _PnlTrendPainter(
+                        buckets: buckets,
+                        currencySymbol: c,
+                        salesColor: tokens.chartPrimary,
+                        profitColor: tokens.chartSecondary,
+                        expenseColor: tokens.chartDanger,
+                        gridColor: tokens.hairlineBorder,
+                        labelColor: tokens.textMuted,
+                        hoveredIndex: activeIdx,
+                        hasActivity: hasActivity,
+                      ),
+                    ),
+                  ),
+                ),
+                if (hasActivity && activeIdx != null)
+                  _TrendTooltipCard(
+                    bucket: buckets[activeIdx],
+                    index: activeIdx,
+                    totalCount: buckets.length,
+                    chartWidth: constraints.maxWidth,
+                    currencySymbol: c,
+                  ),
+                if (!hasActivity)
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.lg,
+                        vertical: AppSpacing.sm + 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.isDark
+                            ? tokens.surfaceElevated.withValues(alpha: 0.9)
+                            : tokens.canvas.withValues(alpha: 0.96),
+                        borderRadius: AppRadius.pillBorder,
+                      ),
+                      child: Text(
+                        'No transactions recorded in this period yet',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                        ),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
     return RepaintBoundary(
       child: PgFadeSlideIn(
         beginOffset: const Offset(0, 10),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 332),
+          height: widget.fixedHeight,
+          constraints: widget.fixedHeight == null
+              ? const BoxConstraints(minHeight: 332)
+              : null,
           padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
-            color: tokens.surfaceDefault,
+            color: tokens.surfaceCard,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.hairlineBorder),
+            border: Border.all(color: tokens.border),
+            boxShadow: tokens.cardShadow(
+              reducedMotion: PgMotion.reduced(context),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -124,99 +218,12 @@ class _RevenueProfitTrendChartState extends State<RevenueProfitTrendChart> {
                 ],
               ),
               const SizedBox(height: AppSpacing.md),
-              Divider(color: tokens.hairlineBorder, height: 1),
+              Divider(color: tokens.border, height: 1),
               const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                height: 236,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return MouseRegion(
-                      onHover: hasActivity
-                          ? (e) => _updateHoverIndex(
-                              e.localPosition,
-                              constraints.maxWidth,
-                              buckets.length,
-                            )
-                          : null,
-                      onExit: (_) {
-                        if (_hoveredIndex != null) {
-                          setState(() => _hoveredIndex = null);
-                        }
-                      },
-                      child: GestureDetector(
-                        onTapDown: hasActivity
-                            ? (d) => _updateHoverIndex(
-                                d.localPosition,
-                                constraints.maxWidth,
-                                buckets.length,
-                              )
-                            : null,
-                        onHorizontalDragUpdate: hasActivity
-                            ? (d) => _updateHoverIndex(
-                                d.localPosition,
-                                constraints.maxWidth,
-                                buckets.length,
-                              )
-                            : null,
-                        child: Stack(
-                          children: [
-                            Positioned.fill(
-                              child: RepaintBoundary(
-                                child: CustomPaint(
-                                  painter: _PnlTrendPainter(
-                                    buckets: buckets,
-                                    currencySymbol: c,
-                                    salesColor: tokens.chartPrimary,
-                                    profitColor: tokens.chartSecondary,
-                                    expenseColor: tokens.chartDanger,
-                                    gridColor: tokens.hairlineBorder,
-                                    labelColor: tokens.textMuted,
-                                    hoveredIndex: activeIdx,
-                                    hasActivity: hasActivity,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            if (hasActivity && activeIdx != null)
-                              _TrendTooltipCard(
-                                bucket: buckets[activeIdx],
-                                index: activeIdx,
-                                totalCount: buckets.length,
-                                chartWidth: constraints.maxWidth,
-                                currencySymbol: c,
-                              ),
-                            if (!hasActivity)
-                              Center(
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: AppSpacing.lg,
-                                    vertical: AppSpacing.sm + 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: tokens.surfaceLow.withValues(
-                                      alpha: 0.94,
-                                    ),
-                                    borderRadius: AppRadius.pillBorder,
-                                    border: Border.all(
-                                      color: tokens.hairlineBorder,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    'No transactions recorded in this period yet',
-                                    style: AppTextStyles.caption.copyWith(
-                                      color: tokens.textSecondary,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
+              if (widget.fixedHeight != null)
+                Expanded(child: plotArea)
+              else
+                SizedBox(height: 236, child: plotArea),
             ],
           ),
         ),
@@ -654,11 +661,13 @@ class ChannelPaymentMixCard extends StatelessWidget {
     required this.channels,
     required this.breakdown,
     this.currencySymbol = '₹',
+    this.fixedHeight,
   });
 
   final ChannelBreakdown channels;
   final PaymentBreakdown breakdown;
   final String currencySymbol;
+  final double? fixedHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -721,12 +730,18 @@ class ChannelPaymentMixCard extends StatelessWidget {
       child: PgFadeSlideIn(
         beginOffset: const Offset(0, 10),
         child: Container(
-          constraints: const BoxConstraints(minHeight: 332),
+          height: fixedHeight,
+          constraints: fixedHeight == null
+              ? const BoxConstraints(minHeight: 332)
+              : null,
           padding: const EdgeInsets.all(AppSpacing.lg),
           decoration: BoxDecoration(
-            color: tokens.surfaceDefault,
+            color: tokens.surfaceCard,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tokens.hairlineBorder),
+            border: Border.all(color: tokens.border),
+            boxShadow: tokens.cardShadow(
+              reducedMotion: PgMotion.reduced(context),
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -754,7 +769,7 @@ class ChannelPaymentMixCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  Divider(color: tokens.hairlineBorder, height: 1),
+                  Divider(color: tokens.border, height: 1),
                   const SizedBox(height: AppSpacing.md),
                   Text(
                     'Sales Channels',

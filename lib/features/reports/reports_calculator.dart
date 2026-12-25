@@ -327,6 +327,143 @@ class DashboardHourlyBucket {
   final int billCount;
 }
 
+/// Hourly order density bucket for the "Most Busy Times & Rush Hours" graph.
+class DashboardBusyHourBucket {
+  const DashboardBusyHourBucket({
+    required this.hour,
+    required this.shortLabel,
+    required this.axisLabel,
+    this.orderCount = 0,
+    this.todayOrderCount = 0,
+    this.totalSales = 0,
+    this.todaySales = 0,
+    this.intensity = 0.0,
+  });
+
+  final int hour;
+  final String shortLabel;
+  final String axisLabel;
+  final int orderCount;
+  final int todayOrderCount;
+  final double totalSales;
+  final double todaySales;
+  final double intensity;
+}
+
+/// Aggregated service period slot (Breakfast, Lunch, Evening, Dinner).
+class DashboardServiceSlot {
+  const DashboardServiceSlot({
+    required this.label,
+    required this.timeRange,
+    this.orderCount = 0,
+    this.revenue = 0,
+    this.sharePercent = 0,
+    this.isPeak = false,
+  });
+
+  final String label;
+  final String timeRange;
+  final int orderCount;
+  final double revenue;
+  final double sharePercent;
+  final bool isPeak;
+}
+
+/// Daily sales momentum point for the 7-day dashboard column chart.
+class DashboardDailyTrendPoint {
+  const DashboardDailyTrendPoint({
+    required this.date,
+    required this.dayLabel,
+    required this.shortDate,
+    this.netSales = 0,
+    this.billCount = 0,
+    this.isToday = false,
+  });
+
+  final DateTime date;
+  final String dayLabel;
+  final String shortDate;
+  final double netSales;
+  final int billCount;
+  final bool isToday;
+}
+
+/// Range-filtered sales curve dataset used by `DashboardHourlySalesChart`.
+class DashboardSalesCurveData {
+  const DashboardSalesCurveData({
+    required this.buckets,
+    required this.peakLabel,
+    required this.peakIndex,
+    required this.totalSales,
+    required this.cashSales,
+    required this.digitalSales,
+    required this.billCount,
+    required this.isMultiDay,
+  });
+
+  final List<DashboardHourlyBucket> buckets;
+  final String peakLabel;
+  final int? peakIndex;
+  final double totalSales;
+  final double cashSales;
+  final double digitalSales;
+  final int billCount;
+  final bool isMultiDay;
+}
+
+/// Range-filtered busy-hour density & service slot dataset.
+class DashboardBusyHoursData {
+  const DashboardBusyHoursData({
+    required this.buckets,
+    required this.busiestWindowLabel,
+    required this.busiestPeriodLabel,
+    required this.serviceSlots,
+    required this.totalOrders,
+  });
+
+  final List<DashboardBusyHourBucket> buckets;
+  final String busiestWindowLabel;
+  final String busiestPeriodLabel;
+  final List<DashboardServiceSlot> serviceSlots;
+  final int totalOrders;
+}
+
+/// Range-filtered sales momentum column dataset.
+class DashboardMomentumData {
+  const DashboardMomentumData({
+    required this.points,
+    required this.totalSales,
+    required this.avgPerSlot,
+    required this.totalBills,
+    required this.bestPoint,
+    required this.isSingleDay,
+  });
+
+  final List<DashboardDailyTrendPoint> points;
+  final double totalSales;
+  final double avgPerSlot;
+  final int totalBills;
+  final DashboardDailyTrendPoint? bestPoint;
+  final bool isSingleDay;
+}
+
+/// Range-filtered payment/channel mix & top 5 dishes dataset.
+class DashboardMixDishesData {
+  const DashboardMixDishesData({
+    required this.paymentBreakdown,
+    required this.channelBreakdown,
+    required this.topDishes,
+    required this.totalSales,
+    required this.activeBillCount,
+  });
+
+  final PaymentBreakdown paymentBreakdown;
+  final ChannelBreakdown channelBreakdown;
+  final List<DishPerformance> topDishes;
+  final double totalSales;
+  final int activeBillCount;
+}
+
 /// Live per-table summary used by the dashboard floor plan mini-map.
 class DashboardTableEntry {
   const DashboardTableEntry({
@@ -382,6 +519,23 @@ class DashboardSnapshot {
     required this.shiftName,
     required this.shiftStartedAt,
     required this.shiftDuration,
+    this.todayExpenses = 0,
+    this.todayNetProfit = 0,
+    this.todayTotalTax = 0,
+    this.todayDiscounts = 0,
+    this.todayItemsSoldCount = 0,
+    this.liveOpenTablesValue = 0,
+    this.totalMenuItems = 0,
+    this.unavailableMenuItems = 0,
+    this.paymentBreakdown = const PaymentBreakdown(),
+    this.channelBreakdown = const ChannelBreakdown(),
+    this.topDishes = const [],
+    this.topDishesIsWeeklyFallback = false,
+    this.weeklyTrend = const [],
+    this.busyHourBuckets = const [],
+    this.busiestWindowLabel = '—',
+    this.busiestPeriodLabel = '—',
+    this.serviceSlots = const [],
   });
 
   final DateTime asOf;
@@ -413,6 +567,23 @@ class DashboardSnapshot {
   final String shiftName;
   final DateTime shiftStartedAt;
   final Duration shiftDuration;
+  final double todayExpenses;
+  final double todayNetProfit;
+  final double todayTotalTax;
+  final double todayDiscounts;
+  final int todayItemsSoldCount;
+  final double liveOpenTablesValue;
+  final int totalMenuItems;
+  final int unavailableMenuItems;
+  final PaymentBreakdown paymentBreakdown;
+  final ChannelBreakdown channelBreakdown;
+  final List<DishPerformance> topDishes;
+  final bool topDishesIsWeeklyFallback;
+  final List<DashboardDailyTrendPoint> weeklyTrend;
+  final List<DashboardBusyHourBucket> busyHourBuckets;
+  final String busiestWindowLabel;
+  final String busiestPeriodLabel;
+  final List<DashboardServiceSlot> serviceSlots;
 
   double get occupancyPercent =>
       PgFormatters.roundMoney(occupancyRatio * 100.0);
@@ -1344,6 +1515,8 @@ abstract final class ReportsCalculator {
     required List<TableSession> sessions,
     required List<KotOrder> kots,
     List<AuditLog> logs = const [],
+    List<ExpenseItem> expenses = const [],
+    List<MenuItem> menuItems = const [],
     DateTime? now,
     Duration overdueThreshold = kdsOverdueThreshold,
   }) {
@@ -1351,6 +1524,7 @@ abstract final class ReportsCalculator {
     final todaySummary = calculate(
       bills: bills,
       kots: kots,
+      expenses: expenses,
       logs: logs,
       preset: ReportDatePreset.today,
       now: refNow,
@@ -1638,6 +1812,231 @@ abstract final class ReportsCalculator {
     final shiftDuration =
         rawShiftDuration.isNegative ? Duration.zero : rawShiftDuration;
 
+    // Extended financial & menu pulse metrics.
+    var todayItemsSoldCount = 0;
+    for (final bill in activeTodayBills) {
+      for (final line in bill.items) {
+        if (!line.isVoided) {
+          todayItemsSoldCount += line.qty;
+        }
+      }
+    }
+    final liveOpenTablesValue = PgFormatters.roundMoney(
+      tableEntries
+          .where((e) => e.effectiveStatus != TableStatus.free)
+          .fold<double>(0.0, (sum, e) => sum + e.total),
+    );
+    final totalMenuItems = menuItems.length;
+    final unavailableMenuItems = menuItems.where((m) => !m.isAvailable).length;
+
+    // Top 5 dishes (today, with 7-day fallback if today has none).
+    final bool topDishesIsWeeklyFallback;
+    final List<DishPerformance> topDishes;
+    if (todaySummary.topDishes.isNotEmpty) {
+      topDishes = todaySummary.topDishes.take(5).toList(growable: false);
+      topDishesIsWeeklyFallback = false;
+    } else {
+      final last7Summary = calculate(
+        bills: bills,
+        preset: ReportDatePreset.last7Days,
+        now: refNow,
+      );
+      topDishes = last7Summary.topDishes.take(5).toList(growable: false);
+      topDishesIsWeeklyFallback = true;
+    }
+
+    // 7-day sales momentum trend.
+    final dayLabelFmt = DateFormat('E');
+    final shortDateFmt = DateFormat('d MMM');
+    final refDayStart = DateTime(refNow.year, refNow.month, refNow.day);
+    final salesByDayKey = <String, double>{};
+    final billsByDayKey = <String, int>{};
+    final weekStart = DateTime(
+      refDayStart.year,
+      refDayStart.month,
+      refDayStart.day - 6,
+    );
+    final refDayEnd = DateTime(
+      refDayStart.year,
+      refDayStart.month,
+      refDayStart.day,
+      23,
+      59,
+      59,
+      999,
+    );
+    String dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
+    for (final bill in bills) {
+      if (bill.isVoided) continue;
+      final local = bill.createdAt.toLocal();
+      if (local.isBefore(weekStart) || local.isAfter(refDayEnd)) continue;
+      final k = dayKey(local);
+      salesByDayKey[k] = PgFormatters.roundMoney(
+        (salesByDayKey[k] ?? 0.0) + bill.grandTotal,
+      );
+      billsByDayKey[k] = (billsByDayKey[k] ?? 0) + 1;
+    }
+    final weeklyTrend = <DashboardDailyTrendPoint>[
+      for (var i = 0; i < 7; i++)
+        () {
+          final day = DateTime(
+            refDayStart.year,
+            refDayStart.month,
+            refDayStart.day - (6 - i),
+          );
+          final k = dayKey(day);
+          return DashboardDailyTrendPoint(
+            date: day,
+            dayLabel: dayLabelFmt.format(day),
+            shortDate: shortDateFmt.format(day),
+            netSales: salesByDayKey[k] ?? 0.0,
+            billCount: billsByDayKey[k] ?? 0,
+            isToday: i == 6,
+          );
+        }(),
+    ];
+
+    // Most Busy Times & Rush Hours (30-day rolling + today overlay).
+    final rolling30Start = DateTime(
+      refDayStart.year,
+      refDayStart.month,
+      refDayStart.day - 29,
+    );
+    final orders30d = List<int>.filled(24, 0);
+    final sales30d = List<double>.filled(24, 0.0);
+    final ordersToday = List<int>.filled(24, 0);
+    final salesToday = List<double>.filled(24, 0.0);
+    int? earliestBusyHour;
+    int? latestBusyHour;
+
+    for (final bill in bills) {
+      if (bill.isVoided) continue;
+      final local = bill.createdAt.toLocal();
+      if (local.isBefore(rolling30Start) || local.isAfter(refDayEnd)) continue;
+      final h = local.hour.clamp(0, 23);
+      orders30d[h] += 1;
+      sales30d[h] = PgFormatters.roundMoney(sales30d[h] + bill.grandTotal);
+      if (todayRange.contains(local)) {
+        ordersToday[h] += 1;
+        salesToday[h] = PgFormatters.roundMoney(
+          salesToday[h] + bill.grandTotal,
+        );
+      }
+      earliestBusyHour = earliestBusyHour == null
+          ? h
+          : (h < earliestBusyHour ? h : earliestBusyHour);
+      latestBusyHour = latestBusyHour == null
+          ? h
+          : (h > latestBusyHour ? h : latestBusyHour);
+    }
+
+    final busyStart = (earliestBusyHour != null && earliestBusyHour < 9
+            ? earliestBusyHour
+            : 9)
+        .clamp(0, 23);
+    final busyEnd = (latestBusyHour != null && latestBusyHour > 22
+            ? latestBusyHour
+            : 22)
+        .clamp(0, 23);
+    final maxOrders30d = orders30d.fold<int>(0, (m, v) => v > m ? v : m);
+
+    final busyHourBuckets = <DashboardBusyHourBucket>[
+      for (var h = busyStart; h <= busyEnd; h++)
+        DashboardBusyHourBucket(
+          hour: h,
+          shortLabel: _formatHourShort(h),
+          axisLabel: _formatHourAxis(h),
+          orderCount: orders30d[h],
+          todayOrderCount: ordersToday[h],
+          totalSales: sales30d[h],
+          todaySales: salesToday[h],
+          intensity: maxOrders30d > 0
+              ? (orders30d[h] / maxOrders30d).clamp(0.0, 1.0)
+              : 0.0,
+        ),
+    ];
+
+    var bestWindowStart = 0;
+    var bestWindowOrders = 0;
+    var bestWindowSales = 0.0;
+    for (var h = 0; h <= 22; h++) {
+      final combinedOrders = orders30d[h] + orders30d[h + 1];
+      final combinedSales = sales30d[h] + sales30d[h + 1];
+      if (combinedOrders > bestWindowOrders ||
+          (combinedOrders == bestWindowOrders &&
+              combinedOrders > 0 &&
+              combinedSales > bestWindowSales)) {
+        bestWindowStart = h;
+        bestWindowOrders = combinedOrders;
+        bestWindowSales = combinedSales;
+      }
+    }
+    final busiestWindowLabel = bestWindowOrders > 0
+        ? '${_formatHourShort(bestWindowStart)} – ${_formatHourShort((bestWindowStart + 2) % 24)}'
+        : '—';
+
+    // Service period rush slots.
+    int sumOrders(Iterable<int> hours) =>
+        hours.fold<int>(0, (sum, h) => sum + orders30d[h]);
+    double sumSales(Iterable<int> hours) => PgFormatters.roundMoney(
+      hours.fold<double>(0.0, (sum, h) => sum + sales30d[h]),
+    );
+
+    const breakfastHours = [5, 6, 7, 8, 9, 10, 11];
+    const lunchHours = [12, 13, 14, 15];
+    const eveningHours = [16, 17, 18];
+    const dinnerHours = [19, 20, 21, 22, 23, 0, 1, 2, 3, 4];
+
+    final rawSlots = <(String label, String range, int orders, double rev)>[
+      (
+        'Breakfast',
+        '5 AM – 12 PM',
+        sumOrders(breakfastHours),
+        sumSales(breakfastHours),
+      ),
+      ('Lunch', '12 PM – 4 PM', sumOrders(lunchHours), sumSales(lunchHours)),
+      (
+        'Evening',
+        '4 PM – 7 PM',
+        sumOrders(eveningHours),
+        sumSales(eveningHours),
+      ),
+      (
+        'Dinner',
+        '7 PM – 5 AM',
+        sumOrders(dinnerHours),
+        sumSales(dinnerHours),
+      ),
+    ];
+    final total30dOrders = rawSlots.fold<int>(0, (s, slot) => s + slot.$3);
+    var peakSlotIdx = -1;
+    for (var i = 0; i < rawSlots.length; i++) {
+      if (rawSlots[i].$3 <= 0) continue;
+      if (peakSlotIdx == -1 ||
+          rawSlots[i].$3 > rawSlots[peakSlotIdx].$3 ||
+          (rawSlots[i].$3 == rawSlots[peakSlotIdx].$3 &&
+              rawSlots[i].$4 > rawSlots[peakSlotIdx].$4)) {
+        peakSlotIdx = i;
+      }
+    }
+    final serviceSlots = <DashboardServiceSlot>[
+      for (var i = 0; i < rawSlots.length; i++)
+        DashboardServiceSlot(
+          label: rawSlots[i].$1,
+          timeRange: rawSlots[i].$2,
+          orderCount: rawSlots[i].$3,
+          revenue: rawSlots[i].$4,
+          sharePercent: total30dOrders > 0
+              ? PgFormatters.roundMoney(
+                  (rawSlots[i].$3 / total30dOrders) * 100.0,
+                )
+              : 0.0,
+          isPeak: i == peakSlotIdx,
+        ),
+    ];
+    final busiestPeriodLabel =
+        peakSlotIdx >= 0 ? '${rawSlots[peakSlotIdx].$1} Rush' : '—';
+
     return DashboardSnapshot(
       asOf: refNow,
       todayNetSales: todayNetSales,
@@ -1668,6 +2067,495 @@ abstract final class ReportsCalculator {
       shiftName: shiftNameForHour(refNow.hour),
       shiftStartedAt: shiftStartedAt,
       shiftDuration: shiftDuration,
+      todayExpenses: todaySummary.totalExpenses,
+      todayNetProfit: todaySummary.netProfit,
+      todayTotalTax: todaySummary.totalTax,
+      todayDiscounts: todaySummary.totalDiscounts,
+      todayItemsSoldCount: todayItemsSoldCount,
+      liveOpenTablesValue: liveOpenTablesValue,
+      totalMenuItems: totalMenuItems,
+      unavailableMenuItems: unavailableMenuItems,
+      paymentBreakdown: todaySummary.paymentBreakdown,
+      channelBreakdown: todaySummary.channels,
+      topDishes: topDishes,
+      topDishesIsWeeklyFallback: topDishesIsWeeklyFallback,
+      weeklyTrend: weeklyTrend,
+      busyHourBuckets: busyHourBuckets,
+      busiestWindowLabel: busiestWindowLabel,
+      busiestPeriodLabel: busiestPeriodLabel,
+      serviceSlots: serviceSlots,
+    );
+  }
+
+  /// Computes a sales curve dataset for any custom [ReportDateRange].
+  ///
+  /// Single-day ranges produce hourly buckets (minimum 6); multi-day ranges
+  /// produce one bucket per calendar day across `[range.start, range.end]`.
+  static DashboardSalesCurveData calculateSalesCurveForRange({
+    required List<BillModel> bills,
+    required ReportDateRange range,
+    required DateTime now,
+  }) {
+    final refNow = now.toLocal();
+    final startLocal = range.start.toLocal();
+    final endLocal = range.end.toLocal();
+    final startDay = DateTime(startLocal.year, startLocal.month, startLocal.day);
+    final endDay = DateTime(endLocal.year, endLocal.month, endLocal.day);
+    final spanDays = endDay.difference(startDay).inDays + 1;
+    final isMultiDay = spanDays > 1;
+
+    final activeBills = bills
+        .where((b) => !b.isVoided && range.contains(b.createdAt))
+        .toList();
+
+    var totalSales = 0.0;
+    var cashSales = 0.0;
+    var digitalSales = 0.0;
+    for (final bill in activeBills) {
+      final (cash, upi, card) = _tenderBucketsForBill(bill);
+      totalSales = PgFormatters.roundMoney(totalSales + bill.grandTotal);
+      cashSales = PgFormatters.roundMoney(cashSales + cash);
+      digitalSales = PgFormatters.roundMoney(digitalSales + upi + card);
+    }
+
+    if (!isMultiDay) {
+      final isToday = startDay.year == refNow.year &&
+          startDay.month == refNow.month &&
+          startDay.day == refNow.day;
+      final salesByHour = <int, double>{};
+      final digitalByHour = <int, double>{};
+      final billsByHour = <int, int>{};
+      int? earliestBillHour;
+      int? latestBillHour;
+
+      for (final bill in activeBills) {
+        final h = bill.createdAt.toLocal().hour;
+        earliestBillHour = earliestBillHour == null
+            ? h
+            : (h < earliestBillHour ? h : earliestBillHour);
+        latestBillHour = latestBillHour == null
+            ? h
+            : (h > latestBillHour ? h : latestBillHour);
+        final (_, upi, card) = _tenderBucketsForBill(bill);
+        salesByHour[h] = PgFormatters.roundMoney(
+          (salesByHour[h] ?? 0) + bill.grandTotal,
+        );
+        digitalByHour[h] = PgFormatters.roundMoney(
+          (digitalByHour[h] ?? 0) + upi + card,
+        );
+        billsByHour[h] = (billsByHour[h] ?? 0) + 1;
+      }
+
+      var endHour = isToday
+          ? (latestBillHour != null && latestBillHour > refNow.hour
+                ? latestBillHour
+                : refNow.hour)
+          : (latestBillHour != null && latestBillHour > 21
+                ? latestBillHour
+                : 21);
+      var startHour = earliestBillHour != null && earliestBillHour < 8
+          ? earliestBillHour
+          : 8;
+      if (endHour < startHour) {
+        startHour = (endHour - 5).clamp(0, 23);
+      }
+      if (endHour - startHour + 1 < 6) {
+        startHour = (endHour - 5).clamp(0, startHour);
+        if (endHour - startHour + 1 < 6) {
+          endHour = (startHour + 5).clamp(0, 23);
+        }
+      }
+
+      final buckets = <DashboardHourlyBucket>[
+        for (var h = startHour; h <= endHour; h++)
+          DashboardHourlyBucket(
+            hour: h,
+            shortLabel: _formatHourShort(h),
+            axisLabel: _formatHourAxis(h),
+            totalSales: salesByHour[h] ?? 0.0,
+            digitalSales: digitalByHour[h] ?? 0.0,
+            billCount: billsByHour[h] ?? 0,
+          ),
+      ];
+
+      int? peakIndex;
+      var peakLabel = '—';
+      if (activeBills.isNotEmpty) {
+        var bestIdx = 0;
+        for (var i = 1; i < buckets.length; i++) {
+          final cand = buckets[i];
+          final best = buckets[bestIdx];
+          if (cand.totalSales > best.totalSales ||
+              (cand.totalSales == best.totalSales &&
+                  cand.billCount > best.billCount)) {
+            bestIdx = i;
+          }
+        }
+        if (buckets[bestIdx].totalSales > 0 || buckets[bestIdx].billCount > 0) {
+          peakIndex = bestIdx;
+          peakLabel = buckets[bestIdx].axisLabel;
+        }
+      }
+
+      return DashboardSalesCurveData(
+        buckets: buckets,
+        peakLabel: peakLabel,
+        peakIndex: peakIndex,
+        totalSales: totalSales,
+        cashSales: cashSales,
+        digitalSales: digitalSales,
+        billCount: activeBills.length,
+        isMultiDay: false,
+      );
+    }
+
+    // Multi-day curve: 1 bucket per calendar day across range.
+    final shortFmt = spanDays <= 7 ? DateFormat('E') : DateFormat('d MMM');
+    final axisFmt = DateFormat('d MMM');
+    final salesByDay = <String, double>{};
+    final digitalByDay = <String, double>{};
+    final billsByDay = <String, int>{};
+    String dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+    for (final bill in activeBills) {
+      final k = dayKey(bill.createdAt.toLocal());
+      final (_, upi, card) = _tenderBucketsForBill(bill);
+      salesByDay[k] = PgFormatters.roundMoney(
+        (salesByDay[k] ?? 0.0) + bill.grandTotal,
+      );
+      digitalByDay[k] = PgFormatters.roundMoney(
+        (digitalByDay[k] ?? 0.0) + upi + card,
+      );
+      billsByDay[k] = (billsByDay[k] ?? 0) + 1;
+    }
+
+    final buckets = <DashboardHourlyBucket>[
+      for (var i = 0; i < spanDays; i++)
+        () {
+          final day = DateTime(startDay.year, startDay.month, startDay.day + i);
+          final k = dayKey(day);
+          return DashboardHourlyBucket(
+            hour: i,
+            shortLabel: shortFmt.format(day),
+            axisLabel: axisFmt.format(day),
+            totalSales: salesByDay[k] ?? 0.0,
+            digitalSales: digitalByDay[k] ?? 0.0,
+            billCount: billsByDay[k] ?? 0,
+          );
+        }(),
+    ];
+
+    int? peakIndex;
+    var peakLabel = '—';
+    if (activeBills.isNotEmpty) {
+      var bestIdx = 0;
+      for (var i = 1; i < buckets.length; i++) {
+        if (buckets[i].totalSales > buckets[bestIdx].totalSales ||
+            (buckets[i].totalSales == buckets[bestIdx].totalSales &&
+                buckets[i].billCount > buckets[bestIdx].billCount)) {
+          bestIdx = i;
+        }
+      }
+      if (buckets[bestIdx].totalSales > 0 || buckets[bestIdx].billCount > 0) {
+        peakIndex = bestIdx;
+        peakLabel = buckets[bestIdx].axisLabel;
+      }
+    }
+
+    return DashboardSalesCurveData(
+      buckets: buckets,
+      peakLabel: peakLabel,
+      peakIndex: peakIndex,
+      totalSales: totalSales,
+      cashSales: cashSales,
+      digitalSales: digitalSales,
+      billCount: activeBills.length,
+      isMultiDay: true,
+    );
+  }
+
+  /// Computes hourly rush-hour density and 4 service slots for any [ReportDateRange].
+  static DashboardBusyHoursData calculateBusyHoursForRange({
+    required List<BillModel> bills,
+    required ReportDateRange range,
+  }) {
+    final ordersByHour = List<int>.filled(24, 0);
+    final salesByHour = List<double>.filled(24, 0.0);
+    int? earliestHour;
+    int? latestHour;
+    var totalOrders = 0;
+
+    for (final bill in bills) {
+      if (bill.isVoided || !range.contains(bill.createdAt)) continue;
+      final h = bill.createdAt.toLocal().hour.clamp(0, 23);
+      ordersByHour[h] += 1;
+      salesByHour[h] = PgFormatters.roundMoney(
+        salesByHour[h] + bill.grandTotal,
+      );
+      totalOrders += 1;
+      earliestHour = earliestHour == null
+          ? h
+          : (h < earliestHour ? h : earliestHour);
+      latestHour = latestHour == null ? h : (h > latestHour ? h : latestHour);
+    }
+
+    final busyStart = (earliestHour != null && earliestHour < 9
+            ? earliestHour
+            : 9)
+        .clamp(0, 23);
+    final busyEnd = (latestHour != null && latestHour > 22 ? latestHour : 22)
+        .clamp(0, 23);
+    final maxOrders = ordersByHour.fold<int>(0, (m, v) => v > m ? v : m);
+
+    final buckets = <DashboardBusyHourBucket>[
+      for (var h = busyStart; h <= busyEnd; h++)
+        DashboardBusyHourBucket(
+          hour: h,
+          shortLabel: _formatHourShort(h),
+          axisLabel: _formatHourAxis(h),
+          orderCount: ordersByHour[h],
+          todayOrderCount: ordersByHour[h],
+          totalSales: salesByHour[h],
+          todaySales: salesByHour[h],
+          intensity: maxOrders > 0
+              ? (ordersByHour[h] / maxOrders).clamp(0.0, 1.0)
+              : 0.0,
+        ),
+    ];
+
+    var bestWindowStart = 0;
+    var bestWindowOrders = 0;
+    var bestWindowSales = 0.0;
+    for (var h = 0; h <= 22; h++) {
+      final combinedOrders = ordersByHour[h] + ordersByHour[h + 1];
+      final combinedSales = salesByHour[h] + salesByHour[h + 1];
+      if (combinedOrders > bestWindowOrders ||
+          (combinedOrders == bestWindowOrders &&
+              combinedOrders > 0 &&
+              combinedSales > bestWindowSales)) {
+        bestWindowStart = h;
+        bestWindowOrders = combinedOrders;
+        bestWindowSales = combinedSales;
+      }
+    }
+    final busiestWindowLabel = bestWindowOrders > 0
+        ? '${_formatHourShort(bestWindowStart)} – ${_formatHourShort((bestWindowStart + 2) % 24)}'
+        : '—';
+
+    int sumOrders(Iterable<int> hours) =>
+        hours.fold<int>(0, (sum, h) => sum + ordersByHour[h]);
+    double sumSales(Iterable<int> hours) => PgFormatters.roundMoney(
+      hours.fold<double>(0.0, (sum, h) => sum + salesByHour[h]),
+    );
+
+    const breakfastHours = [5, 6, 7, 8, 9, 10, 11];
+    const lunchHours = [12, 13, 14, 15];
+    const eveningHours = [16, 17, 18];
+    const dinnerHours = [19, 20, 21, 22, 23, 0, 1, 2, 3, 4];
+
+    final rawSlots = <(String label, String range, int orders, double rev)>[
+      (
+        'Breakfast',
+        '5 AM – 12 PM',
+        sumOrders(breakfastHours),
+        sumSales(breakfastHours),
+      ),
+      ('Lunch', '12 PM – 4 PM', sumOrders(lunchHours), sumSales(lunchHours)),
+      (
+        'Evening',
+        '4 PM – 7 PM',
+        sumOrders(eveningHours),
+        sumSales(eveningHours),
+      ),
+      (
+        'Dinner',
+        '7 PM – 5 AM',
+        sumOrders(dinnerHours),
+        sumSales(dinnerHours),
+      ),
+    ];
+    var peakSlotIdx = -1;
+    for (var i = 0; i < rawSlots.length; i++) {
+      if (rawSlots[i].$3 <= 0) continue;
+      if (peakSlotIdx == -1 ||
+          rawSlots[i].$3 > rawSlots[peakSlotIdx].$3 ||
+          (rawSlots[i].$3 == rawSlots[peakSlotIdx].$3 &&
+              rawSlots[i].$4 > rawSlots[peakSlotIdx].$4)) {
+        peakSlotIdx = i;
+      }
+    }
+    final serviceSlots = <DashboardServiceSlot>[
+      for (var i = 0; i < rawSlots.length; i++)
+        DashboardServiceSlot(
+          label: rawSlots[i].$1,
+          timeRange: rawSlots[i].$2,
+          orderCount: rawSlots[i].$3,
+          revenue: rawSlots[i].$4,
+          sharePercent: totalOrders > 0
+              ? PgFormatters.roundMoney(
+                  (rawSlots[i].$3 / totalOrders) * 100.0,
+                )
+              : 0.0,
+          isPeak: i == peakSlotIdx,
+        ),
+    ];
+    final busiestPeriodLabel =
+        peakSlotIdx >= 0 ? '${rawSlots[peakSlotIdx].$1} Rush' : '—';
+
+    return DashboardBusyHoursData(
+      buckets: buckets,
+      busiestWindowLabel: busiestWindowLabel,
+      busiestPeriodLabel: busiestPeriodLabel,
+      serviceSlots: serviceSlots,
+      totalOrders: totalOrders,
+    );
+  }
+
+  /// Computes momentum bar chart columns for any [ReportDateRange].
+  ///
+  /// Single-day ranges group into 8 two-hour blocks (8 AM – 12 AM).
+  /// Multi-day ranges produce one column per calendar day.
+  static DashboardMomentumData calculateMomentumForRange({
+    required List<BillModel> bills,
+    required ReportDateRange range,
+    required DateTime now,
+  }) {
+    final refNow = now.toLocal();
+    final startLocal = range.start.toLocal();
+    final endLocal = range.end.toLocal();
+    final startDay = DateTime(startLocal.year, startLocal.month, startLocal.day);
+    final endDay = DateTime(endLocal.year, endLocal.month, endLocal.day);
+    final spanDays = endDay.difference(startDay).inDays + 1;
+    final isSingleDay = spanDays <= 1;
+
+    final activeBills = bills
+        .where((b) => !b.isVoided && range.contains(b.createdAt))
+        .toList();
+
+    if (isSingleDay) {
+      const labels = ['8A', '10A', '12P', '2P', '4P', '6P', '8P', '10P'];
+      const starts = [8, 10, 12, 14, 16, 18, 20, 22];
+      final sales = List<double>.filled(8, 0.0);
+      final counts = List<int>.filled(8, 0);
+
+      for (final bill in activeBills) {
+        final h = bill.createdAt.toLocal().hour;
+        var slot = ((h - 8) ~/ 2);
+        if (slot < 0) slot = 0;
+        if (slot > 7) slot = 7;
+        sales[slot] = PgFormatters.roundMoney(sales[slot] + bill.grandTotal);
+        counts[slot] += 1;
+      }
+
+      final isTodayDate = startDay.year == refNow.year &&
+          startDay.month == refNow.month &&
+          startDay.day == refNow.day;
+      final currentSlot = ((refNow.hour - 8) ~/ 2).clamp(0, 7);
+
+      final points = <DashboardDailyTrendPoint>[
+        for (var i = 0; i < 8; i++)
+          DashboardDailyTrendPoint(
+            date: DateTime(
+              startDay.year,
+              startDay.month,
+              startDay.day,
+              starts[i],
+            ),
+            dayLabel: labels[i],
+            shortDate:
+                '${_formatHourShort(starts[i])} – ${_formatHourShort((starts[i] + 2) % 24)}',
+            netSales: sales[i],
+            billCount: counts[i],
+            isToday: isTodayDate && i == currentSlot,
+          ),
+      ];
+
+      final totalSales = PgFormatters.roundMoney(
+        points.fold<double>(0.0, (s, p) => s + p.netSales),
+      );
+      final totalBills = activeBills.length;
+      final bestPoint = totalSales > 0
+          ? points.reduce((a, b) => b.netSales > a.netSales ? b : a)
+          : null;
+
+      return DashboardMomentumData(
+        points: points,
+        totalSales: totalSales,
+        avgPerSlot: totalSales / points.length,
+        totalBills: totalBills,
+        bestPoint: bestPoint,
+        isSingleDay: true,
+      );
+    }
+
+    final dayFmt = spanDays <= 7 ? DateFormat('E') : DateFormat('d');
+    final shortDateFmt = DateFormat('d MMM');
+    final salesByDay = <String, double>{};
+    final countsByDay = <String, int>{};
+    String dayKey(DateTime d) => '${d.year}-${d.month}-${d.day}';
+
+    for (final bill in activeBills) {
+      final k = dayKey(bill.createdAt.toLocal());
+      salesByDay[k] = PgFormatters.roundMoney(
+        (salesByDay[k] ?? 0.0) + bill.grandTotal,
+      );
+      countsByDay[k] = (countsByDay[k] ?? 0) + 1;
+    }
+
+    final points = <DashboardDailyTrendPoint>[
+      for (var i = 0; i < spanDays; i++)
+        () {
+          final day = DateTime(startDay.year, startDay.month, startDay.day + i);
+          final k = dayKey(day);
+          final isToday = day.year == refNow.year &&
+              day.month == refNow.month &&
+              day.day == refNow.day;
+          return DashboardDailyTrendPoint(
+            date: day,
+            dayLabel: isToday && spanDays <= 7 ? 'Today' : dayFmt.format(day),
+            shortDate: shortDateFmt.format(day),
+            netSales: salesByDay[k] ?? 0.0,
+            billCount: countsByDay[k] ?? 0,
+            isToday: isToday,
+          );
+        }(),
+    ];
+
+    final totalSales = PgFormatters.roundMoney(
+      points.fold<double>(0.0, (s, p) => s + p.netSales),
+    );
+    final bestPoint = totalSales > 0
+        ? points.reduce((a, b) => b.netSales > a.netSales ? b : a)
+        : null;
+
+    return DashboardMomentumData(
+      points: points,
+      totalSales: totalSales,
+      avgPerSlot: points.isEmpty ? 0.0 : totalSales / points.length,
+      totalBills: activeBills.length,
+      bestPoint: bestPoint,
+      isSingleDay: false,
+    );
+  }
+
+  /// Computes payment mix, order channel mix, and top 5 dishes for any [ReportDateRange].
+  static DashboardMixDishesData calculateMixAndDishesForRange({
+    required List<BillModel> bills,
+    required ReportDateRange range,
+    required DateTime now,
+  }) {
+    final summary = calculate(
+      bills: bills,
+      preset: ReportDatePreset.custom,
+      customRange: DateTimeRange(start: range.start, end: range.end),
+      now: now,
+    );
+    return DashboardMixDishesData(
+      paymentBreakdown: summary.paymentBreakdown,
+      channelBreakdown: summary.channels,
+      topDishes: summary.topDishes.take(5).toList(growable: false),
+      totalSales: summary.netSales,
+      activeBillCount: summary.activeBillCount,
     );
   }
 }

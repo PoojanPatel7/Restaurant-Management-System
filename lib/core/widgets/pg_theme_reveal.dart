@@ -144,12 +144,8 @@ class PgThemeRevealClipper extends CustomClipper<Path> {
   }
 }
 
-/// Paints a smooth, GPU-friendly 3D Agave Teal & Antique Brass leading-edge
-/// liquid wave halo along the expanding organic flood perimeter.
-///
-/// Uses concentric layered strokes and transform-reused path geometry (zero
-/// offscreen `MaskFilter.blur` passes) so 60/120 FPS stays locked even on 4K
-/// desktop and mobile GPUs.
+/// Paints a refined Apple Blue & crisp specular leading-edge liquid wave halo
+/// along the expanding organic flood perimeter.
 class PgThemeRevealHaloPainter extends CustomPainter {
   const PgThemeRevealHaloPainter({
     required this.origin,
@@ -198,10 +194,11 @@ class PgThemeRevealHaloPainter extends CustomPainter {
 
     final Color agave =
         targetIsDark ? AppColors.darkPrimary : AppColors.lightPrimary;
-    final Color brass =
-        targetIsDark ? AppColors.darkSecondary : AppColors.lightSecondary;
-    final Color agaveSpecular = Color.lerp(agave, Colors.white, 0.58)!;
-    final Color brassCaustic = Color.lerp(brass, Colors.white, 0.35)!;
+    final Color brass = targetIsDark
+        ? const Color(0xFFD6E9FF)
+        : const Color(0xFF9ECCFF);
+    final Color agaveSpecular = Color.lerp(agave, Colors.white, 0.72)!;
+    final Color brassCaustic = Color.lerp(brass, Colors.white, 0.55)!;
     final double resolvedMax = maxRadius > 0.0 ? maxRadius : size.longestSide;
 
     // Build the organic liquid path ONCE per frame and reuse via fast matrix transforms.

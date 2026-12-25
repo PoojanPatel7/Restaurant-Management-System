@@ -163,8 +163,8 @@ class _TrendPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final color = positive ? tokens.primary : tokens.danger;
-    final bg = color.withValues(alpha: isDark ? 0.18 : 0.12);
+    final color = positive ? tokens.success : tokens.danger;
+    final bg = color.withValues(alpha: isDark ? 0.18 : 0.11);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
