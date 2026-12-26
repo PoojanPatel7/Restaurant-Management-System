@@ -11,19 +11,43 @@ import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/core/widgets/widgets.dart';
 import 'package:plategrid_local/features/billing/billing.dart';
 
-class _RecordingLanSyncDelegate implements LanSyncDelegate {
+class _RecordingLanSyncDelegate implements SyncDelegate {
   final List<WsEvent> events = [];
   final List<({String method, String path, Map<String, dynamic>? body})>
   mutations = [];
   bool nextMutationSucceeds = true;
+  @override
   int? lastMutationStatusCode;
+  @override
   String? lastMutationError;
+  @override
   Map<String, dynamic>? lastMutationResponseBody;
 
   @override
-  Future<void> broadcastEvent(WsEvent event) async {
-    events.add(event);
-  }
+  Future<void> drainOutbox() async {}
+
+  @override
+  Future<void> refreshBootstrap() async {}
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<bool> updateDeviceSettings({
+    String? deviceId,
+    bool? isPrintHost,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
+  }) async => true;
+
+  @override
+  Future<void> revokeDevice(String deviceId) async {}
+
+  @override
+  Future<void> rotateQrKey() async {}
+
+  @override
+  Future<void> revokeAllStaffTokens() async {}
 
   @override
   Future<bool> forwardMutation({
@@ -40,7 +64,7 @@ class _RecordingLanSyncDelegate implements LanSyncDelegate {
     }
     lastMutationStatusCode = 201;
     lastMutationError = null;
-    if (body != null && path == '/api/bills') {
+    if (body != null && path == '/api/v1/bills') {
       lastMutationResponseBody = {
         ...body,
         'billNumber': 'PG-HOST-0099',
@@ -472,7 +496,7 @@ void main() {
               'Floor 4, Heritage Courtyard, 128 Mahatma Gandhi Road, Indiranagar, Bengaluru 560038',
           billFooterNote:
               'Thank you for dining with us! Visit again soon for seasonal specials.',
-          wifiPassword: 'SUPER_SECRET_WIFI_PASS',
+          pairingCode: 'SECRET-PAIR-9999',
         );
         final manyItems = List<OrderLineItem>.generate(
           18,
@@ -506,7 +530,7 @@ void main() {
           expect(bytes.length, greaterThan(1000));
           expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
           final rawLatin1 = latin1.decode(bytes, allowInvalid: true);
-          expect(rawLatin1, isNot(contains('SUPER_SECRET_WIFI_PASS')));
+          expect(rawLatin1, isNot(contains('SECRET-PAIR-9999')));
         }
       },
     );
@@ -525,6 +549,7 @@ void main() {
     });
 
     tearDown(() async {
+      await db.close();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
@@ -538,7 +563,7 @@ void main() {
         overrides: [jsonDatabaseProvider.overrideWithValue(db)],
       );
       final repo = container.read(appDataProvider.notifier);
-      repo.registerLanSyncDelegate(lanDelegate);
+      repo.registerSyncDelegate(lanDelegate);
       final user = await repo.loginWithPin(
         username: loginUsername,
         pin: loginPin,
@@ -681,9 +706,10 @@ void main() {
         expect(state.kots.length, 1);
         expect(state.kots.first.source, KotSource.takeawayDirectBill);
 
-        // BILL_CREATED broadcast emitted.
+        // Local standalone bill & audit log persisted cleanly.
+        expect(savedBill.billNumber, isNotEmpty);
         expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.billCreated),
+          state.logs.any((l) => l.action == 'BILL_CREATED'),
           isTrue,
         );
       },
@@ -845,6 +871,8 @@ void main() {
         // Mark KOT-0102 Served -> Settlement unlocks with ordered-items verification checkbox!
         await tester.runAsync(() async {
           await repo.updateKotStatus(customerKotId, KotStatus.served);
+          // Allow Riverpod ProviderContainer's scheduled post-mutation microtask/Future flush to run.
+          await Future<void>.delayed(const Duration(milliseconds: 20));
         });
         await tester.pumpAndSettle();
         final verifyCheckbox = find.byKey(
@@ -906,15 +934,11 @@ void main() {
         expect(freedTable.currentSessionId, isNull);
 
         expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.billCreated),
+          state.logs.any((l) => l.action == 'BILL_CREATED'),
           isTrue,
         );
         expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.sessionClosed),
-          isTrue,
-        );
-        expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.tableUpdated),
+          state.logs.any((l) => l.action == 'SESSION_CLOSED'),
           isTrue,
         );
       },
@@ -1152,15 +1176,15 @@ void main() {
           await container.read(appDataProvider.notifier).upsertMenuItem(testItem);
         });
 
-        // Switch repository to Client Mode with failing delegate (Host rejects).
+        // Switch repository to Cloud Online Mode with failing delegate (Server rejects).
         final repo = container.read(appDataProvider.notifier);
         lanDelegate.nextMutationSucceeds = false;
-        repo.setLanStatus(
-          const LanStatus(
-            mode: AppMode.client,
+        repo.setCloudStatus(
+          const CloudSyncStatus(
+            mode: AppMode.cloudOnline,
             isOnline: true,
-            hostIp: '192.168.1.10',
-            port: 8080,
+            isPaired: true,
+            cloudApiBaseUrl: 'https://api.plategrid.in',
           ),
         );
 
@@ -1202,8 +1226,8 @@ void main() {
           lanDelegate.mutations.any(
             (m) =>
                 m.method == 'POST' &&
-                m.path == '/api/bills' &&
-                (m.body?['billNumber'] ?? '') == '',
+                m.path == '/api/v1/bills' &&
+                (m.body?['bill_number'] ?? '') == '',
           ),
           isTrue,
         );

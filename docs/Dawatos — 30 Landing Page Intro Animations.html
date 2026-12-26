@@ -1,0 +1,2336 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dawatos — 30 Landing Page Intro Animations</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --white: #FFFFFF;
+      --alabaster: #F7F9FC;
+      --navy: #0B1A36;
+      --indigo: #2D4175;
+      --amber: #E8963A;
+      --amber-light: #F3AE52;
+      --slate: #8D9FB5;
+      --tagline: #1E2D47;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--white);
+      color: var(--navy);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .font-logo {
+      font-family: 'Fredoka', system-ui, sans-serif;
+    }
+
+    /* ========================================================================
+       STAGE & FLOATING UI CHROME
+       ======================================================================== */
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      background: #FFFFFF;
+      transition: background-color 0.5s ease;
+    }
+
+    .glass-pill {
+      background: rgba(255, 255, 255, 0.78);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(141, 159, 181, 0.28);
+      box-shadow: 0 12px 32px -12px rgba(11, 26, 54, 0.14), 0 2px 8px -2px rgba(11, 26, 54, 0.05);
+    }
+
+    .ui-chrome {
+      transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1), transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    body.clean-preview .ui-chrome-hideable {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(14px);
+    }
+
+    body.clean-preview #top-pill {
+      transform: translate(-50%, -14px);
+    }
+
+    /* Finger Slider Card Carousel Styles */
+    .slider-track {
+      display: flex;
+      gap: 10px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-behavior: smooth;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding: 6px 4px 8px;
+      cursor: grab;
+      user-select: none;
+    }
+    .slider-track::-webkit-scrollbar {
+      display: none;
+    }
+    .slider-track.dragging {
+      cursor: grabbing;
+      scroll-behavior: auto;
+      scroll-snap-type: none;
+    }
+
+    .style-card {
+      flex: 0 0 144px;
+      scroll-snap-align: center;
+      border-radius: 16px;
+      padding: 10px 11px;
+      background: rgba(255, 255, 255, 0.88);
+      border: 1.5px solid rgba(141, 159, 181, 0.28);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease, background-color 0.25s ease;
+      text-align: left;
+      cursor: pointer;
+    }
+    @media (min-width: 640px) {
+      .style-card {
+        flex: 0 0 162px;
+      }
+    }
+    .style-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(45, 65, 117, 0.48);
+    }
+    .style-card.active {
+      background: #0B1A36;
+      border-color: #E8963A;
+      color: #FFFFFF;
+      transform: translateY(-3px) scale(1.02);
+      box-shadow: 0 12px 24px -10px rgba(11, 26, 54, 0.45), 0 0 0 2px rgba(232, 150, 58, 0.22);
+    }
+    .style-card.active .card-num {
+      background: #E8963A;
+      color: #FFFFFF;
+    }
+    .style-card.active .card-title {
+      color: #FFFFFF;
+    }
+    .style-card.active .card-tag {
+      color: rgba(255, 255, 255, 0.72);
+    }
+    .style-card.active .card-preview-box {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    #slider-drawer.collapsed #slider-cards-wrap {
+      max-height: 0;
+      opacity: 0;
+      margin-top: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    #slider-cards-wrap {
+      max-height: 140px;
+      opacity: 1;
+      transition: max-height 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease, margin 0.3s ease;
+    }
+
+    /* ========================================================================
+       SHARED LIVING IDLE ANIMATIONS (Applied after reveal completes)
+       ======================================================================== */
+    @keyframes idleSteamFloat {
+      0%, 100% { transform: translateY(0) scale(1); opacity: 1; }
+      50% { transform: translateY(-3.5px) scale(1.04); opacity: 0.82; }
+    }
+    @keyframes idleSparkleShimmer {
+      0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+      50% { transform: scale(1.14) rotate(12deg); opacity: 0.88; }
+    }
+
+    .logo-lockup {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    .logo-main-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+
+    .logo-wordmark {
+      display: inline-flex;
+      align-items: baseline;
+      font-family: 'Fredoka', system-ui, sans-serif;
+      font-weight: 700;
+      font-size: clamp(46px, 7.5vw, 76px);
+      line-height: 1;
+      letter-spacing: -0.02em;
+      color: var(--navy);
+    }
+
+    .logo-tagline-row {
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      width: 100%;
+      max-width: 520px;
+    }
+
+    .tagline-line {
+      height: 1.5px;
+      flex: 1;
+      max-width: 72px;
+      background: var(--slate);
+      border-radius: 99px;
+    }
+
+    .tagline-text {
+      font-size: clamp(11px, 1.5vw, 15px);
+      font-weight: 500;
+      letter-spacing: 0.14em;
+      color: var(--tagline);
+      white-space: nowrap;
+    }
+
+    @media (max-width: 640px) {
+      .logo-main-row {
+        flex-direction: column;
+        gap: 10px;
+      }
+      .tagline-text {
+        letter-spacing: 0.08em;
+      }
+      .tagline-line {
+        max-width: 34px;
+      }
+    }
+
+    /* ========================================================================
+       01 · SIGNATURE CLOCHE REVEAL
+       ======================================================================== */
+    .s01-ring {
+      position: absolute;
+      width: 120px;
+      height: 120px;
+      border-radius: 999px;
+      border: 2px solid var(--amber);
+      opacity: 0;
+      animation: s01RingPulse 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.05s forwards;
+    }
+    @keyframes s01RingPulse {
+      0% { transform: scale(0.2); opacity: 0; }
+      35% { opacity: 0.85; }
+      100% { transform: scale(3.4); opacity: 0; }
+    }
+    .s01-star-intro {
+      position: absolute;
+      width: 34px;
+      height: 34px;
+      animation: s01StarPop 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    @keyframes s01StarPop {
+      0% { transform: scale(0) rotate(-90deg); opacity: 0; }
+      45% { transform: scale(1.25) rotate(0deg); opacity: 1; }
+      100% { transform: scale(0) rotate(90deg); opacity: 0; }
+    }
+    .s01 .cloche-outline {
+      stroke-dasharray: 420;
+      stroke-dashoffset: 420;
+      animation: s01Draw 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.45s forwards, s01FadeOut 0.35s ease 1.3s forwards;
+    }
+    .s01 .cloche-fill {
+      opacity: 0;
+      animation: s01FadeIn 0.55s ease 1.05s forwards;
+    }
+    .s01 .fork-group {
+      opacity: 0;
+      transform: translate(-28px, 24px);
+      animation: s01ForkIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) 1.15s forwards;
+    }
+    .s01 .speed-1 { opacity: 0; transform: translateX(-34px); animation: s01Speed 0.45s cubic-bezier(0.22, 1.35, 0.36, 1) 1.35s forwards; }
+    .s01 .speed-2 { opacity: 0; transform: translateX(-40px); animation: s01Speed 0.45s cubic-bezier(0.22, 1.35, 0.36, 1) 1.43s forwards; }
+    .s01 .speed-3 { opacity: 0; transform: translateX(-30px); animation: s01Speed 0.45s cubic-bezier(0.22, 1.35, 0.36, 1) 1.51s forwards; }
+    .s01 .steam-1 { opacity: 0; transform: translateY(10px); animation: s01SteamIn 0.5s ease 1.6s forwards, idleSteamFloat 2.8s ease-in-out 2.2s infinite; }
+    .s01 .steam-2 { opacity: 0; transform: translateY(10px); animation: s01SteamIn 0.5s ease 1.72s forwards, idleSteamFloat 2.8s ease-in-out 2.45s infinite; }
+    .s01 .wm-char { opacity: 0; transform: translateY(18px); animation: s01CharUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .s01 .o-sparkle { transform-origin: 23px 23px; opacity: 0; transform: scale(0) rotate(-180deg); animation: s01Sparkle 0.65s cubic-bezier(0.34, 1.56, 0.64, 1) 2.05s forwards, idleSparkleShimmer 2.5s ease-in-out 2.8s infinite; }
+    .s01 .tl-left { transform-origin: right; transform: scaleX(0); animation: s01Line 0.6s cubic-bezier(0.22, 1, 0.36, 1) 2.2s forwards; }
+    .s01 .tl-right { transform-origin: left; transform: scaleX(0); animation: s01Line 0.6s cubic-bezier(0.22, 1, 0.36, 1) 2.2s forwards; }
+    .s01 .tl-text { opacity: 0; letter-spacing: 0.04em; animation: s01Tagline 0.65s ease 2.2s forwards; }
+
+    @keyframes s01Draw { to { stroke-dashoffset: 0; } }
+    @keyframes s01FadeIn { to { opacity: 1; } }
+    @keyframes s01FadeOut { to { opacity: 0; } }
+    @keyframes s01ForkIn { to { opacity: 1; transform: translate(0, 0); } }
+    @keyframes s01Speed { to { opacity: 1; transform: translateX(0); } }
+    @keyframes s01SteamIn { to { opacity: 1; transform: translateY(0); } }
+    @keyframes s01CharUp { to { opacity: 1; transform: translateY(0); } }
+    @keyframes s01Sparkle { to { opacity: 1; transform: scale(1) rotate(0deg); } }
+    @keyframes s01Line { to { transform: scaleX(1); } }
+    @keyframes s01Tagline { to { opacity: 1; letter-spacing: 0.14em; } }
+
+    /* ========================================================================
+       02 · FINE-DINING SPLIT CURTAIN
+       ======================================================================== */
+    .s02-beam {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 2px;
+      background: linear-gradient(90deg, transparent 0%, var(--amber) 35%, var(--amber-light) 50%, var(--amber) 65%, transparent 100%);
+      transform: scaleX(0);
+      z-index: 25;
+      animation: s02Beam 0.9s cubic-bezier(0.76, 0, 0.24, 1) 0.1s forwards;
+    }
+    @keyframes s02Beam {
+      0% { transform: scaleX(0); opacity: 0.9; }
+      55% { transform: scaleX(1); opacity: 1; }
+      100% { transform: scaleX(1); opacity: 0; }
+    }
+    .s02-curtain-top, .s02-curtain-bottom {
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 50vh;
+      background: #FFFFFF;
+      z-index: 20;
+    }
+    .s02-curtain-top {
+      top: 0;
+      border-bottom: 1px solid rgba(141, 159, 181, 0.16);
+      animation: s02TopOpen 1.05s cubic-bezier(0.76, 0, 0.24, 1) 0.72s forwards;
+    }
+    .s02-curtain-bottom {
+      bottom: 0;
+      border-top: 1px solid rgba(141, 159, 181, 0.16);
+      animation: s02BottomOpen 1.05s cubic-bezier(0.76, 0, 0.24, 1) 0.72s forwards;
+    }
+    @keyframes s02TopOpen { to { transform: translateY(-102%); } }
+    @keyframes s02BottomOpen { to { transform: translateY(102%); } }
+    .s02-mist {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at 50% 48%, rgba(232, 150, 58, 0.08) 0%, rgba(247, 249, 252, 0.9) 60%, #FFFFFF 100%);
+      opacity: 0;
+      animation: s01FadeIn 1.4s ease 0.7s forwards;
+    }
+    .s02 .logo-lockup {
+      opacity: 0;
+      transform: scale(0.92) translateY(14px);
+      animation: s02Parallax 1.15s cubic-bezier(0.22, 1, 0.36, 1) 0.85s forwards;
+    }
+    @keyframes s02Parallax { to { opacity: 1; transform: scale(1) translateY(0); } }
+    .s02 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.8s infinite; }
+    .s02 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 2.05s infinite; }
+    .s02 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.6s ease-in-out 1.8s infinite; }
+
+    /* ========================================================================
+       03 · KINETIC SPEED-DASH
+       ======================================================================== */
+    .s03-streak {
+      position: absolute;
+      height: 6px;
+      border-radius: 99px;
+      background: linear-gradient(90deg, transparent, var(--indigo), var(--navy));
+      left: -30vw;
+      opacity: 0;
+    }
+    .s03-streak-1 { top: calc(50% - 26px); width: 28vw; animation: s03Streak 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards; }
+    .s03-streak-2 { top: calc(50% - 8px); width: 38vw; background: linear-gradient(90deg, transparent, var(--amber), var(--navy)); animation: s03Streak 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.14s forwards; }
+    .s03-streak-3 { top: calc(50% + 10px); width: 22vw; animation: s03Streak 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards; }
+    @keyframes s03Streak {
+      0% { transform: translateX(0) scaleX(1.6); opacity: 0; }
+      35% { opacity: 0.9; }
+      100% { transform: translateX(135vw) scaleX(0.4); opacity: 0; }
+    }
+    .s03 .emblem-wrap {
+      opacity: 0;
+      transform: translateX(-120px) skewX(-12deg);
+      animation: s03Brake 0.72s cubic-bezier(0.22, 1.45, 0.36, 1) 0.42s forwards;
+    }
+    @keyframes s03Brake {
+      0% { opacity: 0; transform: translateX(-120px) skewX(-12deg); }
+      70% { opacity: 1; transform: translateX(8px) skewX(3deg); }
+      100% { opacity: 1; transform: translateX(0) skewX(0deg); }
+    }
+    .s03 .wm-char {
+      opacity: 0;
+      transform: translateX(-28px) scale(0.85);
+      animation: s03LetterBounce 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    @keyframes s03LetterBounce {
+      0% { opacity: 0; transform: translateX(-28px) scale(0.85); }
+      100% { opacity: 1; transform: translateX(0) scale(1); }
+    }
+    .s03 .o-sparkle {
+      transform-origin: 23px 23px;
+      opacity: 0;
+      animation: s03Flare 0.7s cubic-bezier(0.34, 1.56, 0.64, 1) 1.35s forwards, idleSparkleShimmer 2.4s ease-in-out 2.1s infinite;
+    }
+    @keyframes s03Flare {
+      0% { opacity: 0; transform: scale(0) rotate(-120deg); filter: drop-shadow(0 0 0px var(--amber)); }
+      60% { opacity: 1; transform: scale(1.45) rotate(12deg); filter: drop-shadow(0 0 12px var(--amber)); }
+      100% { opacity: 1; transform: scale(1) rotate(0deg); filter: drop-shadow(0 0 0px transparent); }
+    }
+    .s03 .logo-tagline-row {
+      opacity: 0;
+      transform: translateY(10px);
+      animation: s01ForkIn 0.5s ease 1.55s forwards;
+    }
+    .s03 .steam-1 { animation: idleSteamFloat 2.6s ease-in-out 1.4s infinite; }
+    .s03 .steam-2 { animation: idleSteamFloat 2.6s ease-in-out 1.65s infinite; }
+
+    /* ========================================================================
+       04 · SMART BLUEPRINT WIREFRAME
+       ======================================================================== */
+    .s04-stage-bg {
+      position: absolute;
+      inset: 0;
+      background-color: var(--alabaster);
+      background-image:
+        linear-gradient(to right, rgba(141, 159, 181, 0.16) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(141, 159, 181, 0.16) 1px, transparent 1px);
+      background-size: 40px 40px;
+      animation: s04GridFade 0.8s ease 2.15s forwards;
+    }
+    @keyframes s04GridFade { to { opacity: 0; } }
+    .s04-crosshair {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: var(--slate);
+      opacity: 0.7;
+      animation: s04GridFade 0.7s ease 2.1s forwards;
+    }
+    .s04 .bp-stroke {
+      fill: none !important;
+      stroke: var(--indigo);
+      stroke-width: 1.8;
+      stroke-dasharray: 500;
+      stroke-dashoffset: 500;
+      animation: s01Draw 1.2s cubic-bezier(0.22, 1, 0.36, 1) 0.2s forwards, s01FadeOut 0.4s ease 1.55s forwards;
+    }
+    .s04 .bp-color-layer {
+      clip-path: inset(0 100% 0 0);
+      animation: s04GlossSweep 0.95s cubic-bezier(0.65, 0, 0.35, 1) 1.3s forwards;
+    }
+    @keyframes s04GlossSweep {
+      to { clip-path: inset(0 0% 0 0); }
+    }
+    .s04 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 2.3s infinite; }
+    .s04 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 2.55s infinite; }
+    .s04 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 2.3s infinite; }
+
+    /* ========================================================================
+       05 · AMBER SPARKLE FOCUS (APPLE MINIMAL)
+       ======================================================================== */
+    .s05-hero-star {
+      position: absolute;
+      width: 56px;
+      height: 56px;
+      z-index: 20;
+      filter: drop-shadow(0 0 22px rgba(232, 150, 58, 0.55));
+      animation: s05StarJourney 1.35s cubic-bezier(0.65, 0, 0.35, 1) 0.15s forwards;
+    }
+    @keyframes s05StarJourney {
+      0% { transform: translate(0, 0) scale(0.4) rotate(0deg); opacity: 0; }
+      25% { transform: translate(0, 0) scale(1.15) rotate(45deg); opacity: 1; }
+      55% { transform: translate(0, 0) scale(1) rotate(90deg); opacity: 1; }
+      90% { transform: translate(148px, -16px) scale(0.45) rotate(180deg); opacity: 0.9; }
+      100% { transform: translate(148px, -16px) scale(0.2) rotate(180deg); opacity: 0; }
+    }
+    .s05-warm-wave {
+      position: absolute;
+      width: 140px;
+      height: 140px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(232, 150, 58, 0.24) 0%, transparent 70%);
+      opacity: 0;
+      animation: s05Wave 1.3s ease-out 1.1s forwards;
+    }
+    @keyframes s05Wave {
+      0% { transform: scale(0.5); opacity: 0; }
+      35% { opacity: 1; }
+      100% { transform: scale(6.5); opacity: 0; }
+    }
+    .s05 .logo-lockup {
+      opacity: 0;
+      filter: blur(16px);
+      transform: scale(1.05);
+      animation: s05FocusIn 1.15s cubic-bezier(0.22, 1, 0.36, 1) 1.05s forwards;
+    }
+    @keyframes s05FocusIn {
+      to { opacity: 1; filter: blur(0px); transform: scale(1); }
+    }
+    .s05 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 2.2s infinite; }
+    .s05 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 2.45s infinite; }
+    .s05 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.4s ease-in-out 2.2s infinite; }
+
+    /* ========================================================================
+       06 · 3D SPATIAL SERVING LIFT
+       ======================================================================== */
+    .s06-scene {
+      perspective: 1100px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .s06-plate {
+      padding: 44px 56px;
+      border-radius: 36px;
+      background: rgba(255, 255, 255, 0.85);
+      border: 1px solid rgba(141, 159, 181, 0.22);
+      box-shadow: 0 30px 60px -24px rgba(11, 26, 54, 0.14);
+      transform-style: preserve-3d;
+      opacity: 0;
+      transform: rotateX(68deg) translateY(70px) scale(0.86);
+      animation: s06TiltUp 1.15s cubic-bezier(0.22, 1.25, 0.36, 1) 0.15s forwards, s06FlattenPlate 0.7s ease 1.9s forwards;
+    }
+    @keyframes s06TiltUp {
+      0% { opacity: 0; transform: rotateX(68deg) translateY(70px) scale(0.86); }
+      100% { opacity: 1; transform: rotateX(0deg) translateY(0) scale(1); }
+    }
+    @keyframes s06FlattenPlate {
+      to { border-color: transparent; box-shadow: none; background: transparent; }
+    }
+    .s06 .cloche-fill {
+      transform: translateY(-26px);
+      opacity: 0;
+      animation: s06ClocheSettle 0.85s cubic-bezier(0.34, 1.56, 0.64, 1) 0.65s forwards;
+    }
+    @keyframes s06ClocheSettle {
+      0% { transform: translateY(-26px); opacity: 0; }
+      100% { transform: translateY(0); opacity: 1; }
+    }
+    .s06 .fork-group {
+      opacity: 0;
+      transform: translate(-22px, 22px);
+      animation: s01ForkIn 0.6s cubic-bezier(0.22, 1, 0.36, 1) 1.05s forwards;
+    }
+    .s06 .steam-1 { opacity: 0; transform: translateY(12px); animation: s01SteamIn 0.55s ease 1.35s forwards, idleSteamFloat 2.8s ease-in-out 1.95s infinite; }
+    .s06 .steam-2 { opacity: 0; transform: translateY(12px); animation: s01SteamIn 0.55s ease 1.48s forwards, idleSteamFloat 2.8s ease-in-out 2.2s infinite; }
+    .s06 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.9s infinite; }
+
+    /* ========================================================================
+       07 · LIQUID NAVY WAVE WIPE
+       ======================================================================== */
+    .s07-wave-curtain {
+      position: absolute;
+      inset: 0;
+      z-index: 25;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: var(--navy);
+      transform: translateY(108%);
+      animation: s07WaveSweep 2.15s cubic-bezier(0.76, 0, 0.24, 1) 0.1s forwards;
+    }
+    @keyframes s07WaveSweep {
+      0% { transform: translateY(108%); }
+      38% { transform: translateY(0%); }
+      62% { transform: translateY(0%); }
+      100% { transform: translateY(-115%); }
+    }
+    .s07-wave-crest {
+      position: absolute;
+      bottom: calc(100% - 2px);
+      left: 0;
+      width: 100%;
+      height: 90px;
+    }
+    .s07-final-logo {
+      opacity: 0;
+      animation: s01FadeIn 0.01s linear 1.15s forwards;
+    }
+    .s07 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 2.2s infinite; }
+    .s07 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 2.45s infinite; }
+    .s07 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 2.2s infinite; }
+
+    /* ========================================================================
+       08 · MODULAR BENTO ASSEMBLY
+       ======================================================================== */
+    .s08-tile {
+      background: rgba(247, 249, 252, 0.9);
+      border: 1px solid #E2E8F0;
+      border-radius: 22px;
+      padding: 14px 20px;
+      box-shadow: 0 10px 28px -12px rgba(11, 26, 54, 0.1);
+      animation: s08TileDissolve 0.7s ease 1.55s forwards;
+    }
+    @keyframes s08TileDissolve {
+      to {
+        background: transparent;
+        border-color: transparent;
+        box-shadow: none;
+        padding: 0;
+      }
+    }
+    .s08-tile-left {
+      opacity: 0;
+      transform: translate(-54px, -18px);
+      animation: s08SlideIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.18s forwards, s08TileDissolve 0.7s ease 1.55s forwards;
+    }
+    .s08-tile-right {
+      opacity: 0;
+      transform: translate(54px, -18px);
+      animation: s08SlideIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards, s08TileDissolve 0.7s ease 1.55s forwards;
+    }
+    .s08-tile-bottom {
+      opacity: 0;
+      transform: translateY(42px);
+      animation: s08SlideIn 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.48s forwards, s08TileDissolve 0.7s ease 1.55s forwards;
+    }
+    @keyframes s08SlideIn {
+      to { opacity: 1; transform: translate(0, 0); }
+    }
+    .s08 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 2.1s infinite; }
+    .s08 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 2.35s infinite; }
+    .s08 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 2.1s infinite; }
+
+    /* ========================================================================
+       09 · STUDIO PRELOADER & CLIP-MASK
+       ======================================================================== */
+    .s09-clip-wrap {
+      overflow: hidden;
+      padding: 12px 16px;
+    }
+    .s09-clip-inner {
+      transform: translateY(115%);
+      animation: s09Rise 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.85s forwards;
+    }
+    @keyframes s09Rise {
+      to { transform: translateY(0%); }
+    }
+    .s09-preloader-bar {
+      position: fixed;
+      bottom: 92px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(440px, 80vw);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      animation: s01FadeOut 0.45s ease 1.85s forwards;
+    }
+    .s09-bar-track {
+      width: 100%;
+      height: 2px;
+      background: rgba(141, 159, 181, 0.25);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .s09-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--amber), var(--amber-light));
+      transition: width 0.06s linear;
+    }
+    .s09 .tl-left { transform-origin: right; transform: scaleX(0); animation: s01Line 0.55s cubic-bezier(0.22, 1, 0.36, 1) 1.5s forwards; }
+    .s09 .tl-right { transform-origin: left; transform: scaleX(0); animation: s01Line 0.55s cubic-bezier(0.22, 1, 0.36, 1) 1.5s forwards; }
+    .s09 .tl-text { opacity: 0; animation: s01FadeIn 0.55s ease 1.5s forwards; }
+    .s09 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.9s infinite; }
+    .s09 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 2.15s infinite; }
+    .s09 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.9s infinite; }
+
+    /* ========================================================================
+       10 · AMBIENT ORBIT & RADIAL GLOW
+       ======================================================================== */
+    .s10-orb-amber {
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(232, 150, 58, 0.16) 0%, transparent 70%);
+      top: 15%;
+      right: 18%;
+      animation: s10DriftA 7s ease-in-out infinite alternate;
+    }
+    .s10-orb-indigo {
+      position: absolute;
+      width: 460px;
+      height: 460px;
+      border-radius: 999px;
+      background: radial-gradient(circle, rgba(45, 65, 117, 0.12) 0%, transparent 70%);
+      bottom: 12%;
+      left: 16%;
+      animation: s10DriftB 8s ease-in-out infinite alternate;
+    }
+    @keyframes s10DriftA {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(-36px, 28px) scale(1.12); }
+    }
+    @keyframes s10DriftB {
+      0% { transform: translate(0, 0) scale(1); }
+      100% { transform: translate(34px, -24px) scale(1.1); }
+    }
+    .s10-particle {
+      position: absolute;
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--amber);
+      box-shadow: 0 0 12px var(--amber-light);
+      opacity: 0;
+    }
+    .s10-p1 { animation: s10Orbit1 1.35s cubic-bezier(0.45, 0, 0.55, 1) 0.05s forwards; }
+    .s10-p2 { animation: s10Orbit2 1.35s cubic-bezier(0.45, 0, 0.55, 1) 0.12s forwards; }
+    .s10-p3 { animation: s10Orbit3 1.35s cubic-bezier(0.45, 0, 0.55, 1) 0.18s forwards; }
+    @keyframes s10Orbit1 {
+      0% { transform: translate(-150px, -90px) scale(0.5); opacity: 0; }
+      35% { opacity: 1; }
+      100% { transform: translate(145px, -14px) scale(0.2); opacity: 0; }
+    }
+    @keyframes s10Orbit2 {
+      0% { transform: translate(160px, 100px) scale(0.6); opacity: 0; }
+      35% { opacity: 1; }
+      100% { transform: translate(-115px, -48px) scale(0.2); opacity: 0; }
+    }
+    @keyframes s10Orbit3 {
+      0% { transform: translate(-110px, 110px) scale(0.5); opacity: 0; }
+      35% { opacity: 1; }
+      100% { transform: translate(-102px, -44px) scale(0.2); opacity: 0; }
+    }
+    .s10 .logo-lockup {
+      opacity: 0;
+      transform: scale(0.92);
+      animation: s10ScaleIn 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.85s forwards;
+    }
+    @keyframes s10ScaleIn {
+      to { opacity: 1; transform: scale(1); }
+    }
+    .s10 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.8s infinite; }
+    .s10 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 2.05s infinite; }
+    .s10 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.4s ease-in-out 1.8s infinite; }
+
+    /* ========================================================================
+       11 · RADIAL IRIS SHUTTER
+       ======================================================================== */
+    .s11-iris-mask {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #FFFFFF;
+      clip-path: circle(0% at 50% 50%);
+      animation: s11IrisOpen 1.25s cubic-bezier(0.22, 1, 0.36, 1) 0.25s forwards;
+    }
+    .s11-iris-bg {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at center, #2D4175 0%, #0B1A36 72%);
+    }
+    .s11-iris-ring {
+      position: absolute;
+      width: 90px;
+      height: 90px;
+      border-radius: 999px;
+      border: 3px dashed var(--amber);
+      z-index: 15;
+      animation: s11RingExpand 1.25s cubic-bezier(0.22, 1, 0.36, 1) 0.2s forwards;
+    }
+    @keyframes s11IrisOpen {
+      0% { clip-path: circle(0% at 50% 50%); }
+      100% { clip-path: circle(120% at 50% 50%); }
+    }
+    @keyframes s11RingExpand {
+      0% { transform: scale(0.3) rotate(0deg); opacity: 1; }
+      75% { opacity: 0.9; }
+      100% { transform: scale(14) rotate(120deg); opacity: 0; }
+    }
+    .s11 .logo-lockup {
+      transform: scale(0.84);
+      opacity: 0;
+      animation: s10ScaleIn 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards;
+    }
+    .s11 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.6s infinite; }
+    .s11 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.85s infinite; }
+    .s11 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.6s infinite; }
+
+    /* ========================================================================
+       12 · DIAGONAL RIBBON SLASH
+       ======================================================================== */
+    .s12-ribbon {
+      position: absolute;
+      width: 180vw;
+      height: 22vh;
+      left: -40vw;
+      transform: rotate(-16deg) translateX(-120%);
+      z-index: 20;
+    }
+    .s12-r1 { top: 18%; background: var(--navy); animation: s12Slash 1.15s cubic-bezier(0.76, 0, 0.24, 1) 0.05s forwards; }
+    .s12-r2 { top: 40%; background: var(--amber); height: 14vh; animation: s12Slash 1.15s cubic-bezier(0.76, 0, 0.24, 1) 0.16s forwards; }
+    .s12-r3 { top: 56%; background: var(--indigo); animation: s12Slash 1.15s cubic-bezier(0.76, 0, 0.24, 1) 0.26s forwards; }
+    @keyframes s12Slash {
+      0% { transform: rotate(-16deg) translateX(-115%); }
+      48% { transform: rotate(-16deg) translateX(0%); }
+      100% { transform: rotate(-16deg) translateX(115%); }
+    }
+    .s12 .logo-lockup {
+      opacity: 0;
+      transform: translateY(16px);
+      animation: s01ForkIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.72s forwards;
+    }
+    .s12 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.6s infinite; }
+    .s12 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.85s infinite; }
+    .s12 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.6s infinite; }
+
+    /* ========================================================================
+       13 · VENETIAN BLINDS CASCADE
+       ======================================================================== */
+    .s13-blinds {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      z-index: 20;
+      pointer-events: none;
+    }
+    .s13-slat {
+      background: var(--alabaster);
+      border-right: 1px solid rgba(141, 159, 181, 0.2);
+      transform-origin: center;
+      animation: s13SlatOpen 0.85s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+    }
+    .s13-slat:nth-child(even) { background: #0B1A36; }
+    @keyframes s13SlatOpen {
+      0% { transform: scaleX(1); opacity: 1; }
+      100% { transform: scaleX(0); opacity: 0; }
+    }
+    .s13 .logo-lockup {
+      opacity: 0;
+      transform: scale(0.95);
+      animation: s10ScaleIn 0.85s ease 0.5s forwards;
+    }
+    .s13 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.5s infinite; }
+    .s13 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.75s infinite; }
+    .s13 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.5s infinite; }
+
+    /* ========================================================================
+       14 · MAGNETIC SNAP-TOGETHER
+       ======================================================================== */
+    .s14 .cloche-fill { opacity: 0; transform: translate(-70px, -55px) rotate(-18deg); animation: s14Snap 0.9s cubic-bezier(0.34, 1.45, 0.64, 1) 0.2s forwards; }
+    .s14 .fork-group { opacity: 0; transform: translate(-90px, 75px) rotate(24deg); animation: s14Snap 0.9s cubic-bezier(0.34, 1.45, 0.64, 1) 0.32s forwards; }
+    .s14 .speed-1 { opacity: 0; transform: translate(-110px, -30px); animation: s14Snap 0.8s cubic-bezier(0.34, 1.45, 0.64, 1) 0.42s forwards; }
+    .s14 .speed-2 { opacity: 0; transform: translate(-130px, 0px); animation: s14Snap 0.8s cubic-bezier(0.34, 1.45, 0.64, 1) 0.48s forwards; }
+    .s14 .speed-3 { opacity: 0; transform: translate(-100px, 35px); animation: s14Snap 0.8s cubic-bezier(0.34, 1.45, 0.64, 1) 0.54s forwards; }
+    .s14 .steam-1 { opacity: 0; transform: translate(40px, -60px); animation: s14Snap 0.85s cubic-bezier(0.34, 1.45, 0.64, 1) 0.6s forwards, idleSteamFloat 2.8s ease-in-out 1.6s infinite; }
+    .s14 .steam-2 { opacity: 0; transform: translate(65px, -45px); animation: s14Snap 0.85s cubic-bezier(0.34, 1.45, 0.64, 1) 0.68s forwards, idleSteamFloat 2.8s ease-in-out 1.85s infinite; }
+    .s14 .wm-char { opacity: 0; animation: s14Snap 0.85s cubic-bezier(0.34, 1.45, 0.64, 1) forwards; }
+    .s14 .wm-char:nth-child(odd) { transform: translate(45px, -50px) rotate(12deg); }
+    .s14 .wm-char:nth-child(even) { transform: translate(55px, 50px) rotate(-12deg); }
+    .s14 .logo-tagline-row { opacity: 0; transform: translateY(36px); animation: s14Snap 0.75s cubic-bezier(0.22, 1, 0.36, 1) 0.95s forwards; }
+    .s14 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.6s infinite; }
+    @keyframes s14Snap {
+      to { opacity: 1; transform: translate(0, 0) rotate(0deg); }
+    }
+
+    /* ========================================================================
+       15 · GOLDEN HORIZON SUNRISE
+       ======================================================================== */
+    .s15-sun {
+      position: absolute;
+      bottom: -240px;
+      width: 480px;
+      height: 480px;
+      border-radius: 999px;
+      background: radial-gradient(circle, var(--amber-light) 0%, var(--amber) 45%, rgba(232, 150, 58, 0) 74%);
+      opacity: 0;
+      animation: s15Sunrise 1.85s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+    }
+    .s15-horizon {
+      position: absolute;
+      left: 12%;
+      right: 12%;
+      top: 56%;
+      height: 1.5px;
+      background: linear-gradient(90deg, transparent, var(--amber), transparent);
+      transform: scaleX(0);
+      animation: s15Horizon 1.5s ease 0.15s forwards;
+    }
+    @keyframes s15Sunrise {
+      0% { transform: translateY(80px) scale(0.6); opacity: 0; }
+      45% { transform: translateY(-190px) scale(1.1); opacity: 0.36; }
+      100% { transform: translateY(-140px) scale(1.35); opacity: 0.1; }
+    }
+    @keyframes s15Horizon {
+      0% { transform: scaleX(0); opacity: 0; }
+      50% { transform: scaleX(1); opacity: 0.85; }
+      100% { transform: scaleX(1.1); opacity: 0; }
+    }
+    .s15 .logo-lockup {
+      opacity: 0;
+      transform: translateY(34px);
+      animation: s01ForkIn 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards;
+    }
+    .s15 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.6s infinite; }
+    .s15 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.85s infinite; }
+    .s15 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.6s infinite; }
+
+    /* ========================================================================
+       16 · PRECISION TYPEWRITER CURSOR
+       ======================================================================== */
+    .s16 .emblem-wrap {
+      opacity: 0;
+      transform: translateX(-30px) scale(0.9);
+      animation: s10ScaleIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.15s forwards;
+    }
+    .s16 .wm-char {
+      opacity: 0;
+      animation: s16Type 0.08s steps(1) forwards;
+    }
+    @keyframes s16Type {
+      to { opacity: 1; }
+    }
+    .s16-caret {
+      display: inline-block;
+      width: 4px;
+      height: 0.86em;
+      border-radius: 3px;
+      background: var(--amber);
+      margin-left: 6px;
+      transform: translateY(4px);
+      animation: s16Blink 0.55s step-end 5, s01FadeOut 0.3s ease 2.6s forwards;
+    }
+    @keyframes s16Blink {
+      50% { opacity: 0; }
+    }
+    .s16 .logo-tagline-row {
+      opacity: 0;
+      animation: s01FadeIn 0.6s ease 1.75s forwards;
+    }
+    .s16 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.2s infinite; }
+    .s16 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.45s infinite; }
+    .s16 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.5s infinite; }
+
+    /* ========================================================================
+       17 · CONCENTRIC SONAR RIPPLES
+       ======================================================================== */
+    .s17-ripple {
+      position: absolute;
+      width: 90px;
+      height: 90px;
+      border-radius: 999px;
+      border: 2px solid var(--indigo);
+      opacity: 0;
+    }
+    .s17-r1 { animation: s17Sonar 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.05s forwards; }
+    .s17-r2 { border-color: var(--amber); animation: s17Sonar 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.25s forwards; }
+    .s17-r3 { border-color: var(--navy); animation: s17Sonar 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.45s forwards; }
+    @keyframes s17Sonar {
+      0% { transform: scale(0.3); opacity: 0.85; }
+      100% { transform: scale(8.5); opacity: 0; }
+    }
+    .s17 .logo-lockup {
+      opacity: 0;
+      transform: scale(0.76);
+      animation: s17Pop 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) 0.42s forwards;
+    }
+    @keyframes s17Pop { to { opacity: 1; transform: scale(1); } }
+    .s17 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.4s infinite; }
+    .s17 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.65s infinite; }
+    .s17 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.4s infinite; }
+
+    /* ========================================================================
+       18 · PAPER ORIGAMI FOLD
+       ======================================================================== */
+    .s18-scene { perspective: 1200px; }
+    .s18-card {
+      transform-style: preserve-3d;
+      transform-origin: center top;
+      opacity: 0;
+      transform: rotateX(-92deg) translateY(-30px);
+      animation: s18Unfold 1.1s cubic-bezier(0.22, 1.32, 0.36, 1) 0.2s forwards;
+    }
+    @keyframes s18Unfold {
+      0% { opacity: 0; transform: rotateX(-92deg) translateY(-30px); }
+      100% { opacity: 1; transform: rotateX(0deg) translateY(0); }
+    }
+    .s18 .logo-tagline-row {
+      transform-origin: top center;
+      opacity: 0;
+      transform: rotateX(85deg);
+      animation: s18TagFold 0.8s cubic-bezier(0.22, 1.3, 0.36, 1) 0.8s forwards;
+    }
+    @keyframes s18TagFold { to { opacity: 1; transform: rotateX(0deg); } }
+    .s18 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.4s infinite; }
+    .s18 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.65s infinite; }
+    .s18 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.4s infinite; }
+
+    /* ========================================================================
+       19 · ELASTIC JELLY SPRING
+       ======================================================================== */
+    .s19 .emblem-wrap {
+      opacity: 0;
+      transform-origin: bottom center;
+      animation: s19JellyDrop 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+    }
+    @keyframes s19JellyDrop {
+      0% { opacity: 0; transform: translateY(-140px) scale(0.85, 1.2); }
+      45% { opacity: 1; transform: translateY(8px) scale(1.18, 0.8); }
+      65% { transform: translateY(-10px) scale(0.92, 1.08); }
+      82% { transform: translateY(3px) scale(1.04, 0.96); }
+      100% { opacity: 1; transform: translateY(0) scale(1, 1); }
+    }
+    .s19 .wm-char {
+      opacity: 0;
+      transform-origin: bottom center;
+      animation: s19CharBounce 0.72s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    @keyframes s19CharBounce {
+      0% { opacity: 0; transform: translateY(28px) scale(0.7, 1.3); }
+      60% { opacity: 1; transform: translateY(-6px) scale(1.08, 0.92); }
+      100% { opacity: 1; transform: translateY(0) scale(1, 1); }
+    }
+    .s19 .logo-tagline-row { opacity: 0; animation: s01FadeIn 0.6s ease 1.25s forwards; }
+    .s19 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.4s infinite; }
+    .s19 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.65s infinite; }
+    .s19 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.4s infinite; }
+
+    /* ========================================================================
+       20 · SPOTLIGHT SWEEP REVEAL
+       ======================================================================== */
+    .s20-beam {
+      position: absolute;
+      top: -20%;
+      bottom: -20%;
+      width: 180px;
+      background: linear-gradient(90deg, transparent 0%, rgba(232, 150, 58, 0.28) 45%, rgba(255, 255, 255, 0.85) 50%, rgba(232, 150, 58, 0.22) 55%, transparent 100%);
+      transform: skewX(-22deg) translateX(-75vw);
+      z-index: 15;
+      pointer-events: none;
+      animation: s20Sweep 1.35s cubic-bezier(0.45, 0, 0.55, 1) 0.15s forwards;
+    }
+    @keyframes s20Sweep {
+      0% { transform: skewX(-22deg) translateX(-75vw); opacity: 0.95; }
+      100% { transform: skewX(-22deg) translateX(75vw); opacity: 0; }
+    }
+    .s20-ghost {
+      opacity: 0.13;
+      filter: grayscale(1);
+    }
+    .s20-lit {
+      clip-path: polygon(-20% 0, -20% 0, -40% 100%, -40% 100%);
+      animation: s20LitReveal 1.35s cubic-bezier(0.45, 0, 0.55, 1) 0.15s forwards;
+    }
+    @keyframes s20LitReveal {
+      to { clip-path: polygon(-20% 0, 140% 0, 120% 100%, -40% 100%); }
+    }
+    .s20 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.5s infinite; }
+    .s20 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.75s infinite; }
+    .s20 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.5s infinite; }
+
+    /* ========================================================================
+       21 · CHECKERBOARD MOSAIC FLIP
+       ======================================================================== */
+    .s21-grid {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(3, 1fr);
+      z-index: 20;
+      pointer-events: none;
+      perspective: 900px;
+    }
+    .s21-cell {
+      background: var(--alabaster);
+      border: 1px solid rgba(141, 159, 181, 0.14);
+      animation: s21FlipOut 0.72s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+    }
+    .s21-cell.navy-cell { background: #0B1A36; }
+    .s21-cell.amber-cell { background: rgba(232, 150, 58, 0.16); }
+    @keyframes s21FlipOut {
+      0% { transform: rotateY(0deg) scale(1); opacity: 1; }
+      100% { transform: rotateY(90deg) scale(0.85); opacity: 0; }
+    }
+    .s21 .logo-lockup { opacity: 0; transform: scale(0.94); animation: s10ScaleIn 0.85s ease 0.52s forwards; }
+    .s21 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.5s infinite; }
+    .s21 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.75s infinite; }
+    .s21 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.5s infinite; }
+
+    /* ========================================================================
+       22 · ORBITAL RINGS CONVERGENCE
+       ======================================================================== */
+    .s22-orbit {
+      position: absolute;
+      width: 340px;
+      height: 150px;
+      border-radius: 999px;
+      border: 2.5px solid var(--indigo);
+      opacity: 0;
+    }
+    .s22-o1 { animation: s22OrbitA 1.35s cubic-bezier(0.45, 0, 0.55, 1) 0.05s forwards; }
+    .s22-o2 { border-color: var(--amber); animation: s22OrbitB 1.35s cubic-bezier(0.45, 0, 0.55, 1) 0.12s forwards; }
+    @keyframes s22OrbitA {
+      0% { transform: rotate(-28deg) scale(1.9); opacity: 0; }
+      35% { opacity: 0.9; }
+      100% { transform: rotate(152deg) scale(0.2); opacity: 0; }
+    }
+    @keyframes s22OrbitB {
+      0% { transform: rotate(32deg) scale(1.9); opacity: 0; }
+      35% { opacity: 0.9; }
+      100% { transform: rotate(-148deg) scale(0.2); opacity: 0; }
+    }
+    .s22 .logo-lockup { opacity: 0; transform: scale(0.82); animation: s17Pop 0.9s cubic-bezier(0.22, 1.35, 0.36, 1) 0.72s forwards; }
+    .s22 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.6s infinite; }
+    .s22 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.85s infinite; }
+    .s22 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.6s infinite; }
+
+    /* ========================================================================
+       23 · KINETIC PENDULUM SWING
+       ======================================================================== */
+    .s23 .emblem-wrap {
+      transform-origin: 50% -40px;
+      opacity: 0;
+      animation: s23Swing 1.35s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+    }
+    @keyframes s23Swing {
+      0% { opacity: 0; transform: rotate(-32deg); }
+      35% { opacity: 1; transform: rotate(14deg); }
+      60% { transform: rotate(-7deg); }
+      80% { transform: rotate(3deg); }
+      100% { opacity: 1; transform: rotate(0deg); }
+    }
+    .s23 .logo-wordmark {
+      opacity: 0;
+      transform: translateX(34px);
+      animation: s01ForkIn 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.45s forwards;
+    }
+    .s23 .logo-tagline-row {
+      opacity: 0;
+      transform: translateY(14px);
+      animation: s01ForkIn 0.7s ease 0.85s forwards;
+    }
+    .s23 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.5s infinite; }
+    .s23 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.75s infinite; }
+    .s23 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.5s infinite; }
+
+    /* ========================================================================
+       24 · MINIMAL SPLIT-SLIDE DOOR
+       ======================================================================== */
+    .s24-door-left, .s24-door-right {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 50vw;
+      background: linear-gradient(135deg, #0B1A36 0%, #1C315E 100%);
+      z-index: 20;
+    }
+    .s24-door-left { left: 0; border-right: 1.5px solid var(--amber); animation: s24Left 1.05s cubic-bezier(0.76, 0, 0.24, 1) 0.48s forwards; }
+    .s24-door-right { right: 0; border-left: 1.5px solid var(--amber); animation: s24Right 1.05s cubic-bezier(0.76, 0, 0.24, 1) 0.48s forwards; }
+    @keyframes s24Left { to { transform: translateX(-104%); } }
+    @keyframes s24Right { to { transform: translateX(104%); } }
+    .s24 .logo-lockup { opacity: 0; transform: scale(0.92); animation: s10ScaleIn 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.72s forwards; }
+    .s24 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.6s infinite; }
+    .s24 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.85s infinite; }
+    .s24 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.6s infinite; }
+
+    /* ========================================================================
+       25 · SMART LASER SCANLINE
+       ======================================================================== */
+    .s25-laser {
+      position: absolute;
+      left: 8%;
+      right: 8%;
+      height: 3px;
+      border-radius: 99px;
+      background: linear-gradient(90deg, transparent 0%, var(--amber) 25%, var(--amber-light) 50%, var(--amber) 75%, transparent 100%);
+      box-shadow: 0 0 18px 4px rgba(232, 150, 58, 0.55);
+      top: 18%;
+      z-index: 20;
+      animation: s25Scan 1.3s cubic-bezier(0.45, 0, 0.55, 1) 0.15s forwards;
+    }
+    @keyframes s25Scan {
+      0% { top: 22%; opacity: 0; }
+      12% { opacity: 1; }
+      88% { opacity: 1; }
+      100% { top: 76%; opacity: 0; }
+    }
+    .s25 .logo-lockup {
+      clip-path: inset(0 0 100% 0);
+      animation: s25Reveal 1.25s cubic-bezier(0.45, 0, 0.55, 1) 0.2s forwards;
+    }
+    @keyframes s25Reveal { to { clip-path: inset(0 0 0% 0); } }
+    .s25 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.6s infinite; }
+    .s25 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.85s infinite; }
+    .s25 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.6s infinite; }
+
+    /* ========================================================================
+       26 · FLOATING CLOCHE STEAM RISE
+       ======================================================================== */
+    .s26-plume {
+      position: absolute;
+      bottom: -80px;
+      width: 120px;
+      height: 260px;
+      border-radius: 999px;
+      background: radial-gradient(ellipse at center, rgba(232, 150, 58, 0.26) 0%, transparent 72%);
+      filter: blur(18px);
+      opacity: 0;
+    }
+    .s26-p1 { left: 36%; animation: s26Rise 1.6s ease-out 0.05s forwards; }
+    .s26-p2 { left: 48%; animation: s26Rise 1.75s ease-out 0.18s forwards; }
+    .s26-p3 { left: 58%; animation: s26Rise 1.65s ease-out 0.3s forwards; }
+    @keyframes s26Rise {
+      0% { transform: translateY(80px) scale(0.7); opacity: 0; }
+      40% { opacity: 0.9; }
+      100% { transform: translateY(-75vh) scale(1.6); opacity: 0; }
+    }
+    .s26 .logo-lockup { opacity: 0; transform: translateY(28px); animation: s01ForkIn 1.05s cubic-bezier(0.22, 1, 0.36, 1) 0.45s forwards; }
+    .s26 .steam-1 { animation: idleSteamFloat 2.4s ease-in-out 1.2s infinite; }
+    .s26 .steam-2 { animation: idleSteamFloat 2.4s ease-in-out 1.45s infinite; }
+    .s26 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.4s ease-in-out 1.4s infinite; }
+
+    /* ========================================================================
+       27 · GEOMETRIC DIAMOND MASK
+       ======================================================================== */
+    .s27-backdrop {
+      position: absolute;
+      inset: 0;
+      background: var(--alabaster);
+    }
+    .s27-diamond-layer {
+      position: absolute;
+      inset: 0;
+      background: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      clip-path: polygon(50% 50%, 50% 50%, 50% 50%, 50% 50%);
+      animation: s27Diamond 1.2s cubic-bezier(0.76, 0, 0.24, 1) 0.2s forwards;
+    }
+    @keyframes s27Diamond {
+      to { clip-path: polygon(50% -60%, 160% 50%, 50% 160%, -60% 50%); }
+    }
+    .s27-frame {
+      position: absolute;
+      width: 44px;
+      height: 44px;
+      border: 2.5px solid var(--amber);
+      transform: rotate(45deg) scale(0.4);
+      z-index: 15;
+      animation: s27FrameOut 1.15s cubic-bezier(0.76, 0, 0.24, 1) 0.15s forwards;
+    }
+    @keyframes s27FrameOut {
+      0% { transform: rotate(45deg) scale(0.4); opacity: 1; }
+      75% { opacity: 0.7; }
+      100% { transform: rotate(45deg) scale(22); opacity: 0; }
+    }
+    .s27 .logo-lockup { opacity: 0; transform: scale(0.9); animation: s10ScaleIn 0.85s ease 0.52s forwards; }
+    .s27 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.5s infinite; }
+    .s27 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.75s infinite; }
+    .s27 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.5s infinite; }
+
+    /* ========================================================================
+       28 · DOMINO 3D CASCADE
+       ======================================================================== */
+    .s28-scene { perspective: 950px; }
+    .s28 .emblem-wrap {
+      opacity: 0;
+      transform: rotateY(-85deg) translateX(-24px);
+      animation: s28Domino 0.75s cubic-bezier(0.22, 1.3, 0.36, 1) 0.15s forwards;
+    }
+    .s28 .wm-char {
+      opacity: 0;
+      transform: rotateY(-85deg);
+      animation: s28Domino 0.65s cubic-bezier(0.22, 1.3, 0.36, 1) forwards;
+    }
+    @keyframes s28Domino {
+      to { opacity: 1; transform: rotateY(0deg) translateX(0); }
+    }
+    .s28 .logo-tagline-row { opacity: 0; transform: translateY(12px); animation: s01ForkIn 0.6s ease 1.15s forwards; }
+    .s28 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.5s infinite; }
+    .s28 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.75s infinite; }
+    .s28 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.5s infinite; }
+
+    /* ========================================================================
+       29 · DUAL-TONE COUNTER SLIDE
+       ======================================================================== */
+    .s29-top-row {
+      opacity: 0;
+      transform: translateX(-85px);
+      animation: s01ForkIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.18s forwards;
+    }
+    .s29-bottom-row {
+      opacity: 0;
+      transform: translateX(85px);
+      animation: s01ForkIn 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards;
+    }
+    .s29-seam {
+      position: absolute;
+      width: min(460px, 82vw);
+      height: 2px;
+      background: linear-gradient(90deg, transparent, var(--amber), transparent);
+      transform: scaleX(0);
+      opacity: 0;
+      animation: s29SeamFlash 0.95s ease 0.65s forwards;
+    }
+    @keyframes s29SeamFlash {
+      0% { transform: scaleX(0); opacity: 0; }
+      40% { transform: scaleX(1); opacity: 1; }
+      100% { transform: scaleX(1.2); opacity: 0; }
+    }
+    .s29 .steam-1 { animation: idleSteamFloat 2.8s ease-in-out 1.3s infinite; }
+    .s29 .steam-2 { animation: idleSteamFloat 2.8s ease-in-out 1.55s infinite; }
+    .s29 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.5s ease-in-out 1.3s infinite; }
+
+    /* ========================================================================
+       30 · GRAND FINALE SPARKLE BLOOM
+       ======================================================================== */
+    .s30-spark {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      opacity: 0;
+      animation: s30Burst 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.2s forwards;
+    }
+    @keyframes s30Burst {
+      0% { transform: translate(0, 0) scale(0.2) rotate(0deg); opacity: 0; }
+      28% { opacity: 1; }
+      100% { transform: translate(var(--tx), var(--ty)) scale(1.1) rotate(135deg); opacity: 0; }
+    }
+    .s30 .logo-lockup {
+      opacity: 0;
+      transform: scale(0.75);
+      animation: s17Pop 1s cubic-bezier(0.34, 1.48, 0.64, 1) 0.35s forwards;
+    }
+    .s30 .steam-1 { animation: idleSteamFloat 2.6s ease-in-out 1.4s infinite; }
+    .s30 .steam-2 { animation: idleSteamFloat 2.6s ease-in-out 1.65s infinite; }
+    .s30 .o-sparkle { transform-origin: 23px 23px; animation: idleSparkleShimmer 2.2s ease-in-out 1.3s infinite; }
+  </style>
+</head>
+<body>
+
+  <!-- FULL-BLEED ANIMATION STAGE -->
+  <main id="stage" aria-live="polite"></main>
+
+  <!-- MINIMALIST FLOATING TOP PILL -->
+  <header id="top-pill" class="ui-chrome ui-chrome-hideable fixed top-5 left-1/2 -translate-x-1/2 z-40">
+    <div class="glass-pill rounded-full px-4 py-2 flex items-center gap-2.5 text-xs sm:text-sm font-semibold text-[#0B1A36]">
+      <span id="status-dot" class="w-2 h-2 rounded-full bg-[#E8963A] shadow-[0_0_8px_#E8963A]"></span>
+      <span id="top-pill-label" class="tracking-tight whitespace-nowrap">01 / 30 — Signature Cloche Reveal</span>
+    </div>
+  </header>
+
+  <!-- FLOATING CLEAN PREVIEW TOGGLE (Always accessible in top-right) -->
+  <button
+    id="toggle-ui-btn"
+    type="button"
+    class="glass-pill fixed top-5 right-5 z-50 w-10 h-10 rounded-full flex items-center justify-center text-[#0B1A36] hover:text-[#E8963A] transition-colors cursor-pointer"
+    title="Hide / Show UI (H)"
+    aria-label="Toggle Clean Preview Mode"
+  >
+    <svg id="eye-icon" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  </button>
+
+  <!-- TOUCH-FRIENDLY FINGER SLIDER CARD CAROUSEL DOCK -->
+  <nav id="slider-drawer" class="ui-chrome ui-chrome-hideable fixed bottom-4 left-1/2 -translate-x-1/2 z-40 w-[95vw] max-w-4xl">
+    <div class="glass-pill rounded-3xl px-3 py-2.5 sm:px-4 sm:py-3">
+      <!-- Top Control Strip -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <!-- Prev -->
+          <button id="prev-btn" type="button" class="w-8 h-8 rounded-xl flex items-center justify-center text-[#0B1A36] hover:bg-[#0B1A36]/5 transition-colors cursor-pointer" title="Previous (Left Arrow)">
+            <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M12.79 5.23a.75.75 0 01-.02 1.06L8.832 10l3.938 3.71a.75.75 0 11-1.04 1.08l-4.5-4.25a.75.75 0 010-1.08l4.5-4.25a.75.75 0 011.06.02z" clip-rule="evenodd"/></svg>
+          </button>
+          <!-- Next -->
+          <button id="next-btn" type="button" class="w-8 h-8 rounded-xl flex items-center justify-center text-[#0B1A36] hover:bg-[#0B1A36]/5 transition-colors cursor-pointer" title="Next (Right Arrow)">
+            <svg class="w-4 h-4" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M7.21 14.77a.75.75 0 01.02-1.06L11.168 10 7.23 6.29a.75.75 0 111.04-1.08l4.5 4.25a.75.75 0 010 1.08l-4.5 4.25a.75.75 0 01-1.06-.02z" clip-rule="evenodd"/></svg>
+          </button>
+          <span class="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#1E2D47]/70 pl-1">
+            <svg class="w-3.5 h-3.5 text-[#E8963A]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>
+            Slide cards or swipe screen
+          </span>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <!-- Replay -->
+          <button id="replay-btn" type="button" class="px-2.5 h-8 rounded-xl inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1A36] hover:bg-[#0B1A36]/5 transition-colors cursor-pointer" title="Replay Animation (R or Space)">
+            <svg class="w-3.5 h-3.5 text-[#E8963A]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+              <path d="M3 3v5h5" />
+            </svg>
+            <span>Replay</span>
+          </button>
+
+          <!-- Auto-Cycle Toggle -->
+          <button id="autocycle-btn" type="button" class="px-2.5 h-8 rounded-xl inline-flex items-center gap-1.5 text-xs font-semibold text-[#0B1A36] hover:bg-[#0B1A36]/5 transition-colors cursor-pointer" title="Toggle Auto-Cycle">
+            <span id="autocycle-dot" class="w-2 h-2 rounded-full bg-[#8D9FB5]"></span>
+            <span>Auto</span>
+          </button>
+
+          <!-- Collapse / Expand Cards Tray -->
+          <button id="collapse-tray-btn" type="button" class="w-8 h-8 rounded-xl flex items-center justify-center text-[#0B1A36] hover:bg-[#0B1A36]/5 transition-colors cursor-pointer" title="Collapse / Expand Style Cards">
+            <svg id="collapse-chevron" class="w-4 h-4 transition-transform duration-300" viewBox="0 0 20 20" fill="currentColor">
+              <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Finger Slider Cards Track -->
+      <div id="slider-cards-wrap" class="mt-2">
+        <div id="slider-track" class="slider-track" role="listbox" aria-label="Choose Dawatos animation style"></div>
+      </div>
+    </div>
+  </nav>
+
+  <script>
+    (function () {
+      const stage = document.getElementById('stage');
+      const topPillLabel = document.getElementById('top-pill-label');
+      const sliderTrack = document.getElementById('slider-track');
+      const sliderDrawer = document.getElementById('slider-drawer');
+      const collapseTrayBtn = document.getElementById('collapse-tray-btn');
+      const collapseChevron = document.getElementById('collapse-chevron');
+      const prevBtn = document.getElementById('prev-btn');
+      const nextBtn = document.getElementById('next-btn');
+      const replayBtn = document.getElementById('replay-btn');
+      const autocycleBtn = document.getElementById('autocycle-btn');
+      const autocycleDot = document.getElementById('autocycle-dot');
+      const toggleUiBtn = document.getElementById('toggle-ui-btn');
+
+      let currentIndex = 0;
+      let autoCycle = false;
+      let autoTimer = null;
+      let preloaderInterval = null;
+
+      const samples = [
+        { id: '01', name: 'Signature Cloche Reveal', tag: 'Vector Draw', cls: 's01', motif: 'ring' },
+        { id: '02', name: 'Fine-Dining Split Curtain', tag: 'Split Reveal', cls: 's02', motif: 'splitH' },
+        { id: '03', name: 'Kinetic Speed-Dash', tag: 'High Velocity', cls: 's03', motif: 'dash' },
+        { id: '04', name: 'Smart Blueprint Wireframe', tag: 'Tech Grid', cls: 's04', motif: 'grid' },
+        { id: '05', name: 'Amber Sparkle Focus', tag: 'Minimal Blur', cls: 's05', motif: 'star' },
+        { id: '06', name: '3D Spatial Serving Lift', tag: '3D Depth', cls: 's06', motif: 'cube' },
+        { id: '07', name: 'Liquid Navy Wave Wipe', tag: 'Fluid Wave', cls: 's07', motif: 'wave' },
+        { id: '08', name: 'Modular Bento Assembly', tag: 'Bento Tiles', cls: 's08', motif: 'bento' },
+        { id: '09', name: 'Studio Preloader Mask', tag: 'Editorial 0-100%', cls: 's09', motif: 'bar' },
+        { id: '10', name: 'Ambient Orbit Glow', tag: 'Soft Aurora', cls: 's10', motif: 'orbit' },
+        { id: '11', name: 'Radial Iris Shutter', tag: 'Aperture', cls: 's11', motif: 'iris' },
+        { id: '12', name: 'Diagonal Ribbon Slash', tag: 'Silk Sweep', cls: 's12', motif: 'slash' },
+        { id: '13', name: 'Venetian Blinds Cascade', tag: 'Louver Slats', cls: 's13', motif: 'blinds' },
+        { id: '14', name: 'Magnetic Snap-Together', tag: 'Gravity Lock', cls: 's14', motif: 'magnet' },
+        { id: '15', name: 'Golden Horizon Sunrise', tag: 'Warm Dawn', cls: 's15', motif: 'sun' },
+        { id: '16', name: 'Precision Typewriter', tag: 'Live Caret', cls: 's16', motif: 'type' },
+        { id: '17', name: 'Concentric Sonar Ripples', tag: 'Radar Pulse', cls: 's17', motif: 'sonar' },
+        { id: '18', name: 'Paper Origami Fold', tag: '3D Hinge', cls: 's18', motif: 'fold' },
+        { id: '19', name: 'Elastic Jelly Spring', tag: 'Playful Bounce', cls: 's19', motif: 'spring' },
+        { id: '20', name: 'Spotlight Sweep Reveal', tag: 'Light Beam', cls: 's20', motif: 'beam' },
+        { id: '21', name: 'Checkerboard Mosaic Flip', tag: 'Tile Domino', cls: 's21', motif: 'mosaic' },
+        { id: '22', name: 'Orbital Rings Converge', tag: 'Dual Rings', cls: 's22', motif: 'rings' },
+        { id: '23', name: 'Kinetic Pendulum Swing', tag: 'Sign Physics', cls: 's23', motif: 'pendulum' },
+        { id: '24', name: 'Minimal Split-Slide Door', tag: 'Navy Doors', cls: 's24', motif: 'splitV' },
+        { id: '25', name: 'Smart Laser Scanline', tag: 'Optical Scan', cls: 's25', motif: 'scan' },
+        { id: '26', name: 'Floating Steam Rise', tag: 'Aroma Plume', cls: 's26', motif: 'steam' },
+        { id: '27', name: 'Geometric Diamond Mask', tag: 'Facet Reveal', cls: 's27', motif: 'diamond' },
+        { id: '28', name: 'Domino 3D Cascade', tag: 'Letter Flip', cls: 's28', motif: 'domino' },
+        { id: '29', name: 'Dual-Tone Counter Slide', tag: 'Opposing Glide', cls: 's29', motif: 'counter' },
+        { id: '30', name: 'Grand Finale Sparkle', tag: 'Radial Bloom', cls: 's30', motif: 'finale' },
+      ];
+
+      /**
+       * Renders a tiny geometric brand-colored pattern icon for each slider card.
+       */
+      function getMotifSVG(motif) {
+        const icons = {
+          ring: '<circle cx="16" cy="12" r="7" stroke="#2D4175" stroke-width="1.8" fill="none"/><circle cx="16" cy="12" r="2.5" fill="#E8963A"/>',
+          splitH: '<line x1="4" y1="12" x2="28" y2="12" stroke="#E8963A" stroke-width="2"/><rect x="6" y="4" width="20" height="5" rx="1.5" fill="#2D4175"/><rect x="6" y="15" width="20" height="5" rx="1.5" fill="#2D4175"/>',
+          dash: '<rect x="4" y="6" width="14" height="3" rx="1.5" fill="#2D4175"/><rect x="8" y="11" width="18" height="3" rx="1.5" fill="#E8963A"/><rect x="6" y="16" width="12" height="3" rx="1.5" fill="#2D4175"/>',
+          grid: '<path d="M8 4v16M16 4v16M24 4v16M4 8h24M4 16h24" stroke="#8D9FB5" stroke-width="1.2"/><rect x="12" y="8" width="8" height="8" fill="#E8963A" opacity="0.85"/>',
+          star: '<path d="M16 3C17 9 19 11 25 12C19 13 17 15 16 21C15 15 13 13 7 12C13 11 15 9 16 3Z" fill="#E8963A"/>',
+          cube: '<polygon points="16,3 26,8 16,13 6,8" fill="#E8963A"/><polygon points="6,10 16,15 26,10 26,16 16,21 6,16" fill="#2D4175"/>',
+          wave: '<path d="M2 15C7 9 13 19 19 13C23 9 27 11 30 14V21H2Z" fill="#2D4175"/><path d="M2 14C7 8 13 18 19 12C23 8 27 10 30 13" stroke="#E8963A" stroke-width="2" fill="none"/>',
+          bento: '<rect x="4" y="4" width="10" height="8" rx="2" fill="#2D4175"/><rect x="16" y="4" width="12" height="8" rx="2" fill="#E8963A"/><rect x="4" y="14" width="24" height="6" rx="2" fill="#8D9FB5"/>',
+          bar: '<rect x="4" y="14" width="24" height="3" rx="1.5" fill="#8D9FB5" opacity="0.4"/><rect x="4" y="14" width="16" height="3" rx="1.5" fill="#E8963A"/><rect x="8" y="6" width="16" height="5" rx="2" fill="#2D4175"/>',
+          orbit: '<ellipse cx="16" cy="12" rx="11" ry="5" stroke="#2D4175" stroke-width="1.6" fill="none" transform="rotate(-18 16 12)"/><circle cx="23" cy="8" r="2.4" fill="#E8963A"/>',
+          iris: '<circle cx="16" cy="12" r="8" stroke="#E8963A" stroke-width="1.8" stroke-dasharray="3 2" fill="none"/><circle cx="16" cy="12" r="4" fill="#2D4175"/>',
+          slash: '<path d="M4 18L14 4h5L9 18z" fill="#2D4175"/><path d="M13 18L23 4h4L17 18z" fill="#E8963A"/>',
+          blinds: '<rect x="5" y="4" width="3" height="16" rx="1" fill="#2D4175"/><rect x="11" y="4" width="3" height="16" rx="1" fill="#E8963A"/><rect x="17" y="4" width="3" height="16" rx="1" fill="#2D4175"/><rect x="23" y="4" width="3" height="16" rx="1" fill="#8D9FB5"/>',
+          magnet: '<circle cx="8" cy="7" r="2.5" fill="#2D4175"/><circle cx="24" cy="7" r="2.5" fill="#E8963A"/><circle cx="16" cy="17" r="3" fill="#2D4175"/><path d="M10 9l4 6M22 9l-4 6" stroke="#8D9FB5" stroke-width="1.4"/>',
+          sun: '<path d="M7 17a9 9 0 0 1 18 0" fill="#E8963A"/><line x1="4" y1="18" x2="28" y2="18" stroke="#2D4175" stroke-width="2"/>',
+          type: '<rect x="6" y="7" width="14" height="10" rx="2" fill="#2D4175"/><rect x="22" y="6" width="2.5" height="12" rx="1" fill="#E8963A"/>',
+          sonar: '<circle cx="16" cy="12" r="2.5" fill="#E8963A"/><circle cx="16" cy="12" r="5.5" stroke="#2D4175" stroke-width="1.3" fill="none"/><circle cx="16" cy="12" r="9" stroke="#8D9FB5" stroke-width="1.2" fill="none"/>',
+          fold: '<polygon points="4,6 28,6 24,12 8,12" fill="#2D4175"/><polygon points="8,12 24,12 28,18 4,18" fill="#E8963A"/>',
+          spring: '<path d="M6 17 Q11 4 16 14 T26 8" stroke="#E8963A" stroke-width="2.2" fill="none" stroke-linecap="round"/><circle cx="26" cy="8" r="2.5" fill="#2D4175"/>',
+          beam: '<polygon points="10,3 20,3 14,21 4,21" fill="#E8963A" opacity="0.65"/><rect x="6" y="9" width="20" height="6" rx="2" fill="#2D4175" opacity="0.8"/>',
+          mosaic: '<rect x="6" y="5" width="6" height="6" rx="1" fill="#2D4175"/><rect x="13" y="5" width="6" height="6" rx="1" fill="#E8963A"/><rect x="20" y="5" width="6" height="6" rx="1" fill="#8D9FB5"/><rect x="9" y="12" width="6" height="6" rx="1" fill="#E8963A"/><rect x="16" y="12" width="6" height="6" rx="1" fill="#2D4175"/>',
+          rings: '<ellipse cx="16" cy="12" rx="11" ry="4.5" stroke="#2D4175" stroke-width="1.5" fill="none" transform="rotate(24 16 12)"/><ellipse cx="16" cy="12" rx="11" ry="4.5" stroke="#E8963A" stroke-width="1.5" fill="none" transform="rotate(-24 16 12)"/>',
+          pendulum: '<line x1="16" y1="3" x2="21" y2="15" stroke="#2D4175" stroke-width="1.8"/><circle cx="21" cy="16" r="3.5" fill="#E8963A"/>',
+          splitV: '<rect x="5" y="4" width="9" height="16" rx="1.5" fill="#2D4175"/><rect x="18" y="4" width="9" height="16" rx="1.5" fill="#2D4175"/><line x1="16" y1="3" x2="16" y2="21" stroke="#E8963A" stroke-width="2"/>',
+          scan: '<rect x="6" y="5" width="20" height="14" rx="2" stroke="#2D4175" stroke-width="1.4" fill="none"/><line x1="3" y1="12" x2="29" y2="12" stroke="#E8963A" stroke-width="2.2"/>',
+          steam: '<path d="M11 19 C9 14 14 11 12 5" stroke="#E8963A" stroke-width="2" fill="none" stroke-linecap="round"/><path d="M18 19 C16 14 21 11 19 5" stroke="#2D4175" stroke-width="2" fill="none" stroke-linecap="round"/>',
+          diamond: '<polygon points="16,3 25,12 16,21 7,12" stroke="#E8963A" stroke-width="1.8" fill="rgba(45,65,117,0.18)"/>',
+          domino: '<rect x="5" y="6" width="5" height="12" rx="1" fill="#2D4175" transform="skewY(-10)"/><rect x="13" y="6" width="5" height="12" rx="1" fill="#E8963A" transform="skewY(-5)"/><rect x="21" y="6" width="5" height="12" rx="1" fill="#2D4175"/>',
+          counter: '<path d="M5 9h16m-3-3l3 3-3 3" stroke="#2D4175" stroke-width="1.8" fill="none" stroke-linecap="round"/><path d="M27 16H11m3-3l-3 3 3 3" stroke="#E8963A" stroke-width="1.8" fill="none" stroke-linecap="round"/>',
+          finale: '<circle cx="16" cy="12" r="3" fill="#E8963A"/><path d="M16 3v3M16 18v3M7 12h3M22 12h3M9.5 5.5l2 2M20.5 16.5l2 2M22.5 5.5l-2 2M11.5 16.5l-2 2" stroke="#2D4175" stroke-width="1.6" stroke-linecap="round"/>',
+        };
+        return `<svg class="w-8 h-6 flex-shrink-0" viewBox="0 0 32 24" fill="none">${icons[motif] || icons.star}</svg>`;
+      }
+
+      /**
+       * Modular Inline SVG Cloche & Plate Emblem
+       * Supports light/inverted mode and wireframe outline mode.
+       */
+      function getClocheSVG({ uid = 'a', inverted = false, withOutline = false, blueprintOnly = false } = {}) {
+        const primary = inverted ? '#FFFFFF' : `url(#clocheGrad-${uid})`;
+        const solid = inverted ? '#FFFFFF' : '#0B1A36';
+        const highlight = inverted ? '#0B1A36' : '#FFFFFF';
+        const outlineClass = blueprintOnly ? 'bp-stroke' : 'cloche-outline';
+
+        return `
+          <svg class="w-[106px] h-[86px] sm:w-[138px] sm:h-[110px] overflow-visible flex-shrink-0" viewBox="0 0 132 106" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="clocheGrad-${uid}" x1="28" y1="18" x2="112" y2="96" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#0B1A36" />
+                <stop offset="58%" stop-color="#1A2E57" />
+                <stop offset="100%" stop-color="#2D4175" />
+              </linearGradient>
+              <linearGradient id="steamGrad-${uid}" x1="88" y1="24" x2="106" y2="4" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#E8963A" />
+                <stop offset="100%" stop-color="#F3AE52" />
+              </linearGradient>
+            </defs>
+
+            <!-- 3 Motion / Speed Lines (short top, longer middle with trailing pill, short bottom) -->
+            <g class="${blueprintOnly ? 'bp-stroke' : ''}">
+              <rect class="speed-1" x="14" y="42" width="27" height="8" rx="4" fill="${blueprintOnly ? 'none' : primary}" />
+              <g class="speed-2">
+                <rect x="3" y="55" width="10" height="8" rx="4" fill="${blueprintOnly ? 'none' : primary}" />
+                <rect x="16" y="55" width="26" height="8" rx="4" fill="${blueprintOnly ? 'none' : primary}" />
+              </g>
+              <rect class="speed-3" x="18" y="68" width="23" height="8" rx="4" fill="${blueprintOnly ? 'none' : primary}" />
+            </g>
+
+            <!-- Cloche Dome + Knob + Crescent Dish Base -->
+            ${withOutline || blueprintOnly ? `
+              <path class="${outlineClass}" d="M46 42 C49 27, 62 21, 76 21 C99 21, 118 39, 118 61 C118 82, 101 96, 78 96 L52 96 C57 90, 62 84, 70 81 L78 81 C92 81, 102 72, 102 60 C102 47, 92 38, 78 38 L52 38 C48 38, 45 40, 46 42 Z" fill="none" stroke="#2D4175" stroke-width="2" />
+            ` : ''}
+
+            ${!blueprintOnly ? `
+              <g class="cloche-fill">
+                <ellipse cx="76" cy="21" rx="6.5" ry="4.5" fill="${solid}" />
+                <path d="M46 42 C49 27, 62 21, 76 21 C99 21, 118 39, 118 61 C118 82, 101 96, 78 96 L52 96 C57 90, 62 84, 70 81 L78 81 C92 81, 102 72, 102 60 C102 47, 92 38, 78 38 L52 38 C48 38, 45 40, 46 42 Z" fill="${primary}" />
+                <path d="M82 28 C93 30, 102 37, 107 47" stroke="${highlight}" stroke-width="3.2" stroke-linecap="round" opacity="0.92" />
+              </g>
+            ` : ''}
+
+            <!-- Diagonal Fork (tapered handle + 3 sharp prongs) -->
+            <g class="fork-group ${blueprintOnly ? 'bp-stroke' : ''}">
+              <path d="M36 96 C34 94, 35 90, 39 86 L62 67 C63 63, 66 59, 70 56 L84 46 C85.5 45, 87.5 46, 86.5 47.8 L75 57.5 L77.5 60 L89 50.5 C90.5 49.5, 92.5 50.8, 91.2 52.5 L79.5 62 L81.8 64.5 L93.2 55.5 C94.8 54.4, 96.5 56, 95 57.6 L80.5 70 C75.5 74, 70.5 74.5, 66 72.5 L42 94.5 C39 97, 37 97, 36 96 Z" fill="${blueprintOnly ? 'none' : solid}" />
+            </g>
+
+            <!-- Twin Warm Amber Steam Wisps -->
+            ${!blueprintOnly ? `
+              <g>
+                <path class="steam-1" d="M88 21 C94 17, 97 10, 94 3 C101 7, 102 16, 94 22 Z" fill="url(#steamGrad-${uid})" />
+                <path class="steam-2" d="M98 25 C103 22, 106 16, 105 11 C110 15, 109 22, 102 26 Z" fill="url(#steamGrad-${uid})" />
+              </g>
+            ` : ''}
+          </svg>
+        `;
+      }
+
+      /**
+       * Modular Wordmark "Dawatos" with custom notched capital 'D' & sparkle 'o'
+       */
+      function getWordmarkHTML({ inverted = false, staggerBase = 0, staggerStep = 0.07, blueprintOnly = false } = {}) {
+        const fill = blueprintOnly ? 'none' : (inverted ? '#FFFFFF' : '#0B1A36');
+        const textStyle = blueprintOnly
+          ? 'color: transparent; -webkit-text-stroke: 1.5px #2D4175;'
+          : (inverted ? 'color: #FFFFFF;' : 'color: #0B1A36;');
+
+        const delay = (i) => staggerBase ? `style="animation-delay: ${(staggerBase + i * staggerStep).toFixed(2)}s;"` : '';
+
+        return `
+          <div class="logo-wordmark" style="${textStyle}">
+            <span class="wm-char inline-flex items-center mr-[1px]" ${delay(0)}>
+              <svg class="h-[0.82em] w-auto overflow-visible" viewBox="0 0 46 54" fill="none">
+                <path class="${blueprintOnly ? 'bp-stroke' : ''}" d="M6 48 V22 C6 11, 14 4, 24 4 C36 4, 44 13, 44 26 C44 40, 35 49, 23 49 H15 C15 44, 18 40, 23 40 C30 40, 35 34, 35 26 C35 18, 30 13, 23 13 C18 13, 15 17, 15 23 V40 C15 45, 11 49, 6 48 Z" fill="${fill}" />
+              </svg>
+            </span>
+            <span class="wm-char" ${delay(1)}>a</span>
+            <span class="wm-char" ${delay(2)}>w</span>
+            <span class="wm-char" ${delay(3)}>a</span>
+            <span class="wm-char" ${delay(4)}>t</span>
+            <span class="wm-char inline-flex items-center mx-[1px]" ${delay(5)}>
+              <svg class="h-[0.68em] w-auto overflow-visible translate-y-[0.04em]" viewBox="0 0 46 46" fill="none">
+                <circle class="${blueprintOnly ? 'bp-stroke' : ''}" cx="23" cy="23" r="17.5" stroke="${blueprintOnly ? '#2D4175' : (inverted ? '#FFFFFF' : '#0B1A36')}" stroke-width="${blueprintOnly ? '2' : '8.5'}" />
+                ${!blueprintOnly ? `<path class="o-sparkle" d="M23 11.5 C24.2 18.2, 27.8 21.8, 34.5 23 C27.8 24.2, 24.2 27.8, 23 34.5 C21.8 27.8, 18.2 24.2, 11.5 23 C18.2 21.8, 21.8 18.2, 23 11.5 Z" fill="#E8963A" />` : ''}
+              </svg>
+            </span>
+            <span class="wm-char" ${delay(6)}>s</span>
+          </div>
+        `;
+      }
+
+      /**
+       * Modular Tagline Row
+       */
+      function getTaglineHTML({ inverted = false } = {}) {
+        const lineColor = inverted ? 'rgba(255,255,255,0.45)' : '#8D9FB5';
+        const textColor = inverted ? 'rgba(255,255,255,0.9)' : '#1E2D47';
+        return `
+          <div class="logo-tagline-row">
+            <span class="tagline-line tl-left" style="background: ${lineColor};"></span>
+            <p class="tagline-text tl-text" style="color: ${textColor};">Smart Restaurant. Seamless Orders.</p>
+            <span class="tagline-line tl-right" style="background: ${lineColor};"></span>
+          </div>
+        `;
+      }
+
+      /**
+       * Renders the selected animation sample cleanly from 0ms.
+       */
+      function renderSample(index) {
+        if (preloaderInterval) {
+          clearInterval(preloaderInterval);
+          preloaderInterval = null;
+        }
+
+        currentIndex = (index + samples.length) % samples.length;
+        const sample = samples[currentIndex];
+        topPillLabel.textContent = `${sample.id} / ${samples.length} — ${sample.name}`;
+
+        // Update active slider card & smoothly scroll it into center view
+        const cards = sliderTrack.querySelectorAll('.style-card');
+        cards.forEach((card, idx) => {
+          if (idx === currentIndex) {
+            card.classList.add('active');
+            card.setAttribute('aria-selected', 'true');
+            card.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+          } else {
+            card.classList.remove('active');
+            card.setAttribute('aria-selected', 'false');
+          }
+        });
+
+        let html = '';
+
+        switch (currentIndex) {
+          case 0: // 01 · Signature Cloche Reveal
+            html = `
+              <div class="s01 relative w-full h-full flex items-center justify-center">
+                <div class="s01-ring"></div>
+                <svg class="s01-star-intro" viewBox="0 0 24 24" fill="#E8963A">
+                  <path d="M12 1 C13.3 8, 16 10.7, 23 12 C16 13.3, 13.3 16, 12 23 C10.7 16, 8 13.3, 1 12 C8 10.7, 10.7 8, 12 1 Z" />
+                </svg>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's01', withOutline: true })}
+                    ${getWordmarkHTML({ staggerBase: 1.55, staggerStep: 0.07 })}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 1: // 02 · Fine-Dining Split Curtain
+            html = `
+              <div class="s02 relative w-full h-full flex items-center justify-center">
+                <div class="s02-mist"></div>
+                <div class="s02-beam"></div>
+                <div class="s02-curtain-top"></div>
+                <div class="s02-curtain-bottom"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's02' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 2: // 03 · Kinetic Speed-Dash
+            html = `
+              <div class="s03 relative w-full h-full flex items-center justify-center">
+                <div class="s03-streak s03-streak-1"></div>
+                <div class="s03-streak s03-streak-2"></div>
+                <div class="s03-streak s03-streak-3"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    <div class="emblem-wrap">${getClocheSVG({ uid: 's03' })}</div>
+                    ${getWordmarkHTML({ staggerBase: 0.72, staggerStep: 0.065 })}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 3: // 04 · Smart Blueprint Wireframe
+            html = `
+              <div class="s04 relative w-full h-full flex items-center justify-center">
+                <div class="s04-stage-bg"></div>
+                <div class="s04-crosshair top-16 left-10 border-t-2 border-l-2"></div>
+                <div class="s04-crosshair top-16 right-10 border-t-2 border-r-2"></div>
+                <div class="s04-crosshair bottom-24 left-10 border-b-2 border-l-2"></div>
+                <div class="s04-crosshair bottom-24 right-10 border-b-2 border-r-2"></div>
+
+                <div class="relative z-10 px-6">
+                  <!-- Wireframe Blueprint Layer -->
+                  <div class="logo-lockup">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's04bp', blueprintOnly: true })}
+                      ${getWordmarkHTML({ blueprintOnly: true })}
+                    </div>
+                    ${getTaglineHTML()}
+                  </div>
+                  <!-- Full-Color Gloss Sweep Layer -->
+                  <div class="bp-color-layer logo-lockup absolute inset-0 px-6">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's04full' })}
+                      ${getWordmarkHTML()}
+                    </div>
+                    ${getTaglineHTML()}
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 4: // 05 · Amber Sparkle Focus (Apple Minimal)
+            html = `
+              <div class="s05 relative w-full h-full flex items-center justify-center">
+                <div class="s05-warm-wave"></div>
+                <svg class="s05-hero-star" viewBox="0 0 24 24" fill="#E8963A">
+                  <path d="M12 1 C13.3 8, 16 10.7, 23 12 C16 13.3, 13.3 16, 12 23 C10.7 16, 8 13.3, 1 12 C8 10.7, 10.7 8, 12 1 Z" />
+                </svg>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's05' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 5: // 06 · 3D Spatial Serving Lift
+            html = `
+              <div class="s06 s06-scene relative w-full h-full">
+                <div class="s06-plate">
+                  <div class="logo-lockup">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's06' })}
+                      ${getWordmarkHTML()}
+                    </div>
+                    ${getTaglineHTML()}
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 6: // 07 · Liquid Navy Wave Wipe
+            html = `
+              <div class="s07 relative w-full h-full flex items-center justify-center">
+                <!-- Sweeping Navy Wave with Amber Crest & Inverted Logo -->
+                <div class="s07-wave-curtain">
+                  <svg class="s07-wave-crest" viewBox="0 0 1440 120" preserveAspectRatio="none">
+                    <path d="M0,70 C360,10 1080,130 1440,55 L1440,120 L0,120 Z" fill="#0B1A36" />
+                    <path d="M0,70 C360,10 1080,130 1440,55" fill="none" stroke="#E8963A" stroke-width="5" />
+                  </svg>
+                  <div class="logo-lockup px-6">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's07inv', inverted: true })}
+                      ${getWordmarkHTML({ inverted: true })}
+                    </div>
+                    ${getTaglineHTML({ inverted: true })}
+                  </div>
+                </div>
+
+                <!-- Final Navy-on-White Logo Revealed Underneath -->
+                <div class="s07-final-logo logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's07' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 7: // 08 · Modular Bento Assembly
+            html = `
+              <div class="s08 relative w-full h-full flex items-center justify-center bg-[#FFFFFF]">
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    <div class="s08-tile s08-tile-left">${getClocheSVG({ uid: 's08' })}</div>
+                    <div class="s08-tile s08-tile-right">${getWordmarkHTML()}</div>
+                  </div>
+                  <div class="s08-tile s08-tile-bottom mt-3">
+                    ${getTaglineHTML()}
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 8: // 09 · Studio Preloader & Clip-Mask
+            html = `
+              <div class="s09 relative w-full h-full flex items-center justify-center">
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="s09-clip-wrap">
+                    <div class="s09-clip-inner logo-main-row">
+                      ${getClocheSVG({ uid: 's09' })}
+                      ${getWordmarkHTML()}
+                    </div>
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+                <div class="s09-preloader-bar">
+                  <div class="flex items-center justify-between text-[11px] font-semibold tracking-widest text-[#1E2D47]">
+                    <span>PREPARING EXPERIENCE</span>
+                    <span id="s09-counter" class="text-[#E8963A] tabular-nums">00%</span>
+                  </div>
+                  <div class="s09-bar-track">
+                    <div id="s09-fill" class="s09-bar-fill"></div>
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 9: // 10 · Ambient Orbit & Radial Glow
+            html = `
+              <div class="s10 relative w-full h-full flex items-center justify-center">
+                <div class="s10-orb-amber"></div>
+                <div class="s10-orb-indigo"></div>
+                <div class="s10-particle s10-p1"></div>
+                <div class="s10-particle s10-p2"></div>
+                <div class="s10-particle s10-p3"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's10' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 10: // 11 · Radial Iris Shutter
+            html = `
+              <div class="s11 relative w-full h-full flex items-center justify-center">
+                <div class="s11-iris-bg"></div>
+                <div class="s11-iris-ring"></div>
+                <div class="s11-iris-mask">
+                  <div class="logo-lockup relative z-10 px-6">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's11' })}
+                      ${getWordmarkHTML()}
+                    </div>
+                    ${getTaglineHTML()}
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 11: // 12 · Diagonal Ribbon Slash
+            html = `
+              <div class="s12 relative w-full h-full flex items-center justify-center">
+                <div class="s12-ribbon s12-r1"></div>
+                <div class="s12-ribbon s12-r2"></div>
+                <div class="s12-ribbon s12-r3"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's12' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 12: // 13 · Venetian Blinds Cascade
+            html = `
+              <div class="s13 relative w-full h-full flex items-center justify-center">
+                <div class="s13-blinds">
+                  ${Array.from({ length: 8 }, (_, i) => `<div class="s13-slat" style="animation-delay:${(0.08 + i * 0.075).toFixed(2)}s;"></div>`).join('')}
+                </div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's13' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 13: // 14 · Magnetic Snap-Together
+            html = `
+              <div class="s14 relative w-full h-full flex items-center justify-center">
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's14' })}
+                    ${getWordmarkHTML({ staggerBase: 0.35, staggerStep: 0.07 })}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 14: // 15 · Golden Horizon Sunrise
+            html = `
+              <div class="s15 relative w-full h-full flex items-center justify-center">
+                <div class="s15-sun"></div>
+                <div class="s15-horizon"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's15' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 15: // 16 · Precision Typewriter Cursor
+            html = `
+              <div class="s16 relative w-full h-full flex items-center justify-center">
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    <div class="emblem-wrap">${getClocheSVG({ uid: 's16' })}</div>
+                    <div class="inline-flex items-baseline">
+                      ${getWordmarkHTML({ staggerBase: 0.48, staggerStep: 0.14 })}
+                      <span class="s16-caret"></span>
+                    </div>
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 16: // 17 · Concentric Sonar Ripples
+            html = `
+              <div class="s17 relative w-full h-full flex items-center justify-center">
+                <div class="s17-ripple s17-r1"></div>
+                <div class="s17-ripple s17-r2"></div>
+                <div class="s17-ripple s17-r3"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's17' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 17: // 18 · Paper Origami Fold
+            html = `
+              <div class="s18 s18-scene relative w-full h-full flex items-center justify-center">
+                <div class="s18-card logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's18' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 18: // 19 · Elastic Jelly Spring
+            html = `
+              <div class="s19 relative w-full h-full flex items-center justify-center">
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    <div class="emblem-wrap">${getClocheSVG({ uid: 's19' })}</div>
+                    ${getWordmarkHTML({ staggerBase: 0.52, staggerStep: 0.08 })}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 19: // 20 · Spotlight Sweep Reveal
+            html = `
+              <div class="s20 relative w-full h-full flex items-center justify-center">
+                <div class="s20-beam"></div>
+                <div class="relative z-10 px-6">
+                  <div class="s20-ghost logo-lockup">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's20g' })}
+                      ${getWordmarkHTML()}
+                    </div>
+                    ${getTaglineHTML()}
+                  </div>
+                  <div class="s20-lit logo-lockup absolute inset-0 px-6">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's20l' })}
+                      ${getWordmarkHTML()}
+                    </div>
+                    ${getTaglineHTML()}
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 20: // 21 · Checkerboard Mosaic Flip
+            html = `
+              <div class="s21 relative w-full h-full flex items-center justify-center">
+                <div class="s21-grid">
+                  ${Array.from({ length: 12 }, (_, i) => {
+                    const row = Math.floor(i / 4);
+                    const col = i % 4;
+                    const tone = (row + col) % 3 === 0 ? 'navy-cell' : ((row + col) % 3 === 1 ? 'amber-cell' : '');
+                    const delay = (0.06 + (row + col) * 0.09).toFixed(2);
+                    return `<div class="s21-cell ${tone}" style="animation-delay:${delay}s;"></div>`;
+                  }).join('')}
+                </div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's21' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 21: // 22 · Orbital Rings Convergence
+            html = `
+              <div class="s22 relative w-full h-full flex items-center justify-center">
+                <div class="s22-orbit s22-o1"></div>
+                <div class="s22-orbit s22-o2"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's22' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 22: // 23 · Kinetic Pendulum Swing
+            html = `
+              <div class="s23 relative w-full h-full flex items-center justify-center">
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    <div class="emblem-wrap">${getClocheSVG({ uid: 's23' })}</div>
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 23: // 24 · Minimal Split-Slide Door
+            html = `
+              <div class="s24 relative w-full h-full flex items-center justify-center">
+                <div class="s24-door-left"></div>
+                <div class="s24-door-right"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's24' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 24: // 25 · Smart Laser Scanline
+            html = `
+              <div class="s25 relative w-full h-full flex items-center justify-center">
+                <div class="s25-laser"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's25' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 25: // 26 · Floating Cloche Steam Rise
+            html = `
+              <div class="s26 relative w-full h-full flex items-center justify-center">
+                <div class="s26-plume s26-p1"></div>
+                <div class="s26-plume s26-p2"></div>
+                <div class="s26-plume s26-p3"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's26' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 26: // 27 · Geometric Diamond Mask
+            html = `
+              <div class="s27 relative w-full h-full flex items-center justify-center">
+                <div class="s27-backdrop"></div>
+                <div class="s27-frame"></div>
+                <div class="s27-diamond-layer">
+                  <div class="logo-lockup relative z-10 px-6">
+                    <div class="logo-main-row">
+                      ${getClocheSVG({ uid: 's27' })}
+                      ${getWordmarkHTML()}
+                    </div>
+                    ${getTaglineHTML()}
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 27: // 28 · Domino 3D Cascade
+            html = `
+              <div class="s28 s28-scene relative w-full h-full flex items-center justify-center">
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    <div class="emblem-wrap">${getClocheSVG({ uid: 's28' })}</div>
+                    ${getWordmarkHTML({ staggerBase: 0.32, staggerStep: 0.085 })}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+
+          case 28: // 29 · Dual-Tone Counter Slide
+            html = `
+              <div class="s29 relative w-full h-full flex items-center justify-center">
+                <div class="s29-seam"></div>
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="s29-top-row logo-main-row">
+                    ${getClocheSVG({ uid: 's29' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  <div class="s29-bottom-row w-full flex justify-center">
+                    ${getTaglineHTML()}
+                  </div>
+                </div>
+              </div>
+            `;
+            break;
+
+          case 29: // 30 · Grand Finale Sparkle Bloom
+            const rays = [
+              ['-170px', '-95px', '#E8963A'], ['170px', '-95px', '#2D4175'],
+              ['-195px', '20px', '#2D4175'], ['195px', '20px', '#E8963A'],
+              ['-120px', '125px', '#E8963A'], ['120px', '125px', '#2D4175'],
+              ['0px', '-145px', '#F3AE52'], ['0px', '145px', '#E8963A'],
+            ];
+            html = `
+              <div class="s30 relative w-full h-full flex items-center justify-center">
+                ${rays.map(([tx, ty, color]) => `
+                  <svg class="s30-spark" style="--tx:${tx}; --ty:${ty};" viewBox="0 0 24 24" fill="${color}">
+                    <path d="M12 1 C13.3 8, 16 10.7, 23 12 C16 13.3, 13.3 16, 12 23 C10.7 16, 8 13.3, 1 12 C8 10.7, 10.7 8, 12 1 Z" />
+                  </svg>
+                `).join('')}
+                <div class="logo-lockup relative z-10 px-6">
+                  <div class="logo-main-row">
+                    ${getClocheSVG({ uid: 's30' })}
+                    ${getWordmarkHTML()}
+                  </div>
+                  ${getTaglineHTML()}
+                </div>
+              </div>
+            `;
+            break;
+        }
+
+        // Clean mount to guarantee 0ms animation restart
+        stage.innerHTML = '';
+        void stage.offsetWidth;
+        stage.innerHTML = html;
+
+        // Drive 00% -> 100% counter for Sample 09
+        if (currentIndex === 8) {
+          let pct = 0;
+          const counterEl = document.getElementById('s09-counter');
+          const fillEl = document.getElementById('s09-fill');
+          preloaderInterval = setInterval(() => {
+            pct = Math.min(100, pct + 4);
+            if (counterEl) counterEl.textContent = `${String(pct).padStart(2, '0')}%`;
+            if (fillEl) fillEl.style.width = `${pct}%`;
+            if (pct >= 100) {
+              clearInterval(preloaderInterval);
+              preloaderInterval = null;
+            }
+          }, 42);
+        }
+
+        // Reset auto-cycle timer if enabled
+        if (autoCycle) {
+          clearTimeout(autoTimer);
+          autoTimer = setTimeout(() => renderSample(currentIndex + 1), 4200);
+        }
+      }
+
+      // Build Finger Slider Cards (01 - 30)
+      let isDraggingSlider = false;
+      let dragMoved = false;
+      let startX = 0;
+      let startScrollLeft = 0;
+
+      samples.forEach((s, idx) => {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.role = 'option';
+        card.className = 'style-card';
+        card.innerHTML = `
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="card-num inline-flex items-center justify-center px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-[#0B1A36]/8 text-[#0B1A36] transition-colors">${s.id}</span>
+            <div class="card-preview-box w-9 h-7 rounded-lg bg-[#F7F9FC] border border-[#8D9FB5]/25 flex items-center justify-center transition-colors">
+              ${getMotifSVG(s.motif)}
+            </div>
+          </div>
+          <p class="card-title text-[12px] font-bold text-[#0B1A36] leading-tight truncate">${s.name}</p>
+          <p class="card-tag text-[10px] font-medium text-[#1E2D47]/65 mt-0.5 truncate">${s.tag}</p>
+        `;
+        card.addEventListener('click', () => {
+          if (dragMoved) return;
+          renderSample(idx);
+        });
+        sliderTrack.appendChild(card);
+      });
+
+      // Desktop Mouse Click-and-Drag Horizontal Finger Slider Support
+      sliderTrack.addEventListener('mousedown', (e) => {
+        isDraggingSlider = true;
+        dragMoved = false;
+        sliderTrack.classList.add('dragging');
+        startX = e.pageX - sliderTrack.offsetLeft;
+        startScrollLeft = sliderTrack.scrollLeft;
+      });
+      window.addEventListener('mousemove', (e) => {
+        if (!isDraggingSlider) return;
+        const x = e.pageX - sliderTrack.offsetLeft;
+        const walk = (x - startX) * 1.25;
+        if (Math.abs(walk) > 6) dragMoved = true;
+        sliderTrack.scrollLeft = startScrollLeft - walk;
+      });
+      window.addEventListener('mouseup', () => {
+        if (!isDraggingSlider) return;
+        isDraggingSlider = false;
+        sliderTrack.classList.remove('dragging');
+        setTimeout(() => { dragMoved = false; }, 50);
+      });
+
+      // Direct Finger Swipe Left / Right on Full-Screen Stage
+      let touchStartX = 0;
+      let touchStartY = 0;
+      stage.addEventListener('touchstart', (e) => {
+        touchStartX = e.changedTouches[0].clientX;
+        touchStartY = e.changedTouches[0].clientY;
+      }, { passive: true });
+      stage.addEventListener('touchend', (e) => {
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+          if (dx < 0) renderSample(currentIndex + 1);
+          else renderSample(currentIndex - 1);
+        }
+      }, { passive: true });
+
+      // Collapse / Expand Slider Cards Tray
+      collapseTrayBtn.addEventListener('click', () => {
+        const collapsed = sliderDrawer.classList.toggle('collapsed');
+        collapseChevron.style.transform = collapsed ? 'rotate(180deg)' : 'rotate(0deg)';
+      });
+
+      // Control Listeners
+      prevBtn.addEventListener('click', () => renderSample(currentIndex - 1));
+      nextBtn.addEventListener('click', () => renderSample(currentIndex + 1));
+      replayBtn.addEventListener('click', () => renderSample(currentIndex));
+
+      autocycleBtn.addEventListener('click', () => {
+        autoCycle = !autoCycle;
+        if (autoCycle) {
+          autocycleDot.classList.remove('bg-[#8D9FB5]');
+          autocycleDot.classList.add('bg-[#E8963A]', 'shadow-[0_0_8px_#E8963A]');
+          autoTimer = setTimeout(() => renderSample(currentIndex + 1), 4000);
+        } else {
+          autocycleDot.classList.add('bg-[#8D9FB5]');
+          autocycleDot.classList.remove('bg-[#E8963A]', 'shadow-[0_0_8px_#E8963A]');
+          clearTimeout(autoTimer);
+        }
+      });
+
+      toggleUiBtn.addEventListener('click', () => {
+        document.body.classList.toggle('clean-preview');
+      });
+
+      // Keyboard Shortcuts
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') renderSample(currentIndex + 1);
+        else if (e.key === 'ArrowLeft') renderSample(currentIndex - 1);
+        else if (e.key === ' ' || e.key.toLowerCase() === 'r') {
+          e.preventDefault();
+          renderSample(currentIndex);
+        } else if (e.key.toLowerCase() === 'h') {
+          document.body.classList.toggle('clean-preview');
+        }
+      });
+
+      // Launch Sample 01 on load
+      window.addEventListener('load', () => renderSample(0));
+    })();
+  </script>
+</body>
+</html>

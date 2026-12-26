@@ -11,16 +11,42 @@ import 'package:plategrid_local/features/billing/bill_calculator.dart';
 import 'package:plategrid_local/features/kds/kds.dart';
 import 'package:plategrid_local/features/waiter_orders/waiter_orders.dart';
 
-class _ClientModeStubDelegate implements LanSyncDelegate {
+class _ClientModeStubDelegate implements SyncDelegate {
   final List<({String method, String path, Map<String, dynamic>? body})>
   mutations = [];
   bool succeed = true;
+  @override
   int? lastMutationStatusCode;
+  @override
   String? lastMutationError;
+  @override
   Map<String, dynamic>? lastMutationResponseBody;
 
   @override
-  Future<void> broadcastEvent(WsEvent event) async {}
+  Future<void> logout() async {}
+
+  @override
+  Future<void> drainOutbox() async {}
+
+  @override
+  Future<void> refreshBootstrap() async {}
+
+  @override
+  Future<bool> updateDeviceSettings({
+    String? deviceId,
+    bool? isPrintHost,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
+  }) async => true;
+
+  @override
+  Future<void> revokeDevice(String deviceId) async {}
+
+  @override
+  Future<void> rotateQrKey() async {}
+
+  @override
+  Future<void> revokeAllStaffTokens() async {}
 
   @override
   Future<bool> forwardMutation({
@@ -37,7 +63,7 @@ class _ClientModeStubDelegate implements LanSyncDelegate {
     }
     lastMutationStatusCode = 201;
     lastMutationError = null;
-    if (body != null && path == '/api/kots') {
+    if (body != null && path == '/api/v1/kots') {
       lastMutationResponseBody = {
         ...body,
         'kotNumber': 'KOT-0777',
@@ -62,6 +88,7 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     for (var attempt = 0; attempt < 6; attempt++) {
       try {
         if (await tempDir.exists()) {
@@ -1311,13 +1338,13 @@ void main() {
         });
 
         final delegate = _ClientModeStubDelegate()..succeed = false;
-        repo.registerLanSyncDelegate(delegate);
-        repo.setLanStatus(
-          const LanStatus(
-            mode: AppMode.client,
+        repo.registerSyncDelegate(delegate);
+        repo.setCloudStatus(
+          const CloudSyncStatus(
+            mode: AppMode.cloudOnline,
             isOnline: true,
-            hostIp: '192.168.1.10',
-            port: 8080,
+            isPaired: true,
+            cloudApiBaseUrl: 'https://api.plategrid.in',
           ),
         );
 
@@ -1356,11 +1383,11 @@ void main() {
         expect(find.byType(WaiterAddOrderSheet), findsOneWidget);
         expect(find.textContaining('Host rejected'), findsOneWidget);
         expect(
-          delegate.mutations.any((m) => m.path == '/api/sessions'),
+          delegate.mutations.any((m) => m.path == '/api/v1/sessions'),
           isFalse,
         );
 
-        // 2. Host accepts -> sends empty kotNumber to POST /api/kots and does NOT overwrite /api/sessions!
+        // 2. Host accepts -> sends empty kotNumber to POST /api/v1/kots and does NOT overwrite /api/v1/sessions!
         delegate.mutations.clear();
         delegate.succeed = true;
         await tester.runAsync(() async {
@@ -1373,13 +1400,13 @@ void main() {
           delegate.mutations.any(
             (m) =>
                 m.method == 'POST' &&
-                m.path == '/api/kots' &&
+                m.path == '/api/v1/kots' &&
                 (m.body?['kotNumber'] ?? '') == '',
           ),
           isTrue,
         );
         expect(
-          delegate.mutations.any((m) => m.path == '/api/sessions'),
+          delegate.mutations.any((m) => m.path == '/api/v1/sessions'),
           isFalse,
         );
       },
@@ -1619,7 +1646,7 @@ void main() {
         await expectLater(
           repo.toggleKotItemServed(lockedKot.id, 0),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<SyncMutationException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,
@@ -1629,7 +1656,7 @@ void main() {
         await expectLater(
           repo.toggleKotItemReady(lockedKot.id, 0),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<SyncMutationException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,
@@ -1639,7 +1666,7 @@ void main() {
         await expectLater(
           repo.updateKotStatus(lockedKot.id, KotStatus.ready),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<SyncMutationException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,
@@ -1649,7 +1676,7 @@ void main() {
         await expectLater(
           repo.upsertKot(lockedKot.copyWith(notes: 'try modify')),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<SyncMutationException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,

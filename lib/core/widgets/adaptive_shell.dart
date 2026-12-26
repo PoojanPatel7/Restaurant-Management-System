@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import '../models/models.dart';
 import '../theme/plategrid_theme.dart';
 import 'pg_async_action.dart';
 import 'pg_badge.dart';
+import 'pg_motion_widgets.dart';
 import 'pg_theme_reveal.dart';
 
 class _ShortcutHandlerEntry {
@@ -95,21 +97,19 @@ class PgNavItem {
   }
 }
 
-/// Persistent LAN health pill displayed inside the shell sidebar / app bar.
-class LanStatusPill extends StatelessWidget {
-  const LanStatusPill({
+/// Persistent Cloud & Outbox health pill displayed inside the shell sidebar / app bar.
+class CloudStatusPill extends StatelessWidget {
+  const CloudStatusPill({
     super.key,
     required this.status,
     this.onTap,
     this.compact = false,
-    this.maskHostIp = false,
     this.endpointOverride,
   });
 
-  final LanStatus status;
+  final CloudSyncStatus status;
   final FutureOr<void> Function()? onTap;
   final bool compact;
-  final bool maskHostIp;
   final String? endpointOverride;
 
   @override
@@ -117,9 +117,7 @@ class LanStatusPill extends StatelessWidget {
     final tokens = context.pgTokens;
     final tone = status.isOnline
         ? PgBadgeTone.success
-        : (status.mode == AppMode.offline
-              ? PgBadgeTone.warning
-              : PgBadgeTone.danger);
+        : (status.isPaired ? PgBadgeTone.warning : PgBadgeTone.danger);
 
     final color = switch (tone) {
       PgBadgeTone.success => tokens.lanOnlineColor,
@@ -129,26 +127,22 @@ class LanStatusPill extends StatelessWidget {
     };
 
     final title = switch (status.mode) {
-      AppMode.host => status.isOnline ? 'LAN Host Active' : 'Host Offline',
-      AppMode.client => status.isOnline ? 'Client Connected' : 'Sync Lost',
-      AppMode.offline => 'Host Offline',
+      AppMode.cloudOnline => 'Cloud Live',
+      AppMode.offlineCounter =>
+        status.pendingOutboxCount > 0
+            ? 'Outbox (${status.pendingOutboxCount})'
+            : (status.isPaired ? 'Offline Outbox' : 'Local Mode'),
+      AppMode.unpaired => 'Unpaired',
     };
 
-    final endpointText = endpointOverride ??
-        (status.mode == AppMode.offline
-            ? 'Local JSON only'
-            : status.displayEndpoint(isAdminOrManager: !maskHostIp));
+    final endpointText = endpointOverride ?? status.displayEndpoint;
 
     final tooltipText = switch (status.mode) {
-      AppMode.host =>
-        status.isOnline
-            ? 'Host Active · $endpointText · ${status.connectedClientCount} terminal(s)'
-            : 'Host Offline · Port ${status.port}',
-      AppMode.client =>
-        status.isOnline
-            ? 'Client Connected · $endpointText'
-            : 'Reconnecting · $endpointText',
-      AppMode.offline => 'Offline · Local JSON only',
+      AppMode.cloudOnline =>
+        'Cloud Live · $endpointText · ${status.connectedDeviceCount} terminal(s)',
+      AppMode.offlineCounter =>
+        'Offline Outbox (${status.pendingOutboxCount} queued) · $endpointText',
+      AppMode.unpaired => 'Terminal not paired with cloud backend',
     };
 
     final animDuration = PgMotion.duration(context, PgMotion.fast);
@@ -219,7 +213,9 @@ class LanStatusPill extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (status.mode == AppMode.host && status.isOnline) ...[
+                if (status.isPaired &&
+                    (status.connectedDeviceCount > 0 ||
+                        status.pendingOutboxCount > 0)) ...[
                   const SizedBox(width: AppSpacing.sm),
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -231,7 +227,9 @@ class LanStatusPill extends StatelessWidget {
                       borderRadius: AppRadius.pillBorder,
                     ),
                     child: Text(
-                      '${status.connectedClientCount}',
+                      status.pendingOutboxCount > 0
+                          ? '${status.pendingOutboxCount}'
+                          : '${status.connectedDeviceCount}',
                       style: AppTextStyles.monoSmall.copyWith(
                         color: tokens.textPrimary,
                         fontSize: 11,
@@ -357,25 +355,26 @@ class _LanPulseDotState extends State<_LanPulseDot>
 
 /// Adaptive POS navigation shell with role-filtered destinations and shortcuts.
 ///
-/// - Phone (`< 600px`): bottom nav (max 5 primary tabs) + drawer for remaining items.
-/// - Tablet (`600–1023px`): collapsible Obsidian `NavigationRail` (`72px`).
-/// - PC/Desktop (`>= 1024px`): persistent `240px` Obsidian sidebar + live LAN pill.
+/// - Phone (`< 680px`) & Tablet (`680–1199px`): sleek top bar + TrackEasy-style
+///   floating capsule bottom navigation dock with morphing active pills,
+///   center Workspace Hub / Quick Fan, and zero sidebar clutter.
+/// - PC/Desktop (`>= 1200px`): persistent `248px` Obsidian sidebar (collapsible
+///   to `72px` rail) + live LAN pill.
 class AdaptiveShell extends StatefulWidget {
   const AdaptiveShell({
     super.key,
     required this.currentRoute,
     required this.navItems,
     required this.currentUser,
-    required this.lanStatus,
+    required this.cloudStatus,
     required this.onNavigate,
     required this.onLogout,
     required this.child,
     this.title,
     this.subtitle,
-    this.restaurantName = 'PlateGrid Local',
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
-    this.onLanPillTap,
+    this.restaurantName = 'Dawat OS',
+    this.cloudEndpointOverride,
+    this.onCloudPillTap,
     this.onLockTerminal,
     this.onDirectBillShortcut,
     this.onSearchShortcut,
@@ -390,16 +389,15 @@ class AdaptiveShell extends StatefulWidget {
   final String currentRoute;
   final List<PgNavItem> navItems;
   final UserAccount? currentUser;
-  final LanStatus lanStatus;
+  final CloudSyncStatus cloudStatus;
   final ValueChanged<String> onNavigate;
   final FutureOr<void> Function() onLogout;
   final Widget child;
   final String? title;
   final String? subtitle;
   final String restaurantName;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
-  final FutureOr<void> Function()? onLanPillTap;
+  final String? cloudEndpointOverride;
+  final FutureOr<void> Function()? onCloudPillTap;
   final FutureOr<void> Function()? onLockTerminal;
   final VoidCallback? onDirectBillShortcut;
   final VoidCallback? onSearchShortcut;
@@ -415,11 +413,20 @@ class AdaptiveShell extends StatefulWidget {
 }
 
 class _AdaptiveShellState extends State<AdaptiveShell> {
-  bool _railExpanded = false;
   bool _desktopCollapsed = false;
+  bool _showQuickFan = false;
+  bool _hubSheetOpen = false;
 
   List<PgNavItem> get _visibleItems =>
       widget.navItems.where((i) => i.isVisibleTo(widget.currentUser)).toList();
+
+  @override
+  void didUpdateWidget(covariant AdaptiveShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.currentRoute != widget.currentRoute && _showQuickFan) {
+      _showQuickFan = false;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -482,11 +489,13 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
-              if (width < 680) {
-                return _buildPhoneScaffold(context, visible, activeTitle);
-              }
               if (width < 1200) {
-                return _buildTabletScaffold(context, visible, activeTitle);
+                return _buildMobileTabletScaffold(
+                  context,
+                  visible,
+                  activeTitle,
+                  isTablet: width >= 680,
+                );
               }
               return _buildDesktopScaffold(context, visible, activeTitle);
             },
@@ -523,13 +532,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                         key: const ValueKey('desktop_rail_compact'),
                         currentRoute: widget.currentRoute,
                         items: visible,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
+                        cloudStatus: widget.cloudStatus,
+                        cloudEndpointOverride: widget.cloudEndpointOverride,
                         onNavigate: widget.onNavigate,
                         onLogout: widget.onLogout,
                         onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
+                        onCloudPillTap: widget.onCloudPillTap,
                         onExpandToggle: () =>
                             setState(() => _desktopCollapsed = false),
                       )
@@ -539,13 +547,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                         currentRoute: widget.currentRoute,
                         items: visible,
                         currentUser: widget.currentUser,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
+                        cloudStatus: widget.cloudStatus,
+                        cloudEndpointOverride: widget.cloudEndpointOverride,
                         onNavigate: widget.onNavigate,
                         onLogout: widget.onLogout,
                         onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
+                        onCloudPillTap: widget.onCloudPillTap,
                         onCollapseToggle: () =>
                             setState(() => _desktopCollapsed = true),
                         themeMode: widget.themeMode,
@@ -562,11 +569,10 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     subtitle: widget.subtitle,
                     showDashboardClock:
                         _matchesShellRoute(widget.currentRoute, '/dashboard'),
-                    lanStatus: widget.lanStatus,
-                    showCompactLanPill: true,
-                    maskHostIp: widget.maskHostIp,
-                    lanEndpointOverride: widget.lanEndpointOverride,
-                    onLanPillTap: widget.onLanPillTap,
+                    cloudStatus: widget.cloudStatus,
+                    showCompactCloudPill: true,
+                    cloudEndpointOverride: widget.cloudEndpointOverride,
+                    onCloudPillTap: widget.onCloudPillTap,
                     onToggleTheme: widget.onToggleTheme,
                     trailingActions: widget.trailingActions,
                   ),
@@ -584,95 +590,26 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     );
   }
 
-  Widget _buildTabletScaffold(
-    BuildContext context,
-    List<PgNavItem> visible,
-    String activeTitle,
-  ) {
-    final railAnimDuration = PgMotion.duration(context, PgMotion.slow);
-    final crossFadeDuration = PgMotion.duration(context, PgMotion.fast);
-
-    return Scaffold(
-      body: Row(
-        children: [
-          if (!widget.fullscreenFocusMode)
-            AnimatedContainer(
-              duration: railAnimDuration,
-              curve: PgMotion.emphasizedDecelerate,
-              width: _railExpanded
-                  ? AppSpacing.sidebarWidth
-                  : AppSpacing.railWidth,
-              child: AnimatedSwitcher(
-                duration: crossFadeDuration,
-                switchInCurve: PgMotion.standardEasing,
-                switchOutCurve: PgMotion.standardEasing,
-                child: _railExpanded
-                    ? _ObsidianSidebar(
-                        key: const ValueKey('shell_sidebar_expanded'),
-                        restaurantName: widget.restaurantName,
-                        currentRoute: widget.currentRoute,
-                        items: visible,
-                        currentUser: widget.currentUser,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
-                        onNavigate: widget.onNavigate,
-                        onLogout: widget.onLogout,
-                        onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
-                        onCollapseToggle: () =>
-                            setState(() => _railExpanded = false),
-                        themeMode: widget.themeMode,
-                        onSelectThemeMode: widget.onSelectThemeMode,
-                      )
-                    : _CompactRail(
-                        key: const ValueKey('shell_rail_compact'),
-                        currentRoute: widget.currentRoute,
-                        items: visible,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
-                        onNavigate: widget.onNavigate,
-                        onLogout: widget.onLogout,
-                        onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
-                        onExpandToggle: () =>
-                            setState(() => _railExpanded = true),
-                      ),
-              ),
-            ),
-          Expanded(
-            child: Column(
-              children: [
-                if (!widget.fullscreenFocusMode)
-                  _TopBar(
-                    title: activeTitle,
-                    subtitle: widget.subtitle,
-                    showDashboardClock:
-                        _matchesShellRoute(widget.currentRoute, '/dashboard'),
-                    lanStatus: widget.lanStatus,
-                    showCompactLanPill: true,
-                    maskHostIp: widget.maskHostIp,
-                    lanEndpointOverride: widget.lanEndpointOverride,
-                    onLanPillTap: widget.onLanPillTap,
-                    onToggleTheme: widget.onToggleTheme,
-                    trailingActions: widget.trailingActions,
-                  ),
-                Expanded(
-                  child: _ShellRouteSwitcher(
-                    currentRoute: widget.currentRoute,
-                    child: widget.child,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  String _shortMobileLabel(PgNavItem item) {
+    return switch (item.route) {
+      '/dashboard' => 'Home',
+      '/tables' => 'Tables',
+      '/waiter' => 'Waiter',
+      '/waiter/verify' => 'QR',
+      '/kds' => 'KDS',
+      '/direct-bill' => 'Bill',
+      '/bills' => 'Bills',
+      '/menu' => 'Menu',
+      '/qr-studio' => 'QR Studio',
+      '/reports' => 'Reports',
+      '/accounts' => 'Staff',
+      '/logs' => 'Logs',
+      '/lan' => 'LAN',
+      _ => item.label,
+    };
   }
 
-  List<_PhoneBottomTab> _buildPhoneTabs(List<PgNavItem> visible) {
+  List<_PhoneBottomTab> _buildDockTabs(List<PgNavItem> visible) {
     PgNavItem? byRoute(String route) {
       for (final item in visible) {
         if (item.route == route) return item;
@@ -680,75 +617,55 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
       return null;
     }
 
+    final chosen = <PgNavItem>[];
+    void tryAdd(PgNavItem? item) {
+      if (item == null || chosen.length >= 4) return;
+      if (!chosen.any((e) => e.route == item.route)) {
+        chosen.add(item);
+      }
+    }
+
+    final dashboard = byRoute('/dashboard');
     final tables = byRoute('/tables');
     final waiter = byRoute('/waiter');
     final qr = byRoute('/waiter/verify');
-    final bills = byRoute('/bills');
     final directBill = byRoute('/direct-bill');
+    final bills = byRoute('/bills');
+    final kds = byRoute('/kds');
 
-    final floorTabs = [tables, waiter, qr].whereType<PgNavItem>().toList();
-    if (floorTabs.length >= 2) {
-      final result = <_PhoneBottomTab>[
-        if (tables != null)
-          _PhoneBottomTab(
-            label: 'Tables',
-            icon: tables.icon,
-            route: tables.route,
-            badgeCount: tables.badgeCount,
-          ),
-        if (waiter != null)
-          _PhoneBottomTab(
-            label: 'Waiter',
-            icon: waiter.icon,
-            route: waiter.route,
-            badgeCount: 0,
-          ),
-        if (qr != null)
-          _PhoneBottomTab(
-            label: 'QR',
-            icon: qr.icon,
-            route: qr.route,
-            badgeCount: qr.badgeCount,
-          ),
-      ];
-      if (bills != null) {
-        result.add(
-          _PhoneBottomTab(
-            label: 'Bills',
-            icon: bills.icon,
-            route: bills.route,
-            badgeCount: bills.badgeCount,
-          ),
-        );
-      } else if (directBill != null && result.length < 4) {
-        result.add(
-          _PhoneBottomTab(
-            label: 'Direct Bill',
-            icon: directBill.icon,
-            route: directBill.route,
-            badgeCount: directBill.badgeCount,
-          ),
-        );
-      } else if (result.length < 4) {
-        result.add(
-          const _PhoneBottomTab(
-            label: 'More',
-            icon: LucideIcons.layoutGrid,
-            opensDrawer: true,
-          ),
-        );
+    if (dashboard != null && tables != null && waiter != null) {
+      tryAdd(dashboard);
+      tryAdd(tables);
+      tryAdd(waiter);
+      tryAdd(directBill ?? qr ?? bills);
+    } else if (tables != null && waiter != null) {
+      tryAdd(tables);
+      tryAdd(waiter);
+      tryAdd(qr);
+      tryAdd(bills ?? directBill);
+    } else if (dashboard != null && tables != null) {
+      tryAdd(dashboard);
+      tryAdd(tables);
+      tryAdd(directBill);
+      tryAdd(bills);
+    } else {
+      for (final item in visible.where((i) => i.isPrimary)) {
+        tryAdd(item);
       }
-      return result;
+      for (final item in visible) {
+        tryAdd(item);
+      }
     }
 
-    final primaries = visible.where((i) => i.isPrimary).take(4).toList();
-    final chosen = primaries.length >= 2
-        ? primaries
-        : visible.take(4).toList();
+    // Ensure KDS-only roles still have a primary dock tab if they can't reach others.
+    if (chosen.isEmpty && kds != null) {
+      tryAdd(kds);
+    }
+
     return [
       for (final item in chosen)
         _PhoneBottomTab(
-          label: item.label,
+          label: _shortMobileLabel(item),
           icon: item.icon,
           route: item.route,
           badgeCount: item.badgeCount,
@@ -756,150 +673,194 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     ];
   }
 
-  Widget _buildPhoneScaffold(
+  List<_PhoneBottomTab> _buildQuickFanActions(List<PgNavItem> visible) {
+    const preferredOrder = <String>[
+      '/direct-bill',
+      '/waiter/verify',
+      '/kds',
+      '/menu',
+      '/reports',
+      '/tables',
+    ];
+    final picked = <_PhoneBottomTab>[];
+    for (final route in preferredOrder) {
+      if (picked.length >= 3) break;
+      final match = visible.where((i) => i.route == route).firstOrNull;
+      if (match != null && !_matchesShellRoute(widget.currentRoute, match.route)) {
+        picked.add(
+          _PhoneBottomTab(
+            label: _shortMobileLabel(match),
+            icon: match.icon,
+            route: match.route,
+            badgeCount: match.badgeCount,
+          ),
+        );
+      }
+    }
+    if (picked.isEmpty) {
+      for (final item in visible.take(3)) {
+        picked.add(
+          _PhoneBottomTab(
+            label: _shortMobileLabel(item),
+            icon: item.icon,
+            route: item.route,
+            badgeCount: item.badgeCount,
+          ),
+        );
+      }
+    }
+    return picked;
+  }
+
+  Future<void> _openWorkspaceHubSheet(
     BuildContext context,
     List<PgNavItem> visible,
-    String activeTitle,
-  ) {
-    final phoneTabs = _buildPhoneTabs(visible);
-    final tabRoutesAsNav = [
-      for (final tab in phoneTabs)
-        if (tab.route != null)
-          PgNavItem(route: tab.route!, label: tab.label, icon: tab.icon),
-    ];
-    final colors = context.pgColors;
+  ) async {
+    if (_hubSheetOpen) return;
+    setState(() {
+      _showQuickFan = false;
+      _hubSheetOpen = true;
+    });
+    try {
+      await showPgBottomSheet<void>(
+        context: context,
+        builder: (sheetCtx) => _WorkspaceHubSheet(
+          restaurantName: widget.restaurantName,
+          currentRoute: widget.currentRoute,
+          items: visible,
+          currentUser: widget.currentUser,
+          cloudStatus: widget.cloudStatus,
+          cloudEndpointOverride: widget.cloudEndpointOverride,
+          themeMode: widget.themeMode,
+          onSelectThemeMode: widget.onSelectThemeMode,
+          onToggleTheme: widget.onToggleTheme,
+          onNavigate: (route) {
+            Navigator.of(sheetCtx).pop();
+            widget.onNavigate(route);
+          },
+          onCloudPillTap: widget.onCloudPillTap == null
+              ? null
+              : () {
+                  Navigator.of(sheetCtx).pop();
+                  return widget.onCloudPillTap?.call();
+                },
+          onLockTerminal: widget.onLockTerminal == null
+              ? null
+              : () {
+                  Navigator.of(sheetCtx).pop();
+                  return widget.onLockTerminal?.call();
+                },
+          onLogout: () {
+            Navigator.of(sheetCtx).pop();
+            return widget.onLogout();
+          },
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _hubSheetOpen = false);
+      }
+    }
+  }
+
+  Widget _buildMobileTabletScaffold(
+    BuildContext context,
+    List<PgNavItem> visible,
+    String activeTitle, {
+    required bool isTablet,
+  }) {
     final tokens = context.pgTokens;
+    final dockTabs = _buildDockTabs(visible);
+    final tabRoutesAsNav = [
+      for (final tab in dockTabs)
+        PgNavItem(route: tab.route, label: tab.label, icon: tab.icon),
+    ];
+    final isInSecondaryHubRoute =
+        visible.any(
+          (i) => _isNavItemActive(widget.currentRoute, i, visible),
+        ) &&
+        !dockTabs.any(
+          (t) => _isNavItemActive(
+            widget.currentRoute,
+            PgNavItem(route: t.route, label: t.label, icon: t.icon),
+            tabRoutesAsNav,
+          ),
+        );
+    final quickFanActions = _buildQuickFanActions(visible);
 
     return Scaffold(
+      backgroundColor: tokens.canvas,
       appBar: widget.fullscreenFocusMode
           ? null
-          : AppBar(
-              title: Text(activeTitle),
-              actions: [
-                ...widget.trailingActions,
-                if (widget.onToggleTheme != null)
-                  Builder(
-                    builder: (btnCtx) => PgAsyncIconButton(
-                      key: const Key('shell_theme_toggle_btn'),
-                      onPressed: () => PgThemeReveal.trigger(
-                        btnCtx,
-                        onSwitchTheme: widget.onToggleTheme!,
-                      ),
-                      debounceCooldown: Duration.zero,
-                      showSuccessFeedback: false,
-                      tooltip: tokens.isDark
-                          ? 'Switch to Light Mode'
-                          : 'Switch to Dark Mode',
-                      icon: Icon(
-                        tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                        size: 18,
-                        color: tokens.isDark
-                            ? tokens.secondary
-                            : tokens.primary,
-                      ),
-                    ),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.sm),
-                  child: Center(
-                    child: LanStatusPill(
-                      status: widget.lanStatus,
-                      compact: true,
-                      maskHostIp: widget.maskHostIp,
-                      endpointOverride: widget.lanEndpointOverride,
-                      onTap: widget.onLanPillTap,
-                    ),
-                  ),
-                ),
-              ],
+          : _MobileTabletTopBar(
+              title: activeTitle,
+              subtitle: widget.subtitle,
+              isTablet: isTablet,
+              showDashboardClock:
+                  _matchesShellRoute(widget.currentRoute, '/dashboard'),
+              currentUser: widget.currentUser,
+              cloudStatus: widget.cloudStatus,
+              cloudEndpointOverride: widget.cloudEndpointOverride,
+              onCloudPillTap: widget.onCloudPillTap,
+              onToggleTheme: widget.onToggleTheme,
+              onOpenHub: () => _openWorkspaceHubSheet(context, visible),
+              trailingActions: widget.trailingActions,
             ),
-      drawer: Drawer(
-        backgroundColor: tokens.surfaceLow,
-        child: SafeArea(
-          child: _ObsidianSidebar(
-            restaurantName: widget.restaurantName,
-            currentRoute: widget.currentRoute,
-            items: visible,
-            currentUser: widget.currentUser,
-            lanStatus: widget.lanStatus,
-            maskHostIp: widget.maskHostIp,
-            lanEndpointOverride: widget.lanEndpointOverride,
-            onNavigate: (route) {
-              Navigator.of(context).pop();
-              widget.onNavigate(route);
-            },
-            onLogout: () {
-              Navigator.of(context).pop();
-              widget.onLogout();
-            },
-            onLockTerminal: widget.onLockTerminal == null
-                ? null
-                : () {
-                    Navigator.of(context).pop();
-                    widget.onLockTerminal?.call();
-                  },
-            onLanPillTap: widget.onLanPillTap == null
-                ? null
-                : () {
-                    Navigator.of(context).pop();
-                    return widget.onLanPillTap?.call();
-                  },
-            themeMode: widget.themeMode,
-            onSelectThemeMode: widget.onSelectThemeMode,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: _ShellRouteSwitcher(
+              currentRoute: widget.currentRoute,
+              child: widget.child,
+            ),
           ),
-        ),
-      ),
-      body: _ShellRouteSwitcher(
-        currentRoute: widget.currentRoute,
-        child: widget.child,
-      ),
-      bottomNavigationBar:
-          widget.fullscreenFocusMode || phoneTabs.length < 2
-              ? null
-              : Container(
-                  key: const ValueKey('shell_phone_bottom_bar'),
-                  decoration: BoxDecoration(
-                    color: colors.surfaceContainer,
-                    border: Border(
-                      top: BorderSide(color: colors.outlineVariant),
-                    ),
-                  ),
-                  child: SafeArea(
-                    top: false,
-                    child: SizedBox(
-                      height: 62,
-                      child: Builder(
-                        builder: (barCtx) => Row(
-                          children: [
-                            for (final tab in phoneTabs)
-                              Expanded(
-                                child: _PhoneBottomNavButton(
-                                  tab: tab,
-                                  isActive: tab.route != null &&
-                                      _isNavItemActive(
-                                        widget.currentRoute,
-                                        PgNavItem(
-                                          route: tab.route!,
-                                          label: tab.label,
-                                          icon: tab.icon,
-                                        ),
-                                        tabRoutesAsNav,
-                                      ),
-                                  onTap: () {
-                                    if (tab.opensDrawer) {
-                                      Scaffold.of(barCtx).openDrawer();
-                                    } else if (tab.route != null) {
-                                      widget.onNavigate(tab.route!);
-                                    }
-                                  },
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
+          if (_showQuickFan && !widget.fullscreenFocusMode)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: () => setState(() => _showQuickFan = false),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _QuickFanCapsule(
+                      actions: quickFanActions,
+                      onSelect: (route) {
+                        setState(() => _showQuickFan = false);
+                        widget.onNavigate(route);
+                      },
                     ),
                   ),
                 ),
+              ),
+            ),
+        ],
+      ),
+      bottomNavigationBar: widget.fullscreenFocusMode
+          ? null
+          : _FloatingMagneticDock(
+              key: const ValueKey('shell_phone_bottom_bar'),
+              tabs: dockTabs,
+              tabRoutesAsNav: tabRoutesAsNav,
+              currentRoute: widget.currentRoute,
+              isTablet: isTablet,
+              isHubHighlighted:
+                  _hubSheetOpen || _showQuickFan || isInSecondaryHubRoute,
+              isHubActiveRotation: _hubSheetOpen || _showQuickFan,
+              onSelectRoute: (route) {
+                if (_showQuickFan) {
+                  setState(() => _showQuickFan = false);
+                }
+                widget.onNavigate(route);
+              },
+              onHubTap: () => _openWorkspaceHubSheet(context, visible),
+              onHubLongPress: quickFanActions.isEmpty
+                  ? null
+                  : () {
+                      HapticFeedback.mediumImpact();
+                      setState(() => _showQuickFan = !_showQuickFan);
+                    },
+            ),
     );
   }
 }
@@ -907,13 +868,12 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
-    required this.lanStatus,
-    required this.showCompactLanPill,
+    required this.cloudStatus,
+    required this.showCompactCloudPill,
     this.subtitle,
     this.showDashboardClock = false,
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
-    this.onLanPillTap,
+    this.cloudEndpointOverride,
+    this.onCloudPillTap,
     this.onToggleTheme,
     this.trailingActions = const [],
   });
@@ -921,30 +881,28 @@ class _TopBar extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool showDashboardClock;
-  final LanStatus lanStatus;
-  final bool showCompactLanPill;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
-  final FutureOr<void> Function()? onLanPillTap;
+  final CloudSyncStatus cloudStatus;
+  final bool showCompactCloudPill;
+  final String? cloudEndpointOverride;
+  final FutureOr<void> Function()? onCloudPillTap;
   final VoidCallback? onToggleTheme;
   final List<Widget> trailingActions;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final lanColor = lanStatus.isOnline
+    final statusColor = cloudStatus.isOnline
         ? tokens.lanOnlineColor
-        : tokens.lanOfflineColor;
-    final lanLabel = switch (lanStatus.mode) {
-      AppMode.host =>
-        lanStatus.isOnline
-            ? 'LAN Host Active • Port ${lanStatus.port}'
-            : 'Host Offline',
-      AppMode.client =>
-        lanStatus.isOnline
-            ? 'Client Connected • Port ${lanStatus.port}'
-            : 'Reconnecting',
-      AppMode.offline => 'Host Offline',
+        : (cloudStatus.isPaired
+              ? tokens.lanWarningColor
+              : tokens.lanOfflineColor);
+    final statusLabel = switch (cloudStatus.mode) {
+      AppMode.cloudOnline => 'Cloud Live',
+      AppMode.offlineCounter =>
+        cloudStatus.pendingOutboxCount > 0
+            ? 'Outbox (${cloudStatus.pendingOutboxCount})'
+            : (cloudStatus.isPaired ? 'Offline Outbox' : 'Local Mode'),
+      AppMode.unpaired => 'Unpaired',
     };
 
     final hasSubtitle =
@@ -1047,15 +1005,12 @@ class _TopBar extends StatelessWidget {
               ),
             ),
           ],
-          if (showCompactLanPill) ...[
+          if (showCompactCloudPill) ...[
             const SizedBox(width: AppSpacing.md),
             Tooltip(
-              message: lanEndpointOverride ??
-                  (lanStatus.mode == AppMode.offline
-                      ? 'Host Offline · Local JSON only'
-                      : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp)),
+              message: cloudEndpointOverride ?? cloudStatus.displayEndpoint,
               child: PgAsyncInkWell(
-                onTap: onLanPillTap,
+                onTap: onCloudPillTap,
                 borderRadius: AppRadius.pillBorder,
                 showProgressBar: false,
                 child: AnimatedContainer(
@@ -1073,10 +1028,10 @@ class _TopBar extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _LanPulseDot(color: lanColor, active: lanStatus.isOnline),
+                      _LanPulseDot(color: statusColor, active: cloudStatus.isOnline),
                       const SizedBox(width: AppSpacing.sm),
                       Text(
-                        lanLabel,
+                        statusLabel,
                         style: AppTextStyles.caption.copyWith(
                           color: tokens.textPrimary,
                           fontWeight: FontWeight.w600,
@@ -1163,13 +1118,12 @@ class _ObsidianSidebar extends StatelessWidget {
     required this.currentRoute,
     required this.items,
     required this.currentUser,
-    required this.lanStatus,
+    required this.cloudStatus,
     required this.onNavigate,
     required this.onLogout,
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
+    this.cloudEndpointOverride,
     this.onLockTerminal,
-    this.onLanPillTap,
+    this.onCloudPillTap,
     this.onCollapseToggle,
     this.themeMode,
     this.onSelectThemeMode,
@@ -1179,13 +1133,12 @@ class _ObsidianSidebar extends StatelessWidget {
   final String currentRoute;
   final List<PgNavItem> items;
   final UserAccount? currentUser;
-  final LanStatus lanStatus;
+  final CloudSyncStatus cloudStatus;
   final ValueChanged<String> onNavigate;
   final FutureOr<void> Function() onLogout;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
+  final String? cloudEndpointOverride;
   final FutureOr<void> Function()? onLockTerminal;
-  final FutureOr<void> Function()? onLanPillTap;
+  final FutureOr<void> Function()? onCloudPillTap;
   final VoidCallback? onCollapseToggle;
   final ThemeMode? themeMode;
   final ValueChanged<ThemeMode>? onSelectThemeMode;
@@ -1211,17 +1164,18 @@ class _ObsidianSidebar extends StatelessWidget {
               child: Row(
                 children: [
                   Container(
-                    width: 34,
-                    height: 34,
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                     decoration: BoxDecoration(
-                      color: tokens.primary,
+                      color: Colors.white,
                       borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: tokens.hairlineBorder),
                     ),
                     alignment: Alignment.center,
-                    child: Icon(
-                      LucideIcons.grid,
-                      size: 17,
-                      color: tokens.onPrimary,
+                    child: Image.asset(
+                      'assets/images/dawatos_desktop_logo.png',
+                      height: 28,
+                      fit: BoxFit.contain,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.md),
@@ -1230,7 +1184,7 @@ class _ObsidianSidebar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'PlateGrid',
+                          'Dawat OS',
                           style: AppTextStyles.h3.copyWith(
                             color: tokens.textPrimary,
                           ),
@@ -1314,11 +1268,10 @@ class _ObsidianSidebar extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Column(
                 children: [
-                  LanStatusPill(
-                    status: lanStatus,
-                    maskHostIp: maskHostIp,
-                    endpointOverride: lanEndpointOverride,
-                    onTap: onLanPillTap,
+                  CloudStatusPill(
+                    status: cloudStatus,
+                    endpointOverride: cloudEndpointOverride,
+                    onTap: onCloudPillTap,
                   ),
                   if (onSelectThemeMode != null && themeMode != null) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -1509,26 +1462,24 @@ class _CompactRail extends StatelessWidget {
     super.key,
     required this.currentRoute,
     required this.items,
-    required this.lanStatus,
+    required this.cloudStatus,
     required this.onNavigate,
     required this.onLogout,
     required this.onExpandToggle,
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
+    this.cloudEndpointOverride,
     this.onLockTerminal,
-    this.onLanPillTap,
+    this.onCloudPillTap,
   });
 
   final String currentRoute;
   final List<PgNavItem> items;
-  final LanStatus lanStatus;
+  final CloudSyncStatus cloudStatus;
   final ValueChanged<String> onNavigate;
   final FutureOr<void> Function() onLogout;
   final VoidCallback onExpandToggle;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
+  final String? cloudEndpointOverride;
   final FutureOr<void> Function()? onLockTerminal;
-  final FutureOr<void> Function()? onLanPillTap;
+  final FutureOr<void> Function()? onCloudPillTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1622,12 +1573,11 @@ class _CompactRail extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
               child: Column(
                 children: [
-                  LanStatusPill(
-                    status: lanStatus,
+                  CloudStatusPill(
+                    status: cloudStatus,
                     compact: true,
-                    maskHostIp: maskHostIp,
-                    endpointOverride: lanEndpointOverride,
-                    onTap: onLanPillTap,
+                    endpointOverride: cloudEndpointOverride,
+                    onTap: onCloudPillTap,
                   ),
                   if (onLockTerminal != null) ...[
                     const SizedBox(height: AppSpacing.xs),
@@ -1977,20 +1927,346 @@ class _PhoneBottomTab {
   const _PhoneBottomTab({
     required this.label,
     required this.icon,
-    this.route,
+    required this.route,
     this.badgeCount = 0,
-    this.opensDrawer = false,
   });
 
   final String label;
   final IconData icon;
-  final String? route;
+  final String route;
   final int badgeCount;
-  final bool opensDrawer;
 }
 
-class _PhoneBottomNavButton extends StatelessWidget {
-  const _PhoneBottomNavButton({
+class _MobileTabletTopBar extends StatelessWidget
+    implements PreferredSizeWidget {
+  const _MobileTabletTopBar({
+    required this.title,
+    required this.isTablet,
+    required this.showDashboardClock,
+    required this.currentUser,
+    required this.cloudStatus,
+    required this.onOpenHub,
+    this.subtitle,
+    this.cloudEndpointOverride,
+    this.onCloudPillTap,
+    this.onToggleTheme,
+    this.trailingActions = const [],
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool isTablet;
+  final bool showDashboardClock;
+  final UserAccount? currentUser;
+  final CloudSyncStatus cloudStatus;
+  final String? cloudEndpointOverride;
+  final FutureOr<void> Function()? onCloudPillTap;
+  final VoidCallback? onToggleTheme;
+  final VoidCallback onOpenHub;
+  final List<Widget> trailingActions;
+
+  @override
+  Size get preferredSize => Size.fromHeight(isTablet ? 60 : 56);
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final hasSubtitle =
+        showDashboardClock || (subtitle != null && subtitle!.trim().isNotEmpty);
+
+    return Material(
+      color: tokens.surfaceLow,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: tokens.hairlineBorder),
+          ),
+        ),
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: preferredSize.height,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: isTablet ? AppSpacing.lg : AppSpacing.md,
+              ),
+              child: Row(
+                children: [
+                  // Brand squircle badge
+                  Container(
+                    width: 32,
+                    height: 32,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: tokens.hairlineBorder),
+                    ),
+                    child: Image.asset(
+                      'assets/images/dawatos_mobile_logo.png',
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm + 2),
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.h3.copyWith(
+                            fontSize: isTablet ? 17 : 15.5,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                        if (hasSubtitle) ...[
+                          const SizedBox(height: 1),
+                          if (showDashboardClock)
+                            const _DashboardClockSubtitle()
+                          else
+                            Text(
+                              subtitle!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTextStyles.caption.copyWith(
+                                fontSize: 11,
+                                color: tokens.textSecondary,
+                                fontFeatures: AppTextStyles.tabular,
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  ...trailingActions,
+                  if (onToggleTheme != null)
+                    Builder(
+                      builder: (btnCtx) => PgAsyncIconButton(
+                        key: const Key('shell_theme_toggle_btn'),
+                        onPressed: () => PgThemeReveal.trigger(
+                          btnCtx,
+                          onSwitchTheme: onToggleTheme!,
+                        ),
+                        debounceCooldown: Duration.zero,
+                        showSuccessFeedback: false,
+                        tooltip: tokens.isDark
+                            ? 'Switch to Light Mode'
+                            : 'Switch to Dark Mode',
+                        icon: Icon(
+                          tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                          size: 18,
+                          color: tokens.isDark
+                              ? tokens.secondary
+                              : tokens.primary,
+                        ),
+                      ),
+                    ),
+                  CloudStatusPill(
+                    status: cloudStatus,
+                    compact: !isTablet,
+                    endpointOverride: cloudEndpointOverride,
+                    onTap: onCloudPillTap,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Tooltip(
+                    message: currentUser != null
+                        ? '${currentUser!.displayName} · Workspace Hub'
+                        : 'Workspace Hub',
+                    child: PgPressable(
+                      pressedScale: 0.94,
+                      enableHaptics: true,
+                      borderRadius: AppRadius.pillBorder,
+                      onTap: onOpenHub,
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: tokens.primaryTint,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: tokens.primary.withValues(alpha: 0.25),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _shellUserInitials(currentUser?.displayName),
+                          style: AppTextStyles.label.copyWith(
+                            color: tokens.primary,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// TrackEasy-inspired Floating Island Capsule HUD Bottom Navigation Dock.
+///
+/// Splits up to 4 primary role tabs evenly around a Center Workspace Hub
+/// (`tap` for full module & account sheet; `long-press` for Quick Fan).
+class _FloatingMagneticDock extends StatelessWidget {
+  const _FloatingMagneticDock({
+    super.key,
+    required this.tabs,
+    required this.tabRoutesAsNav,
+    required this.currentRoute,
+    required this.isTablet,
+    required this.isHubHighlighted,
+    required this.isHubActiveRotation,
+    required this.onSelectRoute,
+    required this.onHubTap,
+    this.onHubLongPress,
+  });
+
+  final List<_PhoneBottomTab> tabs;
+  final List<PgNavItem> tabRoutesAsNav;
+  final String currentRoute;
+  final bool isTablet;
+  final bool isHubHighlighted;
+  final bool isHubActiveRotation;
+  final ValueChanged<String> onSelectRoute;
+  final VoidCallback onHubTap;
+  final VoidCallback? onHubLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
+
+    final splitAt = (tabs.length / 2).ceil();
+    final leftTabs = tabs.take(splitAt).toList(growable: false);
+    final rightTabs = tabs.skip(splitAt).toList(growable: false);
+
+    final capsuleBg = tokens.isDark
+        ? tokens.surfaceCard.withValues(alpha: 0.88)
+        : tokens.surfaceCard.withValues(alpha: 0.94);
+    final capsuleBorder = tokens.isDark
+        ? tokens.borderStrong.withValues(alpha: 0.65)
+        : tokens.border;
+
+    bool isTabActive(_PhoneBottomTab tab) => _isNavItemActive(
+      currentRoute,
+      PgNavItem(route: tab.route, label: tab.label, icon: tab.icon),
+      tabRoutesAsNav,
+    );
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          isTablet ? 24 : 12,
+          4,
+          isTablet ? 24 : 12,
+          isTablet ? 14 : 10,
+        ),
+        child: Align(
+          heightFactor: 1.0,
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: isTablet ? 560 : 480),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: AppRadius.pillBorder,
+                boxShadow: tokens.cardShadow(
+                  elevated: true,
+                  reducedMotion: reduced,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: AppRadius.pillBorder,
+                child: BackdropFilter(
+                  filter: reduced
+                      ? ImageFilter.blur(sigmaX: 0, sigmaY: 0)
+                      : ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                  child: Container(
+                    height: 64,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: capsuleBg,
+                      borderRadius: AppRadius.pillBorder,
+                      border: Border.all(
+                        color: capsuleBorder,
+                        width: tokens.isDark ? 0.85 : 1.0,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        if (leftTabs.isNotEmpty)
+                          Expanded(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                for (final tab in leftTabs)
+                                  Flexible(
+                                    child: _MagneticTabPill(
+                                      tab: tab,
+                                      isActive: isTabActive(tab),
+                                      onTap: () => onSelectRoute(tab.route),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        _DockCenterHubButton(
+                          isHighlighted: isHubHighlighted,
+                          isRotated: isHubActiveRotation,
+                          onTap: onHubTap,
+                          onLongPress: onHubLongPress,
+                        ),
+                        if (rightTabs.isNotEmpty)
+                          Expanded(
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                              children: [
+                                for (final tab in rightTabs)
+                                  Flexible(
+                                    child: _MagneticTabPill(
+                                      tab: tab,
+                                      isActive: isTabActive(tab),
+                                      onTap: () => onSelectRoute(tab.route),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          )
+                        else if (leftTabs.length == 1)
+                          const Spacer(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Morphing Magnetic Tab Pill modeled after TrackEasy's `MagneticTabPill`.
+///
+/// Expands smoothly into a tinted capsule showing icon + label when active,
+/// while keeping inactive tabs compact with accessible `48x48` touch targets.
+class _MagneticTabPill extends StatelessWidget {
+  const _MagneticTabPill({
     required this.tab,
     required this.isActive,
     required this.onTap,
@@ -2002,92 +2278,525 @@ class _PhoneBottomNavButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
     final colors = context.pgColors;
+    final reduced = PgMotion.reduced(context);
     final duration = PgMotion.duration(context, PgMotion.fast);
 
-    return InkWell(
-      onTap: onTap,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minHeight: AppSpacing.minTouchTarget,
-          minWidth: AppSpacing.minTouchTarget,
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            AnimatedContainer(
+    final activeBg = tokens.primaryTint;
+    final activeBorder = tokens.primary.withValues(alpha: 0.28);
+    final activeFg = tokens.primary;
+    final inactiveFg = colors.onSurfaceVariant;
+
+    return Semantics(
+      button: true,
+      selected: isActive,
+      label: '${tab.label} tab',
+      child: PgPressable(
+        pressedScale: 0.90,
+        enableHaptics: true,
+        enableHoverTint: false,
+        borderRadius: AppRadius.pillBorder,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minHeight: AppSpacing.minTouchTarget,
+            minWidth: AppSpacing.minTouchTarget,
+          ),
+          child: Center(
+            child: AnimatedContainer(
               duration: duration,
-              curve: PgMotion.standardEasing,
-              height: 3,
-              width: isActive ? 28 : 0,
+              curve: PgMotion.springFastCurve,
+              height: 42,
+              padding: EdgeInsets.symmetric(horizontal: isActive ? 11 : 10),
               decoration: BoxDecoration(
-                color: colors.primary,
-                borderRadius: const BorderRadius.vertical(
-                  bottom: Radius.circular(3),
+                color: isActive ? activeBg : Colors.transparent,
+                borderRadius: AppRadius.pillBorder,
+                border: isActive
+                    ? Border.all(color: activeBorder, width: 0.85)
+                    : null,
+              ),
+              child: AnimatedSize(
+                duration: duration,
+                curve: reduced ? Curves.linear : PgMotion.springFastCurve,
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _NavBadgeIcon(
+                      icon: tab.icon,
+                      badgeCount: tab.badgeCount,
+                      color: isActive ? activeFg : inactiveFg,
+                      selectedOnBrand: isActive,
+                    ),
+                    if (isActive) ...[
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          tab.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: activeFg,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Icon(
-                        tab.icon,
-                        size: 20,
-                        color: isActive
-                            ? colors.primary
-                            : colors.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DockCenterHubButton extends StatelessWidget {
+  const _DockCenterHubButton({
+    required this.isHighlighted,
+    required this.isRotated,
+    required this.onTap,
+    this.onLongPress,
+  });
+
+  final bool isHighlighted;
+  final bool isRotated;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
+    final duration = PgMotion.duration(context, PgMotion.medium);
+
+    return Tooltip(
+      message: 'All Modules & Account (hold for Quick Actions)',
+      child: Semantics(
+        button: true,
+        label: 'Workspace Hub, hold for quick actions',
+        child: PgPressable(
+          key: const ValueKey('shell_dock_hub_btn'),
+          pressedScale: 0.88,
+          enableHaptics: true,
+          enableHoverTint: false,
+          borderRadius: AppRadius.pillBorder,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.minTouchTarget,
+              minHeight: AppSpacing.minTouchTarget,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 3),
+              child: Center(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedContainer(
+                      duration: duration,
+                      curve: PgMotion.standardEasing,
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            Color.lerp(tokens.primary, Colors.white, 0.14)!,
+                            tokens.primary,
+                            tokens.primaryPressed,
+                          ],
+                        ),
+                        border: isHighlighted
+                            ? Border.all(
+                                color: tokens.secondary,
+                                width: 2.0,
+                              )
+                            : null,
+                        boxShadow: tokens.subtleGlow(
+                          tokens.primary,
+                          intensity: isHighlighted ? 0.95 : 0.65,
+                          reducedMotion: reduced,
+                        ),
                       ),
-                      if (tab.badgeCount > 0)
-                        Positioned(
-                          right: -14,
-                          top: -6,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 5,
-                              vertical: 1.5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.secondary,
-                              borderRadius: AppRadius.pillBorder,
-                            ),
-                            child: Text(
-                              tab.badgeCount > 99
-                                  ? '99+'
-                                  : '${tab.badgeCount}',
-                              style: AppTextStyles.monoSmall.copyWith(
-                                color: colors.onSecondary,
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: AppTextStyles.tabular,
-                              ),
+                      alignment: Alignment.center,
+                      child: AnimatedRotation(
+                        turns: isRotated ? 0.125 : 0.0,
+                        duration: duration,
+                        curve: reduced
+                            ? Curves.linear
+                            : PgMotion.springDefaultCurve,
+                        child: Icon(
+                          LucideIcons.layoutGrid,
+                          size: 20,
+                          color: tokens.onPrimary,
+                        ),
+                      ),
+                    ),
+                    if (isHighlighted && !isRotated)
+                      Positioned(
+                        top: -1,
+                        right: -1,
+                        child: Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: tokens.secondary,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: tokens.surfaceCard,
+                              width: 1.5,
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    tab.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.caption.copyWith(
-                      fontSize: 11.5,
-                      fontWeight:
-                          isActive ? FontWeight.w700 : FontWeight.w500,
-                      color: isActive
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                    ),
-                  ),
-                ],
+                      ),
+                  ],
+                ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickFanCapsule extends StatelessWidget {
+  const _QuickFanCapsule({
+    required this.actions,
+    required this.onSelect,
+  });
+
+  final List<_PhoneBottomTab> actions;
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
+
+    return PgFadeSlideIn(
+      duration: PgMotion.fast,
+      beginOffset: const Offset(0, 14),
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: tokens.surfaceElevated,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: tokens.borderStrong),
+          boxShadow: tokens.cardShadow(
+            elevated: true,
+            reducedMotion: reduced,
+          ),
+        ),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            for (final action in actions)
+              PgPressable(
+                pressedScale: 0.95,
+                enableHaptics: true,
+                borderRadius: BorderRadius.circular(18),
+                onTap: () => onSelect(action.route),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 40),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.primaryTint,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: tokens.primary.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(action.icon, size: 16, color: tokens.primary),
+                      const SizedBox(width: 6),
+                      Text(
+                        action.label,
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _WorkspaceHubSheet extends StatelessWidget {
+  const _WorkspaceHubSheet({
+    required this.restaurantName,
+    required this.currentRoute,
+    required this.items,
+    required this.currentUser,
+    required this.cloudStatus,
+    required this.onNavigate,
+    required this.onLogout,
+    this.cloudEndpointOverride,
+    this.themeMode,
+    this.onSelectThemeMode,
+    this.onToggleTheme,
+    this.onCloudPillTap,
+    this.onLockTerminal,
+  });
+
+  final String restaurantName;
+  final String currentRoute;
+  final List<PgNavItem> items;
+  final UserAccount? currentUser;
+  final CloudSyncStatus cloudStatus;
+  final String? cloudEndpointOverride;
+  final ThemeMode? themeMode;
+  final ValueChanged<ThemeMode>? onSelectThemeMode;
+  final VoidCallback? onToggleTheme;
+  final ValueChanged<String> onNavigate;
+  final FutureOr<void> Function()? onCloudPillTap;
+  final FutureOr<void> Function()? onLockTerminal;
+  final FutureOr<void> Function() onLogout;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final sections = _groupSidebarItems(items);
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.84;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm + 2),
+            child: Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: tokens.borderStrong,
+                borderRadius: AppRadius.pillBorder,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: tokens.primaryTint,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Text(
+                    _shellUserInitials(currentUser?.displayName),
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      color: tokens.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        currentUser?.displayName ?? restaurantName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.h3.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        currentUser != null
+                            ? '${currentUser!.role.label} · $restaurantName'
+                            : restaurantName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (onLockTerminal != null)
+                  PgAsyncIconButton(
+                    tooltip: 'Lock terminal',
+                    onPressed: onLockTerminal,
+                    icon: Icon(
+                      LucideIcons.lock,
+                      size: 18,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                PgAsyncIconButton(
+                  tooltip: 'Sign out',
+                  onPressed: onLogout,
+                  icon: Icon(
+                    LucideIcons.logOut,
+                    size: 18,
+                    color: tokens.danger,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            child: Column(
+              children: [
+                CloudStatusPill(
+                  status: cloudStatus,
+                  endpointOverride: cloudEndpointOverride,
+                  onTap: onCloudPillTap,
+                ),
+                if (onSelectThemeMode != null && themeMode != null) ...[
+                  const SizedBox(height: AppSpacing.sm),
+                  _ThemeModeSegmentedPill(
+                    key: const Key('shell_theme_mode_selector'),
+                    currentMode: themeMode!,
+                    onSelect: onSelectThemeMode!,
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Divider(color: tokens.hairlineBorder, height: 1),
+          Flexible(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final cols = constraints.maxWidth >= 520 ? 3 : 2;
+                return ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.lg,
+                    AppSpacing.md,
+                    AppSpacing.lg,
+                    AppSpacing.xl,
+                  ),
+                  children: [
+                    for (var sIdx = 0; sIdx < sections.length; sIdx++) ...[
+                      if (sIdx > 0) const SizedBox(height: AppSpacing.md),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                        child: Text(
+                          sections[sIdx].title,
+                          style: AppTextStyles.label.copyWith(
+                            color: tokens.textMuted,
+                            fontSize: 10.5,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                      ),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: sections[sIdx].items.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                          childAspectRatio: cols == 3 ? 2.45 : 2.55,
+                        ),
+                        itemBuilder: (context, idx) {
+                          final item = sections[sIdx].items[idx];
+                          final isSelected = _matchesShellRoute(
+                            currentRoute,
+                            item.route,
+                          );
+                          return PgPressable(
+                            pressedScale: 0.96,
+                            enableHaptics: true,
+                            borderRadius: AppRadius.controlBorder,
+                            onTap: () => onNavigate(item.route),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? tokens.primaryTint
+                                    : tokens.surfaceCard,
+                                borderRadius: AppRadius.controlBorder,
+                                border: Border.all(
+                                  color: isSelected
+                                      ? tokens.primary.withValues(alpha: 0.45)
+                                      : tokens.hairlineBorder,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  _NavBadgeIcon(
+                                    icon: item.icon,
+                                    badgeCount: item.badgeCount,
+                                    color: isSelected
+                                        ? tokens.primary
+                                        : tokens.textSecondary,
+                                    selectedOnBrand: isSelected,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      item.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.bodyMedium.copyWith(
+                                        fontSize: 13,
+                                        fontWeight: isSelected
+                                            ? FontWeight.w700
+                                            : FontWeight.w600,
+                                        color: isSelected
+                                            ? tokens.primary
+                                            : tokens.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ],
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -169,69 +169,46 @@ abstract final class PgValidators {
         partsA[2] == partsB[2];
   }
 
-  /// Returns `true` for `localhost` or valid mDNS `*.local` hostnames (zero public domains).
-  static bool isValidLocalHostname(String value) {
-    final v = value.trim().toLowerCase();
-    if (v.isEmpty || v.length > 253) return false;
-    if (v == 'localhost') return true;
-    if (!v.endsWith('.local')) return false;
-    final labels = v.split('.');
-    if (labels.length < 2) return false;
-    final labelRegex = RegExp(r'^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$');
-    return labels.every(labelRegex.hasMatch);
-  }
-
-  /// Returns `true` ONLY for RFC1918 private IPv4, loopback, or `.local` hostnames.
+  /// Returns true if [rawUrl] is a valid HTTPS endpoint (or loopback HTTP for local testing).
   ///
-  /// Blocks public IPs, public domains, `169.254.x.x` metadata IPs, `0.0.0.0`,
-  /// embedded credentials (`user:pass@host`), paths, whitespace, and SSRF targets.
-  static bool isAllowedLanHost(String value) {
-    final trimmed = value.trim();
-    if (trimmed.isEmpty) return false;
-    if (trimmed.contains('@') ||
-        trimmed.contains('/') ||
-        trimmed.contains('\\') ||
-        trimmed.contains(' ') ||
-        trimmed.contains('?') ||
-        trimmed.contains('#')) {
-      return false;
-    }
-    return isPrivateOrLoopbackIp(trimmed) || isValidLocalHostname(trimmed);
-  }
-
-  /// Validates a LAN host input (private RFC1918 IPv4, loopback, or `.local` alias).
-  static String? lanHost(String? value) {
-    final v = value?.trim() ?? '';
-    if (v.isEmpty) return 'Host IP or .local alias is required';
-    if (!isAllowedLanHost(v)) {
-      return 'Only private LAN IPs (192.168.x.x, 10.x.x.x, 172.16–31.x.x), localhost, or *.local aliases are allowed';
-    }
-    return null;
-  }
-
-  /// Validates an optional local hostname alias (e.g. `plategrid.local`).
-  static String? hostAliasOptional(String? value) {
-    final v = value?.trim() ?? '';
-    if (v.isEmpty) return null;
-    if (!isValidLocalHostname(v) || v.toLowerCase() == 'localhost') {
-      return 'Use a valid .local hostname (e.g., plategrid.local)';
-    }
-    return null;
-  }
-
-  /// Strictly validates a LAN HTTP/HTTPS URL against SSRF, credentials-in-URL, and public hosts.
-  static bool isSafeLanHttpUrl(String rawUrl) {
+  /// Rejects embedded credentials (`user:pass@host`), cleartext non-loopback HTTP,
+  /// non-HTTP schemes, and oversized strings.
+  static bool isValidCloudBaseUrl(String rawUrl) {
     final trimmed = rawUrl.trim();
     if (trimmed.isEmpty || trimmed.length > 512) return false;
     final uri = Uri.tryParse(trimmed);
     if (uri == null || !uri.hasScheme || !uri.hasAuthority) return false;
-    final scheme = uri.scheme.toLowerCase();
-    if (scheme != 'http' && scheme != 'https') return false;
     if (uri.userInfo.isNotEmpty) return false;
-    if (!isAllowedLanHost(uri.host)) return false;
+    final scheme = uri.scheme.toLowerCase();
+    final host = uri.host.trim().toLowerCase();
+    if (host.isEmpty) return false;
     final effectivePort = uri.hasPort ? uri.port : (scheme == 'https' ? 443 : 80);
     if (effectivePort < 1 || effectivePort > 65535) return false;
-    return true;
+    if (scheme == 'https') return true;
+    if (scheme == 'http') {
+      return host == 'localhost' || host == '127.0.0.1' || host == '10.0.2.2';
+    }
+    return false;
+  }
+
+  /// Validates a cloud API or public order base URL input.
+  static String? cloudUrl(String? value, {String label = 'Cloud API URL'}) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return '$label is required';
+    if (!isValidCloudBaseUrl(v)) {
+      return '$label must use HTTPS (or localhost for local development)';
+    }
+    return null;
+  }
+
+  /// Validates a one-time terminal pairing code.
+  static String? pairingCode(String? value) {
+    final v = value?.trim() ?? '';
+    if (v.isEmpty) return 'Restaurant pairing code is required';
+    if (!RegExp(r'^[A-Za-z0-9_-]{3,64}$').hasMatch(v)) {
+      return 'Pairing code must be 3–64 letters, digits, hyphens, or underscores';
+    }
+    return null;
   }
 
   /// Validates a safe table code (`^[A-Za-z0-9_-]{1,16}$`).

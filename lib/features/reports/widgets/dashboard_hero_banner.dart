@@ -31,42 +31,35 @@ class DashboardHeroBanner extends StatelessWidget {
     super.key,
     required this.config,
     required this.user,
-    required this.lanStatus,
+    required this.cloudStatus,
     required this.snapshot,
     required this.actions,
     required this.onNavigate,
     required this.isCompact,
-    this.onLanTap,
+    this.onCloudTap,
   });
 
   final RestaurantConfig config;
   final UserAccount? user;
-  final LanStatus lanStatus;
+  final CloudSyncStatus cloudStatus;
   final DashboardSnapshot snapshot;
   final List<DashboardQuickAction> actions;
   final ValueChanged<String> onNavigate;
-  final VoidCallback? onLanTap;
+  final VoidCallback? onCloudTap;
   final bool isCompact;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
 
-    final isAdminOrManager =
-        user != null &&
-        (user!.role == UserRole.admin ||
-            user!.role == UserRole.manager ||
-            user!.permissions.canManageLanAndBackups);
-    final effectiveLan = lanStatus.copyWith(
-      hostAlias: config.hostAlias,
-      maskHostIp: config.maskHostIpInUi,
-    );
-    final endpointLabel = effectiveLan.mode == AppMode.offline
-        ? 'Local JSON only'
-        : effectiveLan.displayEndpoint(isAdminOrManager: isAdminOrManager);
-    final lanColor = effectiveLan.isOnline
+    final endpointLabel = cloudStatus.isOnline
+        ? 'Cloud Live • ${cloudStatus.displayEndpoint}'
+        : (cloudStatus.isPaired
+              ? 'Offline Outbox (${cloudStatus.pendingOutboxCount})'
+              : 'Local Mode');
+    final statusColor = cloudStatus.isOnline
         ? tokens.lanOnlineColor
-        : tokens.danger;
+        : (cloudStatus.isPaired ? tokens.lanWarningColor : tokens.danger);
 
     final userPart = user == null
         ? 'Guest'
@@ -115,9 +108,9 @@ class DashboardHeroBanner extends StatelessWidget {
               ),
               _HeroLanBadge(
                 endpoint: endpointLabel,
-                color: lanColor,
-                isOnline: effectiveLan.isOnline,
-                onTap: onLanTap,
+                color: statusColor,
+                isOnline: cloudStatus.isOnline,
+                onTap: onCloudTap,
               ),
             ],
           ),

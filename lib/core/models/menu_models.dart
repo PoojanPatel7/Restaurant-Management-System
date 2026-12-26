@@ -91,8 +91,8 @@ class MenuCategory {
   factory MenuCategory.fromJson(Map<String, dynamic> json) => MenuCategory(
     id: (json['id'] ?? '').toString(),
     name: (json['name'] ?? '').toString(),
-    sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
-    isActive: json['isActive'] as bool? ?? true,
+    sortOrder: ((json['sortOrder'] ?? json['sort_order']) as num?)?.toInt() ?? 0,
+    isActive: (json['isActive'] ?? json['is_active']) as bool? ?? true,
   );
 }
 
@@ -183,15 +183,19 @@ class MenuItem {
 
   factory MenuItem.fromJson(Map<String, dynamic> json) {
     final variantsRaw = json['variants'];
-    final addOnsRaw = json['addOns'];
+    final addOnsRaw = json['addOns'] ?? json['add_ons'];
     return MenuItem(
       id: (json['id'] ?? '').toString(),
-      categoryId: (json['categoryId'] ?? '').toString(),
+      categoryId: (json['categoryId'] ?? json['category_id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
       price: (json['price'] as num?)?.toDouble() ?? 0,
-      gstPercent: (json['gstPercent'] as num?)?.toDouble() ?? 5.0,
-      dietaryType: DietaryType.fromWire(json['dietaryType']?.toString()),
+      gstPercent:
+          ((json['gstPercent'] ?? json['gst_percent']) as num?)?.toDouble() ??
+          5.0,
+      dietaryType: DietaryType.fromWire(
+        (json['dietaryType'] ?? json['dietary_type'])?.toString(),
+      ),
       variants: variantsRaw is List
           ? variantsRaw
                 .whereType<Map>()
@@ -204,11 +208,17 @@ class MenuItem {
                 .map((m) => MenuAddOn.fromJson(Map<String, dynamic>.from(m)))
                 .toList()
           : const [],
-      isAvailable: json['isAvailable'] as bool? ?? true,
+      isAvailable:
+          (json['isAvailable'] ?? json['is_available']) as bool? ?? true,
       sku: (json['sku'] ?? '').toString(),
-      prepTimeMinutes: (json['prepTimeMinutes'] as num?)?.toInt() ?? 12,
-      sortOrder: (json['sortOrder'] as num?)?.toInt() ?? 0,
-      isBestSeller: json['isBestSeller'] as bool? ?? false,
+      prepTimeMinutes:
+          ((json['prepTimeMinutes'] ?? json['prep_time_minutes']) as num?)
+              ?.toInt() ??
+          12,
+      sortOrder:
+          ((json['sortOrder'] ?? json['sort_order']) as num?)?.toInt() ?? 0,
+      isBestSeller:
+          (json['isBestSeller'] ?? json['is_best_seller']) as bool? ?? false,
     );
   }
 }

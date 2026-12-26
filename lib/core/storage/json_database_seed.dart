@@ -4,17 +4,18 @@ import '../utils/utils.dart';
 /// Shared pure-Dart demo seed builders (zero `dart:io` dependencies).
 abstract final class JsonDatabaseSeed {
   static RestaurantConfig buildConfig(DateTime now) => RestaurantConfig(
-    name: 'PlateGrid Bistro & Cafe',
+    restaurantId: '00000000-0000-4000-8000-000000000001',
+    slug: 'dawat-bistro',
+    pairingCode: 'DAWAT-01',
+    publicOrderBaseUrl: 'https://order.plategrid.in',
+    name: 'Dawat OS Bistro & Cafe',
     address: '100 Feet Road, Indiranagar, Bengaluru 560038',
     phone: '+91 80 4123 5678',
     gstin: '29AABCU9603R1ZM',
     gstEnabledByDefault: true,
     defaultGstPercent: 5.0,
-    lanPort: 8080,
     autoBackupIntervalMinutes: 30,
     printerPaperSize: PrinterPaperSize.mm80,
-    wifiSsid: 'PlateGrid_LAN',
-    wifiPassword: '',
     currencySymbol: '₹',
     billFooterNote: 'Thank you for dining with us! Visit again.',
     hostDeviceName: 'Counter Master PC',
@@ -23,12 +24,11 @@ abstract final class JsonDatabaseSeed {
     nextBillSeq: 1,
     qrSigningSecret: SecurityUtils.generateSecretKey(),
     qrKeyVersion: 1,
-    enableSubnetLock: true,
     requireSignedQrUrls: true,
-    bindSessionToClientIp: true,
-    maskHostIpInUi: true,
-    hostAlias: '',
-    bannedIps: const [],
+    requireWaiterQrApproval: false,
+    highTicketVerifyThreshold: 1500.0,
+    hideMenuWhenClosed: false,
+    subscriptionStatus: 'active',
     updatedAt: now,
   );
 
@@ -113,7 +113,6 @@ abstract final class JsonDatabaseSeed {
       status: TableStatus.free,
       qrHeadline: 'Scan to Order · $code',
       qrAccentColorHex: '#C2511E',
-      qrWifiNote: 'Wi-Fi: PlateGrid_LAN',
       updatedAt: now,
     );
 

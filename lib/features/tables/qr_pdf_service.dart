@@ -10,7 +10,6 @@ import 'package:printing/printing.dart';
 import '../../core/models/models.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
-import '../lan_server/lan_utils.dart';
 import 'widgets/qr_studio_models.dart';
 
 /// Brand-safe QR foreground swatch option for PlateGrid Table Tent Studio.
@@ -75,30 +74,24 @@ class QrTentPrintItem {
     required this.table,
     required this.orderUrl,
     this.headline,
-    this.wifiNote,
     this.accentColorHex,
     this.logoBase64,
     this.showCafeName = true,
-    this.maskUrlOnTent = true,
     this.displayUrlLabel,
   });
 
   final TableModel table;
   final String orderUrl;
   final String? headline;
-  final String? wifiNote;
   final String? accentColorHex;
   final String? logoBase64;
   final bool showCafeName;
-  final bool maskUrlOnTent;
   final String? displayUrlLabel;
 
   String get effectiveHeadline {
     final value = (headline ?? table.qrHeadline).trim();
     return value.isEmpty ? 'Scan to Browse & Order' : value;
   }
-
-  String get effectiveWifiNote => (wifiNote ?? table.qrWifiNote).trim();
 
   String get effectiveColorHex =>
       resolveQrSwatch(accentColorHex ?? table.qrAccentColorHex).hex;
@@ -109,16 +102,12 @@ class QrTentPrintItem {
     return raw.trim();
   }
 
-  /// Customer-facing footer caption printed beneath the QR code (masks raw LAN IP & signature by default).
+  /// Customer-facing footer caption printed beneath the QR code (strips `?sig=`).
   String get effectivePrintedCaption {
     final custom = displayUrlLabel?.trim();
     if (custom != null && custom.isNotEmpty) return custom;
-    if (maskUrlOnTent) {
-      return 'Scan with phone camera on Cafe Wi-Fi | Table ${table.code}';
-    }
     final uri = Uri.tryParse(orderUrl);
     if (uri != null && uri.query.isNotEmpty) {
-      // Never print HMAC signature query parameters on paper tents.
       return uri.replace(query: '').toString();
     }
     return orderUrl;
@@ -137,54 +126,56 @@ abstract final class QrPdfService {
   static const PdfColor _pdfBorder = PdfColor.fromInt(0xFFE5E7EB);
   static const PdfColor _pdfWhite = PdfColor.fromInt(0xFFFFFFFF);
 
-  /// Returns `true` if [host] is a safe private RFC1918 IPv4, loopback, or `.local` hostname.
-  static bool isAllowedQrHost(String host) => PgValidators.isAllowedLanHost(host);
+  /// Returns `true` if [rawUrl] is a valid HTTPS public order URL.
+  static bool isAllowedQrUrl(String rawUrl) =>
+      PgValidators.isValidCloudBaseUrl(rawUrl);
 
-  /// Builds the canonical HMAC-signed customer ordering URL via [LanNetworkUtils].
+  /// Builds the canonical HMAC-signed HTTPS guest ordering URL:
+  /// `https://order.<domain>/r/<slug>/t/<tableCode>?sig=<hmac>`.
   static String buildSignedOrderUrl({
-    required String host,
-    required int port,
     required TableModel table,
     required RestaurantConfig config,
   }) {
-    return LanNetworkUtils.buildSignedTableOrderUrl(
-      host: host,
-      port: port,
-      table: table,
-      config: config,
-    );
+    final serverUrl = table.qrUrl?.trim() ?? '';
+    if (serverUrl.isNotEmpty && PgValidators.isValidCloudBaseUrl(serverUrl)) {
+      return serverUrl;
+    }
+    final rawBase = config.publicOrderBaseUrl.trim().isNotEmpty
+        ? config.publicOrderBaseUrl.trim()
+        : 'https://order.plategrid.in';
+    final safeBase = PgValidators.isValidCloudBaseUrl(rawBase)
+        ? rawBase.replaceAll(RegExp(r'/+$'), '')
+        : 'https://order.plategrid.in';
+    final slug = config.slug.trim().isNotEmpty ? config.slug.trim() : 'menu';
+    final seg = table.code.trim().isNotEmpty ? table.code.trim() : table.id;
+    final cleanSig = (table.qrSig?.trim().isNotEmpty ?? false)
+        ? table.qrSig!.trim()
+        : (config.qrSigningSecret.trim().isNotEmpty
+              ? SecurityUtils.signTableQr(
+                  secret: config.qrSigningSecret,
+                  tableId: table.id,
+                  keyVersion: config.qrKeyVersion,
+                )
+              : '');
+    final base =
+        '$safeBase/r/${Uri.encodeComponent(slug)}/t/${Uri.encodeComponent(seg)}';
+    if (config.requireSignedQrUrls && cleanSig.isNotEmpty) {
+      return '$base?sig=${Uri.encodeQueryComponent(cleanSig)}';
+    }
+    return base;
   }
 
-  /// Builds the safe customer-facing footer caption for printed tents & previews.
-  ///
-  /// Uses a configured `.local` alias (without `?sig=`) when available, masks raw
-  /// internal LAN IPs behind a clean Wi-Fi prompt when [maskRawIp] is `true`,
-  /// and never prints HMAC query signatures on paper.
+  /// Builds the safe customer-facing footer caption for printed tents & previews,
+  /// stripping the HMAC `?sig=` token from human-readable paper text.
   static String buildPrintedCaption({
     required TableModel table,
     required String orderUrl,
-    required RestaurantConfig config,
-    required bool maskRawIp,
   }) {
-    final alias = config.hostAlias.trim();
-    if (alias.isNotEmpty && PgValidators.isValidLocalHostname(alias)) {
-      final uri = Uri.tryParse(orderUrl);
-      final port = (uri != null && uri.hasPort) ? uri.port : config.lanPort;
-      final seg = table.code.trim().isNotEmpty ? table.code.trim() : table.id;
-      return 'http://$alias:$port/order/${Uri.encodeComponent(seg)}';
-    }
-    if (maskRawIp) {
-      final ssid = config.wifiSsid.trim();
-      if (ssid.isNotEmpty) {
-        return 'Join Wi-Fi "$ssid" & scan QR | Table ${table.code}';
-      }
-      return 'Scan with phone camera on Cafe Wi-Fi | Table ${table.code}';
-    }
     final uri = Uri.tryParse(orderUrl);
     if (uri != null && uri.query.isNotEmpty) {
-      return uri.replace(query: '').toString();
+      return '${uri.replace(query: '')} • Works on 4G/5G';
     }
-    return orderUrl;
+    return '$orderUrl • Works on 4G/5G';
   }
 
   /// Validates that [bytes] represent a genuine PNG or JPEG image within [maxLogoBytes].
@@ -205,39 +196,26 @@ abstract final class QrPdfService {
     return isJpeg;
   }
 
-  /// Builds the canonical customer ordering URL encoded in table QR codes.
-  ///
-  /// Restricts [hostIp] to private LAN IPv4, loopback, or `.local` aliases and
-  /// optionally appends an HMAC table [signature] (`?sig=...`).
   static String buildOrderUrl({
-    required String hostIp,
-    required int port,
+    required String publicOrderBaseUrl,
+    required String slug,
     required String tableSegment,
     String? signature,
   }) {
-    var cleanHost = hostIp.trim();
-    cleanHost = cleanHost.replaceFirst(RegExp(r'^https?://', caseSensitive: false), '');
-    cleanHost = cleanHost.replaceAll(RegExp(r'/+$'), '');
-    if (!isAllowedQrHost(cleanHost)) {
-      cleanHost = '127.0.0.1';
-    }
-    final safePort = (port > 0 && port <= 65535) ? port : 8080;
+    final rawBase = publicOrderBaseUrl.trim();
+    final safeBase = PgValidators.isValidCloudBaseUrl(rawBase)
+        ? rawBase.replaceAll(RegExp(r'/+$'), '')
+        : 'https://order.plategrid.in';
+    final cleanSlug = Uri.encodeComponent(
+      slug.trim().isEmpty ? 'menu' : slug.trim(),
+    );
     final cleanTable = Uri.encodeComponent(tableSegment.trim());
     final cleanSig = signature?.trim();
-    final base = 'http://$cleanHost:$safePort/order/$cleanTable';
+    final base = '$safeBase/r/$cleanSlug/t/$cleanTable';
     if (cleanSig != null && cleanSig.isNotEmpty) {
       return '$base?sig=${Uri.encodeQueryComponent(cleanSig)}';
     }
     return base;
-  }
-
-  /// Auto-formats the default Wi-Fi helper string from [RestaurantConfig].
-  static String defaultWifiNote(RestaurantConfig config) {
-    final ssid = config.wifiSsid.trim();
-    final pass = config.wifiPassword.trim();
-    if (ssid.isEmpty) return '';
-    if (pass.isEmpty) return 'Wi-Fi: $ssid';
-    return 'Wi-Fi: $ssid | Pass: $pass';
   }
 
   /// Decodes a base64 logo image safely and verifies PNG/JPEG magic bytes & size cap.
@@ -324,9 +302,9 @@ abstract final class QrPdfService {
       safePerPage = tentsPerPage == 2 ? 2 : 4;
     }
     final doc = pw.Document(
-      title: 'PlateGrid Table QR Sheet (${items.length} tables)',
+      title: 'Dawat OS Table QR Sheet (${items.length} tables)',
       author: sanitizePdfText(config.name),
-      creator: 'PlateGrid Local',
+      creator: 'Dawat OS',
     );
 
     final cafeName = sanitizePdfText(config.name);
@@ -512,7 +490,6 @@ abstract final class QrPdfService {
     final tableCode = sanitizePdfText(item.table.code);
     final tableZone = sanitizePdfText(item.table.zone);
     final headline = sanitizePdfText(item.effectiveHeadline);
-    final wifi = sanitizePdfText(item.effectiveWifiNote);
     final footerCaption = sanitizePdfText(item.effectivePrintedCaption);
 
     final logoBoxSize = qrSize * 0.24;
@@ -619,7 +596,7 @@ abstract final class QrPdfService {
                     ),
                   ),
 
-                  // Caption + Wi-Fi footer (never leaks raw internal LAN IP when masked)
+                  // Cloud scan caption (no Wi-Fi required; works over mobile 4G/5G)
                   pw.Column(
                     children: [
                       pw.Text(
@@ -632,31 +609,29 @@ abstract final class QrPdfService {
                           color: _pdfSlate,
                         ),
                       ),
-                      if (wifi.isNotEmpty) ...[
-                        pw.SizedBox(height: compact ? 5 : 7),
-                        pw.Container(
-                          width: double.infinity,
-                          padding: pw.EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: compact ? 4 : 5,
-                          ),
-                          decoration: pw.BoxDecoration(
-                            color: _pdfIvory,
-                            borderRadius: pw.BorderRadius.circular(6),
-                            border: pw.Border.all(color: _pdfBorder, width: 0.8),
-                          ),
-                          child: pw.Text(
-                            wifi,
-                            textAlign: pw.TextAlign.center,
-                            maxLines: 1,
-                            style: pw.TextStyle(
-                              font: pw.Font.courierBold(),
-                              fontSize: compact ? 6.5 : 7.5,
-                              color: _pdfObsidian,
-                            ),
+                      pw.SizedBox(height: compact ? 4 : 6),
+                      pw.Container(
+                        width: double.infinity,
+                        padding: pw.EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: compact ? 4 : 5,
+                        ),
+                        decoration: pw.BoxDecoration(
+                          color: _pdfIvory,
+                          borderRadius: pw.BorderRadius.circular(6),
+                          border: pw.Border.all(color: _pdfBorder, width: 0.8),
+                        ),
+                        child: pw.Text(
+                          'Instant Cloud Menu · Works on 4G/5G · Ask Waiter for Table PIN',
+                          textAlign: pw.TextAlign.center,
+                          maxLines: 1,
+                          style: pw.TextStyle(
+                            font: pw.Font.courierBold(),
+                            fontSize: compact ? 6.5 : 7.5,
+                            color: _pdfObsidian,
                           ),
                         ),
-                      ],
+                      ),
                     ],
                   ),
                 ],

@@ -123,11 +123,11 @@ class OrderLineItem {
   };
 
   factory OrderLineItem.fromJson(Map<String, dynamic> json) {
-    final addOnsRaw = json['addOns'];
+    final addOnsRaw = json['addOns'] ?? json['add_ons'];
     return OrderLineItem(
-      menuItemId: (json['menuItemId'] ?? '').toString(),
+      menuItemId: (json['menuItemId'] ?? json['menu_item_id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
-      variantName: json['variantName']?.toString(),
+      variantName: (json['variantName'] ?? json['variant_name'])?.toString(),
       addOns: addOnsRaw is List
           ? addOnsRaw
                 .whereType<Map>()
@@ -135,20 +135,27 @@ class OrderLineItem {
                 .toList()
           : const [],
       qty: (json['qty'] as num?)?.toInt() ?? 1,
-      unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0,
-      gstPercent: (json['gstPercent'] as num?)?.toDouble() ?? 5.0,
+      unitPrice:
+          ((json['unitPrice'] ?? json['unit_price']) as num?)?.toDouble() ?? 0,
+      gstPercent:
+          ((json['gstPercent'] ?? json['gst_percent']) as num?)?.toDouble() ??
+          5.0,
       notes: (json['notes'] ?? '').toString(),
-      isDone: json['isDone'] as bool? ?? false,
-      readyAt: json['readyAt'] != null
-          ? DateTime.tryParse(json['readyAt'].toString())
+      isDone: (json['isDone'] ?? json['is_done']) as bool? ?? false,
+      readyAt: (json['readyAt'] ?? json['ready_at']) != null
+          ? DateTime.tryParse((json['readyAt'] ?? json['ready_at']).toString())
           : null,
-      isServed: json['isServed'] as bool? ?? false,
-      servedAt: json['servedAt'] != null
-          ? DateTime.tryParse(json['servedAt'].toString())
+      isServed: (json['isServed'] ?? json['is_served']) as bool? ?? false,
+      servedAt: (json['servedAt'] ?? json['served_at']) != null
+          ? DateTime.tryParse(
+              (json['servedAt'] ?? json['served_at']).toString(),
+            )
           : null,
-      isVoided: json['isVoided'] as bool? ?? false,
-      voidReason: (json['voidReason'] ?? '').toString(),
-      dietaryType: DietaryType.fromWire(json['dietaryType']?.toString()),
+      isVoided: (json['isVoided'] ?? json['is_voided']) as bool? ?? false,
+      voidReason: (json['voidReason'] ?? json['void_reason'] ?? '').toString(),
+      dietaryType: DietaryType.fromWire(
+        (json['dietaryType'] ?? json['dietary_type'])?.toString(),
+      ),
     );
   }
 }
@@ -212,6 +219,7 @@ class KotOrder {
     this.readyAt,
     this.servedAt,
     this.notes = '',
+    this.idempotencyKey,
   });
 
   final String id;
@@ -230,6 +238,7 @@ class KotOrder {
   final DateTime? readyAt;
   final DateTime? servedAt;
   final String notes;
+  final String? idempotencyKey;
 
   bool get isActiveOnKds =>
       status == KotStatus.newOrder ||
@@ -305,9 +314,13 @@ class KotOrder {
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? preparedAt,
+    bool clearPreparedAt = false,
     DateTime? readyAt,
+    bool clearReadyAt = false,
     DateTime? servedAt,
+    bool clearServedAt = false,
     String? notes,
+    String? idempotencyKey,
   }) {
     return KotOrder(
       id: id ?? this.id,
@@ -322,10 +335,11 @@ class KotOrder {
       createdByName: createdByName ?? this.createdByName,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-      preparedAt: preparedAt ?? this.preparedAt,
-      readyAt: readyAt ?? this.readyAt,
-      servedAt: servedAt ?? this.servedAt,
+      preparedAt: clearPreparedAt ? null : (preparedAt ?? this.preparedAt),
+      readyAt: clearReadyAt ? null : (readyAt ?? this.readyAt),
+      servedAt: clearServedAt ? null : (servedAt ?? this.servedAt),
       notes: notes ?? this.notes,
+      idempotencyKey: idempotencyKey ?? this.idempotencyKey,
     );
   }
 
@@ -346,16 +360,20 @@ class KotOrder {
     'readyAt': readyAt?.toIso8601String(),
     'servedAt': servedAt?.toIso8601String(),
     'notes': notes,
+    if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
   };
 
   factory KotOrder.fromJson(Map<String, dynamic> json) {
     final itemsRaw = json['items'];
+    final preparedRaw = json['preparedAt'] ?? json['prepared_at'];
+    final readyRaw = json['readyAt'] ?? json['ready_at'];
+    final servedRaw = json['servedAt'] ?? json['served_at'];
     return KotOrder(
       id: (json['id'] ?? '').toString(),
-      kotNumber: (json['kotNumber'] ?? '').toString(),
-      sessionId: json['sessionId']?.toString(),
-      tableId: json['tableId']?.toString(),
-      tableCode: json['tableCode']?.toString(),
+      kotNumber: (json['kotNumber'] ?? json['kot_number'] ?? '').toString(),
+      sessionId: (json['sessionId'] ?? json['session_id'])?.toString(),
+      tableId: (json['tableId'] ?? json['table_id'])?.toString(),
+      tableCode: (json['tableCode'] ?? json['table_code'])?.toString(),
       source: KotSource.fromWire(json['source']?.toString()),
       status: KotStatus.fromWire(json['status']?.toString()),
       items: itemsRaw is List
@@ -366,24 +384,31 @@ class KotOrder {
                 )
                 .toList()
           : const [],
-      createdByUserId: (json['createdByUserId'] ?? '').toString(),
-      createdByName: (json['createdByName'] ?? '').toString(),
+      createdByUserId:
+          (json['createdByUserId'] ?? json['created_by_user_id'] ?? '')
+              .toString(),
+      createdByName:
+          (json['createdByName'] ?? json['created_by_name'] ?? '').toString(),
       createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+          DateTime.tryParse(
+            (json['createdAt'] ?? json['created_at'] ?? '').toString(),
+          ) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       updatedAt:
-          DateTime.tryParse((json['updatedAt'] ?? '').toString()) ??
+          DateTime.tryParse(
+            (json['updatedAt'] ?? json['updated_at'] ?? '').toString(),
+          ) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-      preparedAt: json['preparedAt'] != null
-          ? DateTime.tryParse(json['preparedAt'].toString())
+      preparedAt: preparedRaw != null
+          ? DateTime.tryParse(preparedRaw.toString())
           : null,
-      readyAt: json['readyAt'] != null
-          ? DateTime.tryParse(json['readyAt'].toString())
-          : null,
-      servedAt: json['servedAt'] != null
-          ? DateTime.tryParse(json['servedAt'].toString())
+      readyAt: readyRaw != null ? DateTime.tryParse(readyRaw.toString()) : null,
+      servedAt: servedRaw != null
+          ? DateTime.tryParse(servedRaw.toString())
           : null,
       notes: (json['notes'] ?? '').toString(),
+      idempotencyKey:
+          (json['idempotencyKey'] ?? json['idempotency_key'])?.toString(),
     );
   }
 }

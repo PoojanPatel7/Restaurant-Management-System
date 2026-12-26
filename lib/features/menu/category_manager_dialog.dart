@@ -94,7 +94,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
       );
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertCategory(category);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'CATEGORY_CREATED',
@@ -110,7 +110,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           dedupeKey: 'cat_created_${category.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) setState(() => _newNameError = e.message);
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -160,7 +160,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertCategory(category.copyWith(name: name));
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'CATEGORY_UPDATED',
@@ -176,7 +176,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           dedupeKey: 'cat_renamed_${category.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) setState(() => _editNameError = e.message);
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -189,7 +189,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertCategory(category.copyWith(isActive: isActive));
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'CATEGORY_TOGGLED',
@@ -198,7 +198,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           metadata: {'categoryId': category.id, 'isActive': isActive},
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -226,7 +226,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           await repo.upsertCategory(reordered[i].copyWith(sortOrder: desiredOrder));
         }
       }
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'CATEGORY_REORDERED',
@@ -234,7 +234,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           metadata: {'categoryId': moved.id, 'sortOrder': toIndex + 1},
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -283,7 +283,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           await repo.upsertMenuItem(item.copyWith(categoryId: targetId));
         }
         await repo.deleteCategory(category.id);
-        if (!repo.isClientMode) {
+        if (!repo.isCloudPaired) {
           await repo.logEvent(
             category: AuditCategory.menu,
             severity: AuditSeverity.warning,
@@ -297,7 +297,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
             },
           );
         }
-      } on LanMutationException catch (e) {
+      } on SyncMutationException catch (e) {
         if (mounted) {
           PgToast.error(context, e.message);
         }
@@ -320,7 +320,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.deleteCategory(category.id);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           severity: AuditSeverity.warning,
@@ -329,7 +329,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           metadata: {'deletedCategoryId': category.id},
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }

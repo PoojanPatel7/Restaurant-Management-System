@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,8 +9,10 @@ import 'package:uuid/uuid.dart';
 import '../models/models.dart';
 import '../utils/utils.dart';
 import 'json_database_seed.dart';
+import 'local_sqlite_db.dart';
+import 'secure_vault.dart';
 
-/// Collection file names under `<app_data_dir>/plategrid_data/`.
+/// Collection names persisted inside encrypted SQLite `local_cache` (and backups).
 abstract final class DbCollections {
   static const String config = 'config';
   static const String accounts = 'accounts';
@@ -37,22 +40,22 @@ abstract final class DbCollections {
 /// Re-entrancy safe async mutex keyed by Dart [Zone].
 class _ReentrantMutex {
   final Object _zoneToken = Object();
-  Future<void> _tail = Future<void>.value();
+  bool _locked = false;
+  final Queue<Completer<void>> _waiters = Queue<Completer<void>>();
 
   Future<T> synchronized<T>(Future<T> Function() action) {
     if (Zone.current[_zoneToken] == true) {
       return action();
     }
     final completer = Completer<T>();
-    final prev = _tail;
-    final done = Completer<void>();
-    _tail = done.future;
 
-    () async {
-      try {
-        await prev;
-      } catch (_) {
-        // Previous operation failed; still release next waiter.
+    Future<void> runTask() async {
+      if (_locked) {
+        final gate = Completer<void>();
+        _waiters.addLast(gate);
+        await gate.future;
+      } else {
+        _locked = true;
       }
       try {
         final result = await runZoned(
@@ -63,9 +66,22 @@ class _ReentrantMutex {
       } catch (e, st) {
         completer.completeError(e, st);
       } finally {
-        done.complete();
+        if (_waiters.isNotEmpty) {
+          final next = _waiters.removeFirst();
+          next.complete();
+        } else {
+          _locked = false;
+        }
       }
-    }();
+    }
+
+    // Schedule critical sections on Zone.root so callers in FakeAsync widget
+    // tests or short-lived setUp zones cannot strand waiting tasks.
+    if (Zone.current == Zone.root) {
+      runTask();
+    } else {
+      Zone.root.run(runTask);
+    }
 
     return completer.future;
   }
@@ -80,14 +96,17 @@ class BackupValidationException implements Exception {
   String toString() => 'BackupValidationException: $message';
 }
 
-/// Atomic, local-first JSON persistence engine for PlateGrid Local.
+/// Encrypted SQLite (SQLCipher 4 + WAL) persistence & offline cache engine.
 ///
-/// Stores 9 independent `.json` collections inside [dataDirectory] using
-/// write-to-temp-then-rename semantics guarded by a re-entrancy safe async mutex.
+/// Stores restaurant collections, persistent held counter drafts (`held_bills`),
+/// atomic offline `OFF-` invoice sequences (`offline_counters`), FIFO cloud
+/// mutations (`sync_outbox`), and thermal print deduplication (`printed_jobs`)
+/// inside `<dataDirectory>/plategrid.db` keyed via OS secure storage.
 class JsonDatabase {
-  JsonDatabase({required Directory rootDirectory})
+  JsonDatabase({required Directory rootDirectory, SecureVault? secureVault})
     : _rootDirectory = rootDirectory,
-      _backupsDirectory = Directory(_join(rootDirectory.path, 'backups'));
+      _backupsDirectory = Directory(_join(rootDirectory.path, 'backups')),
+      _vault = secureVault ?? SecureVault();
 
   static const int currentSchemaVersion = 1;
   static const int defaultMaxSnapshots = 14;
@@ -96,8 +115,10 @@ class JsonDatabase {
 
   final Directory _rootDirectory;
   final Directory _backupsDirectory;
+  final SecureVault _vault;
   final _ReentrantMutex _mutex = _ReentrantMutex();
 
+  LocalSqliteDb? _sqlite;
   bool _initialized = false;
 
   late RestaurantConfig _config;
@@ -114,6 +135,10 @@ class JsonDatabase {
   Directory get dataDirectory => _rootDirectory;
   Directory get backupsDirectory => _backupsDirectory;
   bool get isInitialized => _initialized;
+  bool get isEncryptedSqlite => _sqlite?.isEncrypted ?? false;
+  String get sqliteJournalMode => _sqlite?.journalMode ?? '';
+  String get sqliteCipherVersion => _sqlite?.cipherVersion ?? '';
+  File get sqliteDatabaseFile => File(_join(_rootDirectory.path, 'plategrid.db'));
 
   File _uiPrefsFile() => File(_join(_rootDirectory.path, 'ui_prefs.json'));
 
@@ -160,18 +185,30 @@ class JsonDatabase {
     return db;
   }
 
-  /// Creates directories, seeds initial demo data on first launch, and loads all collections.
+  /// Opens encrypted SQLite WAL storage, migrates legacy `.json` collections if
+  /// present, seeds demo data on first launch, and loads all collections.
   Future<void> init() => _mutex.synchronized(() async {
+    if (_initialized && _sqlite != null) return;
     await _rootDirectory.create(recursive: true);
     await _backupsDirectory.create(recursive: true);
 
-    final configFile = _collectionFile(DbCollections.config);
-    final accountsFile = _collectionFile(DbCollections.accounts);
-    final isFirstLaunch =
-        !await configFile.exists() || !await accountsFile.exists();
+    final scope = SecurityUtils.sha256Hex(_rootDirectory.path).substring(0, 16);
+    final keyHex = await _vault.getOrCreateDatabaseKeyHex(scope: scope);
+    _sqlite = await LocalSqliteDb.open(
+      dbFile: sqliteDatabaseFile,
+      encryptionKeyHex: keyHex,
+    );
 
-    if (isFirstLaunch) {
-      await _seedDefaultsUnlocked();
+    final existingConfigRaw = await _sqlite!.getCache(DbCollections.config);
+    final existingAccountsRaw = await _sqlite!.getCache(DbCollections.accounts);
+    if (existingConfigRaw == null || existingAccountsRaw == null) {
+      final legacyConfig = _collectionFile(DbCollections.config);
+      final legacyAccounts = _collectionFile(DbCollections.accounts);
+      if (await legacyConfig.exists() && await legacyAccounts.exists()) {
+        await _migrateLegacyJsonToSqliteUnlocked();
+      } else {
+        await _seedDefaultsUnlocked();
+      }
     } else {
       await _ensureMissingFilesUnlocked();
       await _loadAllUnlocked();
@@ -179,8 +216,122 @@ class JsonDatabase {
     _initialized = true;
   });
 
-  /// Reloads all 9 collections from disk into memory.
+  /// Closes the underlying SQLite connection (releasing file locks on Windows).
+  Future<void> close() => _mutex.synchronized(() async {
+    final db = _sqlite;
+    _sqlite = null;
+    _initialized = false;
+    if (db != null) {
+      await db.close();
+    }
+  });
+
+  /// Reloads all 9 collections from encrypted SQLite into memory.
   Future<void> reload() => _mutex.synchronized(_loadAllUnlocked);
+
+  // --- Held Bills, Offline Series, Outbox & Auto-Print Deduplication ---
+
+  Future<List<HeldDirectBill>> loadHeldBills() => _mutex.synchronized(() async {
+    final db = _sqlite;
+    if (db == null) return const [];
+    return db.loadHeldBills();
+  });
+
+  Future<void> upsertHeldBill(HeldDirectBill bill) =>
+      _mutex.synchronized(() async {
+        await _sqlite?.upsertHeldBill(bill);
+      });
+
+  Future<void> deleteHeldBill(String id) => _mutex.synchronized(() async {
+    await _sqlite?.deleteHeldBill(id);
+  });
+
+  Future<void> clearHeldBills() => _mutex.synchronized(() async {
+    await _sqlite?.clearHeldBills();
+  });
+
+  Future<String> allocateNextOfflineBillNumber({DateTime? date}) =>
+      _mutex.synchronized(() async {
+        final db = _sqlite;
+        if (db == null) {
+          throw StateError('LocalSqliteDb is not initialized');
+        }
+        return db.allocateNextOfflineBillNumber(date: date);
+      });
+
+  Future<void> enqueueOutbox({
+    required String idempotencyKey,
+    required String entity,
+    required String op,
+    required Map<String, dynamic> payload,
+  }) => _mutex.synchronized(() async {
+    await _sqlite?.enqueueOutbox(
+      idempotencyKey: idempotencyKey,
+      entity: entity,
+      op: op,
+      payload: payload,
+    );
+  });
+
+  Future<List<OutboxEntry>> listPendingOutbox({int limit = 20}) =>
+      _mutex.synchronized(() async {
+        final db = _sqlite;
+        if (db == null) return const [];
+        return db.listPendingOutbox(limit: limit);
+      });
+
+  Future<int> countPendingOutbox() => _mutex.synchronized(() async {
+    final db = _sqlite;
+    if (db == null) return 0;
+    return db.countPendingOutbox();
+  });
+
+  Future<List<SyncConflictItem>> listConflicts() =>
+      _mutex.synchronized(() async {
+        final db = _sqlite;
+        if (db == null) return const [];
+        return db.listConflicts();
+      });
+
+  Future<void> markOutboxSynced(String idempotencyKey) =>
+      _mutex.synchronized(() async {
+        await _sqlite?.markOutboxSynced(idempotencyKey);
+      });
+
+  Future<void> markOutboxConflict(String idempotencyKey, String reason) =>
+      _mutex.synchronized(() async {
+        await _sqlite?.markOutboxConflict(idempotencyKey, reason);
+      });
+
+  Future<void> markOutboxError(String idempotencyKey, String error) =>
+      _mutex.synchronized(() async {
+        await _sqlite?.markOutboxError(idempotencyKey, error);
+      });
+
+  Future<void> resolveConflict(String idempotencyKey) =>
+      _mutex.synchronized(() async {
+        await _sqlite?.resolveConflict(idempotencyKey);
+      });
+
+  Future<bool> hasPrintedJob(String jobKey) => _mutex.synchronized(() async {
+    final db = _sqlite;
+    if (db == null) return false;
+    return db.hasPrintedJob(jobKey);
+  });
+
+  Future<void> markPrintedJob(String jobKey, String jobType) =>
+      _mutex.synchronized(() async {
+        await _sqlite?.markPrintedJob(jobKey, jobType);
+      });
+
+  Future<String?> getMetaValue(String key) => _mutex.synchronized(() async {
+    return _sqlite?.getCache('meta:$key');
+  });
+
+  Future<void> setMetaValue(String key, String value) =>
+      _mutex.synchronized(() async {
+        await _sqlite?.setCache('meta:$key', value);
+      });
 
   /// Returns a serializable snapshot map of all collections for LAN sync.
   Map<String, dynamic> exportCollectionsMap() => {
@@ -252,20 +403,22 @@ class JsonDatabase {
 
   // --- Collection writes ---
 
+  Future<void> _writeCollectionUnlocked(String name, Object? data) async {
+    final encoded = jsonEncode(data);
+    await _sqlite?.setCache(name, encoded);
+  }
+
   Future<void> saveConfig(RestaurantConfig config) =>
       _mutex.synchronized(() async {
         _config = config;
-        await _writeJsonAtomicUnlocked(
-          _collectionFile(DbCollections.config),
-          config.toJson(),
-        );
+        await _writeCollectionUnlocked(DbCollections.config, config.toJson());
       });
 
   Future<void> saveAccounts(List<UserAccount> accounts) =>
       _mutex.synchronized(() async {
         _accounts = List<UserAccount>.from(accounts);
-        await _writeJsonAtomicUnlocked(
-          _collectionFile(DbCollections.accounts),
+        await _writeCollectionUnlocked(
+          DbCollections.accounts,
           _accounts.map((e) => e.toJson()).toList(),
         );
       });
@@ -276,7 +429,7 @@ class JsonDatabase {
   }) => _mutex.synchronized(() async {
     _categories = List<MenuCategory>.from(categories);
     _menuItems = List<MenuItem>.from(items);
-    await _writeJsonAtomicUnlocked(_collectionFile(DbCollections.menu), {
+    await _writeCollectionUnlocked(DbCollections.menu, {
       'categories': _categories.map((e) => e.toJson()).toList(),
       'items': _menuItems.map((e) => e.toJson()).toList(),
     });
@@ -285,8 +438,8 @@ class JsonDatabase {
   Future<void> saveTables(List<TableModel> tables) =>
       _mutex.synchronized(() async {
         _tables = List<TableModel>.from(tables);
-        await _writeJsonAtomicUnlocked(
-          _collectionFile(DbCollections.tables),
+        await _writeCollectionUnlocked(
+          DbCollections.tables,
           _tables.map((e) => e.toJson()).toList(),
         );
       });
@@ -294,16 +447,16 @@ class JsonDatabase {
   Future<void> saveSessions(List<TableSession> sessions) =>
       _mutex.synchronized(() async {
         _sessions = List<TableSession>.from(sessions);
-        await _writeJsonAtomicUnlocked(
-          _collectionFile(DbCollections.sessions),
+        await _writeCollectionUnlocked(
+          DbCollections.sessions,
           _sessions.map((e) => e.toJson()).toList(),
         );
       });
 
   Future<void> saveKots(List<KotOrder> kots) => _mutex.synchronized(() async {
     _kots = List<KotOrder>.from(kots);
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.kots),
+    await _writeCollectionUnlocked(
+      DbCollections.kots,
       _kots.map((e) => e.toJson()).toList(),
     );
   });
@@ -311,8 +464,8 @@ class JsonDatabase {
   Future<void> saveBills(List<BillModel> bills) =>
       _mutex.synchronized(() async {
         _bills = List<BillModel>.from(bills);
-        await _writeJsonAtomicUnlocked(
-          _collectionFile(DbCollections.bills),
+        await _writeCollectionUnlocked(
+          DbCollections.bills,
           _bills.map((e) => e.toJson()).toList(),
         );
       });
@@ -320,25 +473,25 @@ class JsonDatabase {
   Future<void> saveExpenses(List<ExpenseItem> expenses) =>
       _mutex.synchronized(() async {
         _expenses = List<ExpenseItem>.from(expenses);
-        await _writeJsonAtomicUnlocked(
-          _collectionFile(DbCollections.expenses),
+        await _writeCollectionUnlocked(
+          DbCollections.expenses,
           _expenses.map((e) => e.toJson()).toList(),
         );
       });
 
   Future<void> saveLogs(List<AuditLog> logs) => _mutex.synchronized(() async {
     _logs = List<AuditLog>.from(logs);
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.logs),
+    await _writeCollectionUnlocked(
+      DbCollections.logs,
       _logs.map((e) => e.toJson()).toList(),
     );
   });
 
-  /// Atomically appends an [AuditLog] entry and persists `logs.json`.
+  /// Atomically appends an [AuditLog] entry and persists in encrypted SQLite.
   Future<AuditLog> appendLog(AuditLog entry) => _mutex.synchronized(() async {
     _logs = [entry, ..._logs];
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.logs),
+    await _writeCollectionUnlocked(
+      DbCollections.logs,
       _logs.map((e) => e.toJson()).toList(),
     );
     return entry;
@@ -355,10 +508,7 @@ class JsonDatabase {
       nextKotSeq: seq + 1,
       updatedAt: DateTime.now().toUtc(),
     );
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.config),
-      _config.toJson(),
-    );
+    await _writeCollectionUnlocked(DbCollections.config, _config.toJson());
     return PgFormatters.kotNumber(seq);
   });
 
@@ -367,10 +517,7 @@ class JsonDatabase {
     final seq = _config.nextBillSeq;
     final now = DateTime.now();
     _config = _config.copyWith(nextBillSeq: seq + 1, updatedAt: now.toUtc());
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.config),
-      _config.toJson(),
-    );
+    await _writeCollectionUnlocked(DbCollections.config, _config.toJson());
     return PgFormatters.billNumber(seq, date: now);
   });
 
@@ -708,9 +855,9 @@ class JsonDatabase {
     // Save pre-restore safety snapshot BEFORE overwriting any live collection.
     final safetySnapshot = await saveSnapshot(reason: 'pre_restore_safety');
 
-    for (final name in DbCollections.all) {
-      await _writeJsonAtomicUnlocked(_collectionFile(name), collections[name]);
-    }
+    await _sqlite?.setCacheBatch({
+      for (final name in DbCollections.all) name: jsonEncode(collections[name]),
+    });
 
     await _loadAllUnlocked();
 
@@ -784,20 +931,36 @@ class JsonDatabase {
   }
 
   Future<void> _ensureMissingFilesUnlocked() async {
-    Future<void> ensureFile(String name, Object fallback) async {
-      final f = _collectionFile(name);
-      if (!await f.exists()) {
-        await _writeJsonAtomicUnlocked(f, fallback);
+    final db = _sqlite;
+    if (db == null) return;
+    Future<void> ensureCollection(String name, Object fallback) async {
+      if (await db.getCache(name) == null) {
+        await db.setCache(name, jsonEncode(fallback));
       }
     }
 
-    await ensureFile(DbCollections.menu, {'categories': [], 'items': []});
-    await ensureFile(DbCollections.tables, <dynamic>[]);
-    await ensureFile(DbCollections.sessions, <dynamic>[]);
-    await ensureFile(DbCollections.kots, <dynamic>[]);
-    await ensureFile(DbCollections.bills, <dynamic>[]);
-    await ensureFile(DbCollections.expenses, <dynamic>[]);
-    await ensureFile(DbCollections.logs, <dynamic>[]);
+    await ensureCollection(DbCollections.menu, {'categories': [], 'items': []});
+    await ensureCollection(DbCollections.tables, <dynamic>[]);
+    await ensureCollection(DbCollections.sessions, <dynamic>[]);
+    await ensureCollection(DbCollections.kots, <dynamic>[]);
+    await ensureCollection(DbCollections.bills, <dynamic>[]);
+    await ensureCollection(DbCollections.expenses, <dynamic>[]);
+    await ensureCollection(DbCollections.logs, <dynamic>[]);
+  }
+
+  Future<void> _migrateLegacyJsonToSqliteUnlocked() async {
+    final db = _sqlite;
+    if (db == null) return;
+    final batch = <String, String>{};
+    for (final name in DbCollections.all) {
+      final f = _collectionFile(name);
+      if (await f.exists()) {
+        batch[name] = await f.readAsString();
+      }
+    }
+    await db.setCacheBatch(batch);
+    await _ensureMissingFilesUnlocked();
+    await _loadAllUnlocked();
   }
 
   Future<void> _loadAllUnlocked() async {
@@ -808,10 +971,7 @@ class JsonDatabase {
         qrSigningSecret: SecurityUtils.generateSecretKey(),
         updatedAt: DateTime.now().toUtc(),
       );
-      await _writeJsonAtomicUnlocked(
-        _collectionFile(DbCollections.config),
-        _config.toJson(),
-      );
+      await _writeCollectionUnlocked(DbCollections.config, _config.toJson());
     }
 
     final accountsRaw = await _readJsonList(DbCollections.accounts);
@@ -874,16 +1034,14 @@ class JsonDatabase {
   }
 
   Future<Map<String, dynamic>> _readJsonObject(String name) async {
-    final file = _collectionFile(name);
-    if (!await file.exists()) return const {};
-    final raw = await file.readAsString();
+    final raw = await _sqlite?.getCache(name);
+    if (raw == null) return const {};
     return CsvJsonUtils.tryDecodeMap(raw) ?? const {};
   }
 
   Future<List<dynamic>> _readJsonList(String name) async {
-    final file = _collectionFile(name);
-    if (!await file.exists()) return const [];
-    final raw = await file.readAsString();
+    final raw = await _sqlite?.getCache(name);
+    if (raw == null) return const [];
     return CsvJsonUtils.tryDecodeList(raw) ?? const [];
   }
 
@@ -907,38 +1065,32 @@ class JsonDatabase {
         severity: AuditSeverity.info,
         action: 'SYSTEM_SEEDED',
         message:
-            'Initialized PlateGrid Local database with 5 staff accounts, 8 tables, and 16 menu items.',
-        metadata: const {
+            'Initialized Dawat OS encrypted SQLite database with 5 staff accounts, 8 tables, and 16 menu items.',
+        metadata: {
           'schemaVersion': currentSchemaVersion,
-          'storage': 'local-json',
+          'storage': _sqlite?.isEncrypted == true
+              ? 'sqlcipher-wal'
+              : 'sqlite-wal',
         },
       ),
     ];
 
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.config),
-      _config.toJson(),
-    );
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.accounts),
-      _accounts.map((e) => e.toJson()).toList(),
-    );
-    await _writeJsonAtomicUnlocked(_collectionFile(DbCollections.menu), {
-      'categories': _categories.map((e) => e.toJson()).toList(),
-      'items': _menuItems.map((e) => e.toJson()).toList(),
+    await _sqlite?.setCacheBatch({
+      DbCollections.config: jsonEncode(_config.toJson()),
+      DbCollections.accounts: jsonEncode(
+        _accounts.map((e) => e.toJson()).toList(),
+      ),
+      DbCollections.menu: jsonEncode({
+        'categories': _categories.map((e) => e.toJson()).toList(),
+        'items': _menuItems.map((e) => e.toJson()).toList(),
+      }),
+      DbCollections.tables: jsonEncode(_tables.map((e) => e.toJson()).toList()),
+      DbCollections.sessions: jsonEncode(const <dynamic>[]),
+      DbCollections.kots: jsonEncode(const <dynamic>[]),
+      DbCollections.bills: jsonEncode(const <dynamic>[]),
+      DbCollections.expenses: jsonEncode(const <dynamic>[]),
+      DbCollections.logs: jsonEncode(_logs.map((e) => e.toJson()).toList()),
     });
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.tables),
-      _tables.map((e) => e.toJson()).toList(),
-    );
-    await _writeJsonAtomicUnlocked(_collectionFile(DbCollections.sessions), []);
-    await _writeJsonAtomicUnlocked(_collectionFile(DbCollections.kots), []);
-    await _writeJsonAtomicUnlocked(_collectionFile(DbCollections.bills), []);
-    await _writeJsonAtomicUnlocked(_collectionFile(DbCollections.expenses), []);
-    await _writeJsonAtomicUnlocked(
-      _collectionFile(DbCollections.logs),
-      _logs.map((e) => e.toJson()).toList(),
-    );
   }
 
   static String _join(String a, String b) {

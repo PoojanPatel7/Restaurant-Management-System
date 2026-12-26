@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/models/models.dart';
 import '../../core/navigation/app_router.dart';
@@ -12,7 +14,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
-import '../lan_server/lan_server.dart';
+import '../cloud_sync/cloud_sync.dart';
 import 'widgets/login_backdrop.dart';
 import 'widgets/login_password_form.dart';
 import 'widgets/login_pin_pad.dart';
@@ -31,13 +33,15 @@ enum _AuthMode { pin, password }
 
 /// Executive split-screen POS authentication & shift-change console.
 ///
-/// Preserves all PlateGrid authentication flows (Quick Staff PIN, PIN auto-match,
-/// Username/Password, LAN Client pairing & REST auth, brute-force lockout timer,
-/// masked LAN endpoints, audit logging, and Light/Dark theme switching).
+/// Features role-filtered staff cards across every role (`Admin`, `Manager`,
+/// `Waiter`, `Kitchen`, `Cashier`), a side-docked PIN pad with animated digit
+/// entry, and full hardware keyboard + side numpad support (including NumLock-off
+/// physical numpad digits and Numpad Enter).
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({
     super.key,
     this.onLoginSuccess,
+    this.onOpenCloudSettings,
     this.onOpenLanSettings,
   });
 
@@ -45,7 +49,10 @@ class LoginScreen extends ConsumerStatefulWidget {
   /// Defaults to `context.go(defaultRouteForUser(user))`.
   final ValueChanged<UserAccount>? onLoginSuccess;
 
-  /// Optional callback when tapping the LAN Status / Settings control.
+  /// Optional callback when tapping the Cloud Status / Settings control.
+  final VoidCallback? onOpenCloudSettings;
+
+  /// Deprecated alias retained for routing backwards compatibility.
   final VoidCallback? onOpenLanSettings;
 
   @override
@@ -68,7 +75,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   bool _obscurePassword = true;
   bool _isBusy = false;
   bool _isUnlockSuccess = false;
+  bool _isPinFocused = true;
   String? _errorMessage;
+  String? _activeHardwareKey;
+  Timer? _hwFlashTimer;
   Timer? _lockoutTicker;
 
   @override
@@ -78,16 +88,49 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
+    _pinFocusNode.addListener(_handlePinFocusChanged);
+    HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final isTopRoute = ModalRoute.of(context)?.isCurrent ?? true;
+      if (_authMode == _AuthMode.pin && isTopRoute && !_hasEditableFocus) {
+        _pinFocusNode.requestFocus();
+      }
+      if (ref.read(cloudStatusProvider).isPaired) {
+        unawaited(ref.read(cloudSyncServiceProvider).refreshLoginDirectory());
+      }
+    });
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
+    _pinFocusNode.removeListener(_handlePinFocusChanged);
+    _hwFlashTimer?.cancel();
     _lockoutTicker?.cancel();
     _errorShakeCtrl.dispose();
     _usernameCtrl.dispose();
     _passwordCtrl.dispose();
     _pinFocusNode.dispose();
     super.dispose();
+  }
+
+  void _handlePinFocusChanged() {
+    if (!mounted) return;
+    setState(() => _isPinFocused = _pinFocusNode.hasFocus);
+  }
+
+  void _flashHardwareKey(String keyId) {
+    if (!mounted || PgMotion.reduced(context) || PgMotion.isTestEnvironment) {
+      return;
+    }
+    _hwFlashTimer?.cancel();
+    setState(() => _activeHardwareKey = keyId);
+    _hwFlashTimer = Timer(const Duration(milliseconds: 140), () {
+      if (mounted) {
+        setState(() => _activeHardwareKey = null);
+      }
+    });
   }
 
   void _triggerErrorShake() {
@@ -206,40 +249,75 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
-  KeyEventResult _handlePinKeyEvent(FocusNode node, KeyEvent event) {
+  bool _handleGlobalKeyEvent(KeyEvent event) {
+    if (!mounted) return false;
     final isTopRoute = ModalRoute.of(context)?.isCurrent ?? true;
     if (_authMode != _AuthMode.pin ||
         !isTopRoute ||
         _hasEditableFocus ||
         event is! KeyDownEvent) {
-      return KeyEventResult.ignored;
+      return false;
     }
+
+    final hw = HardwareKeyboard.instance;
+    if (hw.isControlPressed || hw.isMetaPressed || hw.isAltPressed) {
+      return false;
+    }
+
     final key = event.logicalKey;
-    if (key == LogicalKeyboardKey.enter ||
-        key == LogicalKeyboardKey.numpadEnter) {
+    final physical = event.physicalKey;
+
+    if (key == LogicalKeyboardKey.numpadEnter ||
+        physical == PhysicalKeyboardKey.numpadEnter) {
+      _pinFocusNode.requestFocus();
       _submitPin();
-      return KeyEventResult.handled;
+      return true;
     }
+
+    if (key == LogicalKeyboardKey.enter) {
+      if (_pinFocusNode.hasFocus || _pin.isNotEmpty) {
+        _submitPin();
+        return true;
+      }
+      return false;
+    }
+
     if (key == LogicalKeyboardKey.backspace ||
         key == LogicalKeyboardKey.delete) {
+      _pinFocusNode.requestFocus();
+      _flashHardwareKey('backspace');
       _backspace();
-      return KeyEventResult.handled;
+      return true;
     }
+
     if (key == LogicalKeyboardKey.escape) {
+      _pinFocusNode.requestFocus();
+      _flashHardwareKey('clear');
       _clearPin();
-      return KeyEventResult.handled;
+      return true;
     }
+
+    final digit = _extractDigitFromKeyEvent(event);
+    if (digit != null) {
+      _pinFocusNode.requestFocus();
+      _flashHardwareKey(digit);
+      _appendDigit(digit);
+      return true;
+    }
+
+    return false;
+  }
+
+  String? _extractDigitFromKeyEvent(KeyEvent event) {
+    final logicalDigit = _digitFromLogicalKey(event.logicalKey);
+    if (logicalDigit != null) return logicalDigit;
+
     final char = event.character;
     if (char != null && char.length == 1 && RegExp(r'^\d$').hasMatch(char)) {
-      _appendDigit(char);
-      return KeyEventResult.handled;
+      return char;
     }
-    final digit = _digitFromLogicalKey(key);
-    if (digit != null) {
-      _appendDigit(digit);
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+
+    return _digitFromPhysicalNumpadKey(event.physicalKey);
   }
 
   String? _digitFromLogicalKey(LogicalKeyboardKey key) {
@@ -276,6 +354,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return null;
   }
 
+  /// Ensures side numpad keys work on Windows even if NumLock is toggled off.
+  String? _digitFromPhysicalNumpadKey(PhysicalKeyboardKey key) {
+    if (key == PhysicalKeyboardKey.numpad0) return '0';
+    if (key == PhysicalKeyboardKey.numpad1) return '1';
+    if (key == PhysicalKeyboardKey.numpad2) return '2';
+    if (key == PhysicalKeyboardKey.numpad3) return '3';
+    if (key == PhysicalKeyboardKey.numpad4) return '4';
+    if (key == PhysicalKeyboardKey.numpad5) return '5';
+    if (key == PhysicalKeyboardKey.numpad6) return '6';
+    if (key == PhysicalKeyboardKey.numpad7) return '7';
+    if (key == PhysicalKeyboardKey.numpad8) return '8';
+    if (key == PhysicalKeyboardKey.numpad9) return '9';
+    return null;
+  }
+
   Future<void> _submitPin() async {
     if (_isBusy) return;
     final lockout = _remainingLockout(ref.read(authLockoutUntilProvider));
@@ -296,6 +389,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final validationError = PgValidators.pin(_pin);
     if (validationError != null) {
       setState(() => _errorMessage = validationError);
+      _triggerErrorShake();
       return;
     }
 
@@ -303,7 +397,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final selected = _selectedAccountId == null
         ? null
         : accounts.where((a) => a.id == _selectedAccountId).firstOrNull;
-    final lanStatus = ref.read(lanStatusProvider);
+    final cloudStatus = ref.read(cloudStatusProvider);
 
     setState(() {
       _isBusy = true;
@@ -311,32 +405,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     });
 
     UserAccount? authed;
-    String? authToken;
-    String? clientNetworkError;
-    if (lanStatus.mode == AppMode.client) {
-      if (!lanStatus.isOnline) {
-        if (!mounted) return;
-        setState(() {
-          _isBusy = false;
-          _errorMessage =
-              'Disconnected from LAN Host. Reconnect on the local network to sign in.';
-        });
-        return;
-      }
-      final result = await ref
-          .read(lanClientServiceProvider)
-          .authenticatePinDetailed(username: selected?.username, pin: _pin);
-      if (result.isRateLimited) {
-        final retrySecs = (result.retryAfterSeconds ?? 60).clamp(1, 3600);
-        ref
-            .read(appDataProvider.notifier)
-            .applyExternalAuthLockout(Duration(seconds: retrySecs));
-      } else if (result.isSuccess) {
-        authed = result.user;
-        authToken = result.token;
-      } else if (result.statusCode == 0) {
-        clientNetworkError =
-            'Unable to reach LAN Host. Check local Wi-Fi connection.';
+    String? cloudError;
+    if (cloudStatus.isPaired) {
+      try {
+        authed = await ref.read(cloudSyncServiceProvider).signIn(
+              username: selected?.username,
+              pin: _pin,
+            );
+      } on SyncMutationException catch (e) {
+        if (e.statusCode == 429) {
+          final retrySecs = (e.retryAfterSeconds ?? 60).clamp(1, 3600);
+          ref
+              .read(appDataProvider.notifier)
+              .applyExternalAuthLockout(Duration(seconds: retrySecs));
+        } else {
+          cloudError = e.message;
+        }
+      } catch (_) {
+        cloudError = 'Unable to reach Cloud Backend. Check internet connection.';
       }
     } else {
       final repo = ref.read(appDataProvider.notifier);
@@ -358,8 +444,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _pin = '';
         _errorMessage = lockoutSecs != null
             ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
-            : (clientNetworkError ??
-                  'Invalid credentials or account unavailable.');
+            : (cloudError ?? 'Invalid credentials or account unavailable.');
       });
       if (lockoutSecs != null) {
         PgToast.warning(
@@ -372,19 +457,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         PgToast.error(
           context,
           'Invalid PIN',
-          subtitle: clientNetworkError ?? 'Verify your PIN and staff profile',
+          subtitle: cloudError ?? 'Verify your PIN and staff profile',
           dedupeKey: 'auth_error',
         );
       }
       _triggerErrorShake();
       _pinFocusNode.requestFocus();
       return;
-    }
-
-    if (authToken != null && authToken.isNotEmpty) {
-      ref
-          .read(appDataProvider.notifier)
-          .setCurrentUser(authed, authToken: authToken);
     }
 
     await _completeSignInWithFeedback(authed);
@@ -410,7 +489,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     final username = _usernameCtrl.text.trim();
     final password = _passwordCtrl.text;
-    final lanStatus = ref.read(lanStatusProvider);
+    final cloudStatus = ref.read(cloudStatusProvider);
 
     setState(() {
       _isBusy = true;
@@ -418,32 +497,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     });
 
     UserAccount? authed;
-    String? authToken;
-    String? clientNetworkError;
-    if (lanStatus.mode == AppMode.client) {
-      if (!lanStatus.isOnline) {
-        if (!mounted) return;
-        setState(() {
-          _isBusy = false;
-          _errorMessage =
-              'Disconnected from LAN Host. Reconnect on the local network to sign in.';
-        });
-        return;
-      }
-      final result = await ref
-          .read(lanClientServiceProvider)
-          .authenticatePasswordDetailed(username: username, password: password);
-      if (result.isRateLimited) {
-        final retrySecs = (result.retryAfterSeconds ?? 60).clamp(1, 3600);
-        ref
-            .read(appDataProvider.notifier)
-            .applyExternalAuthLockout(Duration(seconds: retrySecs));
-      } else if (result.isSuccess) {
-        authed = result.user;
-        authToken = result.token;
-      } else if (result.statusCode == 0) {
-        clientNetworkError =
-            'Unable to reach LAN Host. Check local Wi-Fi connection.';
+    String? cloudError;
+    if (cloudStatus.isPaired) {
+      try {
+        authed = await ref.read(cloudSyncServiceProvider).signIn(
+              username: username,
+              password: password,
+            );
+      } on SyncMutationException catch (e) {
+        if (e.statusCode == 429) {
+          final retrySecs = (e.retryAfterSeconds ?? 60).clamp(1, 3600);
+          ref
+              .read(appDataProvider.notifier)
+              .applyExternalAuthLockout(Duration(seconds: retrySecs));
+        } else {
+          cloudError = e.message;
+        }
+      } catch (_) {
+        cloudError = 'Unable to reach Cloud Backend. Check internet connection.';
       }
     } else {
       authed = await ref
@@ -463,8 +534,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _isBusy = false;
         _errorMessage = lockoutSecs != null
             ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
-            : (clientNetworkError ??
-                  'Invalid credentials or account unavailable.');
+            : (cloudError ?? 'Invalid credentials or account unavailable.');
       });
       if (lockoutSecs != null) {
         PgToast.warning(
@@ -477,18 +547,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         PgToast.error(
           context,
           'Sign-In Failed',
-          subtitle: clientNetworkError ?? 'Invalid username or password',
+          subtitle: cloudError ?? 'Invalid username or password',
           dedupeKey: 'auth_error',
         );
       }
       _triggerErrorShake();
       return;
-    }
-
-    if (authToken != null && authToken.isNotEmpty) {
-      ref
-          .read(appDataProvider.notifier)
-          .setCurrentUser(authed, authToken: authToken);
     }
 
     await _completeSignInWithFeedback(authed);
@@ -503,13 +567,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     context.go(defaultRouteForUser(user));
   }
 
-  Future<void> _openConnectHostDialog() async {
-    final connected = await showDialog<bool>(
+  Future<void> _openPairTerminalDialog() async {
+    final paired = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const _ConnectHostDialog(),
+      builder: (_) => const _PairTerminalDialog(),
     );
-    if (!mounted || connected != true) return;
+    if (!mounted || paired != true) return;
     setState(() {
       _selectedAccountId = null;
       _pin = '';
@@ -517,16 +581,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     });
     PgToast.success(
       context,
-      'Connected to Counter Host. Select your staff profile or enter your PIN.',
-      dedupeKey: 'lan_host_connected',
+      'Terminal paired with cloud backend. Select your staff profile or enter your PIN.',
+      dedupeKey: 'cloud_terminal_paired',
     );
     if (_authMode == _AuthMode.pin) {
       _pinFocusNode.requestFocus();
     }
   }
 
-  Future<void> _disconnectClientHost() async {
-    await ref.read(lanControllerProvider.notifier).disconnectClient();
+  Future<void> _unpairTerminal() async {
+    await ref.read(cloudSyncServiceProvider).unpairTerminal();
     if (!mounted) return;
     setState(() {
       _selectedAccountId = null;
@@ -551,28 +615,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
-  void _handleLanPillTap(LanStatus status) {
-    if (widget.onOpenLanSettings != null) {
-      widget.onOpenLanSettings!();
+  void _handleCloudPillTap(CloudSyncStatus status) {
+    final callback = widget.onOpenCloudSettings ?? widget.onOpenLanSettings;
+    if (callback != null) {
+      callback();
       return;
     }
     final tokens = context.pgTokens;
-    final isRunningHost = status.mode == AppMode.host && status.isOnline;
-    final isConnectedClient = status.mode == AppMode.client && status.isOnline;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
             Icon(
-              status.isOnline ? LucideIcons.wifi : LucideIcons.wifiOff,
+              status.isOnline ? LucideIcons.cloud : LucideIcons.cloudOff,
               size: 20,
               color: status.isOnline
                   ? tokens.lanOnlineColor
-                  : tokens.lanWarningColor,
+                  : (status.isPaired
+                        ? tokens.lanWarningColor
+                        : tokens.lanOfflineColor),
             ),
             const SizedBox(width: AppSpacing.sm),
-            const Expanded(child: Text('Local Network Status')),
+            const Expanded(child: Text('Cloud & Terminal Status')),
           ],
         ),
         content: ConstrainedBox(
@@ -585,58 +650,58 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               const SizedBox(height: AppSpacing.sm),
               _InfoRow(
                 label: 'State',
-                value: status.isOnline ? 'Online' : 'Offline',
+                value: status.isOnline
+                    ? 'Cloud Live'
+                    : (status.isPaired ? 'Offline Outbox' : 'Local Standalone'),
               ),
               const SizedBox(height: AppSpacing.sm),
               _InfoRow(
                 label: 'Endpoint',
-                value: status.mode == AppMode.offline
-                    ? 'Local JSON only'
-                    : status
-                          .copyWith(
-                            hostAlias:
-                                ref.read(restaurantConfigProvider).hostAlias,
-                            maskHostIp: true,
-                          )
-                          .displayEndpoint(isAdminOrManager: false),
+                value: status.isPaired
+                    ? status.displayEndpoint
+                    : 'Local SQLite only',
                 mono: true,
               ),
-              if (!isRunningHost) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  isConnectedClient
-                      ? 'Paired with the Counter PC over local Wi-Fi. Switch hosts or disconnect below.'
-                      : 'Pairing a staff phone or tablet? Scan the Counter PC Connect QR or enter its local LAN IP.',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
-                  ),
+              if (status.isPaired && status.restaurantSlug.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                _InfoRow(
+                  label: 'Restaurant',
+                  value: status.restaurantName.isNotEmpty
+                      ? '${status.restaurantName} (${status.restaurantSlug})'
+                      : status.restaurantSlug,
                 ),
               ],
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                status.isPaired
+                    ? 'This terminal is paired via encrypted vault storage. Re-pair or unpair below.'
+                    : 'Scan the admin "Pair Staff Device" QR or enter the cloud URL and restaurant pairing code.',
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
             ],
           ),
         ),
         actions: [
-          if (isConnectedClient)
+          if (status.isPaired)
             PgButton(
-              label: 'Disconnect',
+              label: 'Unpair',
               variant: PgButtonVariant.outline,
               onPressed: () {
                 Navigator.of(ctx).pop();
-                unawaited(_disconnectClientHost());
+                unawaited(_unpairTerminal());
               },
             ),
-          if (!isRunningHost)
-            PgButton(
-              key: const Key('lan_dialog_connect_host_btn'),
-              label: isConnectedClient
-                  ? 'Switch Host'
-                  : 'Connect to Counter Host',
-              icon: LucideIcons.qrCode,
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                unawaited(_openConnectHostDialog());
-              },
-            ),
+          PgButton(
+            key: const Key('cloud_dialog_pair_btn'),
+            label: status.isPaired ? 'Re-Pair Terminal' : 'Pair Terminal',
+            icon: LucideIcons.qrCode,
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              unawaited(_openPairTerminalDialog());
+            },
+          ),
           PgButton(
             label: 'Close',
             variant: PgButtonVariant.outline,
@@ -649,26 +714,27 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   List<UserAccount> _resolveDirectoryStaff(
     List<UserAccount> localActive,
-    LanStatus lanStatus,
+    CloudSyncStatus cloudStatus,
   ) {
-    if (lanStatus.mode != AppMode.client) return localActive;
-    final dir = ref.read(lanClientServiceProvider).loginStaffDirectory;
+    if (!cloudStatus.isPaired) return localActive;
+    final dir = ref.read(cloudSyncServiceProvider).loginStaffDirectory;
     if (dir.isEmpty) return localActive;
     final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
     return dir
-        .map((m) {
-          final role = UserRole.fromWire(m['role']?.toString());
+        .map((entry) {
           return UserAccount(
-            id: (m['id'] ?? '').toString(),
-            username: (m['username'] ?? '').toString(),
-            displayName: (m['displayName'] ?? m['username'] ?? '').toString(),
-            role: role,
+            id: entry.id,
+            username: entry.username,
+            displayName: entry.displayName.isEmpty
+                ? entry.username
+                : entry.displayName,
+            role: entry.role,
             pinSalt: '',
             pinHash: '',
             passwordSalt: '',
             passwordHash: '',
             isActive: true,
-            permissions: UserPermissions.defaultsForRole(role),
+            permissions: UserPermissions.defaultsForRole(entry.role),
             createdAt: epoch,
             updatedAt: epoch,
           );
@@ -679,29 +745,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<LanStatus>(lanStatusProvider, (prev, next) {
+    ref.listen<CloudSyncStatus>(cloudStatusProvider, (prev, next) {
       if (prev != null && !prev.isOnline && next.isOnline) {
         PgToast.success(
           context,
-          'LAN Host Online • Ready for Staff Login',
-          dedupeKey: 'lan_login_status',
+          'Cloud Sync Live • Ready for Staff Login',
+          dedupeKey: 'cloud_login_status',
         );
       }
     });
 
     final config = ref.watch(restaurantConfigProvider);
-    final rawLanStatus = ref.watch(lanStatusProvider);
-    final lanStatus = rawLanStatus.copyWith(
-      hostAlias: config.hostAlias,
-      maskHostIp: true,
-    );
+    final cloudStatus = ref.watch(cloudStatusProvider);
     final allAccounts = ref.watch(accountsProvider);
     final tables = ref.watch(tablesProvider);
     final kots = ref.watch(kotsProvider);
     final lockoutUntil = ref.watch(authLockoutUntilProvider);
 
     final localActive = allAccounts.where((a) => a.isActive).toList();
-    final activeAccounts = _resolveDirectoryStaff(localActive, lanStatus);
+    final activeAccounts = _resolveDirectoryStaff(localActive, cloudStatus);
     final lockoutRemaining = _remainingLockout(lockoutUntil);
     _syncLockoutTicker(lockoutUntil);
 
@@ -729,58 +791,76 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               final isDesktopSplit = constraints.maxWidth >= 960;
 
               if (isDesktopSplit) {
+                final widePadding = constraints.maxWidth >= 1180
+                    ? AppSpacing.xxl
+                    : AppSpacing.lg;
+                final gap = constraints.maxWidth >= 1180 ? 24.0 : 18.0;
+                final consoleWidth = math.min(
+                  1180.0,
+                  constraints.maxWidth - widePadding * 2,
+                );
+                final rightCardWidth = (consoleWidth - gap) * (65 / 100);
                 return Stack(
                   children: [
                     Center(
                       child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xxl,
-                          vertical: AppSpacing.xl,
+                        padding: EdgeInsets.fromLTRB(
+                          widePadding,
+                          56,
+                          widePadding,
+                          AppSpacing.xl,
                         ),
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1120),
-                          child: PgFadeSlideIn(
-                            child: IntrinsicHeight(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    flex: 46,
+                          constraints: const BoxConstraints(maxWidth: 1180),
+                          child: IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  flex: 35,
+                                  child: PgFadeSlideIn(
+                                    index: 0,
+                                    beginOffset: const Offset(-10, 0),
                                     child: LoginTerminalPanel(
                                       restaurantName: config.name,
                                       stationName: config.hostDeviceName,
-                                      lanStatus: lanStatus,
-                                      maskHostIp: true,
+                                      cloudStatus: cloudStatus,
                                       activeTablesCount: activeTablesCount,
                                       totalTablesCount: tables.length,
                                       openKotsCount: openKotsCount,
-                                      onLanPillTap: () =>
-                                          _handleLanPillTap(lanStatus),
-                                      onConnectHostTap: _openConnectHostDialog,
-                                      onSwitchHostTap: _openConnectHostDialog,
+                                      onCloudPillTap: () =>
+                                          _handleCloudPillTap(cloudStatus),
+                                      onPairTerminalTap:
+                                          _openPairTerminalDialog,
+                                      onRePairTap: _openPairTerminalDialog,
                                     ),
                                   ),
-                                  const SizedBox(width: 28),
-                                  Expanded(
-                                    flex: 54,
+                                ),
+                                SizedBox(width: gap),
+                                Expanded(
+                                  flex: 65,
+                                  child: PgFadeSlideIn(
+                                    index: 1,
+                                    beginOffset: const Offset(10, 0),
                                     child: _buildAuthConsoleCard(
                                       context,
+                                      cardWidth: rightCardWidth,
                                       activeAccounts: activeAccounts,
-                                      lanStatus: lanStatus,
+                                      cloudStatus: cloudStatus,
                                       lockoutRemaining: lockoutRemaining,
                                       showCompactPairingFooter: false,
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
                     ),
                     Positioned(
-                      top: AppSpacing.lg,
-                      right: AppSpacing.xl,
+                      top: AppSpacing.md,
+                      right: widePadding,
                       child: Builder(
                         builder: (btnCtx) => _ThemeTogglePill(
                           key: const Key('login_theme_toggle_btn'),
@@ -796,29 +876,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               final pagePad = PgScreenMetrics.pagePaddingFor(
                 constraints.maxWidth,
               );
+              final compactCardWidth = math.min(
+                760.0,
+                constraints.maxWidth - pagePad.horizontal,
+              );
               return SingleChildScrollView(
                 padding: pagePad,
                 child: Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
+                    constraints: const BoxConstraints(maxWidth: 760),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         LoginCompactTerminalHeader(
                           restaurantName: config.name,
-                          lanStatus: lanStatus,
-                          maskHostIp: true,
+                          cloudStatus: cloudStatus,
                           activeTablesCount: activeTablesCount,
                           totalTablesCount: tables.length,
                           openKotsCount: openKotsCount,
-                          onLanPillTap: () => _handleLanPillTap(lanStatus),
+                          onCloudPillTap: () => _handleCloudPillTap(cloudStatus),
                           onToggleTheme: _toggleTheme,
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         _buildAuthConsoleCard(
                           context,
+                          cardWidth: compactCardWidth,
                           activeAccounts: activeAccounts,
-                          lanStatus: lanStatus,
+                          cloudStatus: cloudStatus,
                           lockoutRemaining: lockoutRemaining,
                           showCompactPairingFooter: true,
                         ),
@@ -836,12 +920,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
   Widget _buildAuthConsoleCard(
     BuildContext context, {
+    required double cardWidth,
     required List<UserAccount> activeAccounts,
-    required LanStatus lanStatus,
+    required CloudSyncStatus cloudStatus,
     required Duration? lockoutRemaining,
     required bool showCompactPairingFooter,
   }) {
     final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
     final selectedUser = _selectedAccountId == null
         ? null
         : activeAccounts.where((a) => a.id == _selectedAccountId).firstOrNull;
@@ -849,120 +935,252 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         ? 0
         : lockoutRemaining.inSeconds.clamp(1, 3600);
 
-    final isRunningHost = lanStatus.mode == AppMode.host && lanStatus.isOnline;
-    final isConnectedClient =
-        lanStatus.mode == AppMode.client && lanStatus.isOnline;
+    final innerWidth = math.max(0.0, cardWidth - AppSpacing.xl * 2);
+    final useInlineHeaderSwitcher = innerWidth >= 520;
+    final useSideBySideNumpad = innerWidth >= 520;
+    final staffCols = useSideBySideNumpad
+        ? 2
+        : (innerWidth >= 250 ? 2 : 1);
+
+    final segmentedControl = Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: tokens.surfaceLowest,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: tokens.hairlineBorder),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _ModeTabButton(
+              key: const Key('login_tab_pin'),
+              label: 'Quick PIN',
+              icon: LucideIcons.grid3x3,
+              selected: _authMode == _AuthMode.pin,
+              onTap: () => _switchMode(_AuthMode.pin),
+            ),
+          ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: _ModeTabButton(
+              key: const Key('login_tab_password'),
+              label: 'Password',
+              icon: LucideIcons.keyRound,
+              selected: _authMode == _AuthMode.password,
+              onTap: () => _switchMode(_AuthMode.password),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    final headerText = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Staff Sign In',
+              style: AppTextStyles.h2.copyWith(
+                color: tokens.textPrimary,
+                fontSize: 22,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            if (_isUnlockSuccess) ...[
+              const SizedBox(width: AppSpacing.sm),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.successTint,
+                  borderRadius: AppRadius.pillBorder,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      LucideIcons.check,
+                      size: 13,
+                      color: tokens.success,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Unlocked',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.success,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 2),
+        AnimatedSwitcher(
+          duration: PgMotion.duration(context, PgMotion.fast),
+          child: Text(
+            _authMode == _AuthMode.pin
+                ? 'Choose any role profile or type your PIN directly'
+                : 'Sign in with your assigned staff username and password',
+            key: ValueKey(_authMode),
+            style: AppTextStyles.caption.copyWith(
+              color: tokens.textSecondary,
+            ),
+          ),
+        ),
+      ],
+    );
+
+    final pinPadWidget = Focus(
+      focusNode: _pinFocusNode,
+      autofocus: true,
+      child: AnimatedBuilder(
+        animation: _errorShakeCtrl,
+        builder: (context, child) => child!,
+        child: LoginPinPad(
+          pin: _pin,
+          selectedUser: selectedUser,
+          isBusy: _isBusy,
+          isPinFocused: _isPinFocused,
+          hasError: _errorMessage != null,
+          errorMessage: _errorMessage,
+          lockoutSecondsLeft: lockoutSecondsLeft,
+          shakeAnimation: _errorShakeCtrl,
+          activeHardwareKey: _activeHardwareKey,
+          onDigitPressed: (d) {
+            _pinFocusNode.requestFocus();
+            _appendDigit(d);
+          },
+          onClear: () {
+            _pinFocusNode.requestFocus();
+            _clearPin();
+          },
+          onBackspace: () {
+            _pinFocusNode.requestFocus();
+            _backspace();
+          },
+          onSubmit: _submitPin,
+          onTapPinWell: () => _pinFocusNode.requestFocus(),
+        ),
+      ),
+    );
+
+    final pinPane = useSideBySideNumpad
+        ? Row(
+            key: const ValueKey('auth_mode_pin_pane'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                flex: 53,
+                child: LoginStaffSelector(
+                  accounts: activeAccounts,
+                  selectedAccountId: _selectedAccountId,
+                  onSelectAccount: _selectAccountId,
+                  columns: staffCols,
+                  maxListHeight: 332,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(
+                flex: 47,
+                child: Container(
+                  padding: const EdgeInsets.all(AppSpacing.md + 2),
+                  decoration: BoxDecoration(
+                    color: tokens.isDark
+                        ? tokens.surfaceLow.withValues(alpha: 0.65)
+                        : tokens.surfaceLow,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: tokens.hairlineBorder),
+                  ),
+                  child: pinPadWidget,
+                ),
+              ),
+            ],
+          )
+        : Column(
+            key: const ValueKey('auth_mode_pin_pane'),
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LoginStaffSelector(
+                accounts: activeAccounts,
+                selectedAccountId: _selectedAccountId,
+                onSelectAccount: _selectAccountId,
+                columns: staffCols,
+                maxListHeight: 240,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              pinPadWidget,
+            ],
+          );
+
+    final passwordPane = KeyedSubtree(
+      key: const ValueKey('auth_mode_password_pane'),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: LoginPasswordForm(
+              formKey: _passwordFormKey,
+              usernameController: _usernameCtrl,
+              passwordController: _passwordCtrl,
+              obscurePassword: _obscurePassword,
+              isBusy: _isBusy,
+              lockoutSecondsLeft: lockoutSecondsLeft,
+              errorMessage: _errorMessage,
+              accounts: activeAccounts,
+              onToggleObscure: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
+              onSubmit: _submitPassword,
+            ),
+          ),
+        ),
+      ),
+    );
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.xxl),
+      padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
         color: tokens.surfaceCard,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: tokens.isDark
               ? tokens.border
-              : tokens.border.withValues(alpha: 0.7),
+              : tokens.border.withValues(alpha: 0.75),
         ),
         boxShadow: tokens.cardShadow(
           elevated: true,
-          reducedMotion: PgMotion.reduced(context),
+          reducedMotion: reduced,
         ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Header
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Staff Sign In',
-                      style: AppTextStyles.h2.copyWith(
-                        color: tokens.textPrimary,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Select staff profile or enter your quick access PIN',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (_isUnlockSuccess)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.primaryTint,
-                    borderRadius: AppRadius.pillBorder,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        LucideIcons.check,
-                        size: 14,
-                        color: tokens.primary,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        'Unlocked',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-
-          const SizedBox(height: AppSpacing.lg),
-
-          // Authentic iOS / macOS segmented control
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: tokens.surfaceLowest,
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Row(
+          if (useInlineHeaderSwitcher)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(
-                  child: _ModeTabButton(
-                    key: const Key('login_tab_pin'),
-                    label: 'Quick PIN',
-                    icon: LucideIcons.grid3x3,
-                    selected: _authMode == _AuthMode.pin,
-                    onTap: () => _switchMode(_AuthMode.pin),
-                  ),
-                ),
-                const SizedBox(width: 2),
-                Expanded(
-                  child: _ModeTabButton(
-                    key: const Key('login_tab_password'),
-                    label: 'Password',
-                    icon: LucideIcons.keyRound,
-                    selected: _authMode == _AuthMode.password,
-                    onTap: () => _switchMode(_AuthMode.password),
-                  ),
-                ),
+                Expanded(child: headerText),
+                const SizedBox(width: AppSpacing.md),
+                SizedBox(width: 226, child: segmentedControl),
               ],
-            ),
-          ),
+            )
+          else ...[
+            headerText,
+            const SizedBox(height: AppSpacing.md),
+            segmentedControl,
+          ],
 
+          const SizedBox(height: AppSpacing.md),
+          Divider(color: tokens.hairlineBorder, height: 1),
           const SizedBox(height: AppSpacing.lg),
 
           AnimatedSwitcher(
@@ -970,72 +1188,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               context,
               const Duration(milliseconds: 220),
             ),
-            switchInCurve: PgMotion.standardEasing,
-            switchOutCurve: PgMotion.standardEasing,
-            child: _authMode == _AuthMode.pin
-                ? Column(
-                    key: const ValueKey('auth_mode_pin_pane'),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      LoginStaffSelector(
-                        accounts: activeAccounts,
-                        selectedAccountId: _selectedAccountId,
-                        onSelectAccount: _selectAccountId,
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-                      Focus(
-                        focusNode: _pinFocusNode,
-                        onKeyEvent: _handlePinKeyEvent,
-                        child: AnimatedBuilder(
-                          animation: _errorShakeCtrl,
-                          builder: (context, child) => child!,
-                          child: LoginPinPad(
-                            pin: _pin,
-                            selectedUser: selectedUser,
-                            isBusy: _isBusy,
-                            hasError: _errorMessage != null,
-                            errorMessage: _errorMessage,
-                            lockoutSecondsLeft: lockoutSecondsLeft,
-                            shakeAnimation: _errorShakeCtrl,
-                            onDigitPressed: _appendDigit,
-                            onClear: _clearPin,
-                            onBackspace: _backspace,
-                            onSubmit: _submitPin,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                : KeyedSubtree(
-                    key: const ValueKey('auth_mode_password_pane'),
-                    child: LoginPasswordForm(
-                      formKey: _passwordFormKey,
-                      usernameController: _usernameCtrl,
-                      passwordController: _passwordCtrl,
-                      obscurePassword: _obscurePassword,
-                      isBusy: _isBusy,
-                      lockoutSecondsLeft: lockoutSecondsLeft,
-                      errorMessage: _errorMessage,
-                      onToggleObscure: () =>
-                          setState(() => _obscurePassword = !_obscurePassword),
-                      onSubmit: _submitPassword,
-                    ),
-                  ),
+            switchInCurve: PgMotion.emphasizedDecelerate,
+            switchOutCurve: PgMotion.emphasizedAccelerate,
+            transitionBuilder: (child, animation) {
+              if (reduced) return child;
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.02, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: child,
+                ),
+              );
+            },
+            child: _authMode == _AuthMode.pin ? pinPane : passwordPane,
           ),
 
-          if (showCompactPairingFooter && !isRunningHost) ...[
+          if (showCompactPairingFooter) ...[
             const SizedBox(height: AppSpacing.lg),
-            if (isConnectedClient)
-              LoginConnectedHostBanner(
-                endpoint: lanStatus.displayEndpoint(isAdminOrManager: false),
-                onSwitchHost: _openConnectHostDialog,
+            if (cloudStatus.isPaired)
+              LoginPairedCloudBanner(
+                endpoint: cloudStatus.displayEndpoint,
+                restaurantSlug: cloudStatus.restaurantSlug,
+                onRePair: _openPairTerminalDialog,
               )
             else
               OutlinedButton.icon(
-                key: const Key('login_connect_host_btn'),
-                onPressed: _openConnectHostDialog,
+                key: const Key('login_pair_terminal_btn'),
+                onPressed: _openPairTerminalDialog,
                 icon: const Icon(LucideIcons.link2, size: 15),
-                label: const Text('Connect as LAN Client'),
+                label: const Text('Pair Terminal'),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: tokens.textPrimary,
                   side: BorderSide(color: tokens.hairlineBorder),
@@ -1047,12 +1231,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               ),
           ],
 
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppSpacing.md),
           Text(
-            'Auto-lock active (15m) • Keyboard 0-9 supported',
+            'Auto-lock active (15m) • Keyboard & Numpad 0–9 supported',
             style: AppTextStyles.caption.copyWith(
               color: tokens.textMuted,
-              fontSize: 11.5,
+              fontSize: 11,
             ),
             textAlign: TextAlign.center,
           ),
@@ -1083,15 +1267,15 @@ class _ModeTabButton extends StatelessWidget {
 
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(9),
+      borderRadius: BorderRadius.circular(8),
       child: AnimatedContainer(
         duration: PgMotion.duration(context, PgMotion.fast),
-        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 8),
+        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
         decoration: BoxDecoration(
           color: selected
               ? (tokens.isDark ? tokens.surfaceElevated : tokens.surfaceCard)
               : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(8),
           boxShadow: selected
               ? [
                   BoxShadow(
@@ -1112,7 +1296,7 @@ class _ModeTabButton extends StatelessWidget {
             children: [
               Icon(
                 icon,
-                size: 14,
+                size: 13.5,
                 color: selected ? tokens.primary : tokens.textSecondary,
               ),
               const SizedBox(width: 6),
@@ -1162,7 +1346,7 @@ class _ThemeTogglePill extends StatelessWidget {
             color: tokens.surfaceCard,
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: tokens.isDark ? tokens.border : Colors.transparent,
+              color: tokens.isDark ? tokens.border : tokens.hairlineBorder,
             ),
             boxShadow: tokens.cardShadow(
               elevated: false,
@@ -1193,80 +1377,119 @@ class _ThemeTogglePill extends StatelessWidget {
   }
 }
 
-class _ConnectHostDialog extends ConsumerStatefulWidget {
-  const _ConnectHostDialog();
+class _PairTerminalDialog extends ConsumerStatefulWidget {
+  const _PairTerminalDialog();
 
   @override
-  ConsumerState<_ConnectHostDialog> createState() => _ConnectHostDialogState();
+  ConsumerState<_PairTerminalDialog> createState() =>
+      _PairTerminalDialogState();
 }
 
-class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
+class _PairTerminalDialogState extends ConsumerState<_PairTerminalDialog> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  final TextEditingController _hostCtrl = TextEditingController();
-  final TextEditingController _portCtrl = TextEditingController(text: '8080');
+  final TextEditingController _apiUrlCtrl = TextEditingController(
+    text: 'https://api.plategrid.in',
+  );
+  final TextEditingController _pairingCodeCtrl = TextEditingController();
+  final TextEditingController _deviceNameCtrl = TextEditingController();
   bool _isConnecting = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    final state = ref.read(appDataProvider);
+    if (state.cloudStatus.cloudApiBaseUrl.isNotEmpty) {
+      _apiUrlCtrl.text = state.cloudStatus.cloudApiBaseUrl;
+    } else if (state.config.cloudApiBaseUrl.isNotEmpty) {
+      _apiUrlCtrl.text = state.config.cloudApiBaseUrl;
+    }
+    _deviceNameCtrl.text = state.cloudStatus.deviceName.isNotEmpty
+        ? state.cloudStatus.deviceName
+        : state.config.hostDeviceName;
+  }
+
+  @override
   void dispose() {
-    _hostCtrl.dispose();
-    _portCtrl.dispose();
+    _apiUrlCtrl.dispose();
+    _pairingCodeCtrl.dispose();
+    _deviceNameCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _scanHostQr() async {
+  Future<void> _scanPairingQr() async {
     if (_isConnecting) return;
     final payload = await showDialog<String>(
       context: context,
-      builder: (_) => const HostQrScannerDialog(),
+      builder: (_) => const _PairingQrScannerDialog(),
     );
     if (!mounted || payload == null || payload.trim().isEmpty) return;
 
+    final parsed = CloudSyncService.parsePairingQr(payload.trim());
+    if (parsed == null) {
+      setState(() {
+        _error =
+            'QR code is not a valid PlateGrid pairing QR or plategrid://pair link.';
+      });
+      return;
+    }
+    _apiUrlCtrl.text = parsed.cloudApiBaseUrl;
+    _pairingCodeCtrl.text = parsed.pairingCode;
+
     setState(() {
       _isConnecting = true;
       _error = null;
     });
-    final ok = await ref
-        .read(lanControllerProvider.notifier)
-        .connectClientFromQr(payload.trim());
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop(true);
-      return;
+    try {
+      await ref.read(cloudSyncServiceProvider).pairTerminal(
+            cloudApiBaseUrl: parsed.cloudApiBaseUrl,
+            pairingCode: parsed.pairingCode,
+            deviceName: _deviceNameCtrl.text.trim(),
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } on SyncMutationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = 'Unable to reach Cloud Backend. Check internet connection.';
+      });
     }
-    setState(() {
-      _isConnecting = false;
-      _error =
-          ref.read(lanControllerProvider).errorMessage ??
-          'Could not connect using that QR code. Verify both devices share the same Wi-Fi.';
-    });
   }
 
-  Future<void> _connectManual() async {
+  Future<void> _pairManual() async {
     if (_isConnecting) return;
     if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    final host = _hostCtrl.text.trim();
-    final port = int.tryParse(_portCtrl.text.trim()) ?? 8080;
-
     setState(() {
       _isConnecting = true;
       _error = null;
     });
-    final ok = await ref
-        .read(lanControllerProvider.notifier)
-        .connectClient(host: host, port: port);
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop(true);
-      return;
+    try {
+      await ref.read(cloudSyncServiceProvider).pairTerminal(
+            cloudApiBaseUrl: _apiUrlCtrl.text.trim(),
+            pairingCode: _pairingCodeCtrl.text.trim(),
+            deviceName: _deviceNameCtrl.text.trim(),
+          );
+      if (mounted) Navigator.of(context).pop(true);
+    } on SyncMutationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = e.message;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isConnecting = false;
+        _error = 'Unable to reach Cloud Backend. Verify API URL and pairing code.';
+      });
     }
-    setState(() {
-      _isConnecting = false;
-      _error =
-          ref.read(lanControllerProvider).errorMessage ??
-          'Unable to reach Counter Host. Verify local Wi-Fi, IP address, and port.';
-    });
   }
 
   @override
@@ -1321,7 +1544,7 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                       ),
                       alignment: Alignment.center,
                       child: Icon(
-                        LucideIcons.wifi,
+                        LucideIcons.cloud,
                         size: 18,
                         color: tokens.onPrimary,
                       ),
@@ -1332,13 +1555,13 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Connect to Counter Host',
+                            'Pair Terminal with Cloud',
                             style: AppTextStyles.h2.copyWith(
                               color: tokens.textPrimary,
                             ),
                           ),
                           Text(
-                            'Pair this terminal over local Wi-Fi before sign-in',
+                            'One-time setup via Pairing QR or Restaurant Code',
                             style: AppTextStyles.caption.copyWith(
                               color: tokens.textSecondary,
                             ),
@@ -1381,16 +1604,16 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                           const SizedBox(height: AppSpacing.lg),
                         ],
                         PgButton(
-                          key: const Key('connect_host_scan_qr_btn'),
-                          label: 'Scan Host Connect QR',
+                          key: const Key('login_pair_scan_qr_btn'),
+                          label: 'Scan Pair Staff Device QR',
                           icon: LucideIcons.scanLine,
                           isLoading: _isConnecting,
                           expand: true,
-                          onPressed: _scanHostQr,
+                          onPressed: _scanPairingQr,
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
-                          'Ask an Admin or Manager to open LAN & Backups on the Counter PC and show the Staff Connect QR.',
+                          'Ask an Admin or Manager to open Cloud & Devices and show the Pair Staff Device QR.',
                           style: AppTextStyles.caption.copyWith(
                             color: tokens.textSecondary,
                           ),
@@ -1406,7 +1629,7 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                                 horizontal: AppSpacing.md,
                               ),
                               child: Text(
-                                'OR ENTER LOCAL LAN IP',
+                                'OR PAIR WITH CODE',
                                 style: AppTextStyles.label.copyWith(
                                   color: tokens.textMuted,
                                 ),
@@ -1418,65 +1641,56 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                           ],
                         ),
                         const SizedBox(height: AppSpacing.lg),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final hostField = TextFormField(
-                              key: const Key('connect_host_ip_field'),
-                              controller: _hostCtrl,
-                              enabled: !_isConnecting,
-                              autocorrect: false,
-                              style: AppTextStyles.mono.copyWith(
-                                color: tokens.textPrimary,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'LAN IP or .local Alias',
-                                hintText: '192.168.1.10 or plategrid.local',
-                                prefixIcon: Icon(LucideIcons.server, size: 17),
-                              ),
-                              validator: PgValidators.lanHost,
-                            );
-                            final portField = TextFormField(
-                              key: const Key('connect_host_port_field'),
-                              controller: _portCtrl,
-                              enabled: !_isConnecting,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(5),
-                              ],
-                              style: AppTextStyles.mono.copyWith(
-                                color: tokens.textPrimary,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'Port',
-                                hintText: '8080',
-                              ),
-                              validator: PgValidators.port,
-                              onFieldSubmitted: (_) => _connectManual(),
-                            );
-                            if (constraints.maxWidth < 360) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  hostField,
-                                  const SizedBox(height: AppSpacing.md),
-                                  portField,
-                                ],
-                              );
-                            }
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(flex: 3, child: hostField),
-                                const SizedBox(width: AppSpacing.md),
-                                Expanded(flex: 2, child: portField),
-                              ],
-                            );
-                          },
+                        TextFormField(
+                          key: const Key('pair_cloud_url_field'),
+                          controller: _apiUrlCtrl,
+                          enabled: !_isConnecting,
+                          autocorrect: false,
+                          style: AppTextStyles.monoSmall.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Cloud API Base URL',
+                            hintText: 'https://api.yourrestaurant.com',
+                            prefixIcon: Icon(LucideIcons.globe, size: 17),
+                          ),
+                          validator: (v) => PgValidators.cloudUrl(v),
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          key: const Key('pair_code_field'),
+                          controller: _pairingCodeCtrl,
+                          enabled: !_isConnecting,
+                          autocorrect: false,
+                          textCapitalization: TextCapitalization.characters,
+                          style: AppTextStyles.mono.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Restaurant Pairing Code',
+                            hintText: 'DAWAT-2026',
+                            prefixIcon: Icon(LucideIcons.keyRound, size: 17),
+                          ),
+                          validator: PgValidators.pairingCode,
+                        ),
+                        const SizedBox(height: AppSpacing.md),
+                        TextFormField(
+                          key: const Key('pair_device_name_field'),
+                          controller: _deviceNameCtrl,
+                          enabled: !_isConnecting,
+                          style: AppTextStyles.body.copyWith(
+                            color: tokens.textPrimary,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'Terminal Name (Optional)',
+                            hintText: 'Counter PC / Waiter Phone',
+                            prefixIcon: Icon(LucideIcons.monitor, size: 17),
+                          ),
+                          onFieldSubmitted: (_) => _pairManual(),
                         ),
                         const SizedBox(height: AppSpacing.sm),
                         Text(
-                          'Private LAN IPs (192.168.x.x, 10.x.x.x, 172.16–31.x.x), localhost, or *.local aliases only.',
+                          'Credentials are persisted encrypted on this device; only HTTPS endpoints (or loopback HTTP in dev) are permitted.',
                           style: AppTextStyles.caption.copyWith(
                             color: tokens.textMuted,
                           ),
@@ -1515,12 +1729,12 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
                           : () => Navigator.of(context).pop(false),
                     ),
                     PgButton(
-                      key: const Key('connect_host_submit_btn'),
-                      label: 'Connect',
+                      key: const Key('pair_terminal_submit_btn'),
+                      label: 'Pair Terminal',
                       variant: PgButtonVariant.secondary,
                       icon: LucideIcons.plugZap,
                       isLoading: _isConnecting,
-                      onPressed: _connectManual,
+                      onPressed: _pairManual,
                     ),
                   ],
                 ),
@@ -1529,6 +1743,128 @@ class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PairingQrScannerDialog extends StatefulWidget {
+  const _PairingQrScannerDialog();
+
+  @override
+  State<_PairingQrScannerDialog> createState() =>
+      _PairingQrScannerDialogState();
+}
+
+class _PairingQrScannerDialogState extends State<_PairingQrScannerDialog> {
+  final MobileScannerController _scannerController = MobileScannerController();
+  final TextEditingController _pasteCtrl = TextEditingController();
+  bool _handled = false;
+
+  @override
+  void dispose() {
+    _scannerController.dispose();
+    _pasteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _acceptPayload(String value) {
+    if (_handled || value.trim().isEmpty) return;
+    _handled = true;
+    Navigator.of(context).pop(value.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return AlertDialog(
+      backgroundColor: tokens.surfaceHigh,
+      title: Text(
+        'Scan Pair Staff Device QR',
+        style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 400),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ClipRRect(
+              borderRadius: AppRadius.controlBorder,
+              child: SizedBox(
+                height: 240,
+                child: MobileScanner(
+                  controller: _scannerController,
+                  onDetect: (BarcodeCapture capture) {
+                    for (final code in capture.barcodes) {
+                      final raw = code.rawValue;
+                      if (raw != null && raw.isNotEmpty) {
+                        _acceptPayload(raw);
+                        return;
+                      }
+                    }
+                  },
+                  errorBuilder: (context, error) {
+                    return Container(
+                      color: tokens.surfaceDefault,
+                      padding: const EdgeInsets.all(AppSpacing.lg),
+                      alignment: Alignment.center,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            LucideIcons.cameraOff,
+                            size: 32,
+                            color: tokens.textSecondary,
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            'Camera scanner unavailable on this device.',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'Paste the PlateGrid pairing link or JSON payload below.',
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            TextField(
+              controller: _pasteCtrl,
+              style: AppTextStyles.monoSmall.copyWith(
+                color: tokens.textPrimary,
+              ),
+              decoration: const InputDecoration(
+                labelText: 'Or paste plategrid://pair?... / QR JSON',
+                hintText: 'plategrid://pair?url=https://...&code=DAWAT-01',
+              ),
+              onSubmitted: _acceptPayload,
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        PgButton(
+          label: 'Cancel',
+          variant: PgButtonVariant.outline,
+          onPressed: () => Navigator.of(context).pop(),
+        ),
+        PgButton(
+          label: 'Use Payload',
+          onPressed: () => _acceptPayload(_pasteCtrl.text),
+        ),
+      ],
     );
   }
 }

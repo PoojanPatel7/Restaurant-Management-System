@@ -111,7 +111,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertExpense(result);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.billing,
           action: existing == null ? 'EXPENSE_ADDED' : 'EXPENSE_UPDATED',
@@ -151,7 +151,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.deleteExpense(item.id);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.billing,
           severity: AuditSeverity.warning,
@@ -312,7 +312,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ShareParams(
           files: [XFile(savedLocation)],
           subject: label,
-          text: 'PlateGrid Local export: $filename',
+          text: 'Dawat OS export: $filename',
         ),
       );
     }

@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../core/models/models.dart';
 import '../../core/navigation/app_router.dart';
@@ -18,7 +17,6 @@ import '../billing/bill_printer_service.dart';
 import '../billing/table_settlement_sheet.dart';
 import '../customer_qr/customer_qr_service.dart';
 import '../customer_qr/waiter_verification_screen.dart';
-import '../lan_server/lan_providers.dart';
 import '../waiter_orders/waiter_add_order_sheet.dart';
 import 'qr_studio_screen.dart';
 import 'table_form_dialog.dart';
@@ -59,7 +57,6 @@ class FloorPlanScreen extends ConsumerStatefulWidget {
 }
 
 class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
-  static const Uuid _uuid = Uuid();
   static const List<String> _preferredZoneOrder = <String>[
     'Main Hall',
     'Outdoor',
@@ -128,7 +125,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
       await ref
           .read(appDataProvider.notifier)
           .toggleKotItemServed(kotId, itemIndex);
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -148,7 +145,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           dedupeKey: 'floor_served_ready_${snapshot.table.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -167,7 +164,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           dedupeKey: 'floor_alert_served_${alert.kot.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -278,6 +275,9 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                   Navigator.of(sheetCtx).pop();
                   unawaited(_confirmDeleteTable(latestSnap));
                 },
+                onRotateTablePin: latestSnap.session != null && latestSnap.session!.isOpen
+                    ? () => unawaited(_showRotatePinDialog(latestSnap))
+                    : null,
                 onToggleItemServed: (kotId, itemIdx) =>
                     unawaited(_toggleKotItemServed(kotId, itemIdx)),
                 onServeAllReady: () => unawaited(_serveReadyForTable(latestSnap)),
@@ -329,31 +329,12 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
       return;
     }
     final repo = ref.read(appDataProvider.notifier);
-    final now = DateTime.now().toUtc();
-    final sessionId = _uuid.v4();
-    final newSession = TableSession(
-      sessionId: sessionId,
-      tableId: snapshot.table.id,
-      tableCode: snapshot.table.code,
-      status: SessionStatus.waiterVerified,
-      token: SecurityUtils.generateToken(),
-      verifiedByWaiterId: user.id,
-      verifiedByWaiterName: user.displayName,
-      createdAt: now,
-      verifiedAt: now,
-      guestCount: guestCount,
-    );
-
     try {
-      await repo.upsertSession(newSession);
-      await repo.upsertTable(
-        snapshot.table.copyWith(
-          status: TableStatus.activeSession,
-          currentSessionId: sessionId,
-          updatedAt: now,
-        ),
+      final session = await repo.openTableSession(
+        snapshot.table.id,
+        guestCount: guestCount,
       );
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.sessions,
           action: 'WAITER_SEATED_TABLE',
@@ -362,7 +343,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           metadata: {
             'tableId': snapshot.table.id,
             'tableCode': snapshot.table.code,
-            'sessionId': sessionId,
+            'sessionId': session.sessionId,
             'guestCount': guestCount,
           },
         );
@@ -370,11 +351,71 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
       if (mounted) {
         PgToast.success(
           context,
-          'Seated $guestCount guests at Table ${snapshot.table.code}',
+          'Opened Table ${snapshot.table.code} ($guestCount guests)',
+          subtitle: session.tablePin != null
+              ? 'Guest Table PIN: ${session.tablePin}'
+              : null,
           dedupeKey: 'seated_${snapshot.table.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _showRotatePinDialog(TableLiveSnapshot snapshot) async {
+    var disconnectExisting = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Rotate PIN for ${snapshot.table.code}?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'A new 4-digit Table PIN will be generated for new phones scanning this table QR.',
+              ),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: disconnectExisting,
+                onChanged: (v) =>
+                    setDialogState(() => disconnectExisting = v ?? false),
+                title: const Text('Disconnect phones already joined'),
+                subtitle: const Text(
+                  'Increments session token_version so existing guests must enter the new PIN.',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Rotate PIN'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final rotated = await ref.read(appDataProvider.notifier).rotateTablePin(
+            snapshot.table.id,
+            disconnectExistingGuests: disconnectExisting,
+          );
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'New Table ${snapshot.table.code} PIN: ${rotated.tablePin ?? '----'}',
+        subtitle: 'PIN version v${rotated.pinVersion}',
+      );
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -409,7 +450,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
     }
 
     final repo = ref.read(appDataProvider.notifier);
-    if (!repo.isClientMode) {
+    if (!repo.isCloudPaired) {
       unawaited(
         repo
             .logEvent(
@@ -510,7 +551,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           currentSessionId: session?.sessionId ?? snapshot.table.currentSessionId,
         ),
       );
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.billing,
           action: 'INTERIM_BILL_PRINTED',
@@ -544,7 +585,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
         config: config,
         isInterim: true,
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -921,34 +962,9 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
 
     if (dest == null || !mounted) return;
     final repo = ref.read(appDataProvider.notifier);
-    final now = DateTime.now().toUtc();
     try {
-      final session = snapshot.session;
-      if (session != null) {
-        await repo.upsertSession(
-          session.copyWith(tableId: dest.id, tableCode: dest.code),
-        );
-      }
-      for (final kot in snapshot.linkedKots) {
-        await repo.upsertKot(
-          kot.copyWith(tableId: dest.id, tableCode: dest.code),
-        );
-      }
-      await repo.upsertTable(
-        dest.copyWith(
-          status: snapshot.effectiveStatus,
-          currentSessionId: session?.sessionId ?? snapshot.table.currentSessionId,
-          updatedAt: now,
-        ),
-      );
-      await repo.upsertTable(
-        snapshot.table.copyWith(
-          status: TableStatus.free,
-          clearSessionId: true,
-          updatedAt: now,
-        ),
-      );
-      if (!repo.isClientMode) {
+      await repo.transferTableSession(snapshot.table.id, dest.id);
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.tables,
           action: 'TABLE_TRANSFERRED',
@@ -957,7 +973,8 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           metadata: {
             'fromTableId': snapshot.table.id,
             'toTableId': dest.id,
-            if (session != null) 'sessionId': session.sessionId,
+            if (snapshot.session != null)
+              'sessionId': snapshot.session!.sessionId,
           },
         );
       }
@@ -968,7 +985,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           'Transferred ${snapshot.table.code} → ${dest.code}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -1021,10 +1038,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
             );
           }
         }
-        final stateToken = ref.read(authTokenProvider);
-        final token = (stateToken != null && stateToken.trim().isNotEmpty)
-            ? stateToken.trim()
-            : ref.read(lanClientServiceProvider).authToken;
+        final token = ref.read(authTokenProvider)?.trim();
         await CustomerQrService.closeCustomerSession(
           repository: repo,
           currentState: currentState,
@@ -1082,7 +1096,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
       if (_selectedTableId == snapshot.table.id) {
         setState(() => _selectedTableId = null);
       }
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.tables,
           severity: AuditSeverity.warning,
@@ -1092,7 +1106,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           metadata: {'tableId': snapshot.table.id, 'code': snapshot.table.code},
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -1179,7 +1193,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
 
     final insideShell =
         context.findAncestorWidgetOfExactType<AdaptiveShell>() != null;
-    final lanStatus = ref.watch(lanStatusProvider);
+    final cloudStatus = ref.watch(cloudStatusProvider);
     final pendingQrSessions = sessions
         .where((s) => s.status == SessionStatus.draftQr)
         .toList();
@@ -1208,8 +1222,9 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                   zones: zones,
                   snapshots: visible,
                   pendingQrCount: pendingQrSessions.length,
-                  lanStatus: lanStatus,
+                  cloudStatus: cloudStatus,
                   currencySymbol: config.currencySymbol,
+                  showThemeToggle: !insideShell,
                   onSelectZone: (z) => setState(() => _selectedZone = z),
                   onTapQrBanner: () {
                     final router = GoRouter.maybeOf(context);
@@ -1581,6 +1596,12 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                     );
                                   }
                                 },
+                                onRotateTablePin: selectedSnap?.session != null &&
+                                        selectedSnap!.session!.isOpen
+                                    ? () => unawaited(
+                                        _showRotatePinDialog(selectedSnap),
+                                      )
+                                    : null,
                                 onToggleItemServed: (kotId, itemIdx) =>
                                     unawaited(
                                       _toggleKotItemServed(kotId, itemIdx),

@@ -188,53 +188,10 @@ abstract final class AuditLogExporter {
     'Metadata JSON',
   ];
 
-  static const Set<String> _safeMetadataFlags = <String>{
-    'pinchanged',
-    'passwordchanged',
-    'pinreset',
-    'passwordreset',
-    'checksumsha256',
-  };
-
-  static bool _isSensitiveKey(String rawKey) {
-    final key = rawKey.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    if (key.isEmpty || _safeMetadataFlags.contains(key)) return false;
-    return key == 'pin' ||
-        key == 'sig' ||
-        key == 'signature' ||
-        key.contains('token') ||
-        key.contains('password') ||
-        key.contains('passwd') ||
-        key.contains('secret') ||
-        key.contains('hash') ||
-        key.contains('salt') ||
-        key.contains('bearer') ||
-        key.contains('authorization') ||
-        key.contains('cookie') ||
-        key.contains('hmac') ||
-        key.contains('boundclientip') ||
-        key.contains('bounddevicefingerprint');
-  }
-
-  static dynamic _redactValue(dynamic value) {
-    if (value is Map) {
-      return <String, dynamic>{
-        for (final entry in value.entries)
-          entry.key.toString(): _isSensitiveKey(entry.key.toString())
-              ? '[REDACTED]'
-              : _redactValue(entry.value),
-      };
-    }
-    if (value is List) {
-      return value.map(_redactValue).toList();
-    }
-    return value;
-  }
-
-  /// Recursively redacts tokens, hashes, salts, PINs, passwords, and secrets.
+  /// Recursively redacts tokens, hashes, salts, PINs, passwords, and secrets
+  /// via the single canonical [SecurityUtils.redactSensitiveMap] rule set.
   static Map<String, dynamic> redactMetadata(Map<String, dynamic> metadata) {
-    if (metadata.isEmpty) return const <String, dynamic>{};
-    return Map<String, dynamic>.from(_redactValue(metadata) as Map);
+    return SecurityUtils.redactSensitiveMap(metadata);
   }
 
   /// Returns a redacted JSON representation of [entry] safe for UI, clipboard, or export.

@@ -427,6 +427,7 @@ void main() {
     });
 
     tearDown(() async {
+      await db.close();
       if (await tempDir.exists()) {
         await tempDir.delete(recursive: true);
       }
@@ -831,17 +832,16 @@ void main() {
           AppRoutes.kds,
         );
 
-        // Cashier on /dashboard must not see Recent Audit Activity or raw LAN IP
+        // Cashier on /dashboard must not see Recent Audit Activity or leak secrets
         final cashier = container
             .read(accountsProvider)
             .firstWhere((a) => a.role == UserRole.cashier);
-        container.read(appDataProvider.notifier).setLanStatus(
-              const LanStatus(
-                mode: AppMode.host,
+        container.read(appDataProvider.notifier).setCloudStatus(
+              const CloudSyncStatus(
+                mode: AppMode.cloudOnline,
                 isOnline: true,
-                hostIp: '192.168.1.99',
-                port: 8080,
-                maskHostIp: true,
+                isPaired: true,
+                cloudApiBaseUrl: 'https://api.plategrid.in',
               ),
             );
         container.read(appDataProvider.notifier).setCurrentUser(cashier);
@@ -850,21 +850,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 120));
         expect(find.text('Recent Audit Activity'), findsNothing);
-        expect(find.textContaining('192.168.1.99'), findsNothing);
-        expect(find.textContaining('•••.•••.•••.99:8080'), findsWidgets);
-
-        // Configuring a .local host alias displays the alias cleanly across shell & dashboard
-        await tester.runAsync(
-          () => container.read(appDataProvider.notifier).updateConfig(
-                container.read(restaurantConfigProvider).copyWith(
-                      hostAlias: 'plategrid.local',
-                    ),
-              ),
-        );
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 120));
-        expect(find.text('plategrid.local:8080'), findsWidgets);
-        expect(find.textContaining('192.168.1.99'), findsNothing);
+        expect(find.text('Cloud Live'), findsWidgets);
       },
     );
 

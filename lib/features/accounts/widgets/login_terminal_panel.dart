@@ -8,71 +8,76 @@ import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
 
-/// Left-hand command & live terminal telemetry panel for desktop/wide-tablet
-/// split-screen login, plus a compact identity/pairing header for phones.
+/// Left-hand terminal identity & live cloud telemetry panel for wide
+/// desktop/tablet split-screen login, paired with a compact header for narrow
+/// viewports.
 class LoginTerminalPanel extends StatelessWidget {
   const LoginTerminalPanel({
     super.key,
     required this.restaurantName,
     required this.stationName,
-    required this.lanStatus,
-    required this.maskHostIp,
+    required this.cloudStatus,
     required this.activeTablesCount,
     required this.totalTablesCount,
     required this.openKotsCount,
-    required this.onLanPillTap,
-    required this.onConnectHostTap,
-    required this.onSwitchHostTap,
+    required this.onCloudPillTap,
+    required this.onPairTerminalTap,
+    required this.onRePairTap,
   });
 
   final String restaurantName;
   final String stationName;
-  final LanStatus lanStatus;
-  final bool maskHostIp;
+  final CloudSyncStatus cloudStatus;
   final int activeTablesCount;
   final int totalTablesCount;
   final int openKotsCount;
-  final VoidCallback onLanPillTap;
-  final VoidCallback onConnectHostTap;
-  final VoidCallback onSwitchHostTap;
+  final VoidCallback onCloudPillTap;
+  final VoidCallback onPairTerminalTap;
+  final VoidCallback onRePairTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final isHostOnline = lanStatus.mode == AppMode.host && lanStatus.isOnline;
-    final isClientConnected =
-        lanStatus.mode == AppMode.client && lanStatus.isOnline;
-    final endpointText = lanStatus.mode == AppMode.offline
-        ? 'Local JSON Only'
-        : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp);
+    final isCloudLive =
+        cloudStatus.mode == AppMode.cloudOnline && cloudStatus.isOnline;
+    final isPairedOffline = cloudStatus.isPaired && !isCloudLive;
+    final endpointText = cloudStatus.isPaired
+        ? cloudStatus.displayEndpoint
+        : 'Local Standalone Store';
 
-    final statusColor = lanStatus.isOnline
+    final statusColor = isCloudLive
         ? tokens.lanOnlineColor
-        : tokens.lanOfflineColor;
+        : (cloudStatus.isPaired
+              ? tokens.lanWarningColor
+              : tokens.lanOfflineColor);
 
     final String statusHeadline;
     final String statusSublabel;
-    if (isHostOnline) {
-      statusHeadline = 'LAN Host Active • $endpointText';
-      statusSublabel =
-          'Host Server Operating • ${lanStatus.connectedClientCount} Paired Devices';
-    } else if (isClientConnected) {
-      statusHeadline = 'LAN Client Connected • $endpointText';
-      statusSublabel = 'Connected to Counter Host • Synchronized';
+    if (isCloudLive) {
+      statusHeadline = 'Cloud Sync Live • $endpointText';
+      final restLabel = cloudStatus.restaurantName.trim().isNotEmpty
+          ? cloudStatus.restaurantName.trim()
+          : restaurantName;
+      statusSublabel = '$restLabel • Encrypted SQLite WAL Synced';
+    } else if (isPairedOffline) {
+      statusHeadline = 'Offline Counter Outbox • $endpointText';
+      statusSublabel = cloudStatus.pendingOutboxCount > 0
+          ? '${cloudStatus.pendingOutboxCount} Offline Event(s) Queued for Cloud'
+          : 'Terminal Paired • Offline Counter Billing Ready';
     } else {
-      statusHeadline = 'Host Offline • Local Standalone Mode';
-      statusSublabel = 'Offline SQLite/JSON Store Ready';
+      statusHeadline = 'Terminal Unpaired • Local Standalone Mode';
+      statusSublabel = 'Pair once with Cloud Code or QR before Cloud Sign-In';
     }
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.xxl),
+      padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
         color: tokens.surfaceCard,
         borderRadius: BorderRadius.circular(22),
         border: Border.all(
           color: tokens.isDark
               ? tokens.border
-              : tokens.border.withValues(alpha: 0.7),
+              : tokens.border.withValues(alpha: 0.75),
         ),
         boxShadow: tokens.cardShadow(
           elevated: true,
@@ -81,253 +86,460 @@ class LoginTerminalPanel extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          // 1. Brand identity row
-          Row(
+          // Top: Brand identity + Crisp shift clock
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      tokens.primary,
-                      Color.lerp(tokens.primary, Colors.black, 0.16)!,
-                    ],
+              Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceLow,
+                      borderRadius: BorderRadius.circular(13),
+                      border: Border.all(color: tokens.hairlineBorder),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Image.asset(
+                      'assets/images/dawatos_mobile_logo.png',
+                      fit: BoxFit.cover,
+                    ),
                   ),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.utensilsCrossed,
-                  size: 24,
-                  color: tokens.onPrimary,
-                ),
+                  const SizedBox(width: AppSpacing.md),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'DAWAT OS',
+                              style: AppTextStyles.label.copyWith(
+                                color: tokens.primary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 1.1,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tokens.surfaceLow,
+                                borderRadius: AppRadius.pillBorder,
+                                border: Border.all(
+                                  color: tokens.hairlineBorder,
+                                ),
+                              ),
+                              child: Text(
+                                'POS v1.1',
+                                style: AppTextStyles.monoSmall.copyWith(
+                                  color: tokens.textMuted,
+                                  fontSize: 9.5,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          restaurantName,
+                          style: AppTextStyles.h2.copyWith(
+                            color: tokens.textPrimary,
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          stationName.trim().isEmpty
+                              ? 'Main Counter • Hybrid Terminal'
+                              : '$stationName • Hybrid Terminal',
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PlateGrid Local',
-                      style: AppTextStyles.label.copyWith(
-                        color: tokens.primary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      restaurantName,
-                      style: AppTextStyles.h2.copyWith(
-                        color: tokens.textPrimary,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      stationName.trim().isEmpty
-                          ? 'Main Counter • Local Terminal'
-                          : '$stationName • Local Terminal',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
+              const SizedBox(height: AppSpacing.lg),
+              Divider(color: tokens.hairlineBorder, height: 1),
+              const SizedBox(height: AppSpacing.lg),
+              const LoginShiftClock(),
             ],
           ),
-          const SizedBox(height: AppSpacing.xl),
-          Divider(color: tokens.hairlineBorder, height: 1),
-          const SizedBox(height: AppSpacing.xl),
 
-          // 2. Live isolated tabular shift clock
-          const LoginShiftClock(),
-          const SizedBox(height: AppSpacing.xl),
-
-          // 3. Terminal & LAN telemetry card
-          Container(
-            padding: const EdgeInsets.all(AppSpacing.lg),
-            decoration: BoxDecoration(
-              color: tokens.isDark
-                  ? tokens.surfaceElevated.withValues(alpha: 0.55)
-                  : tokens.canvas,
-              borderRadius: BorderRadius.circular(14),
-            ),
+          // Middle: Terminal & Cloud status card + clean metric tiles
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      lanStatus.isOnline
-                          ? LucideIcons.wifi
-                          : LucideIcons.wifiOff,
-                      size: 14,
-                      color: statusColor,
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        'Terminal & LAN Status',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    InkWell(
-                      onTap: onLanPillTap,
-                      borderRadius: AppRadius.pillBorder,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        child: Text(
-                          'Inspect',
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Container(
-                        width: 9,
-                        height: 9,
-                        decoration: BoxDecoration(
-                          color: statusColor,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.sm + 2),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                Container(
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    color: tokens.surfaceLow,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: tokens.hairlineBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         children: [
-                          Text(
-                            statusHeadline,
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: tokens.textPrimary,
-                              fontWeight: FontWeight.w600,
-                              fontFeatures: AppTextStyles.tabular,
+                          Icon(
+                            isCloudLive
+                                ? LucideIcons.cloud
+                                : (cloudStatus.isPaired
+                                      ? LucideIcons.cloudOff
+                                      : LucideIcons.hardDrive),
+                            size: 14,
+                            color: statusColor,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              'Terminal & Cloud Status',
+                              style: AppTextStyles.caption.copyWith(
+                                color: tokens.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            statusSublabel,
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
+                          InkWell(
+                            onTap: onCloudPillTap,
+                            borderRadius: AppRadius.pillBorder,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              child: Text(
+                                'Inspect',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: tokens.primary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
                           ),
                         ],
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 5),
+                            child: _LiveStatusDot(
+                              color: statusColor,
+                              animate: isCloudLive,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm + 2),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  statusHeadline,
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                    fontFeatures: AppTextStyles.tabular,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  statusSublabel,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Divider(color: tokens.hairlineBorder, height: 1),
+                      const SizedBox(height: AppSpacing.md),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _TelemetryMetricTile(
+                              value: '$activeTablesCount/$totalTablesCount',
+                              label: 'Tables Live',
+                              dotColor: tokens.secondary,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: _TelemetryMetricTile(
+                              value: '$openKotsCount',
+                              label: 'Open KOTs',
+                              dotColor: tokens.primary,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: _TelemetryMetricTile(
+                              value: isCloudLive
+                                  ? 'Synced'
+                                  : (cloudStatus.isPaired ? 'Outbox' : 'Local'),
+                              label: isCloudLive
+                                  ? 'Cloud WSS'
+                                  : (cloudStatus.isPaired
+                                        ? 'SQLite WAL'
+                                        : 'DB Ready'),
+                              dotColor: isCloudLive
+                                  ? tokens.success
+                                  : (cloudStatus.isPaired
+                                        ? tokens.lanWarningColor
+                                        : tokens.info),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: AppSpacing.md),
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    _TelemetryPill(
-                      label: '$activeTablesCount/$totalTablesCount Tables Live',
-                      color: tokens.secondary,
-                    ),
-                    _TelemetryPill(
-                      label: '$openKotsCount Open KOTs',
-                      color: tokens.primary,
-                    ),
-                    _TelemetryPill(
-                      label: isClientConnected
-                          ? 'Host Sync Active'
-                          : 'Offline DB Synced',
-                      color: tokens.info,
-                    ),
-                  ],
-                ),
+                if (cloudStatus.isPaired) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  LoginPairedCloudBanner(
+                    endpoint: endpointText,
+                    restaurantSlug: cloudStatus.restaurantSlug,
+                    onRePair: onRePairTap,
+                  ),
+                ],
               ],
             ),
           ),
 
-          if (isClientConnected) ...[
-            const SizedBox(height: AppSpacing.md),
-            LoginConnectedHostBanner(
-              endpoint: endpointText,
-              onSwitchHost: onSwitchHostTap,
-            ),
-          ],
-
-          const SizedBox(height: AppSpacing.lg),
-
-          // 4. Bottom mode pill & LAN client pairing footer
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
+          // Bottom: Mode badge & cloud pairing action anchored cleanly
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              _TerminalModeBadge(lanStatus: lanStatus),
-              if (!isHostOnline && !isClientConnected)
-                OutlinedButton.icon(
-                  key: const Key('login_connect_host_btn'),
-                  onPressed: onConnectHostTap,
-                  icon: const Icon(LucideIcons.link2, size: 15),
-                  label: const Text('Connect as LAN Client'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: tokens.textPrimary,
-                    side: BorderSide(color: tokens.hairlineBorder),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm + 2,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadius.controlBorder,
+              Divider(color: tokens.hairlineBorder, height: 1),
+              const SizedBox(height: AppSpacing.md),
+              Row(
+                children: [
+                  _TerminalModeBadge(cloudStatus: cloudStatus),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: !cloudStatus.isPaired
+                            ? OutlinedButton.icon(
+                                key: const Key('login_pair_terminal_btn'),
+                                onPressed: onPairTerminalTap,
+                                icon: const Icon(LucideIcons.link2, size: 15),
+                                label: const Text('Pair Terminal'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: tokens.textPrimary,
+                                  side: BorderSide(color: tokens.hairlineBorder),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.md,
+                                    vertical: AppSpacing.sm + 2,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: AppRadius.controlBorder,
+                                  ),
+                                ),
+                              )
+                            : OutlinedButton.icon(
+                                onPressed: onCloudPillTap,
+                                icon: const Icon(
+                                  LucideIcons.slidersHorizontal,
+                                  size: 14,
+                                ),
+                                label: const Text('Cloud Status'),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: tokens.textSecondary,
+                                  side: BorderSide(color: tokens.hairlineBorder),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.md,
+                                    vertical: AppSpacing.sm + 2,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: AppRadius.controlBorder,
+                                  ),
+                                ),
+                              ),
+                      ),
                     ),
                   ),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: onLanPillTap,
-                  icon: const Icon(LucideIcons.slidersHorizontal, size: 14),
-                  label: const Text('LAN Settings'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: tokens.textSecondary,
-                    side: BorderSide(color: tokens.hairlineBorder),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm + 2,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadius.controlBorder,
-                    ),
-                  ),
-                ),
+                ],
+              ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LiveStatusDot extends StatefulWidget {
+  const _LiveStatusDot({required this.color, required this.animate});
+
+  final Color color;
+  final bool animate;
+
+  @override
+  State<_LiveStatusDot> createState() => _LiveStatusDotState();
+}
+
+class _LiveStatusDotState extends State<_LiveStatusDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _running = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1600),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiveStatusDot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.animate != widget.animate) {
+      _syncAnimation();
+    }
+  }
+
+  void _syncAnimation() {
+    final active = widget.animate && PgMotion.shouldAnimateAmbient(context);
+    if (active && !_running) {
+      _running = true;
+      _ctrl.repeat(reverse: true);
+    } else if (!active && _running) {
+      _running = false;
+      _ctrl.stop();
+      _ctrl.value = 0.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_running) {
+      return Container(
+        width: 9,
+        height: 9,
+        decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
+      );
+    }
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final alpha = 0.55 + (0.45 * _ctrl.value);
+        return Container(
+          width: 9,
+          height: 9,
+          decoration: BoxDecoration(
+            color: widget.color.withValues(alpha: alpha),
+            shape: BoxShape.circle,
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _TelemetryMetricTile extends StatelessWidget {
+  const _TelemetryMetricTile({
+    required this.value,
+    required this.label,
+    required this.dotColor,
+  });
+
+  final String value;
+  final String label;
+  final Color dotColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(11),
+        border: Border.all(color: tokens.hairlineBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: dotColor,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 5),
+              Expanded(
+                child: Text(
+                  value,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    color: tokens.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: AppTextStyles.tabular,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: AppTextStyles.caption.copyWith(
+              color: tokens.textSecondary,
+              fontSize: 10.5,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ],
       ),
@@ -341,35 +553,33 @@ class LoginCompactTerminalHeader extends StatelessWidget {
   const LoginCompactTerminalHeader({
     super.key,
     required this.restaurantName,
-    required this.lanStatus,
-    required this.maskHostIp,
+    required this.cloudStatus,
     required this.activeTablesCount,
     required this.totalTablesCount,
     required this.openKotsCount,
-    required this.onLanPillTap,
+    required this.onCloudPillTap,
     required this.onToggleTheme,
   });
 
   final String restaurantName;
-  final LanStatus lanStatus;
-  final bool maskHostIp;
+  final CloudSyncStatus cloudStatus;
   final int activeTablesCount;
   final int totalTablesCount;
   final int openKotsCount;
-  final VoidCallback onLanPillTap;
+  final VoidCallback onCloudPillTap;
   final VoidCallback onToggleTheme;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final endpoint = lanStatus.mode == AppMode.offline
-        ? 'Local JSON'
-        : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp);
+    final endpoint = cloudStatus.isPaired
+        ? cloudStatus.displayEndpoint
+        : 'Local SQLite';
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: tokens.surfaceLow,
+        color: tokens.surfaceCard,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: tokens.hairlineBorder),
       ),
@@ -378,18 +588,13 @@ class LoginCompactTerminalHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tokens.primary,
-                  borderRadius: AppRadius.controlBorder,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.utensilsCrossed,
-                  size: 19,
-                  color: tokens.onPrimary,
+              ClipRRect(
+                borderRadius: AppRadius.controlBorder,
+                child: Image.asset(
+                  'assets/images/dawatos_mobile_logo.png',
+                  width: 40,
+                  height: 40,
+                  fit: BoxFit.cover,
                 ),
               ),
               const SizedBox(width: AppSpacing.md),
@@ -398,10 +603,11 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'PlateGrid Local',
+                      'DAWAT OS',
                       style: AppTextStyles.label.copyWith(
                         color: tokens.primary,
                         fontSize: 10.5,
+                        letterSpacing: 1.0,
                       ),
                     ),
                     Text(
@@ -443,15 +649,14 @@ class LoginCompactTerminalHeader extends StatelessWidget {
             runSpacing: AppSpacing.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              LanStatusPill(
-                status: lanStatus,
+              CloudStatusPill(
+                status: cloudStatus,
                 compact: false,
-                maskHostIp: maskHostIp,
                 endpointOverride: endpoint,
-                onTap: onLanPillTap,
+                onTap: onCloudPillTap,
               ),
               _TelemetryPill(
-                label: '$activeTablesCount/$totalTablesCount Live',
+                label: '$activeTablesCount/$totalTablesCount Tables Live',
                 color: tokens.secondary,
               ),
               _TelemetryPill(
@@ -466,22 +671,24 @@ class LoginCompactTerminalHeader extends StatelessWidget {
   }
 }
 
-/// Preserved client-connected status banner with `Switch Host` trigger.
-class LoginConnectedHostBanner extends StatelessWidget {
-  const LoginConnectedHostBanner({
+/// Cloud-paired terminal banner with a quick `Re-Pair` trigger.
+class LoginPairedCloudBanner extends StatelessWidget {
+  const LoginPairedCloudBanner({
     super.key,
     required this.endpoint,
-    required this.onSwitchHost,
+    required this.restaurantSlug,
+    required this.onRePair,
   });
 
   final String endpoint;
-  final VoidCallback onSwitchHost;
+  final String restaurantSlug;
+  final VoidCallback onRePair;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     return Container(
-      key: const Key('login_host_connected_banner'),
+      key: const Key('login_cloud_paired_banner'),
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
         vertical: AppSpacing.sm + 2,
@@ -493,14 +700,16 @@ class LoginConnectedHostBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(LucideIcons.server, size: 16, color: tokens.primary),
+          Icon(LucideIcons.cloud, size: 16, color: tokens.primary),
           const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Connected to Counter Host',
+                  restaurantSlug.isNotEmpty
+                      ? 'Paired · $restaurantSlug'
+                      : 'Paired with Cloud Backend',
                   style: AppTextStyles.label.copyWith(color: tokens.primary),
                 ),
                 Text(
@@ -513,10 +722,10 @@ class LoginConnectedHostBanner extends StatelessWidget {
             ),
           ),
           TextButton(
-            key: const Key('login_switch_host_btn'),
-            onPressed: onSwitchHost,
+            key: const Key('login_repair_terminal_btn'),
+            onPressed: onRePair,
             child: Text(
-              'Switch Host',
+              'Re-Pair',
               style: AppTextStyles.caption.copyWith(
                 color: tokens.textPrimary,
                 fontWeight: FontWeight.w700,
@@ -529,7 +738,7 @@ class LoginConnectedHostBanner extends StatelessWidget {
   }
 }
 
-/// Isolated live shift clock so periodic ticks never rebuild the PIN keypad.
+/// Isolated live shift clock with crisp animated minute transitions.
 class LoginShiftClock extends StatefulWidget {
   const LoginShiftClock({super.key});
 
@@ -574,35 +783,57 @@ class _LoginShiftClockState extends State<LoginShiftClock> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
+    final formattedTime = _timeFmt.format(_now);
+    final reduced = PgMotion.reduced(context);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          _timeFmt.format(_now),
-          style: TextStyle(
-            fontSize: 42,
-            height: 1.05,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -1.0,
-            color: tokens.textPrimary,
-            fontFeatures: AppTextStyles.tabular,
-            shadows: tokens.isDark
-                ? [
-                    Shadow(
-                      color: tokens.primary.withValues(alpha: 0.22),
-                      blurRadius: 18,
-                    ),
-                  ]
-                : null,
+        AnimatedSwitcher(
+          duration: reduced ? Duration.zero : PgMotion.medium,
+          switchInCurve: PgMotion.emphasizedDecelerate,
+          switchOutCurve: PgMotion.emphasizedAccelerate,
+          transitionBuilder: (child, animation) {
+            if (reduced) return child;
+            return FadeTransition(
+              opacity: animation,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.12),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            );
+          },
+          child: Text(
+            formattedTime,
+            key: ValueKey(formattedTime),
+            style: TextStyle(
+              fontSize: 40,
+              height: 1.05,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -1.1,
+              color: tokens.textPrimary,
+              fontFeatures: AppTextStyles.tabular,
+            ),
           ),
         ),
         const SizedBox(height: 6),
-        Text(
-          '${_dateFmt.format(_now)} • ${_shiftLabelForHour(_now.hour)}',
-          style: AppTextStyles.body.copyWith(
-            color: tokens.textSecondary,
-            fontSize: 13,
-          ),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                '${_dateFmt.format(_now)} • ${_shiftLabelForHour(_now.hour)}',
+                style: AppTextStyles.body.copyWith(
+                  color: tokens.textSecondary,
+                  fontSize: 13,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -622,7 +853,7 @@ class _TelemetryPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.10),
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: color.withValues(alpha: 0.35)),
+        border: Border.all(color: color.withValues(alpha: 0.30)),
       ),
       child: Text(
         label,
@@ -637,32 +868,38 @@ class _TelemetryPill extends StatelessWidget {
 }
 
 class _TerminalModeBadge extends StatelessWidget {
-  const _TerminalModeBadge({required this.lanStatus});
+  const _TerminalModeBadge({required this.cloudStatus});
 
-  final LanStatus lanStatus;
+  final CloudSyncStatus cloudStatus;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final (label, color) = switch (lanStatus.mode) {
-      AppMode.host => ('Host Mode', tokens.primary),
-      AppMode.client => ('Client Mode', tokens.info),
-      AppMode.offline => ('Local Mode', tokens.textSecondary),
+    final (label, color, icon) = switch (cloudStatus.mode) {
+      AppMode.cloudOnline => ('Cloud Live', tokens.primary, LucideIcons.cloud),
+      AppMode.offlineCounter => (
+        cloudStatus.isPaired ? 'Offline Outbox' : 'Local Mode',
+        cloudStatus.isPaired ? tokens.lanWarningColor : tokens.textSecondary,
+        LucideIcons.hardDrive,
+      ),
+      AppMode.unpaired => (
+        'Unpaired',
+        tokens.textSecondary,
+        LucideIcons.link2Off,
+      ),
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+        color: color.withValues(alpha: 0.10),
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: color.withValues(alpha: 0.32)),
+        border: Border.all(color: color.withValues(alpha: 0.28)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            lanStatus.mode == AppMode.client
-                ? LucideIcons.smartphone
-                : LucideIcons.monitor,
+            icon,
             size: 13,
             color: color,
           ),

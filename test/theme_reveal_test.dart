@@ -1,12 +1,11 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/core/widgets/widgets.dart';
-import 'package:plategrid_local/features/customer_qr/customer_qr.dart';
 
 Future<ui.Image> _createDummyImage({int width = 8, int height = 8}) async {
   final recorder = ui.PictureRecorder();
@@ -544,32 +543,24 @@ void main() {
     );
   });
 
-  group('CustomerWebAppBundle View Transitions Circular Reveal', () {
-    test('embeds progressive-enhancement circular View Transition & theme toggle with zero external URLs', () {
-      final html = CustomerWebAppBundle.buildHtmlPage(
-        'tbl-t01',
-        config: RestaurantConfig(
-          name: 'PlateGrid Bistro',
-          address: '12 Roast Lane, Bengaluru',
-          phone: '+91 90000 00000',
-          updatedAt: DateTime.utc(2026, 12, 24),
-        ),
-      );
+  group('Hosted Guest Web App View Transitions Circular Reveal', () {
+    test('web_guest/ ships local circular reveal and dual-mode tokens with zero external CDNs', () {
+      final html = File('web_guest/index.html').readAsStringSync();
+      final js = File('web_guest/app.js').readAsStringSync();
+      final css = File('web_guest/styles.css').readAsStringSync();
 
       expect(html, isNot(contains('http://')));
       expect(html, isNot(contains('https://')));
+      expect(js, isNot(contains('http://')));
+      expect(js, isNot(contains('https://')));
       expect(html, contains('id="themeToggleBtn"'));
-      expect(html, contains('pg_customer_theme'));
-      expect(html, contains('document.startViewTransition'));
-      expect(html, contains('::view-transition-new(root)'));
-      expect(html, contains('buildLiquidPolygonFrames'));
-      expect(html, contains('pg-theme-wave-ring'));
-      expect(html, contains('prefers-reduced-motion: reduce'));
-      expect(html, contains('data-theme="light"'));
-      expect(html, contains('#0A84FF'));
-      expect(html, contains('#0071E3'));
-      expect(html, contains('#FF9F0A'));
-      expect(html, contains('#C96A00'));
+      expect(js, contains('pg_customer_theme'));
+      expect(js, contains('startViewTransition'));
+      expect(css, contains('prefers-reduced-motion: reduce'));
+      expect(css, contains('data-theme="light"'));
+      expect(css, contains('#0A84FF'));
+      expect(css, contains('#0071E3'));
+      expect(css, contains('#FF9F0A'));
     });
   });
 }

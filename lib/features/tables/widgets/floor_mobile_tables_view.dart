@@ -16,36 +16,35 @@ class FloorMobileTablesView extends StatelessWidget {
     required this.zones,
     required this.snapshots,
     required this.pendingQrCount,
-    required this.lanStatus,
+    required this.cloudStatus,
     required this.currencySymbol,
     required this.onSelectZone,
     required this.onTapQrBanner,
     required this.onTapTable,
     this.onAddTable,
+    this.showThemeToggle = true,
   });
 
   final String activeZone;
   final List<String> zones;
   final List<TableLiveSnapshot> snapshots;
   final int pendingQrCount;
-  final LanStatus lanStatus;
+  final CloudSyncStatus cloudStatus;
   final String currencySymbol;
   final ValueChanged<String> onSelectZone;
   final VoidCallback onTapQrBanner;
   final ValueChanged<TableLiveSnapshot> onTapTable;
   final VoidCallback? onAddTable;
+  final bool showThemeToggle;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pgColors;
     final tokens = context.pgTokens;
 
-    final lanOnline = lanStatus.isOnline ||
-        lanStatus.mode == AppMode.host ||
-        lanStatus.mode == AppMode.client;
-    final lanDotColor = lanStatus.mode == AppMode.offline
-        ? colors.onSurfaceVariant
-        : (lanOnline ? colors.primary : colors.error);
+    final statusDotColor = cloudStatus.isOnline
+        ? colors.primary
+        : (cloudStatus.isPaired ? tokens.lanWarningColor : colors.onSurfaceVariant);
 
     return ColoredBox(
       color: colors.surface,
@@ -90,7 +89,7 @@ class FloorMobileTablesView extends StatelessWidget {
                             width: 8,
                             height: 8,
                             decoration: BoxDecoration(
-                              color: lanDotColor,
+                              color: statusDotColor,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -98,7 +97,7 @@ class FloorMobileTablesView extends StatelessWidget {
                           Flexible(
                             child: Text(
                               '${snapshots.length} Tables • '
-                              '${lanStatus.mode == AppMode.offline ? 'Local Mode' : 'LAN Live'}',
+                              '${cloudStatus.isOnline ? 'Cloud Live' : (cloudStatus.isPaired ? 'Offline Outbox' : 'Local Mode')}',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTextStyles.caption.copyWith(
@@ -124,9 +123,11 @@ class FloorMobileTablesView extends StatelessWidget {
                       color: colors.primary,
                     ),
                   ),
-                  const SizedBox(width: AppSpacing.xs),
                 ],
-                const PgThemeToggleButton(),
+                if (showThemeToggle) ...[
+                  if (onAddTable != null) const SizedBox(width: AppSpacing.xs),
+                  const PgThemeToggleButton(),
+                ],
               ],
             ),
           ),
@@ -247,7 +248,7 @@ class FloorMobileTablesView extends StatelessWidget {
               ),
             ),
 
-          // 4. 2-Column Touch-Friendly Chair-Pill Table Grid
+          // 4. Touch-Friendly Chair-Pill Table Grid
           Expanded(
             child: snapshots.isEmpty
                 ? const PgEmptyState(
@@ -255,27 +256,35 @@ class FloorMobileTablesView extends StatelessWidget {
                     title: 'No tables in this zone',
                     message: 'Switch zone or add a table to begin service.',
                   )
-                : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.md,
-                      AppSpacing.md,
-                      AppSpacing.md,
-                      AppSpacing.xl,
-                    ),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 2,
-                          crossAxisSpacing: AppSpacing.md,
-                          mainAxisSpacing: AppSpacing.md,
-                          childAspectRatio: 1.08,
+                : LayoutBuilder(
+                    builder: (context, gridConstraints) {
+                      final isCompactPhone =
+                          gridConstraints.maxWidth < PgBreakpoints.compactPhoneMax;
+                      final cols = gridConstraints.maxWidth >= 520 ? 3 : 2;
+                      return GridView.builder(
+                        padding: EdgeInsets.fromLTRB(
+                          isCompactPhone ? AppSpacing.sm + 2 : AppSpacing.md,
+                          AppSpacing.md,
+                          isCompactPhone ? AppSpacing.sm + 2 : AppSpacing.md,
+                          AppSpacing.xl,
                         ),
-                    itemCount: snapshots.length,
-                    itemBuilder: (context, idx) {
-                      final snap = snapshots[idx];
-                      return _MobileChairTableTile(
-                        snapshot: snap,
-                        currencySymbol: currencySymbol,
-                        onTap: () => onTapTable(snap),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: cols,
+                          crossAxisSpacing:
+                              isCompactPhone ? AppSpacing.sm + 2 : AppSpacing.md,
+                          mainAxisSpacing:
+                              isCompactPhone ? AppSpacing.sm + 2 : AppSpacing.md,
+                          childAspectRatio: isCompactPhone ? 0.96 : 1.08,
+                        ),
+                        itemCount: snapshots.length,
+                        itemBuilder: (context, idx) {
+                          final snap = snapshots[idx];
+                          return _MobileChairTableTile(
+                            snapshot: snap,
+                            currencySymbol: currencySymbol,
+                            onTap: () => onTapTable(snap),
+                          );
+                        },
                       );
                     },
                   ),

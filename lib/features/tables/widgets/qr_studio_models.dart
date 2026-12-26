@@ -69,16 +69,12 @@ class QrCardDesignConfig {
     this.format = QrPrintFormat.tableTent,
     this.surface = QrCardSurface.printWhite,
     this.accent = QrAccentPreset.agaveTeal,
-    this.showGuestWifi = false,
-    this.guestWifiSsid = '',
     this.showTableBadge = true,
   });
 
   final QrPrintFormat format;
   final QrCardSurface surface;
   final QrAccentPreset accent;
-  final bool showGuestWifi;
-  final String guestWifiSsid;
   final bool showTableBadge;
 
   /// Print-safe card background color (independent of app theme).
@@ -108,16 +104,12 @@ class QrCardDesignConfig {
     QrPrintFormat? format,
     QrCardSurface? surface,
     QrAccentPreset? accent,
-    bool? showGuestWifi,
-    String? guestWifiSsid,
     bool? showTableBadge,
   }) {
     return QrCardDesignConfig(
       format: format ?? this.format,
       surface: surface ?? this.surface,
       accent: accent ?? this.accent,
-      showGuestWifi: showGuestWifi ?? this.showGuestWifi,
-      guestWifiSsid: guestWifiSsid ?? this.guestWifiSsid,
       showTableBadge: showTableBadge ?? this.showTableBadge,
     );
   }

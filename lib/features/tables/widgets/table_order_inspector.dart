@@ -51,6 +51,7 @@ class TableOrderInspector extends StatefulWidget {
     required this.onFreeTable,
     required this.onEditTable,
     required this.onDeleteTable,
+    this.onRotateTablePin,
     this.onToggleItemServed,
     this.onServeAllReady,
   });
@@ -76,6 +77,7 @@ class TableOrderInspector extends StatefulWidget {
   final VoidCallback onFreeTable;
   final VoidCallback onEditTable;
   final VoidCallback onDeleteTable;
+  final VoidCallback? onRotateTablePin;
   final void Function(String kotId, int itemIndex)? onToggleItemServed;
   final VoidCallback? onServeAllReady;
 
@@ -513,6 +515,7 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                     ),
                     const SizedBox(height: 8),
                     PgAsyncInkWell(
+                      key: const ValueKey('inspector_open_table_btn'),
                       borderRadius: AppRadius.controlBorder,
                       showProgressBar: false,
                       onTap: () => widget.onSeatOnly(selectedGuests),
@@ -522,11 +525,11 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                           vertical: 10,
                         ),
                         child: Text(
-                          'Seat guests without ordering yet',
+                          'Open Table & Generate Guest PIN',
                           textAlign: TextAlign.center,
                           style: AppTextStyles.caption.copyWith(
-                            color: tokens.textSecondary,
-                            fontWeight: FontWeight.w600,
+                            color: tokens.primary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                       ),
@@ -575,6 +578,61 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
       children: [
         _buildHeaderRow(tokens: tokens, snap: snap, isActive: true),
         Divider(height: 1, color: tokens.hairlineBorder),
+        if (session != null && session.isOpen)
+          Container(
+            key: const ValueKey('inspector_table_pin_badge'),
+            margin: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: tokens.primary.withValues(alpha: 0.12),
+              borderRadius: AppRadius.controlBorder,
+              border: Border.all(
+                color: tokens.primary.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(LucideIcons.keyRound, size: 16, color: tokens.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'GUEST TABLE PIN (v${session.pinVersion})',
+                        style: AppTextStyles.label.copyWith(
+                          fontSize: 10,
+                          letterSpacing: 0.8,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        (session.tablePin ?? '').isNotEmpty
+                            ? session.tablePin!
+                            : '----',
+                        style: AppTextStyles.monoLarge.copyWith(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 3,
+                          color: tokens.primary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.onRotateTablePin != null)
+                  PgButton(
+                    key: const ValueKey('inspector_rotate_pin_btn'),
+                    label: 'Rotate PIN',
+                    icon: LucideIcons.refreshCw,
+                    compact: true,
+                    variant: PgButtonVariant.outline,
+                    onPressed: widget.onRotateTablePin,
+                  ),
+              ],
+            ),
+          ),
         if (hasDraftCart && widget.canVerifyCustomerSession)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),

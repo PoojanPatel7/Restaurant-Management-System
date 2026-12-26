@@ -60,7 +60,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
   late final TextEditingController _zoneCtrl;
   late final TextEditingController _capacityCtrl;
   late final TextEditingController _headlineCtrl;
-  late final TextEditingController _wifiCtrl;
 
   late PgTableShape _selectedShape;
   bool _isSaving = false;
@@ -74,12 +73,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
   void initState() {
     super.initState();
     final table = widget.existing;
-    final config = ref.read(restaurantConfigProvider);
-    final defaultWifi = config.wifiSsid.trim().isEmpty
-        ? ''
-        : (config.wifiPassword.trim().isEmpty
-              ? 'Wi-Fi: ${config.wifiSsid.trim()}'
-              : 'Wi-Fi: ${config.wifiSsid.trim()} · Pass: ${config.wifiPassword.trim()}');
 
     _codeCtrl = TextEditingController(text: table?.code ?? '');
     _nameCtrl = TextEditingController(text: table?.name ?? '');
@@ -90,7 +83,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     _headlineCtrl = TextEditingController(
       text: table?.qrHeadline ?? 'Scan to Browse & Order',
     );
-    _wifiCtrl = TextEditingController(text: table?.qrWifiNote ?? defaultWifi);
     _selectedShape =
         table?.effectiveShape ??
         PgTableShape.infer(
@@ -107,7 +99,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     _zoneCtrl.dispose();
     _capacityCtrl.dispose();
     _headlineCtrl.dispose();
-    _wifiCtrl.dispose();
     super.dispose();
   }
 
@@ -158,7 +149,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     final headline = _headlineCtrl.text.trim().isEmpty
         ? 'Scan to Order · $code'
         : _headlineCtrl.text.trim();
-    final wifiNote = _wifiCtrl.text.trim();
 
     final saved =
         (existing ??
@@ -178,7 +168,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
               capacity: capacity,
               shape: _selectedShape,
               qrHeadline: headline,
-              qrWifiNote: wifiNote,
               updatedAt: DateTime.now().toUtc(),
             );
 
@@ -186,7 +175,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertTable(saved);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.tables,
           action: _isEditing ? 'TABLE_UPDATED' : 'TABLE_CREATED',
@@ -202,7 +191,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
         );
       }
       if (mounted) Navigator.of(context).pop(saved);
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -502,19 +491,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                         decoration: const InputDecoration(
                           labelText: 'QR Tent Headline',
                           hintText: 'Scan to Browse & Order',
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      TextFormField(
-                        controller: _wifiCtrl,
-                        validator: (v) => PgValidators.maxLength(
-                          v,
-                          120,
-                          label: 'Wi-Fi helper note',
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'QR Wi-Fi Helper Note',
-                          hintText: 'Wi-Fi: Cafe_LAN · Pass: welcome123',
                         ),
                       ),
                     ],

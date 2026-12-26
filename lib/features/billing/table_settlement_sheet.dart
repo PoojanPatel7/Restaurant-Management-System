@@ -295,7 +295,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             'grandTotal': computation.grandTotal,
           },
         );
-      } on LanMutationException {
+      } on SyncMutationException {
         // Best-effort audit log; table state already updated on Host.
       }
 
@@ -321,7 +321,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         config: config,
         isInterim: true,
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         setState(() => _isBusy = false);
         PgToast.error(context, e.message);
@@ -423,9 +423,9 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     setState(() => _isBusy = true);
     try {
       final notifier = ref.read(appDataProvider.notifier);
-      final isClientMode = notifier.isClientMode;
+      final isCloudPaired = notifier.isCloudPaired;
       final billNumber =
-          isClientMode ? '' : await notifier.allocateNextBillNumber();
+          isCloudPaired ? '' : await notifier.allocateNextBillNumber();
       final now = DateTime.now().toUtc();
 
       final bill = BillCalculator.buildBill(
@@ -445,7 +445,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
 
       final savedBill = await notifier.createBill(bill);
 
-      if (!isClientMode) {
+      if (!isCloudPaired) {
         await notifier.logEvent(
           category: AuditCategory.billing,
           action: 'BILL_CREATED',
@@ -461,26 +461,19 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             'grandTotal': savedBill.grandTotal,
           },
         );
-      }
 
-      // Invalidate session token before closing in host/offline mode (Host
-      // /close revokes automatically in client mode). Use sessionClosed event
-      // type so TableSession JSON is never emitted on tableUpdated channel.
-      if (!isClientMode) {
         final revokedSession = latestSession.copyWith(
           token: 'REVOKED_${SecurityUtils.generateToken(byteLength: 8)}',
           status: SessionStatus.closed,
+          clearTablePin: true,
           closedAt: now,
         );
         await notifier.upsertSession(
           revokedSession,
           wsEventType: WsEventType.sessionClosed,
         );
-      }
+        await notifier.closeSession(latestSession.sessionId);
 
-      await notifier.closeSession(latestSession.sessionId);
-
-      if (!isClientMode) {
         await notifier.logEvent(
           category: AuditCategory.sessions,
           action: 'SESSION_CLOSED',
@@ -534,7 +527,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
           Navigator.of(context).pop(savedBill);
         }
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         setState(() => _isBusy = false);
         PgToast.error(context, e.message);

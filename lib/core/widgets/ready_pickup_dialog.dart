@@ -138,7 +138,7 @@ class _ReadyPickupDialogBody extends ConsumerWidget {
             : '${alert.tableLabel} (${alert.kot.kotNumber}) marked Served.',
         dedupeKey: 'ready_dialog_served_${alert.kot.id}',
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!context.mounted) return;
       PgToast.error(context, e.message);
     }

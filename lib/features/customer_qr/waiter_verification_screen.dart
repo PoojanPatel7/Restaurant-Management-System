@@ -8,7 +8,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
-import '../lan_server/lan_providers.dart';
+import '../cloud_sync/cloud_sync.dart';
 import 'customer_qr_service.dart';
 
 /// Waiter & staff verification console for Customer Local Wi-Fi QR draft carts.
@@ -84,7 +84,7 @@ class _WaiterVerificationScreenState
     if (fromState != null && fromState.trim().isNotEmpty) {
       return fromState.trim();
     }
-    return ref.read(lanClientServiceProvider).authToken;
+    return ref.read(cloudSyncServiceProvider).authToken;
   }
 
   void _applyInitialSelection() {
@@ -386,6 +386,74 @@ class _WaiterVerificationScreenState
     return true;
   }
 
+  Future<void> _approvePendingQrOrder(PendingQrOrder order) async {
+    if (_isBusy) return;
+    setState(() {
+      _isBusy = true;
+      _errorMessage = null;
+    });
+    try {
+      await ref.read(appDataProvider.notifier).approvePendingQrOrder(order.id);
+      if (!mounted) return;
+      setState(() => _isBusy = false);
+      PgToast.success(
+        context,
+        'QR order approved & KOT sent for Table ${order.tableCode}',
+        dedupeKey: 'pending_qr_approved_${order.id}',
+      );
+    } on SyncMutationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
+
+  Future<void> _rejectPendingQrOrder(PendingQrOrder order) async {
+    if (_isBusy) return;
+    final confirmed = await PgConfirmDialog.show(
+      context,
+      title: 'Reject Table ${order.tableCode} QR Order?',
+      message:
+          'Decline ${order.items.length} item(s) submitted by guests at Table ${order.tableCode} without sending to the kitchen.',
+      confirmLabel: 'Reject Order',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() {
+      _isBusy = true;
+      _errorMessage = null;
+    });
+    try {
+      await ref.read(appDataProvider.notifier).rejectPendingQrOrder(order.id);
+      if (!mounted) return;
+      setState(() => _isBusy = false);
+      PgToast.info(
+        context,
+        'Rejected QR order for Table ${order.tableCode}.',
+      );
+    } on SyncMutationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.message;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
+
   Future<void> _approveQueueCart(TableSession session) async {
     if (_isBusy) return;
     if (session.status != SessionStatus.draftQr) {
@@ -556,10 +624,12 @@ class _WaiterVerificationScreenState
     final user = ref.watch(currentUserProvider);
     final config = ref.watch(restaurantConfigProvider);
     final sessions = ref.watch(sessionsProvider);
+    final pendingQrOrders = ref.watch(pendingQrOrdersProvider);
     final waitingDrafts = sessions
         .where((s) => s.status == SessionStatus.draftQr)
         .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final totalWaitingCount = waitingDrafts.length + pendingQrOrders.length;
 
     final selectedSession = _selectedSessionId == null
         ? null
@@ -609,7 +679,7 @@ class _WaiterVerificationScreenState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(
-                    waitingCount: waitingDrafts.length,
+                    waitingCount: totalWaitingCount,
                     showBackToLookup: showChecklistOnly,
                     isCompact: isCompactPhone,
                   ),
@@ -630,6 +700,7 @@ class _WaiterVerificationScreenState
                                 child: SingleChildScrollView(
                                   child: _buildLookupPane(
                                     waitingDrafts,
+                                    pendingQrOrders: pendingQrOrders,
                                     currencySymbol: config.currencySymbol,
                                     queueColumns: 1,
                                   ),
@@ -649,6 +720,7 @@ class _WaiterVerificationScreenState
                             ? SingleChildScrollView(
                                 child: _buildLookupPane(
                                   waitingDrafts,
+                                  pendingQrOrders: pendingQrOrders,
                                   currencySymbol: config.currencySymbol,
                                   queueColumns: 2,
                                 ),
@@ -662,6 +734,7 @@ class _WaiterVerificationScreenState
                                 : SingleChildScrollView(
                                     child: _buildLookupPane(
                                       waitingDrafts,
+                                      pendingQrOrders: pendingQrOrders,
                                       currencySymbol: config.currencySymbol,
                                       queueColumns: 1,
                                     ),
@@ -786,6 +859,7 @@ class _WaiterVerificationScreenState
 
   Widget _buildLookupPane(
     List<TableSession> waitingDrafts, {
+    List<PendingQrOrder> pendingQrOrders = const [],
     required String currencySymbol,
     required int queueColumns,
   }) {
@@ -945,8 +1019,8 @@ class _WaiterVerificationScreenState
                   ),
                 ),
                 PgBadge(
-                  label: '${waitingDrafts.length}',
-                  tone: waitingDrafts.isNotEmpty
+                  label: '${waitingDrafts.length + pendingQrOrders.length}',
+                  tone: (waitingDrafts.isNotEmpty || pendingQrOrders.isNotEmpty)
                       ? PgBadgeTone.warning
                       : PgBadgeTone.neutral,
                   monospace: true,
@@ -954,7 +1028,16 @@ class _WaiterVerificationScreenState
               ],
             ),
             const SizedBox(height: AppSpacing.md),
-            if (waitingDrafts.isEmpty)
+            if (pendingQrOrders.isNotEmpty) ...[
+              for (var i = 0; i < pendingQrOrders.length; i++) ...[
+                _buildPendingQrOrderCard(
+                  pendingQrOrders[i],
+                  currencySymbol: currencySymbol,
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
+            ],
+            if (waitingDrafts.isEmpty && pendingQrOrders.isEmpty)
               Container(
                 padding: const EdgeInsets.all(AppSpacing.xl),
                 decoration: BoxDecoration(
@@ -966,10 +1049,10 @@ class _WaiterVerificationScreenState
                   icon: LucideIcons.checkCircle2,
                   title: 'All QR Orders Verified',
                   message:
-                      'Incoming guest table orders will appear here in real time.',
+                      'Incoming high-ticket or verification-gated guest orders will appear here in real time.',
                 ),
               )
-            else
+            else if (waitingDrafts.isNotEmpty)
               LayoutBuilder(
                 builder: (context, constraints) {
                   final cols = queueColumns >= 2 && constraints.maxWidth >= 660
@@ -1011,6 +1094,95 @@ class _WaiterVerificationScreenState
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildPendingQrOrderCard(
+    PendingQrOrder order, {
+    required String currencySymbol,
+  }) {
+    final colors = context.pgColors;
+    final tokens = context.pgTokens;
+    final itemCount = order.items.fold<int>(0, (s, i) => s + i.qty);
+    return Container(
+      key: ValueKey('pending_qr_order_card_${order.id}'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainer,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colors.secondary, width: 1.4),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              PgBadge(
+                label: 'Table ${order.tableCode}',
+                tone: PgBadgeTone.brand,
+                monospace: true,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              PgBadge(
+                label: order.status == 'pending'
+                    ? 'QR Approval Gate'
+                    : order.status.toUpperCase(),
+                tone: PgBadgeTone.warning,
+              ),
+              const Spacer(),
+              Text(
+                PgFormatters.inr(
+                  order.estimatedTotal,
+                  symbol: currencySymbol,
+                  trimZeroDecimals: true,
+                ),
+                style: AppTextStyles.monoMedium.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '$itemCount item${itemCount == 1 ? '' : 's'}: ${order.items.map((i) => '${i.qty}× ${i.name}').join(', ')}',
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
+          ),
+          if (order.customerNote.trim().isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Note: ${order.customerNote.trim()}',
+              style: AppTextStyles.caption.copyWith(color: tokens.primary),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            children: [
+              Expanded(
+                child: PgButton(
+                  key: ValueKey('pending_qr_approve_${order.id}'),
+                  label: 'Approve & Send KOT',
+                  icon: LucideIcons.checkCircle2,
+                  compact: true,
+                  isLoading: _isBusy,
+                  onPressed: () => _approvePendingQrOrder(order),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              PgButton(
+                key: ValueKey('pending_qr_reject_${order.id}'),
+                label: 'Reject',
+                icon: LucideIcons.xCircle,
+                variant: PgButtonVariant.outline,
+                compact: true,
+                onPressed: _isBusy ? null : () => _rejectPendingQrOrder(order),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 

@@ -248,7 +248,7 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
         plainPin: pinRaw.isNotEmpty ? pinRaw : null,
         plainPassword: passwordRaw.isNotEmpty ? passwordRaw : null,
       );
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.accounts,
           severity: lockedLastAdmin || !saved.isActive
@@ -1105,7 +1105,7 @@ class _ResetCredentialsDialogState
         plainPin: pinRaw.isNotEmpty ? pinRaw : null,
         plainPassword: passwordRaw.isNotEmpty ? passwordRaw : null,
       );
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.accounts,
           severity: AuditSeverity.warning,

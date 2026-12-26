@@ -390,7 +390,7 @@ void main() {
                         ),
                       ],
                       currentUser: null,
-                      lanStatus: const LanStatus(),
+                      cloudStatus: const CloudSyncStatus(),
                       onNavigate: (_) {},
                       onLogout: () async {},
                       themeMode: mode,
@@ -498,6 +498,7 @@ void main() {
 
         ctrl.dispose();
         ctrl2.dispose();
+        await db.close();
       } finally {
         for (var i = 0; i < 5; i++) {
           try {

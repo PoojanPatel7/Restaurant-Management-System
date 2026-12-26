@@ -18,19 +18,18 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
   });
 
-  test('first launch seeds all 9 JSON collections with realistic demo data', () async {
-    for (final name in DbCollections.all) {
-      final file = File('${tempDir.path}${Platform.pathSeparator}$name.json');
-      expect(await file.exists(), isTrue, reason: 'Missing $name.json');
-    }
+  test('first launch seeds encrypted SQLite WAL store with realistic demo data', () async {
+    expect(await db.sqliteDatabaseFile.exists(), isTrue);
+    expect(db.sqliteJournalMode.toLowerCase(), 'wal');
 
     expect(db.config.currencySymbol, '₹');
-    expect(db.config.lanPort, 8080);
+    expect(db.config.publicOrderBaseUrl, startsWith('https://'));
     expect(db.accounts.length, 5);
     expect(db.tables.length, 8);
     expect(db.menuCategories.length, 5);
@@ -135,6 +134,7 @@ void main() {
     await fresh.init();
     expect(fresh.logs.length, 26); // 1 boot seed + 25 appended
     expect(fresh.config.nextKotSeq, 26);
+    await fresh.close();
 
     final entries = await tempDir.list().toList();
     final leftoverTemps = entries.where((e) => e.path.endsWith('.tmp'));
@@ -163,7 +163,7 @@ void main() {
     expect(await File(safety.path).exists(), isTrue);
 
     // Live DB should match original seeded name and record the restore audit log.
-    expect(db.config.name, 'PlateGrid Bistro & Cafe');
+    expect(db.config.name, 'Dawat OS Bistro & Cafe');
     expect(db.logs.any((l) => l.action == 'BACKUP_RESTORED'), isTrue);
 
     // Safety snapshot must preserve the mutated state before restore.
@@ -186,7 +186,7 @@ void main() {
       db.restoreFromBackupJson(jsonEncode(tampered)),
       throwsA(isA<BackupValidationException>()),
     );
-    expect(db.config.name, 'PlateGrid Bistro & Cafe');
+    expect(db.config.name, 'Dawat OS Bistro & Cafe');
 
     final badSchema = jsonDecode(validJson) as Map<String, dynamic>;
     badSchema['schemaVersion'] = 99;
@@ -253,19 +253,16 @@ void main() {
   test('security config defaults, secret redaction, and safe seed log metadata', () {
     expect(db.config.qrSigningSecret.length, greaterThanOrEqualTo(32));
     expect(db.config.qrKeyVersion, 1);
-    expect(db.config.enableSubnetLock, isTrue);
     expect(db.config.requireSignedQrUrls, isTrue);
-    expect(db.config.bindSessionToClientIp, isTrue);
-    expect(db.config.maskHostIpInUi, isTrue);
+    expect(db.config.highTicketVerifyThreshold, greaterThan(0));
 
     final nonAdminConfig = db.config.toPublicJson(includeAdminFields: false);
     expect(nonAdminConfig.containsKey('qrSigningSecret'), isFalse);
-    expect(nonAdminConfig.containsKey('wifiPassword'), isFalse);
-    expect(nonAdminConfig.containsKey('bannedIps'), isFalse);
+    expect(nonAdminConfig.containsKey('pairingCode'), isFalse);
 
     final adminConfig = db.config.toPublicJson(includeAdminFields: true);
     expect(adminConfig.containsKey('qrSigningSecret'), isFalse);
-    expect(adminConfig.containsKey('wifiPassword'), isTrue);
+    expect(adminConfig['publicOrderBaseUrl'], startsWith('https://'));
 
     final publicSync = db.exportPublicSyncState();
     final encodedSync = jsonEncode(publicSync);
@@ -303,7 +300,7 @@ void main() {
       protectedBackup,
       passphrase: 'CafeVault!2026',
     );
-    expect(db.config.name, 'PlateGrid Bistro & Cafe');
+    expect(db.config.name, 'Dawat OS Bistro & Cafe');
 
     // Oversized backup (>25 MB) is rejected immediately.
     final huge = 'a' * (JsonDatabase.maxBackupSizeBytes + 16);
@@ -407,20 +404,16 @@ void main() {
     expect(CsvJsonUtils.escapeCsvCell('-42.50'), '-42.50');
     expect(CsvJsonUtils.escapeCsvCell(-42.5), '-42.5');
 
-    // Private-LAN & anti-SSRF host/URL validators
-    expect(PgValidators.isAllowedLanHost('192.168.1.10'), isTrue);
-    expect(PgValidators.isAllowedLanHost('10.0.0.5'), isTrue);
-    expect(PgValidators.isAllowedLanHost('172.16.4.20'), isTrue);
-    expect(PgValidators.isAllowedLanHost('127.0.0.1'), isTrue);
-    expect(PgValidators.isAllowedLanHost('plategrid.local'), isTrue);
-    expect(PgValidators.isAllowedLanHost('8.8.8.8'), isFalse);
-    expect(PgValidators.isAllowedLanHost('169.254.169.254'), isFalse);
-    expect(PgValidators.isAllowedLanHost('0.0.0.0'), isFalse);
-    expect(PgValidators.isAllowedLanHost('evil.com'), isFalse);
-    expect(PgValidators.isAllowedLanHost('192.168.1.10@evil.com'), isFalse);
-    expect(PgValidators.isSafeLanHttpUrl('http://192.168.1.10:8080/api'), isTrue);
-    expect(PgValidators.isSafeLanHttpUrl('http://admin:123@192.168.1.10:8080'), isFalse);
-    expect(PgValidators.isSafeLanHttpUrl('http://169.254.169.254/latest/meta-data'), isFalse);
-    expect(PgValidators.isSafeLanHttpUrl('file:///etc/passwd'), isFalse);
+    // Cloud HTTPS & anti-SSRF URL validators
+    expect(PgValidators.isValidCloudBaseUrl('https://api.plategrid.in'), isTrue);
+    expect(PgValidators.isValidCloudBaseUrl('http://localhost:8000'), isTrue);
+    expect(PgValidators.isValidCloudBaseUrl('http://127.0.0.1:8080/api'), isTrue);
+    expect(PgValidators.isValidCloudBaseUrl('http://8.8.8.8'), isFalse);
+    expect(PgValidators.isValidCloudBaseUrl('http://169.254.169.254/latest/meta-data'), isFalse);
+    expect(PgValidators.isValidCloudBaseUrl('http://evil.com'), isFalse);
+    expect(PgValidators.isValidCloudBaseUrl('https://admin:123@api.plategrid.in'), isFalse);
+    expect(PgValidators.isValidCloudBaseUrl('file:///etc/passwd'), isFalse);
+    expect(PgValidators.pairingCode('DAWAT-2026'), isNull);
+    expect(PgValidators.pairingCode('bad code!'), isNotNull);
   });
 }

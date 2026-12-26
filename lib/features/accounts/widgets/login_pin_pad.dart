@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,126 +7,300 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
+import 'login_staff_selector.dart';
 
-/// Quick PIN slot indicators, inline error/lockout feedback, and tactile 3×4
-/// numeric keypad.
-class LoginPinPad extends StatelessWidget {
+/// Animated PIN slot display, inline error/lockout feedback, hardware-synced
+/// tactile 3×4 numeric keypad, and terminal unlock CTA.
+class LoginPinPad extends StatefulWidget {
   const LoginPinPad({
     super.key,
     required this.pin,
     required this.selectedUser,
     required this.isBusy,
+    required this.isPinFocused,
     required this.hasError,
     required this.errorMessage,
     required this.lockoutSecondsLeft,
     required this.shakeAnimation,
+    this.activeHardwareKey,
     required this.onDigitPressed,
     required this.onClear,
     required this.onBackspace,
     required this.onSubmit,
+    this.onTapPinWell,
   });
 
   final String pin;
   final UserAccount? selectedUser;
   final bool isBusy;
+  final bool isPinFocused;
   final bool hasError;
   final String? errorMessage;
   final int lockoutSecondsLeft;
   final Animation<double> shakeAnimation;
+  final String? activeHardwareKey;
   final ValueChanged<String> onDigitPressed;
   final VoidCallback onClear;
   final VoidCallback onBackspace;
   final VoidCallback onSubmit;
+  final VoidCallback? onTapPinWell;
 
-  bool get _isLockedOut => lockoutSecondsLeft > 0;
+  @override
+  State<LoginPinPad> createState() => _LoginPinPadState();
+}
+
+class _LoginPinPadState extends State<LoginPinPad> {
+  bool _obscurePin = true;
+  bool _revealTailDigit = false;
+  Timer? _revealTimer;
+
+  bool get _isLockedOut => widget.lockoutSecondsLeft > 0;
+
+  @override
+  void didUpdateWidget(covariant LoginPinPad oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pin.length > oldWidget.pin.length &&
+        _obscurePin &&
+        !PgMotion.isTestEnvironment &&
+        !PgMotion.reduced(context)) {
+      _revealTimer?.cancel();
+      setState(() => _revealTailDigit = true);
+      _revealTimer = Timer(const Duration(milliseconds: 320), () {
+        if (mounted) {
+          setState(() => _revealTailDigit = false);
+        }
+      });
+    } else if (widget.pin.length < oldWidget.pin.length || widget.pin.isEmpty) {
+      _revealTimer?.cancel();
+      if (_revealTailDigit) {
+        _revealTailDigit = false;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _revealTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final reducedMotion = PgMotion.reduced(context);
-    final slotCount = math.max(4, math.min(6, pin.length < 4 ? 4 : pin.length));
-    final firstName = selectedUser?.displayName.split(' ').first;
-    final submitLabel = selectedUser == null
+    final slotCount = math.max(
+      4,
+      math.min(6, widget.pin.length < 4 ? 4 : widget.pin.length),
+    );
+    final selected = widget.selectedUser;
+    final firstName = selected?.displayName.split(' ').first;
+    final submitLabel = selected == null
         ? 'Sign In with PIN'
         : 'Unlock Terminal · $firstName';
+    final accentColor = selected != null
+        ? staffRoleColor(selected.role, tokens)
+        : tokens.primary;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Prompt header
-        Text(
-          selectedUser == null
-              ? 'Enter Staff PIN (4–6 Digits)'
-              : 'Enter 4–6 Digit PIN for ${selectedUser!.displayName}',
-          style: AppTextStyles.caption.copyWith(
-            color: tokens.textSecondary,
-            fontWeight: FontWeight.w600,
+        // Animated active profile / prompt header
+        AnimatedSwitcher(
+          duration: PgMotion.duration(context, PgMotion.fast),
+          switchInCurve: PgMotion.emphasizedDecelerate,
+          switchOutCurve: PgMotion.emphasizedAccelerate,
+          transitionBuilder: (child, anim) {
+            if (reducedMotion) return child;
+            return FadeTransition(
+              opacity: anim,
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.14),
+                  end: Offset.zero,
+                ).animate(anim),
+                child: child,
+              ),
+            );
+          },
+          child: Container(
+            key: ValueKey(selected?.id ?? 'auto_match'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: accentColor.withValues(
+                alpha: tokens.isDark ? 0.14 : 0.08,
+              ),
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: accentColor.withValues(alpha: 0.28),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: accentColor.withValues(alpha: 0.18),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: selected == null
+                      ? Icon(
+                          LucideIcons.keyRound,
+                          size: 12,
+                          color: accentColor,
+                        )
+                      : Text(
+                          staffInitials(selected.displayName),
+                          style: AppTextStyles.label.copyWith(
+                            color: accentColor,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    selected == null
+                        ? 'PIN Auto-Match • Enter 4–6 digits'
+                        : '${selected.displayName} • ${shortRoleLabel(selected.role)}',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 11.5,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
           ),
-          textAlign: TextAlign.center,
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.sm + 2),
 
-        // Animated PIN slots with damped horizontal error shake
+        // Animated PIN entry well with damped horizontal error shake
         AnimatedBuilder(
-          animation: shakeAnimation,
+          animation: widget.shakeAnimation,
           builder: (context, child) {
-            final t = shakeAnimation.value;
+            final t = widget.shakeAnimation.value;
             final dx = reducedMotion || t == 0
                 ? 0.0
                 : math.sin(t * math.pi * 6) * (1.0 - t) * 9.0;
             return Transform.translate(offset: Offset(dx, 0), child: child);
           },
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: List.generate(slotCount, (index) {
-                  final filled = index < pin.length;
-                  final isActiveNext = index == pin.length && !_isLockedOut;
-                  final dotColor = hasError
+          child: GestureDetector(
+            onTap: widget.onTapPinWell,
+            behavior: HitTestBehavior.opaque,
+            child: AnimatedContainer(
+              duration: PgMotion.duration(context, PgMotion.fast),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: tokens.surfaceLowest,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: widget.hasError
                       ? tokens.danger
-                      : (filled
-                            ? tokens.primary
-                            : (isActiveNext
-                                  ? tokens.primary.withValues(alpha: 0.55)
-                                  : tokens.borderStrong));
+                      : (widget.isPinFocused || widget.pin.isNotEmpty
+                            ? accentColor.withValues(alpha: 0.72)
+                            : tokens.hairlineBorder),
+                  width: widget.hasError || widget.isPinFocused ? 1.4 : 1.0,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Center(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: List.generate(slotCount, (index) {
+                            final filled = index < widget.pin.length;
+                            final isNext =
+                                index == widget.pin.length && !_isLockedOut;
+                            final showDigitChar =
+                                filled &&
+                                (!_obscurePin ||
+                                    (_revealTailDigit &&
+                                        index == widget.pin.length - 1));
+                            final digitChar = filled
+                                ? widget.pin[index]
+                                : '';
 
-                  return AnimatedContainer(
-                    duration: PgMotion.duration(context, PgMotion.fast),
-                    curve: PgMotion.standardEasing,
-                    width: filled ? 16 : 14,
-                    height: filled ? 16 : 14,
-                    margin: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: filled ? dotColor : Colors.transparent,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: dotColor,
-                        width: filled ? 0 : 1.75,
+                            return _PinDigitSlot(
+                              key: ValueKey('pin_slot_$index'),
+                              filled: filled,
+                              isActiveNext: isNext && widget.isPinFocused,
+                              showDigitChar: showDigitChar,
+                              digitChar: digitChar,
+                              hasError: widget.hasError,
+                              accentColor: accentColor,
+                            );
+                          }),
+                        ),
                       ),
                     ),
-                  );
-                }),
+                  ),
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: _obscurePin ? 'Show PIN' : 'Hide PIN',
+                    child: InkWell(
+                      key: const Key('login_pin_visibility_toggle'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => setState(() {
+                        _obscurePin = !_obscurePin;
+                        _revealTailDigit = false;
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.all(6),
+                        child: AnimatedSwitcher(
+                          duration: PgMotion.duration(context, PgMotion.instant),
+                          child: Icon(
+                            _obscurePin
+                                ? LucideIcons.eye
+                                : LucideIcons.eyeOff,
+                            key: ValueKey(_obscurePin),
+                            size: 16,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
 
-        if (_isLockedOut) ...[
-          const SizedBox(height: AppSpacing.md),
-          LoginLockoutBanner(secondsLeft: lockoutSecondsLeft),
-        ] else if (errorMessage != null && errorMessage!.trim().isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          LoginErrorBanner(message: errorMessage!),
-        ],
+        AnimatedSwitcher(
+          duration: PgMotion.duration(context, PgMotion.fast),
+          switchInCurve: PgMotion.emphasizedDecelerate,
+          switchOutCurve: PgMotion.emphasizedAccelerate,
+          child: _isLockedOut
+              ? Padding(
+                  key: ValueKey('pin_lockout_${widget.lockoutSecondsLeft}'),
+                  padding: const EdgeInsets.only(top: AppSpacing.sm + 2),
+                  child: LoginLockoutBanner(
+                    secondsLeft: widget.lockoutSecondsLeft,
+                  ),
+                )
+              : (widget.errorMessage != null &&
+                        widget.errorMessage!.trim().isNotEmpty
+                    ? Padding(
+                        key: ValueKey('pin_err_${widget.errorMessage}'),
+                        padding: const EdgeInsets.only(top: AppSpacing.sm + 2),
+                        child: LoginErrorBanner(message: widget.errorMessage!),
+                      )
+                    : const SizedBox.shrink(key: ValueKey('pin_no_err'))),
+        ),
 
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: AppSpacing.sm + 4),
 
-        // Tactile 3x4 numeric keypad
+        // Tactile 3x4 side numeric keypad
         _buildRow(context, [
           _KeySpec.digit('1'),
           _KeySpec.digit('2'),
@@ -147,15 +322,17 @@ class LoginPinPad extends StatelessWidget {
         _buildRow(context, [
           _KeySpec.action(
             keyName: 'pin_key_clear',
+            actionId: 'clear',
             label: 'Clear',
-            onTap: _isLockedOut || isBusy ? null : onClear,
+            onTap: _isLockedOut || widget.isBusy ? null : widget.onClear,
           ),
           _KeySpec.digit('0'),
           _KeySpec.action(
             keyName: 'pin_key_backspace',
+            actionId: 'backspace',
             icon: LucideIcons.delete,
             tooltip: 'Backspace',
-            onTap: _isLockedOut || isBusy ? null : onBackspace,
+            onTap: _isLockedOut || widget.isBusy ? null : widget.onBackspace,
           ),
         ]),
 
@@ -165,10 +342,29 @@ class LoginPinPad extends StatelessWidget {
           label: submitLabel,
           icon: LucideIcons.arrowRight,
           expand: true,
-          isLoading: isBusy,
-          onPressed: (_isLockedOut || pin.length < 4 || isBusy)
+          isLoading: widget.isBusy,
+          onPressed: (_isLockedOut || widget.pin.length < 4 || widget.isBusy)
               ? null
-              : onSubmit,
+              : widget.onSubmit,
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(LucideIcons.keyboard, size: 12, color: tokens.textMuted),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                'Side Numpad & 0–9 ready • Enter to sign in',
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textMuted,
+                  fontSize: 10.8,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -185,10 +381,11 @@ class LoginPinPad extends StatelessWidget {
               label: specs[i].label,
               icon: specs[i].icon,
               tooltip: specs[i].tooltip,
+              isHardwareActive: widget.activeHardwareKey == specs[i].actionId,
               onPressed: specs[i].isDigit
-                  ? (_isLockedOut || isBusy
+                  ? (_isLockedOut || widget.isBusy
                         ? null
-                        : () => onDigitPressed(specs[i].label!))
+                        : () => widget.onDigitPressed(specs[i].label!))
                   : specs[i].onTap,
             ),
           ),
@@ -198,9 +395,193 @@ class LoginPinPad extends StatelessWidget {
   }
 }
 
+class _PinDigitSlot extends StatelessWidget {
+  const _PinDigitSlot({
+    super.key,
+    required this.filled,
+    required this.isActiveNext,
+    required this.showDigitChar,
+    required this.digitChar,
+    required this.hasError,
+    required this.accentColor,
+  });
+
+  final bool filled;
+  final bool isActiveNext;
+  final bool showDigitChar;
+  final String digitChar;
+  final bool hasError;
+  final Color accentColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final reduced = PgMotion.reduced(context);
+
+    final borderColor = hasError
+        ? tokens.danger
+        : (filled
+              ? accentColor
+              : (isActiveNext
+                    ? accentColor.withValues(alpha: 0.65)
+                    : tokens.hairlineBorder));
+
+    final bgColor = hasError
+        ? tokens.danger.withValues(alpha: 0.12)
+        : (filled
+              ? accentColor.withValues(alpha: tokens.isDark ? 0.18 : 0.10)
+              : tokens.surfaceCard);
+
+    final Widget inner;
+    if (filled && showDigitChar) {
+      inner = Text(
+        digitChar,
+        key: ValueKey('digit_$digitChar'),
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: hasError ? tokens.danger : tokens.textPrimary,
+          fontFeatures: AppTextStyles.tabular,
+        ),
+      );
+    } else if (filled) {
+      inner = Container(
+        key: const ValueKey('dot'),
+        width: 11,
+        height: 11,
+        decoration: BoxDecoration(
+          color: hasError ? tokens.danger : accentColor,
+          shape: BoxShape.circle,
+        ),
+      );
+    } else if (isActiveNext) {
+      inner = _AnimatedPinCaret(
+        key: const ValueKey('caret'),
+        color: accentColor,
+      );
+    } else {
+      inner = const SizedBox.shrink(key: ValueKey('empty'));
+    }
+
+    return AnimatedContainer(
+      duration: PgMotion.duration(context, PgMotion.fast),
+      curve: PgMotion.springFastCurve,
+      width: 34,
+      height: 40,
+      margin: const EdgeInsets.symmetric(horizontal: 4),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: borderColor,
+          width: filled || isActiveNext ? 1.4 : 1.0,
+        ),
+      ),
+      alignment: Alignment.center,
+      child: AnimatedSwitcher(
+        duration: reduced ? Duration.zero : const Duration(milliseconds: 170),
+        switchInCurve: PgMotion.springFastCurve,
+        switchOutCurve: PgMotion.standardEasing,
+        transitionBuilder: (child, animation) {
+          if (reduced) return child;
+          return FadeTransition(
+            opacity: animation,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.72, end: 1.0).animate(animation),
+              child: SlideTransition(
+                position: Tween<Offset>(
+                  begin: const Offset(0, 0.28),
+                  end: Offset.zero,
+                ).animate(animation),
+                child: child,
+              ),
+            ),
+          );
+        },
+        child: inner,
+      ),
+    );
+  }
+}
+
+class _AnimatedPinCaret extends StatefulWidget {
+  const _AnimatedPinCaret({super.key, required this.color});
+
+  final Color color;
+
+  @override
+  State<_AnimatedPinCaret> createState() => _AnimatedPinCaretState();
+}
+
+class _AnimatedPinCaretState extends State<_AnimatedPinCaret>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  bool _running = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 620),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active = PgMotion.shouldAnimateAmbient(context);
+    if (active && !_running) {
+      _running = true;
+      _ctrl.repeat(reverse: true);
+    } else if (!active && _running) {
+      _running = false;
+      _ctrl.stop();
+      _ctrl.value = 1.0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_running) {
+      return Container(
+        width: 2,
+        height: 16,
+        decoration: BoxDecoration(
+          color: widget.color.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(2),
+        ),
+      );
+    }
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        return Opacity(
+          opacity: 0.25 + (0.75 * _ctrl.value),
+          child: Container(
+            width: 2,
+            height: 16,
+            decoration: BoxDecoration(
+              color: widget.color,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 class _KeySpec {
   const _KeySpec._({
     required this.keyName,
+    required this.actionId,
     required this.isDigit,
     this.label,
     this.icon,
@@ -208,17 +589,23 @@ class _KeySpec {
     this.onTap,
   });
 
-  factory _KeySpec.digit(String digit) =>
-      _KeySpec._(keyName: 'pin_key_$digit', isDigit: true, label: digit);
+  factory _KeySpec.digit(String digit) => _KeySpec._(
+    keyName: 'pin_key_$digit',
+    actionId: digit,
+    isDigit: true,
+    label: digit,
+  );
 
   factory _KeySpec.action({
     required String keyName,
+    required String actionId,
     String? label,
     IconData? icon,
     String? tooltip,
     VoidCallback? onTap,
   }) => _KeySpec._(
     keyName: keyName,
+    actionId: actionId,
     isDigit: false,
     label: label,
     icon: icon,
@@ -227,6 +614,7 @@ class _KeySpec {
   );
 
   final String keyName;
+  final String actionId;
   final bool isDigit;
   final String? label;
   final IconData? icon;
@@ -240,12 +628,14 @@ class _TactilePinKeyTile extends StatefulWidget {
     this.label,
     this.icon,
     this.tooltip,
+    this.isHardwareActive = false,
     required this.onPressed,
   });
 
   final String? label;
   final IconData? icon;
   final String? tooltip;
+  final bool isHardwareActive;
   final VoidCallback? onPressed;
 
   @override
@@ -259,28 +649,39 @@ class _TactilePinKeyTileState extends State<_TactilePinKeyTile> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final enabled = widget.onPressed != null;
+    final isActionLabel = widget.label != null && widget.label!.length > 1;
+    final hwActive = widget.isHardwareActive && enabled;
+
+    final Color bgColor;
+    if (hwActive) {
+      bgColor = tokens.primaryTint;
+    } else if (_hovered && enabled) {
+      bgColor = tokens.surfaceHover;
+    } else {
+      bgColor = tokens.isDark ? tokens.surfaceLow : tokens.surfaceLow;
+    }
 
     final Widget content = Center(
       child: widget.icon != null
           ? Icon(
               widget.icon,
-              size: 19,
-              color: enabled ? tokens.textSecondary : tokens.textMuted,
+              size: 18,
+              color: hwActive
+                  ? tokens.primary
+                  : (enabled ? tokens.textSecondary : tokens.textMuted),
             )
           : Text(
               widget.label ?? '',
               style: TextStyle(
-                fontSize: widget.label != null && widget.label!.length > 1
-                    ? 13
-                    : 19,
-                fontWeight: widget.label != null && widget.label!.length > 1
-                    ? FontWeight.w600
-                    : FontWeight.w700,
-                color: !enabled
-                    ? tokens.textMuted
-                    : (widget.label != null && widget.label!.length > 1
-                          ? tokens.textSecondary
-                          : tokens.textPrimary),
+                fontSize: isActionLabel ? 12.5 : 19,
+                fontWeight: isActionLabel ? FontWeight.w600 : FontWeight.w700,
+                color: hwActive
+                    ? tokens.primary
+                    : (!enabled
+                          ? tokens.textMuted
+                          : (isActionLabel
+                                ? tokens.textSecondary
+                                : tokens.textPrimary)),
                 fontFeatures: AppTextStyles.tabular,
               ),
             ),
@@ -293,19 +694,30 @@ class _TactilePinKeyTileState extends State<_TactilePinKeyTile> {
       child: PgPressable(
         enabled: enabled,
         onTap: widget.onPressed,
-        pressedScale: 0.96,
-        child: AnimatedContainer(
+        pressedScale: 0.95,
+        enableHoverTint: false,
+        borderRadius: BorderRadius.circular(12),
+        child: AnimatedScale(
+          scale: hwActive ? 0.94 : 1.0,
           duration: PgMotion.duration(context, PgMotion.instant),
-          constraints: const BoxConstraints(minHeight: 54),
-          decoration: BoxDecoration(
-            color: _hovered && enabled
-                ? tokens.surfaceHover
-                : (tokens.isDark
-                      ? tokens.surfaceElevated.withValues(alpha: 0.85)
-                      : tokens.canvas),
-            borderRadius: BorderRadius.circular(14),
+          curve: PgMotion.springFastCurve,
+          child: AnimatedContainer(
+            duration: PgMotion.duration(context, PgMotion.instant),
+            constraints: const BoxConstraints(minHeight: 49),
+            decoration: BoxDecoration(
+              color: bgColor,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: hwActive
+                    ? tokens.primary
+                    : (_hovered && enabled
+                          ? tokens.borderStrong
+                          : tokens.hairlineBorder),
+                width: hwActive ? 1.4 : 1.0,
+              ),
+            ),
+            child: content,
           ),
-          child: content,
         ),
       ),
     );
@@ -335,6 +747,7 @@ class LoginLockoutBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
         borderRadius: AppRadius.controlBorder,
+        border: Border.all(color: tokens.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [
@@ -385,6 +798,7 @@ class LoginErrorBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
         borderRadius: AppRadius.controlBorder,
+        border: Border.all(color: tokens.danger.withValues(alpha: 0.35)),
       ),
       child: Row(
         children: [

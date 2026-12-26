@@ -13,6 +13,10 @@ abstract final class SecurityUtils {
     'integrityhmacsha256',
     'hmackind',
     'serverkeyid',
+    'pinchanged',
+    'passwordchanged',
+    'pinreset',
+    'passwordreset',
   };
 
   /// Generates a cryptographically secure random hex salt.
@@ -31,6 +35,19 @@ abstract final class SecurityUtils {
   static String generateSecretKey({int byteLength = 32}) {
     final bytes = List<int>.generate(byteLength, (_) => _random.nextInt(256));
     return base64UrlEncode(bytes).replaceAll('=', '');
+  }
+
+  /// Generates a non-trivial cryptographically random 4-digit table PIN,
+  /// rejecting repeated digits (`0000`–`9999`), sequences (`1234`, `4321`),
+  /// and [previousPin].
+  static String generateTablePin({String? previousPin}) {
+    while (true) {
+      final code = (1000 + _random.nextInt(9000)).toString();
+      if (code == '1234' || code == '4321' || code == '0123') continue;
+      if (code.split('').toSet().length == 1) continue;
+      if (previousPin != null && code == previousPin) continue;
+      return code;
+    }
   }
 
   /// Computes a SHA-256 hex digest of [input].
@@ -246,11 +263,11 @@ abstract final class SecurityUtils {
 
   /// Recursively redacts sensitive credential/token keys from audit metadata maps.
   static Map<String, dynamic> redactSensitiveMap(Map<String, dynamic> input) {
+    if (input.isEmpty) return <String, dynamic>{};
     final result = <String, dynamic>{};
     for (final entry in input.entries) {
       final key = entry.key;
-      final lower = key.toLowerCase();
-      if (_isSensitiveKey(lower)) {
+      if (_isSensitiveKey(key)) {
         result[key] = '[REDACTED]';
       } else if (entry.value is Map) {
         result[key] = redactSensitiveMap(
@@ -271,21 +288,30 @@ abstract final class SecurityUtils {
     return result;
   }
 
-  static bool _isSensitiveKey(String lowerKey) {
-    if (_safeChecksumKeys.contains(lowerKey)) return false;
-    return lowerKey.contains('token') ||
-        lowerKey.contains('secret') ||
-        lowerKey.contains('password') ||
-        lowerKey == 'pin' ||
-        lowerKey.contains('pinhash') ||
-        lowerKey.contains('pinsalt') ||
-        lowerKey.contains('passphrase') ||
-        lowerKey.contains('authorization') ||
-        lowerKey.contains('cookie') ||
-        lowerKey.contains('boundclientip') ||
-        lowerKey.contains('bounddevicefingerprint') ||
-        lowerKey.contains('salt') ||
-        lowerKey.contains('hash');
+  static bool _isSensitiveKey(String rawKey) {
+    final normalized = rawKey.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+    if (normalized.isEmpty || _safeChecksumKeys.contains(normalized)) {
+      return false;
+    }
+    return normalized == 'pin' ||
+        normalized == 'tablepin' ||
+        normalized == 'sig' ||
+        normalized == 'signature' ||
+        normalized.contains('token') ||
+        normalized.contains('secret') ||
+        normalized.contains('password') ||
+        normalized.contains('passwd') ||
+        normalized.contains('pinhash') ||
+        normalized.contains('pinsalt') ||
+        normalized.contains('passphrase') ||
+        normalized.contains('bearer') ||
+        normalized.contains('authorization') ||
+        normalized.contains('cookie') ||
+        normalized.contains('hmac') ||
+        normalized.contains('boundclientip') ||
+        normalized.contains('bounddevicefingerprint') ||
+        normalized.contains('salt') ||
+        normalized.contains('hash');
   }
 
   /// Computes a deterministic SHA-256 checksum over a JSON-encodable structure.

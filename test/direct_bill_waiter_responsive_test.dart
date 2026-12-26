@@ -12,18 +12,43 @@ import 'package:plategrid_local/core/widgets/widgets.dart';
 import 'package:plategrid_local/features/billing/billing.dart';
 import 'package:plategrid_local/features/customer_qr/waiter_verification_screen.dart';
 import 'package:plategrid_local/features/waiter_orders/waiter_orders.dart';
-import 'package:plategrid_local/features/waiter_orders/waiter_add_order_sheet.dart';
 
-class _ControlledLanDelegate implements LanSyncDelegate {
+class _ControlledLanDelegate implements SyncDelegate {
   final List<({String method, String path, Map<String, dynamic>? body})>
   mutations = [];
   Completer<void>? holdNextMutation;
+  @override
   int? lastMutationStatusCode;
+  @override
   String? lastMutationError;
+  @override
   Map<String, dynamic>? lastMutationResponseBody;
 
   @override
-  Future<void> broadcastEvent(WsEvent event) async {}
+  Future<void> drainOutbox() async {}
+
+  @override
+  Future<void> refreshBootstrap() async {}
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<bool> updateDeviceSettings({
+    String? deviceId,
+    bool? isPrintHost,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
+  }) async => true;
+
+  @override
+  Future<void> revokeDevice(String deviceId) async {}
+
+  @override
+  Future<void> rotateQrKey() async {}
+
+  @override
+  Future<void> revokeAllStaffTokens() async {}
 
   @override
   Future<bool> forwardMutation({
@@ -37,15 +62,38 @@ class _ControlledLanDelegate implements LanSyncDelegate {
     }
     lastMutationStatusCode = 201;
     lastMutationError = null;
-    if (body != null && path == '/api/bills') {
+    if (body != null && path == '/api/v1/bills') {
       lastMutationResponseBody = {
         ...body,
         'billNumber': 'PG-9001',
       };
-    } else if (body != null && path == '/api/kots') {
+    } else if (body != null && path == '/api/v1/kots') {
       lastMutationResponseBody = {
         ...body,
         'kotNumber': 'KOT-901',
+      };
+    } else if (path.endsWith('/open')) {
+      lastMutationResponseBody = {
+        'session': {
+          'sessionId': 'sess-open-901',
+          'tableId': 'tbl-t01',
+          'tableCode': 'T01',
+          'status': 'waiter_verified',
+          'token': 'tok-open-901',
+          'tablePin': '4829',
+          'pinVersion': 1,
+          'tokenVersion': 1,
+          'createdAt': DateTime.now().toUtc().toIso8601String(),
+        },
+        'table': {
+          'id': 'tbl-t01',
+          'code': 'T01',
+          'name': 'Table 1',
+          'zone': 'Main Hall',
+          'status': 'active_session',
+          'currentSessionId': 'sess-open-901',
+          'updatedAt': DateTime.now().toUtc().toIso8601String(),
+        },
       };
     } else {
       lastMutationResponseBody = body;
@@ -97,6 +145,7 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
@@ -104,15 +153,15 @@ void main() {
 
   Future<ProviderContainer> buildContainer({
     UserRole role = UserRole.admin,
-    LanSyncDelegate? delegate,
-    AppMode mode = AppMode.host,
+    SyncDelegate? delegate,
+    AppMode mode = AppMode.offlineCounter,
   }) async {
     final container = ProviderContainer(
       overrides: [jsonDatabaseProvider.overrideWithValue(db)],
     );
     final repo = container.read(appDataProvider.notifier);
     if (delegate != null) {
-      repo.registerLanSyncDelegate(delegate);
+      repo.registerSyncDelegate(delegate);
     }
     final user = db.accounts.firstWhere((a) => a.role == role);
     repo.setCurrentUser(user);
@@ -120,13 +169,13 @@ void main() {
     await repo.upsertCategory(sampleCategoryMains);
     await repo.upsertMenuItem(sampleDish);
     await repo.upsertMenuItem(sampleCurry);
-    if (mode != AppMode.host) {
-      repo.setLanStatus(
-        LanStatus(
-          mode: mode,
+    if (mode == AppMode.cloudOnline) {
+      repo.setCloudStatus(
+        const CloudSyncStatus(
+          mode: AppMode.cloudOnline,
           isOnline: true,
-          hostIp: '192.168.1.50',
-          port: 8080,
+          isPaired: true,
+          cloudApiBaseUrl: 'https://api.plategrid.in',
         ),
       );
     }
@@ -265,7 +314,7 @@ void main() {
 
         final delegate = _ControlledLanDelegate();
         final container = (await tester.runAsync(
-          () => buildContainer(delegate: delegate, mode: AppMode.client),
+          () => buildContainer(delegate: delegate, mode: AppMode.cloudOnline),
         ))!;
         addTearDown(container.dispose);
 
@@ -340,14 +389,21 @@ void main() {
         }
 
         final billCallsWhileLocked = delegate.mutations
-            .where((m) => m.path == '/api/bills')
+            .where((m) => m.path == '/api/v1/bills')
             .length;
         expect(billCallsWhileLocked, 1);
 
         payCompleter.complete();
+        for (var i = 0; i < 40; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+          if (container.read(billsProvider).isNotEmpty) break;
+        }
         await tester.pumpAndSettle();
         expect(
-          delegate.mutations.where((m) => m.path == '/api/bills').length,
+          delegate.mutations.where((m) => m.path == '/api/v1/bills').length,
           1,
         );
         expect(tester.takeException(), isNull);
@@ -371,7 +427,7 @@ void main() {
           () => buildContainer(
             role: UserRole.waiter,
             delegate: delegate,
-            mode: AppMode.client,
+            mode: AppMode.cloudOnline,
           ),
         ))!;
         addTearDown(container.dispose);
@@ -408,21 +464,28 @@ void main() {
         }
 
         expect(
-          delegate.mutations.where((m) => m.path == '/api/kots').length,
+          delegate.mutations.where((m) => m.path.endsWith('/open')).length,
+          1,
+        );
+
+        kotCompleter.complete();
+        for (var i = 0; i < 60; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+          if (container.read(kotsProvider).isNotEmpty) break;
+        }
+        await tester.pumpAndSettle();
+        expect(
+          delegate.mutations.where((m) => m.path == '/api/v1/kots').length,
           1,
         );
         expect(
           delegate.mutations
-              .firstWhere((m) => m.path == '/api/kots')
+              .firstWhere((m) => m.path == '/api/v1/kots')
               .body?['notes'],
           'Less Spicy',
-        );
-
-        kotCompleter.complete();
-        await tester.pumpAndSettle();
-        expect(
-          delegate.mutations.where((m) => m.path == '/api/kots').length,
-          1,
         );
         expect(tester.takeException(), isNull);
       },
@@ -443,7 +506,7 @@ void main() {
           () => buildContainer(
             role: UserRole.waiter,
             delegate: delegate,
-            mode: AppMode.client,
+            mode: AppMode.cloudOnline,
           ),
         ))!;
         addTearDown(container.dispose);
@@ -482,13 +545,20 @@ void main() {
         }
 
         expect(
-          delegate.mutations.where((m) => m.path == '/api/kots').length,
+          delegate.mutations.where((m) => m.path.endsWith('/open')).length,
           1,
         );
         kotCompleter.complete();
+        for (var i = 0; i < 60; i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)),
+          );
+          await tester.pump();
+          if (container.read(kotsProvider).isNotEmpty) break;
+        }
         await tester.pumpAndSettle();
         expect(
-          delegate.mutations.where((m) => m.path == '/api/kots').length,
+          delegate.mutations.where((m) => m.path == '/api/v1/kots').length,
           1,
         );
         expect(tester.takeException(), isNull);

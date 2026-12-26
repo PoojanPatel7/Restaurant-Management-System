@@ -6,29 +6,29 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
 
-/// Top header bar for the QR Studio with live LAN status, Web Preview,
-/// Regenerate All, and dual-mode theme toggle.
+/// Top header bar for the QR Studio with live cloud ordering status, Web Preview,
+/// Regenerate All, and controls.
 class QrStudioHeader extends StatelessWidget {
   const QrStudioHeader({
     super.key,
-    required this.isLanOnline,
+    required this.isCloudOnline,
     required this.onPreviewWebMenu,
     required this.onRegenerateAll,
-    this.onTapLanOffline,
+    this.onTapCloudOffline,
     this.compact = false,
   });
 
-  final bool isLanOnline;
+  final bool isCloudOnline;
   final FutureOr<void> Function() onPreviewWebMenu;
   final FutureOr<void> Function() onRegenerateAll;
-  final VoidCallback? onTapLanOffline;
+  final VoidCallback? onTapCloudOffline;
   final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.pgColors;
     final tokens = context.pgTokens;
-    final statusColor = isLanOnline ? colors.primary : colors.secondary;
+    final statusColor = isCloudOnline ? colors.primary : colors.secondary;
 
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -43,7 +43,7 @@ class QrStudioHeader extends StatelessWidget {
         ),
         const SizedBox(height: 2),
         GestureDetector(
-          onTap: isLanOnline ? null : onTapLanOffline,
+          onTap: isCloudOnline ? null : onTapCloudOffline,
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -58,13 +58,13 @@ class QrStudioHeader extends StatelessWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  isLanOnline
-                      ? 'Table QR Designer & Printable Standees • LAN Ordering Active'
-                      : 'Table QR Designer & Printable Standees • Start LAN Host to Accept Guest Scans',
+                  isCloudOnline
+                      ? 'Table QR Designer • Cloud 4G/5G Menu Live'
+                      : 'Table QR Designer • Pair with Cloud to Accept Guest Scans',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.caption.copyWith(
-                    color: isLanOnline
+                    color: isCloudOnline
                         ? colors.onSurfaceVariant
                         : colors.secondary,
                   ),

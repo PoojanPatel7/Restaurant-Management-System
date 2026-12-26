@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#000000" id="pgThemeColorMeta">
+<link rel="icon" href="data:,">
+<title>Order Online — PlateGrid</title>
+<script src="/guest-assets/theme-init.js"></script>
+<link rel="stylesheet" href="/guest-assets/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-row">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>
+      </div>
+      <div class="brand-text-wrap">
+        <h1 class="cafe-title" id="cafeName">Loading Menu...</h1>
+        <p class="cafe-sub"><span id="tableZone">Dining Table</span><span>&middot;</span><span id="connLabel">Connecting...</span></p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <button type="button" class="theme-toggle-btn" id="themeToggleBtn" aria-label="Switch theme" title="Switch theme"></button>
+      <button type="button" class="table-pill" id="tableStatusPill" aria-label="Table session status">
+        <span class="status-dot" id="headerDot"></span>
+        <span class="mono" id="tableCode">---</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div id="netBanner" class="net-banner hidden">
+  <div class="left">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l20 20"/><path d="M8.5 16.5a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/></svg>
+    <span id="netBannerText">Connection dropped — retrying...</span>
+  </div>
+  <button type="button" class="net-retry" id="netRetryBtn">Retry</button>
+</div>
+
+<div id="modeStrip" class="mode-strip hidden">
+  <span id="modeStripText">Table session unlocked</span>
+  <button type="button" id="viewTrackerBtn">Live KOTs</button>
+</div>
+
+<main class="shell">
+  <section id="appRoot" class="page" aria-live="polite"></section>
+  <p class="footer-note" id="footerNote">Powered by PlateGrid Cloud</p>
+</main>
+
+<div id="cartBarWrap" class="cart-bar hidden"></div>
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+<script src="/guest-assets/app.js"></script>
+</body>
+</html>

@@ -157,7 +157,7 @@ class _AccountsManagementScreenState
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertAccount(updated);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.accounts,
           severity: nextActive ? AuditSeverity.info : AuditSeverity.warning,
@@ -198,7 +198,7 @@ class _AccountsManagementScreenState
             ],
           ),
           content: const Text(
-            'PlateGrid requires at least one active Admin account. Create another active Admin before deleting this account.',
+            'Dawat OS requires at least one active Admin account. Create another active Admin before deleting this account.',
           ),
           actions: [
             PgButton(
@@ -224,7 +224,7 @@ class _AccountsManagementScreenState
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.deleteAccount(account.id);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.accounts,
           severity: AuditSeverity.warning,

@@ -16,11 +16,8 @@ class QrCustomizationPanel extends StatelessWidget {
     required this.selectedCount,
     required this.designConfig,
     required this.requireWaiterApproval,
-    required this.wifiSsidController,
     required this.onSurfaceChanged,
     required this.onAccentChanged,
-    required this.onToggleShowWifi,
-    required this.onWifiSsidChanged,
     required this.onToggleTableBadge,
     required this.onToggleWaiterGate,
     required this.onRotateTableToken,
@@ -33,11 +30,8 @@ class QrCustomizationPanel extends StatelessWidget {
   final int selectedCount;
   final QrCardDesignConfig designConfig;
   final bool requireWaiterApproval;
-  final TextEditingController wifiSsidController;
   final ValueChanged<QrCardSurface> onSurfaceChanged;
   final ValueChanged<QrAccentPreset> onAccentChanged;
-  final FutureOr<void> Function(bool) onToggleShowWifi;
-  final ValueChanged<String> onWifiSsidChanged;
   final FutureOr<void> Function(bool) onToggleTableBadge;
   final FutureOr<void> Function(bool) onToggleWaiterGate;
   final FutureOr<void> Function() onRotateTableToken;
@@ -118,31 +112,7 @@ class QrCustomizationPanel extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.md),
 
-                  // Display Toggles
-                  _ToggleRow(
-                    label: 'Show Guest Wi-Fi',
-                    value: designConfig.showGuestWifi,
-                    actionKey: 'qr_toggle_wifi',
-                    onChanged: onToggleShowWifi,
-                  ),
-                  if (designConfig.showGuestWifi) ...[
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: wifiSsidController,
-                      onChanged: onWifiSsidChanged,
-                      style: AppTextStyles.body.copyWith(
-                        fontSize: 13,
-                        color: colors.onSurface,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Wi-Fi Network Name',
-                        hintText: 'PlateGrid_Guest',
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                  ],
-                  const SizedBox(height: 4),
+                  // Display Toggle
                   _ToggleRow(
                     label: 'Show Table Badge',
                     value: designConfig.showTableBadge,

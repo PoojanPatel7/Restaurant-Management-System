@@ -25,9 +25,9 @@ abstract final class ReportsPdfService {
     required RestaurantConfig config,
   }) async {
     final doc = pw.Document(
-      title: 'PlateGrid P&L Report - ${_clean(summary.range.displayLabel)}',
+      title: 'Dawat OS P&L Report - ${_clean(summary.range.displayLabel)}',
       author: _clean(config.name),
-      creator: 'PlateGrid Local',
+      creator: 'Dawat OS',
     );
 
     final baseTheme = pw.ThemeData.withFont(

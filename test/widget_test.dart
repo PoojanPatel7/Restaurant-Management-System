@@ -17,6 +17,7 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
@@ -33,7 +34,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('PlateGrid Local'), findsWidgets);
+    expect(find.text('DAWAT OS'), findsWidgets);
     expect(find.text('Staff Sign In'), findsOneWidget);
     expect(find.text('Sign In with PIN'), findsOneWidget);
   });

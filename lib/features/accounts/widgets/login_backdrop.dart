@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/plategrid_theme.dart';
 
-/// Clean Apple-style neutral grouped backdrop for the sign-in console.
+/// Clean Apple HIG dual-mode backdrop for the sign-in console.
 ///
-/// Uses pure neutral luminance depth with zero dot-grid textures or neon
-/// corner blooms so the sign-in cards sit calmly in both Light and Dark mode.
+/// Uses subtle neutral luminance framing without dot grids or neon corner
+/// blooms so the split terminal console remains legible in both modes.
 class LoginBackdrop extends StatelessWidget {
   const LoginBackdrop({super.key, required this.child});
 
@@ -15,21 +15,40 @@ class LoginBackdrop extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final topColor = tokens.isDark
-        ? const Color(0xFF0A0A0C)
-        : const Color(0xFFF5F5F7);
+        ? const Color(0xFF070709)
+        : const Color(0xFFF5F5FA);
     final bottomColor = tokens.isDark
         ? tokens.canvas
-        : const Color(0xFFEBEBF0);
+        : const Color(0xFFE9E9F0);
+    final subtleHighlight = tokens.isDark
+        ? tokens.primary.withValues(alpha: 0.045)
+        : Colors.white.withValues(alpha: 0.65);
 
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
           colors: [topColor, bottomColor],
         ),
       ),
-      child: child,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(-0.75, -0.85),
+                  radius: 1.35,
+                  colors: [subtleHighlight, Colors.transparent],
+                ),
+              ),
+            ),
+          ),
+          child,
+        ],
+      ),
     );
   }
 }

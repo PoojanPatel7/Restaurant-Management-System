@@ -221,6 +221,13 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
 
   Future<void> _save() async {
     if (_isSaving) return;
+    if (widget.existing?.isVoided == true) {
+      setState(() {
+        _itemsError =
+            'Voided bills are immutable and cannot be edited or un-voided.';
+      });
+      return;
+    }
     setState(() => _itemsError = null);
 
     if (!(_formKey.currentState?.validate() ?? false)) return;
@@ -273,7 +280,7 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
         final saved = await repo.updateBill(rebuilt);
         if (mounted) Navigator.of(context).pop(saved);
       } else {
-        final number = repo.isClientMode
+        final number = repo.isCloudPaired
             ? ''
             : await repo.allocateNextBillNumber();
         final newBill = BillCalculator.buildBill(
@@ -291,7 +298,7 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
           notes: _notesCtrl.text,
         );
         final saved = await repo.createBill(newBill);
-        if (!repo.isClientMode) {
+        if (!repo.isCloudPaired) {
           await repo.logEvent(
             category: AuditCategory.billing,
             action: 'BILL_CREATED',
@@ -306,7 +313,7 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
         }
         if (mounted) Navigator.of(context).pop(saved);
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         setState(() {
           _isSaving = false;
@@ -412,6 +419,38 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (widget.existing?.isVoided == true) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: AppSpacing.md),
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: tokens.danger.withValues(alpha: 0.14),
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(
+                              color: tokens.danger.withValues(alpha: 0.45),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                LucideIcons.lock,
+                                size: 16,
+                                color: tokens.danger,
+                              ),
+                              const SizedBox(width: AppSpacing.sm),
+                              Expanded(
+                                child: Text(
+                                  'This bill has been voided. Voided invoices are permanently locked for compliance and cannot be edited or un-voided.',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.danger,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (_itemsError != null) ...[
                         Container(
                           margin: const EdgeInsets.only(bottom: AppSpacing.md),
@@ -577,10 +616,16 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
                       ),
                       PgButton(
                         key: const ValueKey('bill_form_save_btn'),
-                        label: _isEditing ? 'Save Changes' : 'Create Bill',
-                        icon: LucideIcons.check,
+                        label: widget.existing?.isVoided == true
+                            ? 'Voided (Locked)'
+                            : (_isEditing ? 'Save Changes' : 'Create Bill'),
+                        icon: widget.existing?.isVoided == true
+                            ? LucideIcons.lock
+                            : LucideIcons.check,
                         isLoading: _isSaving,
-                        onPressed: _save,
+                        onPressed: widget.existing?.isVoided == true
+                            ? null
+                            : _save,
                       ),
                     ],
                   ),

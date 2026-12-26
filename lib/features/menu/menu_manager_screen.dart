@@ -127,7 +127,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertMenuItem(item.copyWith(isAvailable: nextValue));
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'MENU_ITEM_AVAILABILITY',
@@ -143,7 +143,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         dedupeKey: 'menu_avail_${item.id}',
         duration: const Duration(seconds: 2),
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -154,7 +154,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertMenuItem(item.copyWith(isBestSeller: nextValue));
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'MENU_ITEM_BESTSELLER',
@@ -172,7 +172,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         dedupeKey: 'menu_bestseller_${item.id}',
         duration: const Duration(seconds: 2),
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -183,7 +183,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertMenuItem(updated);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'MENU_ITEM_QUICK_UPDATED',
@@ -198,7 +198,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         'Saved changes to "${updated.name}".',
         dedupeKey: 'menu_save_${updated.id}',
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -221,7 +221,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
 
     try {
       await repo.upsertMenuItem(cloned);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'MENU_ITEM_DUPLICATED',
@@ -236,7 +236,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         'Duplicated "${item.name}".',
         dedupeKey: 'menu_dup_${item.id}',
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -256,7 +256,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
       isDestructive: true,
       onConfirmAsync: () async {
         await repo.deleteMenuItem(item.id);
-        if (!repo.isClientMode) {
+        if (!repo.isCloudPaired) {
           await repo.logEvent(
             category: AuditCategory.menu,
             severity: AuditSeverity.warning,
@@ -304,7 +304,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
           await repo.upsertMenuItem(item.copyWith(isAvailable: nextAvailable));
         }
       }
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'MENU_BULK_AVAILABILITY',
@@ -322,7 +322,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         _isBulkMode = false;
         _bulkSelectedIds.clear();
       });
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -356,7 +356,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
           await repo.upsertMenuItem(item.copyWith(categoryId: targetCatId));
         }
       }
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: 'MENU_BULK_MOVE_CATEGORY',
@@ -373,7 +373,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         _isBulkMode = false;
         _bulkSelectedIds.clear();
       });
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }

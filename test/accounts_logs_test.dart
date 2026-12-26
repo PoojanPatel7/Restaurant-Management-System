@@ -9,7 +9,6 @@ import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/features/accounts/accounts.dart';
-import 'package:plategrid_local/features/lan_server/lan_server.dart';
 import 'package:plategrid_local/features/logs/logs.dart';
 
 void main() {
@@ -23,6 +22,7 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     for (var attempt = 0; attempt < 5; attempt++) {
       try {
         if (await tempDir.exists()) {
@@ -40,7 +40,7 @@ void main() {
     Widget child, {
     Size size = const Size(1440, 900),
     UserAccount? initialUser,
-    LanStatus? lanStatus,
+    CloudSyncStatus? cloudStatus,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -57,8 +57,8 @@ void main() {
     if (initialUser != null) {
       container.read(appDataProvider.notifier).setCurrentUser(initialUser);
     }
-    if (lanStatus != null) {
-      container.read(appDataProvider.notifier).setLanStatus(lanStatus);
+    if (cloudStatus != null) {
+      container.read(appDataProvider.notifier).setCloudStatus(cloudStatus);
     }
 
     await tester.pumpWidget(
@@ -101,15 +101,16 @@ void main() {
           tester,
           LoginScreen(onLoginSuccess: (_) {}),
           size: size,
-          lanStatus: const LanStatus(
-            mode: AppMode.host,
+          cloudStatus: const CloudSyncStatus(
+            mode: AppMode.cloudOnline,
             isOnline: true,
-            hostIp: '192.168.1.42',
-            port: 8080,
+            isPaired: true,
+            cloudApiBaseUrl: 'https://api.plategrid.in',
+            restaurantSlug: 'bistro',
+            restaurantName: 'PlateGrid Bistro',
           ),
         );
         expect(find.text(db.config.name), findsWidgets);
-        expect(find.textContaining('192.168.1.42'), findsNothing);
         expect(find.textContaining('admin · PIN 1234'), findsNothing);
         expect(tester.takeException(), isNull);
       }
@@ -299,7 +300,7 @@ void main() {
     });
 
     testWidgets(
-      'pre-login Connect to Counter Host modal validates private LAN IP/port and renders cleanly on phone, tablet, and desktop',
+      'pre-login Pair Terminal modal validates HTTPS Cloud URL / pairing code and renders cleanly on phone, tablet, and desktop',
       (tester) async {
         for (final size in const [
           Size(390, 844),
@@ -310,65 +311,69 @@ void main() {
             tester,
             LoginScreen(onLoginSuccess: (_) {}),
             size: size,
-            lanStatus: const LanStatus(
-              mode: AppMode.offline,
+            cloudStatus: const CloudSyncStatus(
+              mode: AppMode.unpaired,
               isOnline: false,
+              isPaired: false,
             ),
           );
-          final connectBtn = find.byKey(const Key('login_connect_host_btn'));
-          expect(connectBtn, findsOneWidget);
-          await tester.ensureVisible(connectBtn);
-          await tester.tap(connectBtn);
+          final pairBtn = find.byKey(const Key('login_pair_terminal_btn'));
+          expect(pairBtn, findsOneWidget);
+          await tester.ensureVisible(pairBtn);
+          await tester.tap(pairBtn);
           await tester.pumpAndSettle();
 
-          expect(find.text('Connect to Counter Host'), findsOneWidget);
+          expect(find.text('Pair Terminal with Cloud'), findsOneWidget);
           expect(
-            find.byKey(const Key('connect_host_scan_qr_btn')),
+            find.byKey(const Key('login_pair_scan_qr_btn')),
             findsOneWidget,
           );
           expect(tester.takeException(), isNull);
 
-          // Reject public IP and privileged port (<1024)
+          // Reject insecure HTTP public URL and invalid pairing code
           await tester.enterText(
-            find.byKey(const Key('connect_host_ip_field')),
-            '8.8.8.8',
+            find.byKey(const Key('pair_cloud_url_field')),
+            'http://8.8.8.8',
           );
           await tester.enterText(
-            find.byKey(const Key('connect_host_port_field')),
-            '80',
+            find.byKey(const Key('pair_code_field')),
+            '!!',
           );
-          final submitBtn = find.byKey(const Key('connect_host_submit_btn'));
+          final submitBtn = find.byKey(const Key('pair_terminal_submit_btn'));
           await tester.ensureVisible(submitBtn);
           await tester.tap(submitBtn);
           await tester.pumpAndSettle();
 
-          expect(find.textContaining('Port must be between 1024'), findsOneWidget);
-          expect(find.textContaining('private LAN'), findsOneWidget);
+          expect(
+            find.textContaining('Cloud API URL must use HTTPS'),
+            findsOneWidget,
+          );
+          expect(find.textContaining('Pairing code'), findsOneWidget);
 
           await tester.tap(find.text('Cancel'));
           await tester.pumpAndSettle();
         }
 
-        // Connected Client Mode displays Deep Teal banner with masked endpoint (never raw IP)
+        // Paired Cloud terminal displays paired banner
         await pumpWithScope(
           tester,
           LoginScreen(onLoginSuccess: (_) {}),
           size: const Size(390, 844),
-          lanStatus: const LanStatus(
-            mode: AppMode.client,
+          cloudStatus: const CloudSyncStatus(
+            mode: AppMode.cloudOnline,
             isOnline: true,
-            hostIp: '192.168.1.42',
-            port: 8080,
-            maskHostIp: true,
+            isPaired: true,
+            cloudApiBaseUrl: 'https://api.plategrid.in',
+            restaurantSlug: 'bistro',
+            restaurantName: 'PlateGrid Bistro',
           ),
         );
         expect(
-          find.byKey(const Key('login_host_connected_banner')),
+          find.byKey(const Key('login_cloud_paired_banner')),
           findsOneWidget,
         );
-        expect(find.text('Connected to Counter Host'), findsOneWidget);
-        expect(find.text('•••.•••.•••.42:8080'), findsWidgets);
-        expect(find.textContaining('192.168.1.42'), findsNothing);
+        expect(find.text('Paired · bistro'), findsOneWidget);
+        expect(find.text('api.plategrid.in'), findsWidgets);
         expect(tester.takeException(), isNull);
       },
     );
@@ -834,178 +839,202 @@ void main() {
     });
   });
 
-  group('Wave 2B LAN Client Auth, Mutation Hydration & Config Redaction', () {
+  group('Cloud Sync Client Auth, Mutation Hydration & Config Redaction', () {
     test(
-      'AppDataRepository client mode hydrates Host bill/KOT, surfaces 403 LanMutationException, revokes token on logout, and strips config secrets over WS',
+      'AppDataRepository cloud mode hydrates bill/KOT, surfaces 403 SyncMutationException, revokes token on logout, and strips config secrets over WS',
       () async {
-        // Restore real loopback sockets after earlier testWidgets() installed TestWidgetsFlutterBinding.
-        final prevHttpOverrides = HttpOverrides.current;
-        HttpOverrides.global = null;
-        try {
-          final hostRepo = AppDataRepository(database: db, deviceId: 'host-dev');
-          final hostServer = LanHostServer(
-            database: db,
-            repository: hostRepo,
-            hostDeviceId: 'host-dev',
-          );
-          hostRepo.registerLanSyncDelegate(hostServer);
+        final capturedEvents = <WsEvent>[];
+        final delegate = _MockCloudDelegate(capturedEvents);
+        final cloudRepo = AppDataRepository(database: db, deviceId: 'pos-term-1');
+        var logoutCalled = false;
+        cloudRepo.registerSyncDelegate(delegate);
+        cloudRepo.registerLogoutHook(() async {
+          logoutCalled = true;
+        });
 
-          // Capture WS events broadcasted by updateConfig
-          final capturedEvents = <WsEvent>[];
-          final spyHostRepo = AppDataRepository(database: db, deviceId: 'spy-host');
-          spyHostRepo.registerLanSyncDelegate(_SpyDelegate(capturedEvents));
-          await spyHostRepo.updateConfig(
-            db.config.copyWith(
-              wifiPassword: 'super-secret-wifi-pass',
-              hostAlias: 'bistro.local',
+        final admin = db.accounts.firstWhere((a) => a.role == UserRole.admin);
+        cloudRepo.setCloudStatus(
+          const CloudSyncStatus(
+            mode: AppMode.cloudOnline,
+            isOnline: true,
+            isPaired: true,
+            cloudApiBaseUrl: 'https://api.plategrid.in',
+            restaurantId: 'rest-1',
+            restaurantSlug: 'bistro',
+          ),
+        );
+        cloudRepo.setCurrentUser(admin, authToken: 'jwt-admin-1');
+        expect(cloudRepo.state.authToken, 'jwt-admin-1');
+
+        await cloudRepo.updateConfig(
+          db.config.copyWith(
+            pairingCode: 'PAIR-SECRET-9999',
+            publicOrderBaseUrl: 'https://order.bistro.in',
+          ),
+        );
+        expect(delegate.mutations, isNotEmpty);
+        final configMutation = delegate.mutations.last;
+        expect(configMutation.method, 'PUT');
+        expect(configMutation.path, '/api/v1/config');
+        expect(
+          configMutation.body?.containsKey('qrSigningSecret'),
+          isFalse,
+        );
+        expect(
+          configMutation.body?.containsKey('qr_signing_secret'),
+          isFalse,
+        );
+        expect(configMutation.body?.containsKey('pairingCode'), isFalse);
+        expect(configMutation.body?.containsKey('pairing_code'), isFalse);
+
+        final createdKot = await cloudRepo.createKot(
+          KotOrder(
+            id: 'kot-cloud-1',
+            kotNumber: '',
+            items: const [
+              OrderLineItem(
+                menuItemId: 'itm-masala-chai',
+                name: 'Kulhad Masala Chai',
+                qty: 2,
+                unitPrice: 75,
+              ),
+            ],
+            createdByUserId: admin.id,
+            createdByName: admin.displayName,
+            createdAt: DateTime.now().toUtc(),
+            updatedAt: DateTime.now().toUtc(),
+          ),
+        );
+        expect(createdKot.kotNumber, startsWith('KOT-'));
+
+        final createdBill = await cloudRepo.createBill(
+          BillModel(
+            id: 'bill-cloud-1',
+            billNumber: '',
+            orderType: OrderType.directCounter,
+            items: const [
+              OrderLineItem(
+                menuItemId: 'itm-masala-chai',
+                name: 'Kulhad Masala Chai',
+                qty: 2,
+                unitPrice: 75,
+                gstPercent: 5,
+              ),
+            ],
+            subtotal: 150,
+            gstEnabled: true,
+            cgstAmount: 3.75,
+            sgstAmount: 3.75,
+            totalTax: 7.5,
+            grandTotal: 157.5,
+            paymentMode: PaymentMode.cash,
+            createdByUserId: admin.id,
+            createdByName: admin.displayName,
+            createdAt: DateTime.now().toUtc(),
+          ),
+        );
+        expect(createdBill.billNumber, startsWith('INV-'));
+
+        await cloudRepo.logout();
+        expect(logoutCalled, isTrue);
+        expect(cloudRepo.state.currentUser, isNull);
+        expect(cloudRepo.state.authToken, isNull);
+
+        final waiter = db.accounts.firstWhere((a) => a.role == UserRole.waiter);
+        cloudRepo.setCurrentUser(waiter, authToken: 'jwt-waiter-1');
+        delegate.denyNextBill = true;
+        await expectLater(
+          () => cloudRepo.createBill(
+            createdBill.copyWith(id: 'bill-unauth-1', billNumber: ''),
+          ),
+          throwsA(
+            isA<SyncMutationException>().having(
+              (e) => e.statusCode,
+              'statusCode',
+              403,
             ),
-          );
-          expect(capturedEvents, isNotEmpty);
-          expect(capturedEvents.last.type, WsEventType.configUpdated);
-          expect(capturedEvents.last.payload.containsKey('qrSigningSecret'), isFalse);
-          expect(capturedEvents.last.payload.containsKey('wifiPassword'), isFalse);
-          expect(capturedEvents.last.payload['hostAlias'], 'bistro.local');
-
-          final status = await hostServer.start(port: 0, advertisedIp: '127.0.0.1');
-          final clientDir = await Directory.systemTemp.createTemp(
-            'plategrid_client_db_',
-          );
-          final clientDb = JsonDatabase(rootDirectory: clientDir);
-          await clientDb.init();
-          final clientRepo = AppDataRepository(
-            database: clientDb,
-            deviceId: 'client-term-1',
-          );
-          final clientService = LanClientService(
-            repository: clientRepo,
-            deviceId: 'client-term-1',
-          );
-          clientRepo.registerLanSyncDelegate(clientService);
-          clientRepo.registerLogoutHook(clientService.logout);
-
-          try {
-            final connected = await clientService.connect(
-              host: '127.0.0.1',
-              port: status.port,
-            );
-            expect(connected, isTrue);
-            expect(clientService.loginStaffDirectory, isNotEmpty);
-
-            // Authenticate as Admin via detailed PIN auth
-            final authRes = await clientService.authenticatePinDetailed(
-              username: 'admin',
-              pin: '1234',
-            );
-            expect(authRes.isSuccess, isTrue);
-            expect(authRes.token, isNotNull);
-            clientRepo.setCurrentUser(authRes.user, authToken: authRes.token);
-            expect(clientRepo.state.authToken, authRes.token);
-
-            // Authoritative KOT & Bill hydration from Host
-            final createdKot = await clientRepo.createKot(
-              KotOrder(
-                id: 'kot-client-1',
-                kotNumber: '',
-                items: const [
-                  OrderLineItem(
-                    menuItemId: 'itm-masala-chai',
-                    name: 'Kulhad Masala Chai',
-                    qty: 2,
-                    unitPrice: 75,
-                  ),
-                ],
-                createdByUserId: authRes.user!.id,
-                createdByName: authRes.user!.displayName,
-                createdAt: DateTime.now().toUtc(),
-                updatedAt: DateTime.now().toUtc(),
-              ),
-            );
-            expect(createdKot.kotNumber, startsWith('KOT-'));
-
-            final createdBill = await clientRepo.createBill(
-              BillModel(
-                id: 'bill-client-1',
-                billNumber: '',
-                orderType: OrderType.directCounter,
-                items: const [
-                  OrderLineItem(
-                    menuItemId: 'itm-masala-chai',
-                    name: 'Kulhad Masala Chai',
-                    qty: 2,
-                    unitPrice: 75,
-                    gstPercent: 5,
-                  ),
-                ],
-                subtotal: 150,
-                gstEnabled: true,
-                cgstAmount: 3.75,
-                sgstAmount: 3.75,
-                totalTax: 7.5,
-                grandTotal: 157.5,
-                paymentMode: PaymentMode.cash,
-                createdByUserId: authRes.user!.id,
-                createdByName: authRes.user!.displayName,
-                createdAt: DateTime.now().toUtc(),
-              ),
-            );
-            expect(createdBill.billNumber, startsWith('PG-'));
-
-            // Logout revokes token on Host and clears state
-            await clientRepo.logout();
-            expect(clientRepo.state.currentUser, isNull);
-            expect(clientRepo.state.authToken, isNull);
-            expect(clientService.hasAuthToken, isFalse);
-
-            // Sign in as Waiter -> Host rejects bill creation with HTTP 403 -> LanMutationException
-            final waiterAuth = await clientService.authenticatePinDetailed(
-              username: 'waiter',
-              pin: '3333',
-            );
-            expect(waiterAuth.isSuccess, isTrue);
-            clientRepo.setCurrentUser(
-              waiterAuth.user,
-              authToken: waiterAuth.token,
-            );
-            await expectLater(
-              () => clientRepo.createBill(
-                createdBill.copyWith(id: 'bill-unauth-1', billNumber: ''),
-              ),
-              throwsA(
-                isA<LanMutationException>().having(
-                  (e) => e.statusCode,
-                  'statusCode',
-                  403,
-                ),
-              ),
-            );
-          } finally {
-            await clientService.dispose();
-            await hostServer.stop();
-            if (await clientDir.exists()) {
-              await clientDir.delete(recursive: true);
-            }
-          }
-        } finally {
-          HttpOverrides.global = prevHttpOverrides;
-        }
+          ),
+        );
       },
     );
   });
 }
 
-class _SpyDelegate implements LanSyncDelegate {
-  _SpyDelegate(this.events);
+class _MockCloudDelegate implements SyncDelegate {
+  _MockCloudDelegate(this.events);
   final List<WsEvent> events;
+  final List<({String method, String path, Map<String, dynamic>? body})>
+  mutations = [];
+  bool denyNextBill = false;
 
   @override
-  Future<void> broadcastEvent(WsEvent event) async {
-    events.add(event);
-  }
+  int? lastMutationStatusCode;
+
+  @override
+  String? lastMutationError;
+
+  @override
+  Map<String, dynamic>? lastMutationResponseBody;
+
+  @override
+  Future<void> drainOutbox() async {}
+
+  @override
+  Future<void> refreshBootstrap() async {}
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<bool> updateDeviceSettings({
+    String? deviceId,
+    bool? isPrintHost,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
+  }) async => true;
+
+  @override
+  Future<void> revokeDevice(String deviceId) async {}
+
+  @override
+  Future<void> rotateQrKey() async {}
+
+  @override
+  Future<void> revokeAllStaffTokens() async {}
 
   @override
   Future<bool> forwardMutation({
     required String method,
     required String path,
     Map<String, dynamic>? body,
-  }) async => true;
+  }) async {
+    mutations.add((method: method, path: path, body: body));
+    if (denyNextBill && path == '/api/v1/bills') {
+      lastMutationStatusCode = 403;
+      lastMutationError = 'Insufficient permissions to create bills.';
+      lastMutationResponseBody = null;
+      return false;
+    }
+    lastMutationStatusCode = 200;
+    lastMutationError = null;
+    if (path == '/api/v1/kots' && body != null) {
+      lastMutationResponseBody = {
+        ...body,
+        'id': 'kot-cloud-srv-1',
+        'kotNumber': 'KOT-0042',
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+        'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      };
+    } else if (path == '/api/v1/bills' && body != null) {
+      lastMutationResponseBody = {
+        ...body,
+        'id': 'bill-cloud-srv-1',
+        'billNumber': 'INV-0042',
+        'createdAt': DateTime.now().toUtc().toIso8601String(),
+      };
+    } else {
+      lastMutationResponseBody = body;
+    }
+    return true;
+  }
 }

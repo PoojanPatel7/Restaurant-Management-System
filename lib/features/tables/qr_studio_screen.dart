@@ -21,7 +21,7 @@ import 'widgets/qr_table_selector_pane.dart';
 /// 3-Column QR Studio & Printable Standee Designer.
 ///
 /// Bound directly to live Riverpod providers (`tablesProvider`,
-/// `lanStatusProvider`, `restaurantConfigProvider`).
+/// `cloudStatusProvider`, `restaurantConfigProvider`).
 class QrStudioScreen extends ConsumerStatefulWidget {
   const QrStudioScreen({super.key, this.initialTableId});
 
@@ -33,32 +33,19 @@ class QrStudioScreen extends ConsumerStatefulWidget {
 
 class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
   final GlobalKey _cardRepaintKey = GlobalKey();
-  final TextEditingController _wifiSsidCtrl = TextEditingController();
 
   String? _activeTableId;
   final Set<String> _selectedExportIds = <String>{};
   QrCardDesignConfig _designConfig = const QrCardDesignConfig();
   bool _initialized = false;
 
-  @override
-  void dispose() {
-    _wifiSsidCtrl.dispose();
-    super.dispose();
-  }
-
   void _ensureInitialized(List<TableModel> tables, RestaurantConfig config) {
     if (!_initialized) {
       _initialized = true;
-      final defaultSsid = (config.guestWifiSsid ?? '').trim().isNotEmpty
-          ? config.guestWifiSsid!.trim()
-          : config.wifiSsid.trim();
-      _wifiSsidCtrl.text = defaultSsid;
       _designConfig = QrCardDesignConfig(
         format: QrPrintFormat.tableTent,
         surface: QrCardSurface.fromWire(config.qrCardTheme),
         accent: QrAccentPreset.fromWire(config.qrAccentPreset),
-        showGuestWifi: config.qrShowWifi ?? false,
-        guestWifiSsid: defaultSsid,
         showTableBadge: config.qrShowTableBadge ?? true,
       );
     }
@@ -83,61 +70,30 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     }
   }
 
-  String _urlForTable(
-    TableModel table,
-    LanStatus lanStatus,
-    RestaurantConfig config,
-  ) {
-    final alias = config.hostAlias.trim();
-    final host = alias.isNotEmpty && PgValidators.isValidLocalHostname(alias)
-        ? alias
-        : (lanStatus.hostIp.trim().isNotEmpty
-              ? lanStatus.hostIp.trim()
-              : '127.0.0.1');
-    final port = lanStatus.port > 0 ? lanStatus.port : config.lanPort;
-    return QrPdfService.buildSignedOrderUrl(
-      host: host,
-      port: port,
-      table: table,
-      config: config,
-    );
+  String _urlForTable(TableModel table, RestaurantConfig config) {
+    return QrPdfService.buildSignedOrderUrl(table: table, config: config);
   }
 
-  String _hostPortLabel(LanStatus lanStatus, RestaurantConfig config) {
-    final alias = config.hostAlias.trim();
-    final host = alias.isNotEmpty && PgValidators.isValidLocalHostname(alias)
-        ? alias
-        : (lanStatus.hostIp.trim().isNotEmpty
-              ? lanStatus.hostIp.trim()
-              : '127.0.0.1');
-    final port = lanStatus.port > 0 ? lanStatus.port : config.lanPort;
-    return '$host:$port';
+  String _hostLabel(RestaurantConfig config) {
+    final uri = Uri.tryParse(_urlForTable(
+      TableModel(id: '', code: 'T01', name: '', zone: '', updatedAt: DateTime.now()),
+      config,
+    ));
+    return uri?.host.isNotEmpty == true ? uri!.host : 'order.plategrid.in';
   }
 
-  QrTentPrintItem _printItemFor(
-    TableModel table,
-    LanStatus lanStatus,
-    RestaurantConfig config,
-  ) {
-    final url = _urlForTable(table, lanStatus, config);
-    final wifiNote = _designConfig.showGuestWifi &&
-            _designConfig.guestWifiSsid.trim().isNotEmpty
-        ? 'Wi-Fi: ${_designConfig.guestWifiSsid.trim()}'
-        : '';
+  QrTentPrintItem _printItemFor(TableModel table, RestaurantConfig config) {
+    final url = _urlForTable(table, config);
     return QrTentPrintItem(
       table: table,
       orderUrl: url,
       headline: table.qrHeadline,
-      wifiNote: wifiNote,
       accentColorHex: _designConfig.accent.hex,
       logoBase64: table.customLogoBase64,
       showCafeName: true,
-      maskUrlOnTent: config.maskHostIpInUi,
       displayUrlLabel: QrPdfService.buildPrintedCaption(
         table: table,
         orderUrl: url,
-        config: config,
-        maskRawIp: config.maskHostIpInUi,
       ),
     );
   }
@@ -149,14 +105,14 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
 
   Future<void> _handlePreviewWebMenu(
     TableModel table,
-    LanStatus lanStatus,
+    CloudSyncStatus cloudStatus,
     RestaurantConfig config,
   ) async {
-    final url = _urlForTable(table, lanStatus, config);
-    if (!lanStatus.isOnline) {
+    final url = _urlForTable(table, config);
+    if (!cloudStatus.isPaired && !PgValidators.isValidCloudBaseUrl(url)) {
       PgToast.warning(
         context,
-        'LAN Host is offline. Start LAN Host to open live guest menus.',
+        'Configure a valid HTTPS guest ordering domain first.',
       );
       return;
     }
@@ -164,7 +120,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     if (!mounted) return;
     PgToast.info(
       context,
-      'Live menu URL copied for Table ${table.code}. Open it on any LAN device.',
+      'Live HTTPS menu URL copied for Table ${table.code} (works over 4G/5G).',
     );
   }
 
@@ -241,7 +197,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         return;
       }
       final bytes = byteData.buffer.asUint8List();
-      final fileName = 'PlateGrid_QR_${table.code}.png';
+      final fileName = 'DawatOS_QR_${table.code}.png';
       final uri = await FilePicker.saveFile(
         fileName: fileName,
         bytes: bytes,
@@ -262,7 +218,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
 
   Future<void> _handlePrintSingle(
     TableModel table,
-    LanStatus lanStatus,
     RestaurantConfig config,
   ) async {
     final toast = PgToast.loading(
@@ -271,11 +226,11 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     );
     try {
       final bytes = await QrPdfService.buildSingleTablePdf(
-        item: _printItemFor(table, lanStatus, config),
+        item: _printItemFor(table, config),
         config: config,
         designConfig: _designConfig,
       );
-      final fileName = 'PlateGrid_QR_${table.code}.pdf';
+      final fileName = 'DawatOS_QR_${table.code}.pdf';
       await QrPdfService.printPdf(bytes, jobName: fileName);
       toast.resolveSuccess('Sent Table ${table.code} to print preview');
     } catch (e) {
@@ -285,7 +240,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
 
   Future<void> _handleExportBatchPdf(
     List<TableModel> tables,
-    LanStatus lanStatus,
     RestaurantConfig config,
   ) async {
     final chosen =
@@ -298,14 +252,14 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     );
     try {
       final items = chosen
-          .map((t) => _printItemFor(t, lanStatus, config))
+          .map((t) => _printItemFor(t, config))
           .toList();
       final bytes = await QrPdfService.buildAllTablesPdf(
         items: items,
         config: config,
         designConfig: _designConfig,
       );
-      final fileName = 'PlateGrid_QR_${chosen.length}tables.pdf';
+      final fileName = 'DawatOS_QR_${chosen.length}tables.pdf';
       final uri = await QrPdfService.savePdf(bytes, fileName: fileName);
       if (uri == null) {
         toast.dismiss();
@@ -321,7 +275,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
   Widget build(BuildContext context) {
     final tables = List<TableModel>.from(ref.watch(tablesProvider))
       ..sort((a, b) => a.code.toLowerCase().compareTo(b.code.toLowerCase()));
-    final lanStatus = ref.watch(lanStatusProvider);
+    final cloudStatus = ref.watch(cloudStatusProvider);
     final config = ref.watch(restaurantConfigProvider);
 
     _ensureInitialized(tables, config);
@@ -343,8 +297,8 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       (t) => t.id == _activeTableId,
       orElse: () => tables.first,
     );
-    final orderUrl = _urlForTable(activeTable, lanStatus, config);
-    final hostPort = _hostPortLabel(lanStatus, config);
+    final orderUrl = _urlForTable(activeTable, config);
+    final hostLabel = _hostLabel(config);
     final selectedCount =
         tables.where((t) => _selectedExportIds.contains(t.id)).length;
 
@@ -357,10 +311,10 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           final isTablet = width >= 780 && width < 1140;
 
           final header = QrStudioHeader(
-            isLanOnline: lanStatus.isOnline,
+            isCloudOnline: cloudStatus.isOnline || !cloudStatus.isPaired,
             compact: !isWideDesktop && !isTablet,
             onPreviewWebMenu: () =>
-                _handlePreviewWebMenu(activeTable, lanStatus, config),
+                _handlePreviewWebMenu(activeTable, cloudStatus, config),
             onRegenerateAll: () => _handleRegenerateAll(tables),
           );
 
@@ -368,8 +322,8 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             table: activeTable,
             restaurantName: config.name,
             orderUrl: orderUrl,
-            displayHostPort: hostPort,
-            isLanOnline: lanStatus.isOnline,
+            displayHostPort: hostLabel,
+            isCloudOnline: cloudStatus.isOnline || !cloudStatus.isPaired,
             designConfig: _designConfig,
             repaintBoundaryKey: _cardRepaintKey,
             onFormatChanged: (fmt) => setState(
@@ -390,23 +344,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             selectedCount: selectedCount,
             designConfig: _designConfig,
             requireWaiterApproval: config.requireWaiterQrApproval,
-            wifiSsidController: _wifiSsidCtrl,
             onSurfaceChanged: (surface) => setState(
               () => _designConfig = _designConfig.copyWith(surface: surface),
             ),
             onAccentChanged: (accent) => setState(
               () => _designConfig = _designConfig.copyWith(accent: accent),
             ),
-            onToggleShowWifi: (v) {
-              setState(
-                () => _designConfig = _designConfig.copyWith(showGuestWifi: v),
-              );
-            },
-            onWifiSsidChanged: (v) {
-              setState(
-                () => _designConfig = _designConfig.copyWith(guestWifiSsid: v),
-              );
-            },
             onToggleTableBadge: (v) {
               setState(
                 () => _designConfig = _designConfig.copyWith(showTableBadge: v),
@@ -416,16 +359,16 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             onRotateTableToken: () => _handleRotateTableToken(activeTable),
             onDownloadPng: () => _handleDownloadPng(activeTable),
             onPrintSingle: () =>
-                _handlePrintSingle(activeTable, lanStatus, config),
+                _handlePrintSingle(activeTable, config),
             onExportBatchPdf: () =>
-                _handleExportBatchPdf(tables, lanStatus, config),
+                _handleExportBatchPdf(tables, config),
           );
 
           final selectorPane = QrTableSelectorPane(
             tables: tables,
             activeTableId: activeTable.id,
             selectedIds: _selectedExportIds,
-            isLanOnline: lanStatus.isOnline,
+            isCloudOnline: cloudStatus.isOnline || !cloudStatus.isPaired,
             onSelectPreview: (t) => setState(() => _activeTableId = t.id),
             onToggleBatch: (t) => setState(() {
               if (_selectedExportIds.contains(t.id)) {
@@ -512,8 +455,14 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           }
 
           // Mobile vertical flow (< 780px)
+          final isCompactMobile = width < 420;
           return SingleChildScrollView(
-            padding: const EdgeInsets.all(AppSpacing.md),
+            padding: EdgeInsets.fromLTRB(
+              isCompactMobile ? AppSpacing.sm + 2 : AppSpacing.md,
+              AppSpacing.md,
+              isCompactMobile ? AppSpacing.sm + 2 : AppSpacing.md,
+              AppSpacing.xl,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -533,7 +482,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                   }),
                 ),
                 const SizedBox(height: AppSpacing.sm),
-                SizedBox(height: 460, child: previewStage),
+                SizedBox(height: isCompactMobile ? 430 : 470, child: previewStage),
                 const SizedBox(height: AppSpacing.md),
                 SizedBox(height: 520, child: customizationPanel),
               ],

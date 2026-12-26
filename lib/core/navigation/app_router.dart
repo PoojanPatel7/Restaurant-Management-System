@@ -7,9 +7,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../features/accounts/accounts.dart';
 import '../../features/billing/billing.dart';
+import '../../features/cloud_sync/cloud_sync.dart';
 import '../../features/customer_qr/customer_qr.dart';
 import '../../features/kds/kds.dart';
-import '../../features/lan_server/lan_server.dart';
 import '../../features/logs/logs.dart';
 import '../../features/menu/menu.dart';
 import '../../features/reports/reports.dart';
@@ -121,6 +121,7 @@ abstract final class AppRoutes {
   static const String bills = '/bills';
   static const String accounts = '/accounts';
   static const String logs = '/logs';
+  static const String cloud = '/cloud';
   static const String lan = '/lan';
   static const String reports = '/reports';
 }
@@ -164,8 +165,10 @@ bool canAccessRoute(UserAccount? user, String route) {
     AppRoutes.accounts => user.role == UserRole.admin || p.canManageAccounts,
     AppRoutes.logs =>
       user.role == UserRole.admin || user.role == UserRole.manager,
-    AppRoutes.lan =>
-      user.role == UserRole.admin || p.canManageLanAndBackups,
+    AppRoutes.cloud || AppRoutes.lan =>
+      user.role == UserRole.admin ||
+          user.role == UserRole.manager ||
+          p.canManageLanAndBackups,
     _ => false,
   };
 }
@@ -256,10 +259,11 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       canAccess: (u) => canAccessRoute(u, AppRoutes.logs),
     ),
     PgNavItem(
-      route: AppRoutes.lan,
-      label: 'LAN & Backups',
-      icon: LucideIcons.wifi,
-      canAccess: (u) => canAccessRoute(u, AppRoutes.lan),
+      route: AppRoutes.cloud,
+      label: 'Cloud & Print',
+      icon: LucideIcons.cloud,
+      badgeCount: state.cloudStatus.conflictCount,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.cloud),
     ),
   ];
 }
@@ -292,7 +296,7 @@ String defaultRouteForUser(UserAccount user) {
     AppRoutes.reports,
     AppRoutes.logs,
     AppRoutes.accounts,
-    AppRoutes.lan,
+    AppRoutes.cloud,
   ];
   for (final route in fallbackOrder) {
     if (canAccessRoute(user, route)) return route;
@@ -520,10 +524,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: AppRoutes.cloud,
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const CloudHubScreen(),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.lan,
             pageBuilder: (context, state) => NoTransitionPage(
               key: state.pageKey,
-              child: const LanManagementScreen(),
+              child: const CloudHubScreen(),
             ),
           ),
           GoRoute(
@@ -599,7 +610,7 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
             await ref
                 .read(appDataProvider.notifier)
                 .serveReadyItemsForKot(first.kot.id);
-          } on LanMutationException catch (e) {
+          } on SyncMutationException catch (e) {
             if (mounted) PgToast.error(context, e.message);
           }
         }());
@@ -615,27 +626,15 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     final user = state.currentUser;
     final navItems = buildPlateGridNavItems(state);
     final router = GoRouter.of(context);
-    final canManageLan = canAccessRoute(user, AppRoutes.lan);
-    final isAdminOrManager =
-        user != null &&
-        (user.role == UserRole.admin ||
-            user.role == UserRole.manager ||
-            user.permissions.canManageLanAndBackups);
+    final canManageCloud = canAccessRoute(user, AppRoutes.cloud);
     final canDirectBill = canAccessRoute(user, AppRoutes.directBill);
     final readyAlerts = state.readyPickupAlerts;
     final receivesWaiterAlerts =
         user != null &&
         (canAccessRoute(user, AppRoutes.waiter) ||
             canAccessRoute(user, AppRoutes.tables));
-    final effectiveLanStatus = state.lanStatus.copyWith(
-      hostAlias: state.config.hostAlias,
-      maskHostIp: state.config.maskHostIpInUi,
-    );
-    final endpointLabel = effectiveLanStatus.mode == AppMode.offline
-        ? 'Local JSON only'
-        : effectiveLanStatus.displayEndpoint(
-            isAdminOrManager: isAdminOrManager,
-          );
+    final cloudStatus = state.cloudStatus;
+    final endpointLabel = cloudStatus.displayEndpoint;
 
     String? shellTitle;
     String? shellSubtitle;
@@ -665,6 +664,50 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
         widget.currentRoute == AppRoutes.kds ||
         widget.currentRoute.startsWith('${AppRoutes.kds}/');
     final isKdsFullscreen = isKdsRoute && ref.watch(kdsFullscreenProvider);
+    final conflicts = state.reconciliationConflicts;
+
+    final bodyChild = conflicts.isEmpty
+        ? widget.child
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Material(
+                color: context.pgTokens.lanWarningColor.withValues(alpha: 0.16),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.lg,
+                    vertical: AppSpacing.sm,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        LucideIcons.alertTriangle,
+                        size: 16,
+                        color: context.pgTokens.lanWarningColor,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          'Offline Reconciliation Required: ${conflicts.length} queued transaction(s) hit a cloud conflict (${conflicts.first.reason}).',
+                          style: AppTextStyles.caption.copyWith(
+                            color: context.pgTokens.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      if (canManageCloud &&
+                          widget.currentRoute != AppRoutes.cloud)
+                        TextButton(
+                          onPressed: () => router.go(AppRoutes.cloud),
+                          child: const Text('Review'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              Expanded(child: widget.child),
+            ],
+          );
 
     return AdaptiveShell(
       currentRoute: widget.currentRoute,
@@ -673,10 +716,9 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
       fullscreenFocusMode: isKdsFullscreen,
       navItems: navItems,
       currentUser: user,
-      lanStatus: effectiveLanStatus,
+      cloudStatus: cloudStatus,
       restaurantName: state.config.name,
-      maskHostIp: !isAdminOrManager && state.config.maskHostIpInUi,
-      lanEndpointOverride: endpointLabel,
+      cloudEndpointOverride: endpointLabel,
       trailingActions: [
         if (receivesWaiterAlerts && readyAlerts.isNotEmpty)
           ShellReadyPickupBellButton(
@@ -689,7 +731,7 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
           router.go(route);
         }
       },
-      onLanPillTap: canManageLan ? () => router.go(AppRoutes.lan) : null,
+      onCloudPillTap: canManageCloud ? () => router.go(AppRoutes.cloud) : null,
       onLockTerminal: () async {
         await ref.read(appDataProvider.notifier).lockSession();
         if (context.mounted) {
@@ -716,7 +758,7 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
             .read(themeModeProvider.notifier)
             .toggle(platformBrightness: MediaQuery.platformBrightnessOf(context));
       },
-      child: widget.child,
+      child: bodyChild,
     );
   }
 }

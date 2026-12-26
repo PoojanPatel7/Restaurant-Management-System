@@ -15,7 +15,7 @@ class QrTableSelectorPane extends StatefulWidget {
     required this.onSelectPreview,
     required this.onToggleBatch,
     required this.onToggleSelectAll,
-    this.isLanOnline = true,
+    this.isCloudOnline = true,
   });
 
   final List<TableModel> tables;
@@ -24,7 +24,7 @@ class QrTableSelectorPane extends StatefulWidget {
   final ValueChanged<TableModel> onSelectPreview;
   final ValueChanged<TableModel> onToggleBatch;
   final VoidCallback onToggleSelectAll;
-  final bool isLanOnline;
+  final bool isCloudOnline;
 
   @override
   State<QrTableSelectorPane> createState() => _QrTableSelectorPaneState();
@@ -206,7 +206,7 @@ class _QrTableSelectorPaneState extends State<QrTableSelectorPane> {
                                   width: 6,
                                   height: 6,
                                   decoration: BoxDecoration(
-                                    color: widget.isLanOnline
+                                    color: widget.isCloudOnline
                                         ? colors.primary
                                         : colors.secondary,
                                     shape: BoxShape.circle,

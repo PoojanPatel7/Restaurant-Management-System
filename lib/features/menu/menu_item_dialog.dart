@@ -322,7 +322,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertMenuItem(saved);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           action: _isEditing ? 'MENU_ITEM_UPDATED' : 'MENU_ITEM_CREATED',
@@ -346,7 +346,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
         );
         Navigator.of(context).pop(saved);
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -370,7 +370,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.deleteMenuItem(existing.id);
-      if (!repo.isClientMode) {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.menu,
           severity: AuditSeverity.warning,
@@ -387,7 +387,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
         );
         Navigator.of(context).pop(null);
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
     } finally {
       if (mounted) setState(() => _isSaving = false);

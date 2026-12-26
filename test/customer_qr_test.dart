@@ -11,122 +11,43 @@ import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
+import 'package:plategrid_local/core/utils/utils.dart';
 import 'package:plategrid_local/features/customer_qr/customer_qr.dart';
 
 void main() {
-  group('CustomerWebAppBundle & Pure-JS QR Asset', () {
-    test('registers order page builder with zero external URLs and all 4 states', () async {
-      final registry = CustomerWebAppRegistry();
-      CustomerWebAppBundle.register(registry);
-      expect(registry.hasOrderPageBuilder, isTrue);
-
-      final table = TableModel(
-        id: 'tbl-t01',
-        code: 'T01',
-        name: 'Window Table 1',
-        zone: 'Indoor',
-        updatedAt: DateTime.utc(2026, 12, 19),
-      );
-      final config = RestaurantConfig(
-        name: 'PlateGrid <Cafe> "Test"',
-        address: '12 Roast Lane, Bengaluru',
-        phone: '+91 90000 00000',
-        updatedAt: DateTime.utc(2026, 12, 19),
-      );
-      const categories = [MenuCategory(id: 'cat-1', name: 'Starters')];
-      const items = [
-        MenuItem(
-          id: 'item-1',
-          categoryId: 'cat-1',
-          name: 'Masala Chai <Hot>',
-          description: 'Fresh ginger cardamom brew',
-          price: 60,
-        ),
-      ];
-
-      final res = await registry.buildOrderPage(
-        table: table,
-        config: config,
-        categories: categories,
-        items: items,
-        wsUrl: 'ws://192.168.1.5:8080/ws',
-      );
-      expect(res, isNotNull);
-      expect(res!.statusCode, 200);
-      expect(res.contentType, contains('text/html'));
-
-      final html = res.body;
-      // Strict zero-CDN & zero-IP-leak security markers
-      expect(html, isNot(contains('http://')));
-      expect(html, isNot(contains('https://')));
-      expect(html, isNot(contains('<script src="http')));
-      expect(html, isNot(contains('192.168.1.5')));
-      expect(html, isNot(contains('?token=')));
-      expect(html, contains('/order/assets/qr.js'));
-      expect(html, contains('<meta name="referrer" content="no-referrer">'));
-      expect(html, contains('history.replaceState'));
-      expect(html, contains('X-Session-Token'));
-      expect(html, contains('X-Table-Sig'));
-      expect(html, contains('X-Client-Fp'));
-      expect(html, contains('rotatedToken'));
-      expect(html, contains("credentials: 'same-origin'"));
-
-      // API paths & session lifecycle markers
-      expect(html, contains('/api/v1/public/table/'));
-      expect(html, contains('/api/v1/public/session/draft'));
-      expect(html, contains('/api/v1/public/session/'));
-      expect(html, contains('/self-order'));
-      expect(html, contains('PLATEGRID_CART'));
-      expect(html, contains('localStorage'));
-
-      // All 4 UI states
-      expect(html, contains('Browse Menu'));
-      expect(html, contains('Waiting for waiter to verify...'));
-      expect(html, contains('Session Active (Verified)'));
-      expect(html, contains('Live KOT Tracker'));
-      expect(html, contains('Session Closed — Thank You!'));
-
-      // Strict XSS escaping for title/bootstrap script
-      expect(html, isNot(contains('PlateGrid <Cafe>')));
-      expect(html, contains(r'PlateGrid \u003cCafe\u003e'));
-      expect(html, isNot(contains('Masala Chai <Hot>')));
-      expect(html, contains(r'Masala Chai \u003cHot\u003e'));
+  group('Cloud Guest URLs & PendingQrOrder', () {
+    test('PgValidators.isValidCloudBaseUrl accepts HTTPS/localhost and blocks insecure public HTTP or credentials', () {
+      expect(PgValidators.isValidCloudBaseUrl('https://order.plategrid.in'), isTrue);
+      expect(PgValidators.isValidCloudBaseUrl('http://localhost:8000'), isTrue);
+      expect(PgValidators.isValidCloudBaseUrl('http://127.0.0.1:8000'), isTrue);
+      expect(PgValidators.isValidCloudBaseUrl('http://evil.com/order'), isFalse);
+      expect(PgValidators.isValidCloudBaseUrl('https://user:pass@order.plategrid.in'), isFalse);
+      expect(PgValidators.isValidCloudBaseUrl('file:///etc/passwd'), isFalse);
     });
 
-    test('pure_js_qr asset serves via handleAsset with real RS/GF(256) logic and zero external URLs', () async {
-      final direct = CustomerWebAppBundle.handleAsset('qr.js');
-      expect(direct, isNotNull);
-      expect(direct!.statusCode, 200);
-      expect(direct.contentType, contains('javascript'));
-
-      final registry = CustomerWebAppRegistry();
-      CustomerWebAppBundle.register(registry);
-      final viaRegistry = await registry.handleAsset(
-        'qr.js',
-        Uri.parse('/order/assets/qr.js'),
-      );
-      expect(viaRegistry, isNotNull);
-      expect(viaRegistry!.body, equals(direct.body));
-
-      final missing = await registry.handleAsset(
-        'does-not-exist.js',
-        Uri.parse('/order/assets/does-not-exist.js'),
-      );
-      expect(missing, isNull);
-
-      final js = direct.body;
-      expect(js, isNot(contains('http://')));
-      expect(js, isNot(contains('https://')));
-      expect(js, contains('0x11D'));
-      expect(js, contains('rsGeneratorPoly'));
-      expect(js, contains('rsComputeEcc'));
-      expect(js, contains('ALIGNMENT_COORDS'));
-      expect(js, contains('RS_BLOCKS_M'));
-      expect(js, contains('G15_MASK'));
-      expect(js, contains('computePenalty'));
-      expect(js, contains('renderSvg'));
-      expect(js, contains('renderCanvas'));
-      expect(js, contains('sanitizeHexColor'));
+    test('PendingQrOrder parses snake/camel JSON payloads cleanly', () {
+      final parsed = PendingQrOrder.fromJson({
+        'id': 'pqr-1',
+        'idempotency_key': 'idem-1',
+        'session_id': 'ses-1',
+        'table_id': 'tbl-t01',
+        'table_code': 'T01',
+        'estimated_total': 1850,
+        'customer_note': 'No onion',
+        'status': 'pending',
+        'items': [
+          {
+            'menuItemId': 'itm-1',
+            'name': 'Paneer Tikka',
+            'qty': 2,
+            'unitPrice': 320,
+          },
+        ],
+      });
+      expect(parsed.id, 'pqr-1');
+      expect(parsed.estimatedTotal, 1850);
+      expect(parsed.items.single.name, 'Paneer Tikka');
+      expect(parsed.isPending, isTrue);
     });
   });
 
@@ -221,6 +142,7 @@ void main() {
     });
 
     tearDown(() async {
+      await db.close();
       if (tempDir.existsSync()) {
         await tempDir.delete(recursive: true);
       }
@@ -358,7 +280,7 @@ void main() {
             ),
           ],
           actor: waiter,
-          hostBaseUrl: 'http://evil.example.com:8080',
+          cloudBaseUrl: 'http://evil.example.com:8080',
         ),
         throwsA(
           isA<CustomerQrException>().having((e) => e.statusCode, 'statusCode', 400),
@@ -430,7 +352,7 @@ void main() {
         suppliedToken: 'tok-rem',
         actor: waiter,
         httpClient: mockClient,
-        hostBaseUrl: 'http://192.168.1.99:8080',
+        cloudBaseUrl: 'https://api.plategrid.in',
         authToken: 'staff-bearer-xyz',
       );
 
@@ -443,6 +365,29 @@ void main() {
       expect(
         repo.state.kots.any((k) => k.id == 'kot-rem-1'),
         isTrue,
+      );
+
+      // Blocked non-HTTPS public HTTP URL rejected immediately
+      await expectLater(
+        verifySessionAndCreateKot(
+          repository: repo,
+          sessionId: 'SES-REMOTE1',
+          items: const [
+            OrderLineItem(
+              menuItemId: 'item-1',
+              name: 'Filter Coffee',
+              qty: 1,
+              unitPrice: 90,
+            ),
+          ],
+          actor: waiter,
+          httpClient: mockClient,
+          cloudBaseUrl: 'http://evil.example.com',
+          authToken: 'staff-bearer-xyz',
+        ),
+        throwsA(
+          isA<CustomerQrException>().having((e) => e.statusCode, 'statusCode', 400),
+        ),
       );
     });
 
@@ -543,6 +488,7 @@ void main() {
     });
 
     tearDown(() async {
+      await uiDb.close();
       if (uiTempDir.existsSync()) {
         await uiTempDir.delete(recursive: true);
       }

@@ -61,7 +61,7 @@ class CloseSessionResult {
 /// Maximum accepted raw QR payload length (defends against scanner/paste DoS).
 const int kMaxCartQrPayloadLength = 4096;
 
-/// Accepted QR payload `type` tags emitted by the web app & LAN host server.
+/// Accepted QR payload `type` tags emitted by the guest web app.
 const Set<String> kAcceptedCartQrTypes = <String>{
   'PLATEGRID_CART',
   'PLATEGRID_SESSION',
@@ -70,10 +70,9 @@ const Set<String> kAcceptedCartQrTypes = <String>{
 final RegExp _rawSessionIdPattern = RegExp(r'^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$');
 final RegExp _safeFieldPattern = RegExp(r'^[^\x00-\x1F\x7F]{1,128}$');
 
-/// Validates that [baseUrl] targets only a private RFC1918 LAN IP, loopback,
-/// or `.local` hostname over `http`/`https` with no embedded credentials.
-bool isAllowedPrivateLanBaseUrl(String baseUrl) =>
-    PgValidators.isSafeLanHttpUrl(baseUrl);
+/// Validates that [baseUrl] targets an HTTPS cloud endpoint (or loopback HTTP in dev).
+bool isAllowedCloudBaseUrl(String baseUrl) =>
+    PgValidators.isValidCloudBaseUrl(baseUrl);
 
 /// Parses a scanned QR string into a [ParsedCartQr].
 ///
@@ -148,12 +147,9 @@ bool canCloseCustomerSession(UserAccount? actor, {bool isDraft = false}) {
 
 /// Verifies a customer draft session and fires KOT #1.
 ///
-/// - In Host / Offline mode: atomically updates `kots.json`, `sessions.json`,
-///   `tables.json`, appends `logs.json`, and broadcasts `KOT_CREATED`,
-///   `SESSION_VERIFIED`, `TABLE_UPDATED`, and `LOG_ADDED` through the active
-///   [LanSyncDelegate] wired on [repository].
-/// - In Client mode: sends `POST /api/v1/sessions/<sessionId>/waiter-verify`
-///   to the Host server and applies the returned snapshot to [repository].
+/// - In Standalone mode: atomically updates SQLite collections via [repository].
+/// - In Cloud Mode: sends `POST /api/v1/sessions/<sessionId>/waiter-verify`
+///   to the Cloud API and applies the returned snapshot to [repository].
 Future<VerificationResult> verifySessionAndCreateKot({
   required AppDataRepository repository,
   required String sessionId,
@@ -163,9 +159,9 @@ Future<VerificationResult> verifySessionAndCreateKot({
   String? suppliedToken,
   String? expectedTableId,
   UserAccount? actor,
-  LanStatus? lanStatus,
+  CloudSyncStatus? cloudStatus,
   http.Client? httpClient,
-  String? hostBaseUrl,
+  String? cloudBaseUrl,
   String? authToken,
 }) {
   return CustomerQrService.verifySessionAndCreateKot(
@@ -177,9 +173,9 @@ Future<VerificationResult> verifySessionAndCreateKot({
     suppliedToken: suppliedToken,
     expectedTableId: expectedTableId,
     actor: actor,
-    lanStatus: lanStatus,
+    cloudStatus: cloudStatus,
     httpClient: httpClient,
-    hostBaseUrl: hostBaseUrl,
+    cloudBaseUrl: cloudBaseUrl,
     authToken: authToken,
   );
 }
@@ -191,9 +187,9 @@ Future<CloseSessionResult> closeCustomerSession({
   PlateGridState? currentState,
   String reason = 'Session closed by staff',
   UserAccount? actor,
-  LanStatus? lanStatus,
+  CloudSyncStatus? cloudStatus,
   http.Client? httpClient,
-  String? hostBaseUrl,
+  String? cloudBaseUrl,
   String? authToken,
 }) {
   return CustomerQrService.closeCustomerSession(
@@ -202,9 +198,9 @@ Future<CloseSessionResult> closeCustomerSession({
     currentState: currentState,
     reason: reason,
     actor: actor,
-    lanStatus: lanStatus,
+    cloudStatus: cloudStatus,
     httpClient: httpClient,
-    hostBaseUrl: hostBaseUrl,
+    cloudBaseUrl: cloudBaseUrl,
     authToken: authToken,
   );
 }
@@ -216,8 +212,8 @@ abstract final class CustomerQrService {
   /// Convenience wrapper delegating to top-level [parseCartQrPayload].
   static ParsedCartQr? parse(String raw) => parseCartQrPayload(raw);
 
-  /// Executes waiter verification either locally (Host/Offline) or over LAN
-  /// (`POST /api/v1/sessions/<sessionId>/waiter-verify` in Client mode).
+  /// Executes waiter verification either locally (Standalone) or over HTTPS
+  /// (`POST /api/v1/sessions/<sessionId>/waiter-verify` when paired).
   static Future<VerificationResult> verifySessionAndCreateKot({
     required AppDataRepository repository,
     required String sessionId,
@@ -227,9 +223,9 @@ abstract final class CustomerQrService {
     String? suppliedToken,
     String? expectedTableId,
     UserAccount? actor,
-    LanStatus? lanStatus,
+    CloudSyncStatus? cloudStatus,
     http.Client? httpClient,
-    String? hostBaseUrl,
+    String? cloudBaseUrl,
     String? authToken,
   }) async {
     final effectiveActor = actor ?? currentState?.currentUser;
@@ -268,23 +264,34 @@ abstract final class CustomerQrService {
     final waiterName = effectiveActor.displayName;
     final resolvedNote = customerNote?.trim();
 
-    final effectiveLan = lanStatus ?? currentState?.lanStatus;
-    final isClient = effectiveLan?.mode == AppMode.client ||
-        (hostBaseUrl != null && hostBaseUrl.trim().isNotEmpty);
+    final effectiveCloud = cloudStatus ?? currentState?.cloudStatus;
+    final hasExplicitBase =
+        cloudBaseUrl != null && cloudBaseUrl.trim().isNotEmpty;
+    final useCloud = hasExplicitBase || (effectiveCloud?.isPaired == true);
 
-    if (isClient) {
-      final base = (hostBaseUrl?.trim().isNotEmpty == true)
-          ? hostBaseUrl!.trim().replaceFirst(RegExp(r'/+$'), '')
-          : (effectiveLan?.baseUrl ?? '');
-      if (base.isEmpty) {
+    if (useCloud) {
+      if (!hasExplicitBase && effectiveCloud?.isOnline != true) {
         throw const CustomerQrException(
-          'Host server URL is unavailable in Client mode.',
+          'Offline Counter Mode: connect to cloud before verifying customer QR carts.',
           statusCode: 503,
         );
       }
-      if (!isAllowedPrivateLanBaseUrl(base)) {
+      final base = hasExplicitBase
+          ? cloudBaseUrl.trim().replaceFirst(RegExp(r'/+$'), '')
+          : (effectiveCloud?.cloudApiBaseUrl.trim().replaceFirst(
+                  RegExp(r'/+$'),
+                  '',
+                ) ??
+                '');
+      if (base.isEmpty) {
         throw const CustomerQrException(
-          'Blocked Host URL: only private LAN, loopback, or .local hosts are allowed.',
+          'Cloud API URL is unavailable.',
+          statusCode: 503,
+        );
+      }
+      if (!isAllowedCloudBaseUrl(base)) {
+        throw const CustomerQrException(
+          'Blocked Cloud URL: only HTTPS (or loopback HTTP in dev) endpoints are allowed.',
           statusCode: 400,
         );
       }
@@ -357,7 +364,7 @@ abstract final class CustomerQrService {
             type: WsEventType.sessionVerified,
             payload: session.toJson(),
             timestamp: now,
-            originDeviceId: 'host',
+            originDeviceId: 'cloud',
           ),
         );
         await repository.applyRemoteWsEvent(
@@ -365,7 +372,7 @@ abstract final class CustomerQrService {
             type: WsEventType.kotCreated,
             payload: kot.toJson(),
             timestamp: now,
-            originDeviceId: 'host',
+            originDeviceId: 'cloud',
           ),
         );
         if (table != null) {
@@ -374,7 +381,7 @@ abstract final class CustomerQrService {
               type: WsEventType.tableUpdated,
               payload: table.toJson(),
               timestamp: now,
-              originDeviceId: 'host',
+              originDeviceId: 'cloud',
             ),
           );
         }
@@ -522,9 +529,9 @@ abstract final class CustomerQrService {
     PlateGridState? currentState,
     String reason = 'Session closed by staff',
     UserAccount? actor,
-    LanStatus? lanStatus,
+    CloudSyncStatus? cloudStatus,
     http.Client? httpClient,
-    String? hostBaseUrl,
+    String? cloudBaseUrl,
     String? authToken,
   }) async {
     final effectiveActor = actor ?? currentState?.currentUser;
@@ -555,23 +562,34 @@ abstract final class CustomerQrService {
         ? 'Session closed by staff'
         : reason.trim();
 
-    final effectiveLan = lanStatus ?? currentState?.lanStatus;
-    final isClient = effectiveLan?.mode == AppMode.client ||
-        (hostBaseUrl != null && hostBaseUrl.trim().isNotEmpty);
+    final effectiveCloud = cloudStatus ?? currentState?.cloudStatus;
+    final hasExplicitBase =
+        cloudBaseUrl != null && cloudBaseUrl.trim().isNotEmpty;
+    final useCloud = hasExplicitBase || (effectiveCloud?.isPaired == true);
 
-    if (isClient) {
-      final base = (hostBaseUrl?.trim().isNotEmpty == true)
-          ? hostBaseUrl!.trim().replaceFirst(RegExp(r'/+$'), '')
-          : (effectiveLan?.baseUrl ?? '');
-      if (base.isEmpty) {
+    if (useCloud) {
+      if (!hasExplicitBase && effectiveCloud?.isOnline != true) {
         throw const CustomerQrException(
-          'Host server URL is unavailable in Client mode.',
+          'Offline Counter Mode: connect to cloud before closing sessions.',
           statusCode: 503,
         );
       }
-      if (!isAllowedPrivateLanBaseUrl(base)) {
+      final base = hasExplicitBase
+          ? cloudBaseUrl.trim().replaceFirst(RegExp(r'/+$'), '')
+          : (effectiveCloud?.cloudApiBaseUrl.trim().replaceFirst(
+                  RegExp(r'/+$'),
+                  '',
+                ) ??
+                '');
+      if (base.isEmpty) {
         throw const CustomerQrException(
-          'Blocked Host URL: only private LAN, loopback, or .local hosts are allowed.',
+          'Cloud API URL is unavailable.',
+          statusCode: 503,
+        );
+      }
+      if (!isAllowedCloudBaseUrl(base)) {
+        throw const CustomerQrException(
+          'Blocked Cloud URL: only HTTPS (or loopback HTTP in dev) endpoints are allowed.',
           statusCode: 400,
         );
       }
@@ -631,7 +649,7 @@ abstract final class CustomerQrService {
             type: WsEventType.sessionClosed,
             payload: session.toJson(),
             timestamp: now,
-            originDeviceId: 'host',
+            originDeviceId: 'cloud',
           ),
         );
         if (table != null) {
@@ -640,7 +658,7 @@ abstract final class CustomerQrService {
               type: WsEventType.tableUpdated,
               payload: table.toJson(),
               timestamp: now,
-              originDeviceId: 'host',
+              originDeviceId: 'cloud',
             ),
           );
         }
@@ -670,6 +688,8 @@ abstract final class CustomerQrService {
         status: SessionStatus.closed,
         token: 'REVOKED_${SecurityUtils.generateToken(byteLength: 8)}',
         clearPreviousToken: true,
+        clearTablePin: true,
+        tokenVersion: session.tokenVersion + 1,
         closedAt: now,
       );
       await repository.upsertSession(

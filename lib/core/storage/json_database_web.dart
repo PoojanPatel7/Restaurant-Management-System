@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../models/models.dart';
 import '../utils/utils.dart';
 import 'json_database_seed.dart';
+import 'local_sqlite_db_web.dart';
 
 /// Collection names matching native `<app_data_dir>/plategrid_data/*.json`.
 abstract final class DbCollections {
@@ -66,9 +67,14 @@ class JsonDatabase {
   List<ExpenseItem> _expenses = const [];
   List<AuditLog> _logs = const [];
   final List<BackupSnapshot> _snapshots = [];
+  final Map<String, String> _meta = <String, String>{};
+  LocalSqliteDb? _sqlite;
   String? _uiThemeMode;
 
   bool get isInitialized => _initialized;
+  bool get isEncryptedSqlite => _sqlite?.isEncrypted ?? false;
+  String get sqliteJournalMode => _sqlite?.journalMode ?? 'memory';
+  String get sqliteCipherVersion => _sqlite?.cipherVersion ?? 'web-memory';
 
   String? loadUiThemeModeSync() => _uiThemeMode;
 
@@ -95,6 +101,7 @@ class JsonDatabase {
 
   Future<void> init() async {
     if (_initialized) return;
+    _sqlite = await LocalSqliteDb.open(dbFile: 'memory', encryptionKeyHex: '');
     final now = DateTime.now().toUtc();
     _config = JsonDatabaseSeed.buildConfig(now);
     _accounts = JsonDatabaseSeed.buildAccounts(now);
@@ -113,7 +120,7 @@ class JsonDatabase {
         severity: AuditSeverity.info,
         action: 'SYSTEM_SEEDED',
         message:
-            'Initialized PlateGrid Local web preview database with 5 staff accounts, 8 tables, and 16 menu items.',
+            'Initialized Dawat OS web preview database with 5 staff accounts, 8 tables, and 16 menu items.',
         metadata: const {
           'schemaVersion': currentSchemaVersion,
           'storage': 'web-memory',
@@ -124,6 +131,85 @@ class JsonDatabase {
   }
 
   Future<void> reload() async {}
+
+  Future<void> close() async {
+    await _sqlite?.close();
+    _sqlite = null;
+    _initialized = false;
+  }
+
+  Future<List<HeldDirectBill>> loadHeldBills() async =>
+      await _sqlite?.loadHeldBills() ?? const [];
+
+  Future<void> upsertHeldBill(HeldDirectBill bill) async {
+    await _sqlite?.upsertHeldBill(bill);
+  }
+
+  Future<void> deleteHeldBill(String id) async {
+    await _sqlite?.deleteHeldBill(id);
+  }
+
+  Future<void> clearHeldBills() async {
+    await _sqlite?.clearHeldBills();
+  }
+
+  Future<String> allocateNextOfflineBillNumber({DateTime? date}) async {
+    final db = _sqlite;
+    if (db == null) throw StateError('LocalSqliteDb is not initialized');
+    return db.allocateNextOfflineBillNumber(date: date);
+  }
+
+  Future<void> enqueueOutbox({
+    required String idempotencyKey,
+    required String entity,
+    required String op,
+    required Map<String, dynamic> payload,
+  }) async {
+    await _sqlite?.enqueueOutbox(
+      idempotencyKey: idempotencyKey,
+      entity: entity,
+      op: op,
+      payload: payload,
+    );
+  }
+
+  Future<List<OutboxEntry>> listPendingOutbox({int limit = 20}) async =>
+      await _sqlite?.listPendingOutbox(limit: limit) ?? const [];
+
+  Future<int> countPendingOutbox() async =>
+      await _sqlite?.countPendingOutbox() ?? 0;
+
+  Future<List<SyncConflictItem>> listConflicts() async =>
+      await _sqlite?.listConflicts() ?? const [];
+
+  Future<void> markOutboxSynced(String idempotencyKey) async {
+    await _sqlite?.markOutboxSynced(idempotencyKey);
+  }
+
+  Future<void> markOutboxConflict(String idempotencyKey, String reason) async {
+    await _sqlite?.markOutboxConflict(idempotencyKey, reason);
+  }
+
+  Future<void> markOutboxError(String idempotencyKey, String error) async {
+    await _sqlite?.markOutboxError(idempotencyKey, error);
+  }
+
+  Future<void> resolveConflict(String idempotencyKey) async {
+    await _sqlite?.resolveConflict(idempotencyKey);
+  }
+
+  Future<bool> hasPrintedJob(String jobKey) async =>
+      await _sqlite?.hasPrintedJob(jobKey) ?? false;
+
+  Future<void> markPrintedJob(String jobKey, String jobType) async {
+    await _sqlite?.markPrintedJob(jobKey, jobType);
+  }
+
+  Future<String?> getMetaValue(String key) async => _meta[key];
+
+  Future<void> setMetaValue(String key, String value) async {
+    _meta[key] = value;
+  }
 
   Map<String, dynamic> exportCollectionsMap() => {
     DbCollections.config: _config.toJson(),

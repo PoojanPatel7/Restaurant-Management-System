@@ -360,7 +360,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
 
     try {
       final repo = ref.read(appDataProvider.notifier);
-      final isClientMode = repo.isClientMode;
+      final isCloudPaired = repo.isCloudPaired;
       final waiterId = currentUser!.id;
       final waiterName = currentUser.displayName;
       final now = DateTime.now().toUtc();
@@ -383,7 +383,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           return;
         }
 
-        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+        final kotNumber = isCloudPaired ? '' : await repo.allocateNextKotNumber();
         final newKot = await repo.createKot(
           KotOrder(
             id: _uuid.v4(),
@@ -402,9 +402,9 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           ),
         );
 
-        // In Client Mode, Host atomically appends `newKot.id` to open
+        // In Cloud Mode, backend atomically appends `newKot.id` to open
         // `TableSession.kotIds` inside POST /api/v1/kots.
-        if (!isClientMode) {
+        if (!isCloudPaired) {
           final refreshedSession = ref
               .read(sessionsProvider)
               .where((s) => s.sessionId == latestSession.sessionId)
@@ -445,16 +445,19 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           Navigator.of(context).pop(newKot);
         }
       } else {
-        // Fresh waiter-initiated verified session on a free table.
-        final sessionId = _uuid.v4();
-        final token = SecurityUtils.generateToken();
-        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+        // Fresh waiter-initiated session with 4-digit Guest PIN opened first.
+        final openedSession = await repo.openTableSession(
+          widget.table.id,
+          guestCount: _guestCount,
+          customerNote: ticketNote,
+        );
+        final kotNumber = isCloudPaired ? '' : await repo.allocateNextKotNumber();
 
         final firstKot = await repo.createKot(
           KotOrder(
             id: _uuid.v4(),
             kotNumber: kotNumber,
-            sessionId: sessionId,
+            sessionId: openedSession.sessionId,
             tableId: widget.table.id,
             tableCode: widget.table.code,
             source: KotSource.table,
@@ -468,29 +471,19 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           ),
         );
 
-        final newSession = TableSession(
-          sessionId: sessionId,
-          tableId: widget.table.id,
-          tableCode: widget.table.code,
-          status: SessionStatus.waiterVerified,
-          token: token,
-          kotIds: <String>[firstKot.id],
-          verifiedByWaiterId: waiterId,
-          verifiedByWaiterName: waiterName,
-          createdAt: now,
-          verifiedAt: now,
-          guestCount: _guestCount,
-        );
-
-        await repo.upsertSession(newSession);
-        await repo.upsertTable(
-          widget.table.copyWith(
-            status: TableStatus.activeSession,
-            currentSessionId: sessionId,
-            updatedAt: now,
-          ),
-        );
-        if (!isClientMode) {
+        if (!isCloudPaired) {
+          final latestSess = ref
+                  .read(sessionsProvider)
+                  .where((s) => s.sessionId == openedSession.sessionId)
+                  .firstOrNull ??
+              openedSession;
+          if (!latestSess.kotIds.contains(firstKot.id)) {
+            await repo.upsertSession(
+              latestSess.copyWith(
+                kotIds: <String>[...latestSess.kotIds, firstKot.id],
+              ),
+            );
+          }
           await repo.logEvent(
             category: AuditCategory.sessions,
             action: 'WAITER_SESSION_STARTED',
@@ -499,7 +492,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
             metadata: {
               'tableId': widget.table.id,
               'tableCode': widget.table.code,
-              'sessionId': sessionId,
+              'sessionId': openedSession.sessionId,
               'kotId': firstKot.id,
               'kotNumber': firstKot.kotNumber,
               'guestCount': _guestCount,
@@ -514,13 +507,16 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
         PgToast.success(
           context,
           'KOT sent to kitchen for ${widget.table.code}',
+          subtitle: openedSession.tablePin != null
+              ? 'Guest Table PIN: ${openedSession.tablePin}'
+              : null,
           dedupeKey: 'waiter_kot_${firstKot.id}',
         );
         if (mounted && Navigator.of(context).canPop()) {
           Navigator.of(context).pop(firstKot);
         }
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         _mutateBoth(() => _errorMessage = e.message);
       }

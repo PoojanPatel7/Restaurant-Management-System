@@ -265,21 +265,28 @@ class UserAccount {
     return UserAccount(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? '').toString(),
-      displayName: (json['displayName'] ?? '').toString(),
+      displayName:
+          (json['displayName'] ?? json['display_name'] ?? '').toString(),
       role: role,
-      pinSalt: (json['pinSalt'] ?? '').toString(),
-      pinHash: (json['pinHash'] ?? '').toString(),
-      passwordSalt: (json['passwordSalt'] ?? '').toString(),
-      passwordHash: (json['passwordHash'] ?? '').toString(),
-      isActive: json['isActive'] as bool? ?? true,
+      pinSalt: (json['pinSalt'] ?? json['pin_salt'] ?? '').toString(),
+      pinHash: (json['pinHash'] ?? json['pin_hash'] ?? '').toString(),
+      passwordSalt:
+          (json['passwordSalt'] ?? json['password_salt'] ?? '').toString(),
+      passwordHash:
+          (json['passwordHash'] ?? json['password_hash'] ?? '').toString(),
+      isActive: (json['isActive'] ?? json['is_active']) as bool? ?? true,
       permissions: permsRaw is Map
           ? UserPermissions.fromJson(Map<String, dynamic>.from(permsRaw))
           : UserPermissions.defaultsForRole(role),
       createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+          DateTime.tryParse(
+            (json['createdAt'] ?? json['created_at'] ?? '').toString(),
+          ) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
       updatedAt:
-          DateTime.tryParse((json['updatedAt'] ?? '').toString()) ??
+          DateTime.tryParse(
+            (json['updatedAt'] ?? json['updated_at'] ?? '').toString(),
+          ) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
     );
   }

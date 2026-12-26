@@ -2,735 +2,905 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:plategrid_local/app.dart';
 import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
+import 'package:plategrid_local/core/storage/secure_vault.dart';
+import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/core/utils/utils.dart';
-import 'package:plategrid_local/features/accounts/accounts.dart';
+import 'package:plategrid_local/core/widgets/widgets.dart';
 import 'package:plategrid_local/features/billing/billing.dart';
-import 'package:plategrid_local/features/customer_qr/customer_qr.dart';
-import 'package:plategrid_local/features/lan_server/lan_server.dart';
-import 'package:plategrid_local/features/reports/reports.dart';
+import 'package:plategrid_local/features/cloud_sync/cloud_sync.dart';
+import 'package:plategrid_local/features/tables/tables.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
+
+class _FakeWebSocketSink extends Fake implements WebSocketSink {
+  _FakeWebSocketSink(this._channel);
+  final _FakeWebSocketChannel _channel;
+
+  @override
+  void add(dynamic data) => _channel._outgoing.add(data);
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) async {
+    _channel.closed = true;
+    await _channel._incoming.close();
+    await _channel._outgoing.close();
+  }
+
+  @override
+  Future<void> get done => _channel._outgoing.done;
+}
+
+class _FakeWebSocketChannel extends Fake implements WebSocketChannel {
+  _FakeWebSocketChannel();
+
+  final StreamController<dynamic> _incoming =
+      StreamController<dynamic>.broadcast();
+  final StreamController<dynamic> _outgoing =
+      StreamController<dynamic>.broadcast();
+  bool closed = false;
+
+  @override
+  Stream<dynamic> get stream => _incoming.stream;
+
+  @override
+  WebSocketSink get sink => _FakeWebSocketSink(this);
+
+  @override
+  int? get closeCode => closed ? 1000 : null;
+
+  @override
+  String? get closeReason => null;
+
+  @override
+  String? get protocol => null;
+
+  @override
+  Future<void> get ready => Future.value();
+}
 
 void main() {
   test(
-    'Full PlateGrid Local end-to-end hardened restaurant lifecycle (LAN, Signed QR, Token Rotation, KDS, Billing, RBAC, Logs, Backup, Reports)',
+    'Phase 3 Cloud-First Hybrid E2E: Pairing, JWT Mutex, Outbox Offline->Online Drain, Table PIN, Auto-Print & WS Revocation',
     () async {
-      HttpOverrides.global = null;
+      TestWidgetsFlutterBinding.ensureInitialized();
       final tempDir = await Directory.systemTemp.createTemp('plategrid_e2e_');
-      final db = JsonDatabase(rootDirectory: tempDir);
+      var db = JsonDatabase(rootDirectory: tempDir);
       await db.init();
 
-      final registry = CustomerWebAppRegistry();
-      CustomerWebAppBundle.register(registry);
+      final vault = SecureVault(store: MemorySecureKeyValueStore());
+      var outboxOffline = false;
+      var rejectAcc1 = false;
+      var refreshCalls = 0;
+      var bootstrapCalls = 0;
+      var accessSeq = 0;
+      var refreshTokenVal = 'ref-tok-1';
+      var outboxBatchCount = 0;
+      final printedKotIds = <String>[];
+      final printedBillIds = <String>[];
+      var tokenExpiry = DateTime.now().toUtc().add(const Duration(minutes: 15));
 
-      final repo = AppDataRepository(
-        database: db,
-        deviceId: 'e2e-host-terminal',
-        customerWebRegistry: registry,
-      );
-
-      final server = LanHostServer(
-        database: db,
-        repository: repo,
-        customerWebRegistry: registry,
-        hostDeviceId: 'e2e-host-terminal',
-      );
-      repo.registerLanSyncDelegate(server);
-
-      WebSocketChannel? staffWsChannel;
-      StreamSubscription<dynamic>? staffWsSub;
-      final staffWsEvents = <WsEvent>[];
-
-      WebSocketChannel? custWsChannel;
-      StreamSubscription<dynamic>? custWsSub;
-      final custWsEvents = <WsEvent>[];
-
-      final client = http.Client();
-
-      Future<void> waitForEvent(
-        List<WsEvent> sink,
-        bool Function(WsEvent e) predicate, {
-        String label = 'WS',
-        Duration timeout = const Duration(seconds: 5),
-      }) async {
-        final deadline = DateTime.now().add(timeout);
-        while (DateTime.now().isBefore(deadline)) {
-          if (sink.any(predicate)) return;
-          await Future<void>.delayed(const Duration(milliseconds: 25));
-        }
-        fail(
-          'Timed out waiting for $label event. Received: ${sink.map((e) => e.type).toList()}',
-        );
-      }
+      final adminAccount =
+          db.accounts.firstWhere((a) => a.role == UserRole.admin);
+      final t01 = db.tables.firstWhere((t) => t.code == 'T01');
+      final item1 = db.menuItems.first;
 
       try {
-        // 1. Start LAN server on ephemeral port 0
-        final status = await server.start(
-          port: 0,
-          bindAddress: '127.0.0.1',
-          advertisedIp: '127.0.0.1',
-          wifiSsid: 'PlateGrid_E2E_LAN',
+        // 1. Persisted Held Bills in SQLite across DB close & reopen
+        final heldNotifier1 = HeldDirectBillsNotifier(database: db);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await heldNotifier1.holdBill(
+          HeldDirectBill(
+            id: 'held-e2e-1',
+            createdAt: DateTime.utc(2026, 12, 25, 11, 0),
+            channel: DirectBillOrderChannel.takeaway,
+            items: [
+              OrderLineItem(
+                menuItemId: item1.id,
+                name: item1.name,
+                qty: 2,
+                unitPrice: item1.price,
+                gstPercent: item1.gstPercent,
+              ),
+            ],
+            customerName: 'Aarav Mehta',
+            notes: 'Extra chutney',
+          ),
         );
-        expect(status.isOnline, isTrue);
-        final baseUrl = 'http://127.0.0.1:${status.port}';
+        heldNotifier1.dispose();
 
-        // Minimal unauthenticated health check (zero LAN IP / SSID leak)
-        final pubHealthRes = await client.get(
-          Uri.parse('$baseUrl/api/v1/health'),
-        );
-        expect(pubHealthRes.statusCode, 200);
-        final pubHealthJson =
-            jsonDecode(pubHealthRes.body) as Map<String, dynamic>;
-        expect(pubHealthJson['ok'], isTrue);
-        expect(pubHealthJson['authRequired'], isTrue);
-        expect(pubHealthJson.containsKey('lanIp'), isFalse);
-        expect(pubHealthJson.containsKey('ssid'), isFalse);
+        await db.close();
+        db = JsonDatabase(rootDirectory: tempDir);
+        await db.init();
 
-        // Staff PIN authentication via REST -> Bearer tokens
-        Future<String> loginBearer(String username, String pin) async {
-          final res = await client.post(
-            Uri.parse('$baseUrl/api/v1/auth/pin'),
-            headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({'username': username, 'pin': pin}),
-          );
-          expect(res.statusCode, 200, reason: 'Auth failed for $username');
-          final map = jsonDecode(res.body) as Map<String, dynamic>;
-          final tok = map['token'] as String?;
-          expect(tok, isNotNull);
-          expect(tok, isNotEmpty);
-          return tok!;
-        }
+        final heldNotifier2 = HeldDirectBillsNotifier(database: db);
+        await heldNotifier2.reload();
+        expect(heldNotifier2.state, hasLength(1));
+        expect(heldNotifier2.state.first.id, 'held-e2e-1');
+        expect(heldNotifier2.state.first.customerName, 'Aarav Mehta');
+        expect(heldNotifier2.state.first.channel, DirectBillOrderChannel.takeaway);
+        heldNotifier2.dispose();
 
-        final adminBearer = await loginBearer('admin', '1234');
-        final kitchenBearer = await loginBearer('kitchen', '4444');
-
-        // Authenticated health returns full telemetry
-        final authHealthRes = await client.get(
-          Uri.parse('$baseUrl/api/v1/health'),
-          headers: {'Authorization': 'Bearer $adminBearer'},
-        );
-        expect(authHealthRes.statusCode, 200);
-        final authHealthJson =
-            jsonDecode(authHealthRes.body) as Map<String, dynamic>;
-        expect(authHealthJson['lanIp'], '127.0.0.1');
-        expect(authHealthJson['ssid'], 'PlateGrid_E2E_LAN');
-
-        // Unsigned table URL is rejected (403); signed table URL succeeds (200)
-        final unsignedPageRes = await client.get(
-          Uri.parse('$baseUrl/order/T01'),
-        );
-        expect(unsignedPageRes.statusCode, 403);
-
-        final t01 = db.tables.firstWhere((t) => t.code == 'T01');
-        final signedOrderUrl = LanNetworkUtils.buildSignedTableOrderUrl(
-          host: '127.0.0.1',
-          port: status.port,
-          table: t01,
-          config: db.config,
-        );
-        final signedUri = Uri.parse(signedOrderUrl);
-        final tableSig = signedUri.queryParameters['sig'] ?? '';
-        expect(tableSig, isNotEmpty);
-
-        final orderPageRes = await client.get(signedUri);
-        expect(orderPageRes.statusCode, 200);
-        expect(orderPageRes.headers['referrer-policy'], 'no-referrer');
-        expect(orderPageRes.headers['set-cookie'], contains('pg_tbl_sig='));
-        expect(orderPageRes.headers['set-cookie'], contains('HttpOnly'));
-        expect(orderPageRes.headers['set-cookie'], contains('SameSite=Strict'));
-        expect(orderPageRes.body, contains('PlateGrid'));
-        expect(
-          orderPageRes.body,
-          contains('<meta name="referrer" content="no-referrer">'),
-        );
-        expect(orderPageRes.body, contains('history.replaceState'));
-        expect(orderPageRes.body, contains('/order/assets/qr.js'));
-        expect(orderPageRes.body, isNot(contains('127.0.0.1')));
-        expect(orderPageRes.body, isNot(contains('fonts.googleapis.com')));
-        expect(orderPageRes.body, isNot(contains('unpkg.com')));
-        expect(orderPageRes.body, isNot(contains('jsdelivr')));
-        expect(orderPageRes.body, isNot(contains('cdnjs')));
-
-        final qrJsRes = await client.get(
-          Uri.parse('$baseUrl/order/assets/qr.js'),
-        );
-        expect(qrJsRes.statusCode, 200);
-        expect(qrJsRes.body, contains('PlateGridQR'));
-
-        // Connect authenticated Staff WebSocket (Kitchen Bearer token)
-        staffWsChannel = WebSocketChannel.connect(
-          Uri.parse('ws://127.0.0.1:${status.port}/ws'),
-        );
-        await staffWsChannel.ready;
-        staffWsSub = staffWsChannel.stream.listen((raw) {
-          final map = CsvJsonUtils.tryDecodeMap(raw.toString());
-          if (map != null && map['type'] != null) {
-            staffWsEvents.add(WsEvent.fromJson(map));
-          }
-        });
-        staffWsChannel.sink.add(
-          jsonEncode({
-            'type': 'REGISTER',
-            'deviceId': 'e2e-kds-listener',
-            'name': 'E2E KDS',
-            'role': 'kitchen',
-            'token': kitchenBearer,
-          }),
-        );
-        await waitForEvent(
-          staffWsEvents,
-          (e) => e.type == 'REGISTERED',
-          label: 'staff WS REGISTER',
+        // 2. Wire CloudSyncService with MockClient & fake WebSocket channel
+        final repo = AppDataRepository(
+          database: db,
+          deviceId: 'e2e-counter-pc',
         );
 
-        // Connect scoped Customer WebSocket (signed tableSig + clientFp)
-        const customerFp = 'e2e_customer_device_fp_0123456789';
-        custWsChannel = WebSocketChannel.connect(
-          Uri.parse('ws://127.0.0.1:${status.port}/ws'),
-        );
-        await custWsChannel.ready;
-        custWsSub = custWsChannel.stream.listen((raw) {
-          final map = CsvJsonUtils.tryDecodeMap(raw.toString());
-          if (map != null && map['type'] != null) {
-            custWsEvents.add(WsEvent.fromJson(map));
-          }
-        });
-        custWsChannel.sink.add(
-          jsonEncode({
-            'type': 'REGISTER',
-            'role': 'customer',
-            'tableId': t01.id,
-            'tableSig': tableSig,
-            'clientFp': customerFp,
-          }),
-        );
-        await waitForEvent(
-          custWsEvents,
-          (e) => e.type == 'REGISTERED',
-          label: 'customer WS REGISTER',
-        );
-
-        // Authenticate Admin locally on Host terminal
-        final admin = await repo.loginWithPin(username: 'admin', pin: '1234');
-        expect(admin, isNotNull);
-        final waiter = db.accounts.firstWhere((a) => a.role == UserRole.waiter);
-
-        // Pick two seeded menu items
-        final item1 = db.menuItems.first;
-        final item2 = db.menuItems[1];
-
-        // 2. Customer QR Draft Cart (signed X-Table-Sig + X-Client-Fp)
-        final draftRes = await client.post(
-          Uri.parse('$baseUrl/api/v1/public/session/draft'),
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Table-Sig': tableSig,
-            'X-Client-Fp': customerFp,
-          },
-          body: jsonEncode({
-            'tableId': 'T01',
-            'items': [
-              {
-                'menuItemId': item1.id,
-                'name': item1.name,
-                'qty': 2,
-                'unitPrice': 0.01, // Host must enforce authoritative menu price!
+        http.Response jsonRes(Object? body, [int status = 200]) =>
+            http.Response.bytes(
+              utf8.encode(jsonEncode(body)),
+              status,
+              headers: const {
+                'content-type': 'application/json; charset=utf-8',
               },
-            ],
-            'customerNote': 'Less spicy',
-          }),
-        );
-        expect(draftRes.statusCode, 201);
-        final draftBody = jsonDecode(draftRes.body) as Map<String, dynamic>;
-        final sessionId = draftBody['sessionId'] as String;
-        final draftToken = draftBody['token'] as String;
-        final qrPayload = draftBody['qrPayload'] as String;
-        expect(draftBody['status'], SessionStatus.draftQr.wireValue);
-        expect((draftBody['subtotal'] as num).toDouble(), item1.price * 2);
+            );
 
-        final parsedQr = parseCartQrPayload(qrPayload);
-        expect(parsedQr, isNotNull);
-        expect(parsedQr!.sessionId, sessionId);
-        expect(parsedQr.tableId, 'tbl-t01');
+        final mockHttp = MockClient((req) async {
+          final path = req.url.path;
+          final method = req.method.toUpperCase();
 
-        final t1AfterDraft =
-            repo.state.tables.firstWhere((t) => t.code == 'T01');
-        expect(t1AfterDraft.status, TableStatus.draftCart);
-        await waitForEvent(
-          staffWsEvents,
-          (e) => e.type == WsEventType.sessionDraftReady,
-          label: 'staff SESSION_DRAFT_READY',
-        );
+          if (method == 'POST' && path == '/api/v1/pair') {
+            return jsonRes({
+              'restaurant_id': 'rest-spice-01',
+              'slug': 'spice-bistro',
+              'name': 'Spice Bistro Cloud',
+              'device_id': 'dev-counter-01',
+              'restaurant': db.config
+                  .copyWith(
+                    restaurantId: 'rest-spice-01',
+                    slug: 'spice-bistro',
+                    name: 'Spice Bistro Cloud',
+                    publicOrderBaseUrl: 'https://order.plategrid.in',
+                  )
+                  .toJson(),
+              'staff_directory': [
+                {
+                  'id': adminAccount.id,
+                  'username': adminAccount.username,
+                  'display_name': adminAccount.displayName,
+                  'role': 'admin',
+                },
+              ],
+            });
+          }
 
-        // Customer WS binds to draft session so it receives live SESSION_VERIFIED & KOT updates
-        custWsChannel.sink.add(
-          jsonEncode({
-            'type': 'REGISTER',
-            'role': 'customer',
-            'tableId': t01.id,
-            'tableSig': tableSig,
-            'sessionId': sessionId,
-            'sessionToken': draftToken,
-            'clientFp': customerFp,
-          }),
-        );
-        await waitForEvent(
-          custWsEvents,
-          (e) => e.type == 'REGISTERED' && e.payload['sessionId'] == sessionId ||
-              (e.type == 'REGISTERED' && custWsEvents.where((x) => x.type == 'REGISTERED').length >= 2),
-          label: 'customer WS session re-REGISTER',
-        );
+          if (method == 'POST' && path == '/api/v1/auth/pin') {
+            accessSeq++;
+            tokenExpiry = DateTime.now().toUtc().add(const Duration(minutes: 15));
+            return jsonRes({
+              'access_token': 'acc-$accessSeq',
+              'refresh_token': refreshTokenVal,
+              'expires_at': tokenExpiry.toIso8601String(),
+              'user': adminAccount.toPublicJson(),
+            });
+          }
 
-        // 3. Reject Self-Order Before Verify -> 409 Conflict
-        final preVerifyRes = await client.post(
-          Uri.parse('$baseUrl/api/v1/public/session/$sessionId/self-order'),
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Session-Token': draftToken,
-            'X-Client-Fp': customerFp,
-          },
-          body: jsonEncode({
-            'items': [
-              {'menuItemId': item2.id, 'qty': 1},
-            ],
-          }),
-        );
-        expect(preVerifyRes.statusCode, 409);
+          if (method == 'POST' && path == '/api/v1/auth/refresh') {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            refreshCalls++;
+            accessSeq++;
+            refreshTokenVal = 'ref-tok-${refreshCalls + 1}';
+            tokenExpiry = DateTime.now().toUtc().add(const Duration(minutes: 15));
+            return jsonRes({
+              'access_token': 'acc-$accessSeq',
+              'refresh_token': refreshTokenVal,
+              'expires_at': tokenExpiry.toIso8601String(),
+            });
+          }
 
-        // 4. Waiter Scan & Confirm -> waiterVerified + KOT #1 + activeSession + token rotation
-        final draftSession = repo.state.sessions.firstWhere(
-          (s) => s.sessionId == sessionId,
-        );
-        final verifyResult = await CustomerQrService.verifySessionAndCreateKot(
-          repository: repo,
-          sessionId: sessionId,
-          items: draftSession.draftItems,
-          customerNote: draftSession.customerNote,
-          suppliedToken: draftToken,
-          expectedTableId: t01.id,
-          actor: waiter,
-          lanStatus: repo.state.lanStatus,
-        );
-        expect(verifyResult.session.status, SessionStatus.waiterVerified);
-        expect(verifyResult.table?.status, TableStatus.activeSession);
-        expect(verifyResult.kot.kotNumber, startsWith('KOT-'));
-        expect(verifyResult.session.token, isNot(equals(draftToken)));
-        final kot1Id = verifyResult.kot.id;
+          if (rejectAcc1 && req.headers['Authorization'] == 'Bearer acc-1') {
+            return jsonRes({'detail': 'Token expired'}, 401);
+          }
 
-        await waitForEvent(
-          staffWsEvents,
-          (e) => e.type == WsEventType.sessionVerified,
-          label: 'staff SESSION_VERIFIED',
-        );
-        await waitForEvent(
-          staffWsEvents,
-          (e) => e.type == WsEventType.kotCreated,
-          label: 'staff KOT_CREATED',
-        );
-        await waitForEvent(
-          custWsEvents,
-          (e) => e.type == WsEventType.sessionVerified,
-          label: 'customer SESSION_VERIFIED',
-        );
+          if (method == 'GET' && path == '/api/v1/sync/bootstrap') {
+            bootstrapCalls++;
+            return jsonRes({
+              'latest_event_seq': 42,
+              ...db.exportCollectionsMap(),
+              'connectedDevices': [
+                {
+                  'deviceId': 'dev-counter-01',
+                  'deviceName': 'Counter PC',
+                  'platform': 'windows',
+                  'isPrintHost': true,
+                  'autoPrintBills': true,
+                  'autoPrintKots': true,
+                },
+              ],
+            });
+          }
 
-        // Customer phone claims rotatedToken once via GET /api/v1/public/session/<id>
-        final staleSelfOrderRes = await client.post(
-          Uri.parse('$baseUrl/api/v1/public/session/$sessionId/self-order'),
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Session-Token': draftToken,
-            'X-Client-Fp': customerFp,
-          },
-          body: jsonEncode({
-            'items': [
-              {'menuItemId': item2.id, 'qty': 1},
-            ],
-          }),
-        );
-        expect(staleSelfOrderRes.statusCode, 403);
-        expect(
-          (jsonDecode(staleSelfOrderRes.body) as Map)['tokenRotated'],
-          isTrue,
-        );
+          if (method == 'POST' && path == '/api/v1/tables/${t01.id}/open') {
+            final now = DateTime.now().toUtc();
+            return jsonRes({
+              'session': TableSession(
+                sessionId: 'sess-cloud-t01',
+                tableId: t01.id,
+                tableCode: t01.code,
+                status: SessionStatus.waiterVerified,
+                token: 'guest-tok-1',
+                tablePin: '5829',
+                pinVersion: 1,
+                pinRotatedAt: now,
+                tokenVersion: 1,
+                createdAt: now,
+                verifiedAt: now,
+                guestCount: 3,
+              ).toJson(),
+              'table': t01
+                  .copyWith(
+                    status: TableStatus.activeSession,
+                    currentSessionId: 'sess-cloud-t01',
+                    updatedAt: now,
+                  )
+                  .toJson(),
+            });
+          }
 
-        final claimRes = await client.get(
-          Uri.parse('$baseUrl/api/v1/public/session/$sessionId'),
-          headers: {
-            'X-Session-Token': draftToken,
-            'X-Client-Fp': customerFp,
-          },
-        );
-        expect(claimRes.statusCode, 200);
-        final rotatedToken =
-            (jsonDecode(claimRes.body) as Map)['rotatedToken'] as String?;
-        expect(rotatedToken, isNotNull);
-        expect(rotatedToken, isNotEmpty);
-        expect(rotatedToken, isNot(equals(draftToken)));
+          if (method == 'POST' && path == '/api/v1/tables/${t01.id}/rotate-pin') {
+            final payload = jsonDecode(req.body) as Map<String, dynamic>;
+            final disconnect = payload['disconnect_existing_guests'] == true;
+            final now = DateTime.now().toUtc();
+            return jsonRes(
+              TableSession(
+                sessionId: 'sess-cloud-t01',
+                tableId: t01.id,
+                tableCode: t01.code,
+                status: SessionStatus.waiterVerified,
+                token: 'guest-tok-2',
+                tablePin: disconnect ? '8492' : '7319',
+                pinVersion: disconnect ? 3 : 2,
+                pinRotatedAt: now,
+                tokenVersion: disconnect ? 2 : 1,
+                createdAt: now,
+                verifiedAt: now,
+                guestCount: 3,
+              ).toJson(),
+            );
+          }
 
-        // 5. Kitchen KDS Ready: newOrder -> preparing -> ready
-        await repo.updateKotStatus(kot1Id, KotStatus.preparing);
-        await repo.updateKotStatus(kot1Id, KotStatus.ready);
-        await waitForEvent(
-          staffWsEvents,
-          (e) =>
-              e.type == WsEventType.kotUpdated &&
-              e.payload['status'] == KotStatus.ready.wireValue,
-          label: 'staff KOT_UPDATED ready',
-        );
-        await waitForEvent(
-          custWsEvents,
-          (e) =>
-              e.type == WsEventType.kotUpdated &&
-              e.payload['status'] == KotStatus.ready.wireValue,
-          label: 'customer KOT_UPDATED ready',
-        );
+          if (method == 'POST' && path == '/api/v1/bills') {
+            if (outboxOffline) {
+              return jsonRes({'detail': 'Network down'}, 503);
+            }
+            return jsonRes({}, 503);
+          }
 
-        // 6. Customer Self-Order Add-On -> HTTP 201, KOT #2 (customerSelfOrder)
-        final addOnRes = await client.post(
-          Uri.parse('$baseUrl/api/v1/public/session/$sessionId/self-order'),
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Session-Token': rotatedToken!,
-            'X-Client-Fp': customerFp,
-          },
-          body: jsonEncode({
-            'items': [
-              {'menuItemId': item2.id, 'qty': 1},
-            ],
-            'note': 'Extra hot',
-          }),
-        );
-        expect(addOnRes.statusCode, 201);
-        final addOnBody = jsonDecode(addOnRes.body) as Map<String, dynamic>;
-        final kot2Map = addOnBody['kot'] as Map<String, dynamic>;
-        expect(kot2Map['source'], KotSource.customerSelfOrder.wireValue);
+          if (method == 'POST' && path == '/api/v1/sync/outbox') {
+            outboxBatchCount++;
+            final body = jsonDecode(req.body) as Map<String, dynamic>;
+            final items = (body['items'] as List).cast<Map<String, dynamic>>();
+            final results = <Map<String, dynamic>>[];
+            for (var i = 0; i < items.length; i++) {
+              final key = items[i]['idempotency_key'] as String;
+              results.add(
+                i == 0
+                    ? {'idempotency_key': key, 'status': 'synced'}
+                    : {
+                        'idempotency_key': key,
+                        'status': 'conflict',
+                        'reason': 'Session already settled from Counter-2',
+                      },
+              );
+            }
+            return jsonRes({'results': results});
+          }
 
-        final sessionAfterAddOn = repo.state.sessions.firstWhere(
-          (s) => s.sessionId == sessionId,
-        );
-        expect(sessionAfterAddOn.kotIds.length, 2);
+          if (method == 'POST' && path == '/api/v1/auth/logout') {
+            return jsonRes({});
+          }
 
-        // 7. Table Bill Settlement & Auto-Free Table
-        final sessionKots = repo.state.kots
-            .where((k) => k.sessionId == sessionId)
-            .toList();
-        expect(sessionKots.length, 2);
-        final mergedItems = BillCalculator.mergeKots(sessionKots);
-        final tableComp = BillCalculator.compute(
-          items: mergedItems,
-          gstEnabled: true,
-          discountType: DiscountType.none,
-          paymentMode: PaymentMode.upi,
-        );
-        final tableBillNo = await repo.allocateNextBillNumber();
-        final tableBill = BillCalculator.buildBill(
-          id: 'bill-table-1',
-          billNumber: tableBillNo,
-          orderType: OrderType.table,
-          computation: tableComp,
-          createdByUserId: admin!.id,
-          createdByName: admin.displayName,
-          sessionId: sessionId,
-          tableId: 'tbl-t01',
-          tableCode: 'T01',
-        );
-        await repo.createBill(tableBill);
-        await repo.logEvent(
-          category: AuditCategory.billing,
-          action: 'BILL_CREATED',
-          message: 'Settled table T01 bill ${tableBill.billNumber}.',
-          user: admin,
-        );
-
-        final closeRes = await CustomerQrService.closeCustomerSession(
-          repository: repo,
-          sessionId: sessionId,
-          actor: admin,
-          reason: 'Settled via ${tableBill.billNumber}',
-          lanStatus: repo.state.lanStatus,
-        );
-        expect(closeRes.session.status, SessionStatus.closed);
-        expect(closeRes.session.token, startsWith('REVOKED_'));
-        expect(closeRes.table?.status, TableStatus.free);
-        expect(closeRes.table?.currentSessionId, isNull);
-
-        await waitForEvent(
-          custWsEvents,
-          (e) => e.type == WsEventType.sessionClosed,
-          label: 'customer SESSION_CLOSED',
-        );
-        // Customer WS must NEVER have received BILL_CREATED or LOG_ADDED
-        expect(
-          custWsEvents.any((e) => e.type == WsEventType.billCreated),
-          isFalse,
-        );
-        expect(
-          custWsEvents.any((e) => e.type == WsEventType.logAdded),
-          isFalse,
-        );
-
-        // Post-close self-order rejected with 403
-        final postCloseRes = await client.post(
-          Uri.parse('$baseUrl/api/v1/public/session/$sessionId/self-order'),
-          headers: {
-            'Content-Type': 'application/json',
-            'X-Session-Token': rotatedToken,
-            'X-Client-Fp': customerFp,
-          },
-          body: jsonEncode({
-            'items': [
-              {'menuItemId': item1.id, 'qty': 1},
-            ],
-          }),
-        );
-        expect(postCloseRes.statusCode, 403);
-
-        // 8. Direct Bills: With GST (% within cap) + Without GST (₹ Flat) + PDF bytes
-        final cashierLine = OrderLineItem(
-          menuItemId: item1.id,
-          name: item1.name,
-          qty: 2,
-          unitPrice: item1.price,
-          gstPercent: item1.gstPercent,
-        );
-        // Verify maxDiscountPercent clamping (requests 50%, capped at 10%)
-        final directGstComp = BillCalculator.compute(
-          items: [cashierLine],
-          gstEnabled: true,
-          discountType: DiscountType.percent,
-          discountValue: 50,
-          canApplyDiscount: true,
-          maxDiscountPercent: 10,
-          paymentMode: PaymentMode.cash,
-          cashReceived: 1000,
-        );
-        expect(directGstComp.wasDiscountClamped, isTrue);
-        expect(directGstComp.effectiveDiscountValue, 10);
-
-        final directGstBill = BillCalculator.buildBill(
-          id: 'bill-direct-gst',
-          billNumber: await repo.allocateNextBillNumber(),
-          orderType: OrderType.directCounter,
-          computation: directGstComp,
-          createdByUserId: admin.id,
-          createdByName: admin.displayName,
-        );
-        await repo.createBill(directGstBill);
-
-        final directNonGstComp = BillCalculator.compute(
-          items: [cashierLine],
-          gstEnabled: false,
-          discountType: DiscountType.flatInr,
-          discountValue: 20,
-          canApplyDiscount: true,
-          maxDiscountPercent: 100,
-          paymentMode: PaymentMode.split,
-          splitCash: 100,
-          splitUpi: (cashierLine.lineSubtotal - 20) - 100,
-        );
-        expect(directNonGstComp.totalTax, 0);
-        final directNonGstBill = BillCalculator.buildBill(
-          id: 'bill-direct-nongst',
-          billNumber: await repo.allocateNextBillNumber(),
-          orderType: OrderType.takeaway,
-          computation: directNonGstComp,
-          createdByUserId: admin.id,
-          createdByName: admin.displayName,
-        );
-        await repo.createBill(directNonGstBill);
-
-        for (final size in PrinterPaperSize.values) {
-          final pdfBytes = await BillPrinterService.buildReceiptPdf(
-            directGstBill,
-            repo.state.config,
-            paperSize: size,
-          );
-          expect(utf8.decode(pdfBytes.take(5).toList()), '%PDF-');
-        }
-
-        // 9. Admin Account CRUD + PIN Reset + Last Active Admin Guard
-        expect(isLastActiveAdmin(repo.state.accounts, admin), isTrue);
-
-        final pinSalt = SecurityUtils.generateSalt();
-        final pwdSalt = SecurityUtils.generateSalt();
-        final staff = UserAccount(
-          id: 'u-e2e-cashier',
-          username: 'riya',
-          displayName: 'Riya Counter',
-          role: UserRole.cashier,
-          permissions: UserPermissions.defaultsForRole(UserRole.cashier)
-              .copyWith(canApplyDiscount: true, maxDiscountPercent: 15),
-          pinSalt: pinSalt,
-          pinHash: SecurityUtils.hashSecret('7788', pinSalt),
-          passwordSalt: pwdSalt,
-          passwordHash: SecurityUtils.hashSecret('riya@2026', pwdSalt),
-          isActive: true,
-          createdAt: DateTime.now().toUtc(),
-          updatedAt: DateTime.now().toUtc(),
-        );
-        await repo.upsertAccount(staff);
-        await repo.logEvent(
-          category: AuditCategory.accounts,
-          action: 'ACCOUNT_CREATED',
-          message: 'Created cashier account riya.',
-          user: admin,
-        );
-
-        // Reset PIN -> 9900
-        final newSalt = SecurityUtils.generateSalt();
-        await repo.upsertAccount(
-          staff.copyWith(
-            pinSalt: newSalt,
-            pinHash: SecurityUtils.hashSecret('9900', newSalt),
-          ),
-        );
-        expect(
-          await repo.loginWithPin(username: 'riya', pin: '7788'),
-          isNull,
-        );
-        final riyaLoggedIn = await repo.loginWithPin(
-          username: 'riya',
-          pin: '9900',
-        );
-        expect(riyaLoggedIn?.id, staff.id);
-        expect(riyaLoggedIn?.permissions.maxDiscountPercent, 15);
-        await repo.loginWithPin(username: 'admin', pin: '1234');
-
-        // Last-admin HTTP DELETE guard -> 409 Conflict (with Admin Bearer token)
-        final delAdminRes = await client.delete(
-          Uri.parse('$baseUrl/api/v1/accounts/${admin.id}'),
-          headers: {'Authorization': 'Bearer $adminBearer'},
-        );
-        expect(delAdminRes.statusCode, 409);
-
-        // Add daily expense (for P&L + backup restore test)
-        final exp = ExpenseItem(
-          id: 'exp-e2e-1',
-          title: 'Gas Cylinder',
-          category: 'Utilities',
-          amount: 100,
-          paymentMode: PaymentMode.cash,
-          date: DateTime.now().toUtc(),
-          createdByUserId: admin.id,
-          createdByName: admin.displayName,
-          createdAt: DateTime.now().toUtc(),
-        );
-        await repo.upsertExpense(exp);
-
-        // 10. Audit Logs Verification
-        final logDisk = await File(
-          '${tempDir.path}${Platform.pathSeparator}logs.json',
-        ).readAsString();
-        expect(logDisk, isNot(contains('pinHash')));
-        expect(logDisk, isNot(contains('passwordHash')));
-        expect(logDisk, isNot(contains(db.config.qrSigningSecret)));
-        final diskLogs = (jsonDecode(logDisk) as List)
-            .whereType<Map>()
-            .map((m) => AuditLog.fromJson(Map<String, dynamic>.from(m)))
-            .toList();
-        final actions = diskLogs.map((l) => l.action).toSet();
-        expect(actions, contains('LOGIN_PIN'));
-        expect(actions, contains('SESSION_DRAFT_CREATED'));
-        expect(actions, contains('SESSION_VERIFIED'));
-        expect(actions, contains('SESSION_CLOSED'));
-        expect(actions, contains('CUSTOMER_SELF_ORDER'));
-        expect(actions, contains('BILL_CREATED'));
-        expect(actions, contains('ACCOUNT_CREATED'));
-
-        // 11. Full .json Backup & Restore (incl. HMAC passphrase tamper rejection + safety snapshot)
-        final expectedBillCount = repo.state.bills.length;
-        final expectedMenuCount = repo.state.menuItems.length;
-        final validBackupJson = await repo.database.exportFullBackupJson(
-          reason: 'e2e',
-          passphrase: 'plategrid-e2e-passphrase',
-        );
-
-        // Mutate live DB (add extra expense + delete a menu item)
-        await repo.upsertExpense(
-          exp.copyWith(id: 'exp-extra', title: 'Extra Noise', amount: 999),
-        );
-        await repo.deleteMenuItem(db.menuItems.last.id);
-        expect(repo.state.expenses.length, 2);
-        expect(repo.state.menuItems.length, expectedMenuCount - 1);
-
-        // Wrong passphrase rejected
-        expect(
-          () => repo.database.restoreFromBackupJson(
-            validBackupJson,
-            passphrase: 'wrong-passphrase',
-          ),
-          throwsA(isA<BackupValidationException>()),
-        );
-
-        // Tampered checksum rejected
-        final tamperedMap = jsonDecode(validBackupJson) as Map<String, dynamic>;
-        ((tamperedMap['collections'] as Map)['expenses'] as List).add({
-          'id': 'evil',
-          'title': 'Tampered',
-          'category': 'General',
-          'amount': 1,
-          'paymentMode': 'cash',
-          'date': DateTime.now().toUtc().toIso8601String(),
-          'createdByUserId': 'x',
-          'createdAt': DateTime.now().toUtc().toIso8601String(),
+          return jsonRes({});
         });
-        expect(
-          () => repo.database.restoreFromBackupJson(
-            jsonEncode(tamperedMap),
-            passphrase: 'plategrid-e2e-passphrase',
-          ),
-          throwsA(isA<BackupValidationException>()),
+
+        final fakeWsChannels = <_FakeWebSocketChannel>[];
+        final sync = CloudSyncService(
+          repository: repo,
+          secureVault: vault,
+          httpClient: mockHttp,
+          wsConnector: (_, {required accessToken}) async {
+            final ch = _FakeWebSocketChannel();
+            fakeWsChannels.add(ch);
+            return ch;
+          },
+          autoPrintKotHandler: (kot, _, _) async => printedKotIds.add(kot.id),
+          autoPrintBillHandler: (bill, _) async => printedBillIds.add(bill.id),
+        );
+        await sync.initialize();
+
+        expect(repo.snapshot.cloudStatus.isPaired, isFalse);
+        expect(repo.snapshot.cloudStatus.mode, AppMode.unpaired);
+
+        // Pair terminal -> persisted in SecureVault
+        final pairing = await sync.pairTerminal(
+          cloudApiBaseUrl: 'https://api.plategrid.test',
+          pairingCode: 'PAIR-2026',
+          deviceName: 'Counter PC',
+        );
+        expect(pairing.restaurantId, 'rest-spice-01');
+        expect(pairing.restaurantSlug, 'spice-bistro');
+        expect(sync.loginStaffDirectory, hasLength(1));
+
+        // Sign in -> sets JWT, bootstraps, connects WS
+        final loggedIn = await sync.signIn(username: 'admin', pin: '1234');
+        expect(loggedIn?.id, adminAccount.id);
+        expect(repo.snapshot.cloudStatus.isOnline, isTrue);
+        expect(repo.snapshot.cloudStatus.mode, AppMode.cloudOnline);
+        expect(bootstrapCalls, 1);
+        expect(fakeWsChannels, hasLength(1));
+
+        // Single-flight refresh mutex deduplicates concurrent 401 refreshes
+        rejectAcc1 = true;
+        final concurrentResults = await Future.wait([
+          sync.forwardMutation(method: 'POST', path: '/api/v1/concurrent-a'),
+          sync.forwardMutation(method: 'POST', path: '/api/v1/concurrent-b'),
+        ]);
+        expect(concurrentResults, [true, true]);
+        expect(refreshCalls, 1);
+        expect(sync.authToken, 'acc-2');
+
+        // 3. Seat / Open Table with 4-digit PIN + Rotate PIN (keep vs disconnect)
+        final opened = await repo.openTableSession(t01.id, guestCount: 3);
+        expect(opened.tablePin, '5829');
+        expect(opened.pinVersion, 1);
+        expect(opened.tokenVersion, 1);
+
+        final rotatedKeep = await repo.rotateTablePin(
+          t01.id,
+          disconnectExistingGuests: false,
+        );
+        expect(rotatedKeep.tablePin, '7319');
+        expect(rotatedKeep.pinVersion, 2);
+        expect(rotatedKeep.tokenVersion, 1);
+
+        final rotatedKick = await repo.rotateTablePin(
+          t01.id,
+          disconnectExistingGuests: true,
+        );
+        expect(rotatedKick.tablePin, '8492');
+        expect(rotatedKick.pinVersion, 3);
+        expect(rotatedKick.tokenVersion, 2);
+
+        // 4. Counter PC Offline Outbox Fallback (OFF-YYYYMMDD-NNNN) -> FIFO Drain + Conflict Reconciliation
+        outboxOffline = true;
+        final directComp = BillCalculator.compute(
+          items: [
+            OrderLineItem(
+              menuItemId: item1.id,
+              name: item1.name,
+              qty: 1,
+              unitPrice: item1.price,
+              gstPercent: item1.gstPercent,
+            ),
+          ],
+          gstEnabled: true,
         );
 
-        // Valid restore writes pre-restore safety snapshot and restores exact state
-        final safety = await repo.database.restoreFromBackupJson(
-          validBackupJson,
-          passphrase: 'plategrid-e2e-passphrase',
+        final offBill1 = await repo.createBill(
+          BillCalculator.buildBill(
+            id: 'bill-off-1',
+            billNumber: '',
+            orderType: OrderType.directCounter,
+            computation: directComp,
+            createdByUserId: adminAccount.id,
+            createdByName: adminAccount.displayName,
+          ).copyWith(idempotencyKey: 'idem-off-bill-1'),
         );
-        await repo.reloadFromDatabase();
-        expect(safety.reason, contains('pre_restore'));
-        expect(await File(safety.path).exists(), isTrue);
-        expect(repo.state.bills.length, expectedBillCount);
-        expect(repo.state.expenses.length, 1);
-        expect(repo.state.menuItems.length, expectedMenuCount);
+        expect(offBill1.isOfflineSeries, isTrue);
+        expect(offBill1.billNumber, matches(RegExp(r'^OFF-\d{8}-0001$')));
+        expect(repo.snapshot.cloudStatus.mode, AppMode.offlineCounter);
 
-        // 12. Reports Reconciliation
-        final summary = ReportsCalculator.calculate(
-          bills: repo.state.bills,
-          kots: repo.state.kots,
-          expenses: repo.state.expenses,
-          logs: repo.state.logs,
-          preset: ReportDatePreset.today,
+        final offBill2 = await repo.createBill(
+          BillCalculator.buildBill(
+            id: 'bill-off-2',
+            billNumber: '',
+            orderType: OrderType.table,
+            sessionId: rotatedKick.sessionId,
+            tableId: t01.id,
+            tableCode: t01.code,
+            computation: directComp,
+            createdByUserId: adminAccount.id,
+            createdByName: adminAccount.displayName,
+          ).copyWith(idempotencyKey: 'idem-off-bill-2'),
         );
-        final expectedNet = PgFormatters.roundMoney(
-          tableBill.grandTotal +
-              directGstBill.grandTotal +
-              directNonGstBill.grandTotal,
-        );
-        expect(summary.activeBillCount, 3);
-        expect(summary.netSales, expectedNet);
-        expect(summary.gstSplit.gstBillCount, 2);
-        expect(summary.gstSplit.nonGstBillCount, 1);
-        expect(summary.totalExpenses, 100);
+        expect(offBill2.billNumber, matches(RegExp(r'^OFF-\d{8}-0002$')));
+        expect(await db.countPendingOutbox(), 2);
+
+        // Settling offline clears local PIN and frees cached table immediately
+        final localClosedTable =
+            repo.snapshot.tables.firstWhere((t) => t.id == t01.id);
+        expect(localClosedTable.status, TableStatus.free);
+
+        // Reconnect -> drain outbox in FIFO batch
+        outboxOffline = false;
+        await sync.drainOutbox();
+        expect(outboxBatchCount, 1);
+        expect(await db.countPendingOutbox(), 0);
+        expect(repo.snapshot.reconciliationConflicts, hasLength(1));
         expect(
-          summary.netProfit,
-          PgFormatters.roundMoney(expectedNet - 100),
+          repo.snapshot.reconciliationConflicts.first.reason,
+          'Session already settled from Counter-2',
         );
+
+        // 5. Auto-Print deduplication + Empty FULL_RELOAD + WS 4001 vs 4003 close handling
+        await sync.updateDeviceSettings(
+          autoPrintBills: true,
+          autoPrintKots: true,
+        );
+        final wsKotPayload = KotOrder(
+          id: 'kot-autoprint-1',
+          kotNumber: 'KOT-0099',
+          tableId: t01.id,
+          tableCode: t01.code,
+          source: KotSource.table,
+          status: KotStatus.newOrder,
+          items: [
+            OrderLineItem(
+              menuItemId: item1.id,
+              name: item1.name,
+              qty: 1,
+              unitPrice: item1.price,
+            ),
+          ],
+          createdByUserId: adminAccount.id,
+          createdByName: adminAccount.displayName,
+          createdAt: DateTime.utc(2026, 12, 25, 11, 30),
+          updatedAt: DateTime.utc(2026, 12, 25, 11, 30),
+        ).toJson();
+        final wsFrame = jsonEncode({
+          'type': WsEventType.kotCreated,
+          'eventSeq': 45,
+          'payload': wsKotPayload,
+        });
+        await sync.handleWsMessageForTest(wsFrame);
+        await sync.handleWsMessageForTest(wsFrame);
+        expect(printedKotIds, ['kot-autoprint-1']);
+
+        final beforeReload = bootstrapCalls;
+        await sync.handleWsMessageForTest(
+          jsonEncode({'type': WsEventType.fullReload, 'payload': <String, dynamic>{}}),
+        );
+        expect(bootstrapCalls, beforeReload + 1);
+
+        // WS close 4001 triggers refresh ONCE and keeps session alive
+        final before4001Refresh = refreshCalls;
+        await sync.handleWsCloseCodeForTest(4001);
+        expect(refreshCalls, before4001Refresh + 1);
+        expect(repo.snapshot.isAuthenticated, isTrue);
+
+        // WS close 4003 revokes session cleanly and locks UI without reconnecting
+        await sync.handleWsCloseCodeForTest(4003);
+        expect(repo.snapshot.isAuthenticated, isFalse);
+        expect(sync.authToken, isNull);
+
+        await sync.dispose();
       } finally {
-        await staffWsSub?.cancel();
-        await staffWsChannel?.sink.close();
-        await custWsSub?.cancel();
-        await custWsChannel?.sink.close();
-        client.close();
-        await server.stop();
+        await db.close();
         if (await tempDir.exists()) {
           await tempDir.delete(recursive: true);
         }
       }
     },
   );
+
+  group('Phase 3 Widget & Bug-Fix Suite', () {
+    late Directory tempDir;
+    late JsonDatabase db;
+    late AppDataRepository repo;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('plategrid_ui_e2e_');
+      db = JsonDatabase(rootDirectory: tempDir);
+      await db.init();
+      repo = AppDataRepository(database: db, deviceId: 'e2e-ui-term');
+    });
+
+    tearDown(() async {
+      await db.close();
+      for (var attempt = 0; attempt < 5; attempt++) {
+        try {
+          if (await tempDir.exists()) {
+            await tempDir.delete(recursive: true);
+          }
+          break;
+        } on PathAccessException {
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+        }
+      }
+    });
+
+    test('KotWorkflow rollback clears downstream timestamps', () {
+      final t0 = DateTime.utc(2026, 12, 25, 10, 0);
+      var kot = KotOrder(
+        id: 'kot-rb-1',
+        kotNumber: 'KOT-0010',
+        status: KotStatus.newOrder,
+        items: const [
+          OrderLineItem(
+            menuItemId: 'm1',
+            name: 'Paneer Tikka',
+            qty: 1,
+            unitPrice: 280,
+          ),
+        ],
+        createdByUserId: 'u-1',
+        createdByName: 'Waiter',
+        createdAt: t0,
+        updatedAt: t0,
+      );
+      kot = KotWorkflow.applyStatusChange(
+        kot,
+        KotStatus.preparing,
+        t0.add(const Duration(minutes: 2)),
+        sessions: const [],
+        bills: const [],
+      ).kot!;
+      expect(kot.preparedAt, isNotNull);
+
+      kot = KotWorkflow.applyStatusChange(
+        kot,
+        KotStatus.ready,
+        t0.add(const Duration(minutes: 5)),
+        sessions: const [],
+        bills: const [],
+      ).kot!;
+      expect(kot.readyAt, isNotNull);
+
+      kot = KotWorkflow.applyStatusChange(
+        kot,
+        KotStatus.served,
+        t0.add(const Duration(minutes: 7)),
+        sessions: const [],
+        bills: const [],
+      ).kot!;
+      expect(kot.servedAt, isNotNull);
+
+      kot = KotWorkflow.applyStatusChange(
+        kot,
+        KotStatus.preparing,
+        t0.add(const Duration(minutes: 8)),
+        sessions: const [],
+        bills: const [],
+      ).kot!;
+      expect(kot.servedAt, isNull);
+      expect(kot.readyAt, isNull);
+      expect(kot.preparedAt, isNotNull);
+
+      kot = KotWorkflow.applyStatusChange(
+        kot,
+        KotStatus.newOrder,
+        t0.add(const Duration(minutes: 9)),
+        sessions: const [],
+        bills: const [],
+      ).kot!;
+      expect(kot.preparedAt, isNull);
+      expect(kot.readyAt, isNull);
+      expect(kot.servedAt, isNull);
+    });
+
+    test('Voided bills cannot be updated or deleted in repository', () async {
+      final admin = await repo.loginWithPin(username: 'admin', pin: '1234');
+      expect(admin, isNotNull);
+      final settled = await repo.createBill(
+        BillCalculator.buildBill(
+          id: 'bill-void-lock',
+          billNumber: '',
+          orderType: OrderType.directCounter,
+          computation: BillCalculator.compute(
+            items: const [
+              OrderLineItem(
+                menuItemId: 'm1',
+                name: 'Masala Chai',
+                qty: 2,
+                unitPrice: 50,
+              ),
+            ],
+          ),
+          createdByUserId: admin!.id,
+          createdByName: admin.displayName,
+        ),
+      );
+      await repo.voidBill(settled.id, reason: 'Duplicate entry');
+      final voidedBill = repo.state.bills.firstWhere((b) => b.id == settled.id);
+      expect(voidedBill.isVoided, isTrue);
+
+      await expectLater(
+        repo.updateBill(voidedBill.copyWith(isVoided: false)),
+        throwsA(
+          isA<SyncMutationException>()
+              .having((e) => e.statusCode, 'statusCode', 409),
+        ),
+      );
+      await expectLater(
+        repo.deleteBill(voidedBill.id),
+        throwsA(
+          isA<SyncMutationException>()
+              .having((e) => e.statusCode, 'statusCode', 409),
+        ),
+      );
+    });
+
+    testWidgets(
+      'BillFormDialog locks voided bills & TableOrderInspector renders 4-digit Table PIN',
+      (tester) async {
+        final voidedBill = BillCalculator.buildBill(
+          id: 'bill-void-ui',
+          billNumber: 'INV-20261225-0001',
+          orderType: OrderType.directCounter,
+          computation: BillCalculator.compute(
+            items: const [
+              OrderLineItem(
+                menuItemId: 'm1',
+                name: 'Masala Chai',
+                qty: 2,
+                unitPrice: 50,
+              ),
+            ],
+          ),
+          createdByUserId: 'usr-admin',
+          createdByName: 'Owner Admin',
+        ).copyWith(isVoided: true, voidReason: 'Duplicate entry');
+
+        final vault = SecureVault(store: MemorySecureKeyValueStore());
+        final container = ProviderContainer(
+          overrides: [
+            jsonDatabaseProvider.overrideWithValue(db),
+            appDataProvider.overrideWith((_) => repo),
+            cloudSyncServiceProvider.overrideWith(
+              (ref) => CloudSyncService(
+                repository: ref.watch(appDataProvider.notifier),
+                secureVault: vault,
+                httpClient: MockClient((_) async => http.Response('{}', 200)),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        tester.view.physicalSize = const Size(1280, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.light(),
+              home: Scaffold(
+                body: BillFormDialog(existing: voidedBill),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Voided (Locked)'), findsOneWidget);
+        final saveBtn = tester.widget<PgButton>(
+          find.byKey(const ValueKey('bill_form_save_btn')),
+        );
+        expect(saveBtn.onPressed, isNull);
+
+        final now = DateTime.now().toUtc();
+        final t01 = db.tables.firstWhere((t) => t.code == 'T01').copyWith(
+              status: TableStatus.activeSession,
+              currentSessionId: 'sess-insp-1',
+            );
+        final snap = TableLiveSnapshot(
+          table: t01,
+          effectiveStatus: TableStatus.activeSession,
+          session: TableSession(
+            sessionId: 'sess-insp-1',
+            tableId: t01.id,
+            tableCode: t01.code,
+            status: SessionStatus.waiterVerified,
+            token: 'tok-insp',
+            tablePin: '6942',
+            pinVersion: 1,
+            tokenVersion: 1,
+            createdAt: now,
+            verifiedAt: now,
+            guestCount: 4,
+          ),
+          linkedKots: const [],
+          subtotal: 0,
+          tax: 0,
+          total: 0,
+          itemCount: 0,
+          elapsed: Duration.zero,
+        );
+        var rotateTapped = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: PlateGridTheme.light(),
+            home: Scaffold(
+              body: SizedBox(
+                width: 420,
+                height: 760,
+                child: TableOrderInspector(
+                  snapshot: snap,
+                  visibleSnapshots: [snap],
+                  currencySymbol: '₹',
+                  canManageTables: true,
+                  canCloseSession: true,
+                  canVerifyCustomerSession: true,
+                  hasTransferTargets: true,
+                  isModalSheet: false,
+                  onSelectTable: (_) {},
+                  onVerifyDraft: () {},
+                  onAddOrder: (_) {},
+                  onSeatOnly: (_) {},
+                  onPrintKot: () {},
+                  onPrintInterim: () {},
+                  onViewKots: () {},
+                  onTransferTable: () {},
+                  onSettleBill: () {},
+                  onViewQr: () {},
+                  onFreeTable: () {},
+                  onEditTable: () {},
+                  onDeleteTable: () {},
+                  onRotateTablePin: () => rotateTapped = true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('6942'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('inspector_rotate_pin_btn')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const ValueKey('inspector_rotate_pin_btn')));
+        await tester.pumpAndSettle();
+        expect(rotateTapped, isTrue);
+      },
+    );
+
+    testWidgets(
+      'CloudHubScreen displays Reconciliation Needed banner and clears conflict on Dismiss',
+      (tester) async {
+        await tester.runAsync(() async {
+          await db.enqueueOutbox(
+            idempotencyKey: 'conflict-idem-1',
+            entity: 'bill',
+            op: 'create',
+            payload: const {'id': 'b1'},
+          );
+          await db.markOutboxConflict(
+            'conflict-idem-1',
+            'Table T02 already settled in cloud',
+          );
+          await repo.refreshOutboxAndConflicts();
+        });
+        expect(repo.state.reconciliationConflicts, hasLength(1));
+
+        final vault = SecureVault(store: MemorySecureKeyValueStore());
+        final container = ProviderContainer(
+          overrides: [
+            jsonDatabaseProvider.overrideWithValue(db),
+            appDataProvider.overrideWith((_) => repo),
+            cloudSyncServiceProvider.overrideWith(
+              (ref) => CloudSyncService(
+                repository: ref.watch(appDataProvider.notifier),
+                secureVault: vault,
+                httpClient: MockClient((_) async => http.Response('{}', 200)),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        tester.view.physicalSize = const Size(1280, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.light(),
+              home: const CloudHubScreen(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(
+          find.textContaining('Reconciliation Needed'),
+          findsAtLeastNWidgets(1),
+        );
+        expect(
+          find.textContaining('Table T02 already settled in cloud'),
+          findsAtLeastNWidgets(1),
+        );
+        await tester.tap(find.text('Acknowledge'));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          if (repo.state.reconciliationConflicts.isEmpty) break;
+        }
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(repo.state.reconciliationConflicts, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'PlateGridApp resets inactivity auto-lock timer on HardwareKeyboard events',
+      (tester) async {
+        final admin = db.accounts.firstWhere((a) => a.role == UserRole.admin);
+        repo.setCurrentUser(admin);
+
+        final vault = SecureVault(store: MemorySecureKeyValueStore());
+        final container = ProviderContainer(
+          overrides: [
+            jsonDatabaseProvider.overrideWithValue(db),
+            appDataProvider.overrideWith((_) => repo),
+            cloudSyncServiceProvider.overrideWith(
+              (ref) => CloudSyncService(
+                repository: ref.watch(appDataProvider.notifier),
+                secureVault: vault,
+                httpClient: MockClient((_) async => http.Response('{}', 200)),
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        tester.view.physicalSize = const Size(1280, 860);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: const PlateGridApp(
+              idleLockTimeout: Duration(milliseconds: 220),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(repo.state.isAuthenticated, isTrue);
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyA);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyA);
+        await tester.pump(const Duration(milliseconds: 120));
+        expect(
+          repo.state.isAuthenticated,
+          isTrue,
+          reason: 'Keyboard activity must keep the inactivity timer reset',
+        );
+
+        await tester.pump(const Duration(milliseconds: 260));
+        for (var i = 0; i < 40; i++) {
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          if (!repo.state.isAuthenticated) break;
+        }
+        expect(repo.state.isAuthenticated, isFalse);
+
+        // Let lockSession's trailing audit log write settle before tearDown closes DB
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => db.runExclusive(() async {}),
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+  });
 }

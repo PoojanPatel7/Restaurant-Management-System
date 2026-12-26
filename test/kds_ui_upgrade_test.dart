@@ -11,16 +11,42 @@ import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/features/kds/kds.dart';
 
-class _DelayedLanSyncDelegate implements LanSyncDelegate {
+class _DelayedLanSyncDelegate implements SyncDelegate {
   final List<({String method, String path, Map<String, dynamic>? body})>
   mutations = [];
   Completer<bool>? pendingCompleter;
+  @override
   int? lastMutationStatusCode;
+  @override
   String? lastMutationError;
+  @override
   Map<String, dynamic>? lastMutationResponseBody;
 
   @override
-  Future<void> broadcastEvent(WsEvent event) async {}
+  Future<void> logout() async {}
+
+  @override
+  Future<void> drainOutbox() async {}
+
+  @override
+  Future<void> refreshBootstrap() async {}
+
+  @override
+  Future<bool> updateDeviceSettings({
+    String? deviceId,
+    bool? isPrintHost,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
+  }) async => true;
+
+  @override
+  Future<void> revokeDevice(String deviceId) async {}
+
+  @override
+  Future<void> rotateQrKey() async {}
+
+  @override
+  Future<void> revokeAllStaffTokens() async {}
 
   @override
   Future<bool> forwardMutation({
@@ -51,6 +77,7 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
     }
@@ -450,13 +477,13 @@ void main() {
       });
 
       final delegate = _DelayedLanSyncDelegate();
-      repo.registerLanSyncDelegate(delegate);
-      repo.setLanStatus(
-        const LanStatus(
-          mode: AppMode.client,
+      repo.registerSyncDelegate(delegate);
+      repo.setCloudStatus(
+        const CloudSyncStatus(
+          mode: AppMode.cloudOnline,
           isOnline: true,
-          hostIp: '127.0.0.1',
-          port: 8080,
+          isPaired: true,
+          cloudApiBaseUrl: 'https://api.plategrid.in',
         ),
       );
 
@@ -502,7 +529,7 @@ void main() {
       expect(delegate.mutations.length, 1);
       expect(
         delegate.mutations.single.path,
-        '/api/kots/k-stress/status',
+        '/api/v1/kots/k-stress/status',
       );
 
       bumpCompleter.complete(true);

@@ -1,81 +1,86 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/providers/app_providers.dart';
+import '../../../core/storage/json_database.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
 
-/// Direct Bill order channel displayed in the header and mapped cleanly to
-/// backward-compatible [OrderType] wire values.
-enum DirectBillOrderChannel {
-  takeaway('Takeaway', OrderType.takeaway),
-  counter('Counter', OrderType.directCounter),
-  delivery('Delivery', OrderType.takeaway);
+export '../../../core/models/bill_models.dart'
+    show DirectBillOrderChannel, HeldDirectBill;
 
-  const DirectBillOrderChannel(this.label, this.billOrderType);
-
-  final String label;
-  final OrderType billOrderType;
-}
-
-/// Parked in-progress counter/takeaway cart stored in memory during the shift.
-@immutable
-class HeldDirectBill {
-  const HeldDirectBill({
-    required this.id,
-    required this.createdAt,
-    required this.channel,
-    required this.items,
-    this.customerName = '',
-    this.customerPhone = '',
-    this.discountType = DiscountType.none,
-    this.discountValue = 0,
-    this.gstEnabled = true,
-    this.notes = '',
-  });
-
-  final String id;
-  final DateTime createdAt;
-  final DirectBillOrderChannel channel;
-  final List<OrderLineItem> items;
-  final String customerName;
-  final String customerPhone;
-  final DiscountType discountType;
-  final double discountValue;
-  final bool gstEnabled;
-  final String notes;
-
-  int get itemCount => items.fold<int>(0, (sum, i) => sum + i.qty);
-
-  double get subtotal => PgFormatters.roundMoney(
-    items.fold<double>(0, (sum, i) => sum + i.lineSubtotal),
-  );
-}
-
-/// Riverpod controller holding parked Direct Bill drafts.
+/// SQLite-backed controller persisting parked Direct Bill drafts across restarts.
 class HeldDirectBillsNotifier extends StateNotifier<List<HeldDirectBill>> {
-  HeldDirectBillsNotifier() : super(const []);
-
-  void holdBill(HeldDirectBill bill) {
-    state = [bill, ...state];
+  HeldDirectBillsNotifier({JsonDatabase? database})
+    : _database = database,
+      super(const []) {
+    unawaited(_hydrate());
   }
 
-  void removeHeldBill(String id) {
+  final JsonDatabase? _database;
+
+  Future<void> _hydrate() async {
+    final db = _database;
+    if (db == null || !db.isInitialized) return;
+    try {
+      final loaded = await db.loadHeldBills();
+      if (!mounted || loaded.isEmpty) return;
+      final existingIds = state.map((b) => b.id).toSet();
+      state = [
+        ...state,
+        ...loaded.where((b) => !existingIds.contains(b.id)),
+      ];
+    } catch (_) {}
+  }
+
+  Future<void> reload() async {
+    final db = _database;
+    if (db == null || !db.isInitialized) return;
+    final loaded = await db.loadHeldBills();
+    if (mounted) {
+      state = loaded;
+    }
+  }
+
+  Future<void> holdBill(HeldDirectBill bill) async {
+    state = [bill, ...state.where((b) => b.id != bill.id)];
+    final db = _database;
+    if (db != null && db.isInitialized) {
+      await db.upsertHeldBill(bill);
+    }
+  }
+
+  Future<void> removeHeldBill(String id) async {
     state = state.where((b) => b.id != id).toList(growable: false);
+    final db = _database;
+    if (db != null && db.isInitialized) {
+      await db.deleteHeldBill(id);
+    }
   }
 
-  void clearAll() {
+  Future<void> clearAll() async {
     state = const [];
+    final db = _database;
+    if (db != null && db.isInitialized) {
+      await db.clearHeldBills();
+    }
   }
 }
 
-/// Shift-scoped parked Direct Bill drafts provider.
+/// Persistent SQLite-backed parked Direct Bill drafts provider.
 final heldDirectBillsProvider =
-    StateNotifierProvider<HeldDirectBillsNotifier, List<HeldDirectBill>>(
-      (ref) => HeldDirectBillsNotifier(),
-    );
+    StateNotifierProvider<HeldDirectBillsNotifier, List<HeldDirectBill>>((ref) {
+      JsonDatabase? db;
+      try {
+        db = ref.watch(jsonDatabaseProvider);
+      } catch (_) {}
+      return HeldDirectBillsNotifier(database: db);
+    });
 
 /// Opens the Held Bills picker sheet/dialog so cashiers can resume or discard
 /// parked counter/takeaway carts.

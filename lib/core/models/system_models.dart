@@ -54,8 +54,10 @@ class AuditLog {
     this.userId = 'system',
     this.userName = 'System',
     this.userRole = 'system',
-    this.deviceId = 'host',
+    this.deviceId = 'cloud',
     this.metadata = const {},
+    this.prevHash,
+    this.entryHash,
   });
 
   final String id;
@@ -69,6 +71,8 @@ class AuditLog {
   final String userRole;
   final String deviceId;
   final Map<String, dynamic> metadata;
+  final String? prevHash;
+  final String? entryHash;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -82,10 +86,12 @@ class AuditLog {
     'userRole': userRole,
     'deviceId': deviceId,
     'metadata': metadata,
+    if (prevHash != null) 'prevHash': prevHash,
+    if (entryHash != null) 'entryHash': entryHash,
   };
 
   factory AuditLog.fromJson(Map<String, dynamic> json) {
-    final metaRaw = json['metadata'];
+    final metaRaw = json['metadata'] ?? json['metadata_json'];
     return AuditLog(
       id: (json['id'] ?? '').toString(),
       timestamp:
@@ -95,80 +101,118 @@ class AuditLog {
       severity: AuditSeverity.fromWire(json['severity']?.toString()),
       action: (json['action'] ?? '').toString(),
       message: (json['message'] ?? '').toString(),
-      userId: (json['userId'] ?? 'system').toString(),
-      userName: (json['userName'] ?? 'System').toString(),
-      userRole: (json['userRole'] ?? 'system').toString(),
-      deviceId: (json['deviceId'] ?? 'host').toString(),
+      userId: (json['userId'] ?? json['user_id'] ?? 'system').toString(),
+      userName:
+          (json['userName'] ?? json['user_name'] ?? 'System').toString(),
+      userRole:
+          (json['userRole'] ?? json['user_role'] ?? 'system').toString(),
+      deviceId:
+          (json['deviceId'] ?? json['device_id'] ?? 'cloud').toString(),
       metadata: metaRaw is Map
           ? Map<String, dynamic>.from(metaRaw)
           : const {},
+      prevHash: (json['prevHash'] ?? json['prev_hash'])?.toString(),
+      entryHash: (json['entryHash'] ?? json['entry_hash'])?.toString(),
     );
   }
 }
 
-/// Active LAN terminal connected via WebSocket to the Host Hub.
-class LanDevice {
-  const LanDevice({
+/// Terminal device paired with the cloud restaurant backend.
+class PairedDevice {
+  const PairedDevice({
+    required this.id,
     required this.deviceId,
     required this.name,
-    required this.role,
-    required this.ip,
-    required this.connectedAt,
-    required this.lastHeartbeat,
-    this.isHost = false,
+    this.platform = 'unknown',
+    this.isPrintHost = false,
+    this.autoPrintBills = false,
+    this.autoPrintKots = false,
+    required this.lastSeenAt,
+    this.revokedAt,
+    required this.createdAt,
   });
 
+  final String id;
   final String deviceId;
   final String name;
-  final String role;
-  final String ip;
-  final DateTime connectedAt;
-  final DateTime lastHeartbeat;
-  final bool isHost;
+  final String platform;
+  final bool isPrintHost;
+  final bool autoPrintBills;
+  final bool autoPrintKots;
+  final DateTime lastSeenAt;
+  final DateTime? revokedAt;
+  final DateTime createdAt;
 
-  LanDevice copyWith({
+  bool get isRevoked => revokedAt != null;
+
+  PairedDevice copyWith({
+    String? id,
     String? deviceId,
     String? name,
-    String? role,
-    String? ip,
-    DateTime? connectedAt,
-    DateTime? lastHeartbeat,
-    bool? isHost,
+    String? platform,
+    bool? isPrintHost,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
+    DateTime? lastSeenAt,
+    DateTime? revokedAt,
+    bool clearRevokedAt = false,
+    DateTime? createdAt,
   }) {
-    return LanDevice(
+    return PairedDevice(
+      id: id ?? this.id,
       deviceId: deviceId ?? this.deviceId,
       name: name ?? this.name,
-      role: role ?? this.role,
-      ip: ip ?? this.ip,
-      connectedAt: connectedAt ?? this.connectedAt,
-      lastHeartbeat: lastHeartbeat ?? this.lastHeartbeat,
-      isHost: isHost ?? this.isHost,
+      platform: platform ?? this.platform,
+      isPrintHost: isPrintHost ?? this.isPrintHost,
+      autoPrintBills: autoPrintBills ?? this.autoPrintBills,
+      autoPrintKots: autoPrintKots ?? this.autoPrintKots,
+      lastSeenAt: lastSeenAt ?? this.lastSeenAt,
+      revokedAt: clearRevokedAt ? null : (revokedAt ?? this.revokedAt),
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 
   Map<String, dynamic> toJson() => {
+    'id': id,
     'deviceId': deviceId,
     'name': name,
-    'role': role,
-    'ip': ip,
-    'connectedAt': connectedAt.toIso8601String(),
-    'lastHeartbeat': lastHeartbeat.toIso8601String(),
-    'isHost': isHost,
+    'platform': platform,
+    'isPrintHost': isPrintHost,
+    'autoPrintBills': autoPrintBills,
+    'autoPrintKots': autoPrintKots,
+    'lastSeenAt': lastSeenAt.toIso8601String(),
+    if (revokedAt != null) 'revokedAt': revokedAt!.toIso8601String(),
+    'createdAt': createdAt.toIso8601String(),
   };
 
-  factory LanDevice.fromJson(Map<String, dynamic> json) => LanDevice(
-    deviceId: (json['deviceId'] ?? '').toString(),
-    name: (json['name'] ?? '').toString(),
-    role: (json['role'] ?? 'staff').toString(),
-    ip: (json['ip'] ?? '').toString(),
-    connectedAt:
-        DateTime.tryParse((json['connectedAt'] ?? '').toString()) ??
-        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-    lastHeartbeat:
-        DateTime.tryParse((json['lastHeartbeat'] ?? '').toString()) ??
-        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
-    isHost: json['isHost'] as bool? ?? false,
-  );
+  factory PairedDevice.fromJson(Map<String, dynamic> json) {
+    final lastSeenRaw = json['lastSeenAt'] ?? json['last_seen_at'];
+    final revokedRaw = json['revokedAt'] ?? json['revoked_at'];
+    final createdRaw = json['createdAt'] ?? json['created_at'];
+    return PairedDevice(
+      id: (json['id'] ?? json['deviceId'] ?? json['device_id'] ?? '')
+          .toString(),
+      deviceId: (json['deviceId'] ?? json['device_id'] ?? '').toString(),
+      name: (json['name'] ?? 'POS Terminal').toString(),
+      platform: (json['platform'] ?? 'unknown').toString(),
+      isPrintHost:
+          (json['isPrintHost'] ?? json['is_print_host']) as bool? ?? false,
+      autoPrintBills:
+          (json['autoPrintBills'] ?? json['auto_print_bills']) as bool? ??
+          false,
+      autoPrintKots:
+          (json['autoPrintKots'] ?? json['auto_print_kots']) as bool? ?? false,
+      lastSeenAt:
+          DateTime.tryParse((lastSeenRaw ?? '').toString()) ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      revokedAt: revokedRaw != null
+          ? DateTime.tryParse(revokedRaw.toString())
+          : null,
+      createdAt:
+          DateTime.tryParse((createdRaw ?? '').toString()) ??
+          DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+    );
+  }
 }
 
 /// Metadata describing a local backup snapshot under `plategrid_data/backups/`.
@@ -232,10 +276,11 @@ class BackupSnapshot {
 }
 
 /// Operating mode of this terminal on the local Wi-Fi network.
+/// Operating sync mode for a PlateGrid cloud terminal.
 enum AppMode {
-  host('host', 'Host Server'),
-  client('client', 'LAN Client'),
-  offline('offline', 'Offline Standalone');
+  cloudOnline('cloudOnline', 'Cloud Live'),
+  offlineCounter('offlineCounter', 'Offline Outbox'),
+  unpaired('unpaired', 'Terminal Unpaired');
 
   const AppMode(this.wireValue, this.label);
 
@@ -243,107 +288,158 @@ enum AppMode {
   final String label;
 
   static AppMode fromWire(String? value) {
+    final normalized = (value ?? '').trim();
+    if (normalized == 'host' || normalized == 'client') {
+      return AppMode.cloudOnline;
+    }
+    if (normalized == 'offline') {
+      return AppMode.offlineCounter;
+    }
     return AppMode.values.firstWhere(
-      (e) => e.wireValue == value || e.name == value,
-      orElse: () => AppMode.host,
+      (e) => e.wireValue == normalized || e.name == normalized,
+      orElse: () => AppMode.cloudOnline,
     );
   }
 }
 
-/// Live LAN connection & server telemetry shown in the shell and LAN Center.
-class LanStatus {
-  const LanStatus({
-    this.mode = AppMode.offline,
+/// Offline-to-cloud reconciliation conflict requiring cashier/admin review.
+class SyncConflictItem {
+  const SyncConflictItem({
+    required this.id,
+    required this.idempotencyKey,
+    required this.entity,
+    required this.reason,
+    required this.detectedAt,
+    this.billNumber,
+    this.tableCode,
+  });
+
+  final String id;
+  final String idempotencyKey;
+  final String entity;
+  final String reason;
+  final DateTime detectedAt;
+  final String? billNumber;
+  final String? tableCode;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'idempotencyKey': idempotencyKey,
+    'entity': entity,
+    'reason': reason,
+    'detectedAt': detectedAt.toIso8601String(),
+    if (billNumber != null) 'billNumber': billNumber,
+    if (tableCode != null) 'tableCode': tableCode,
+  };
+
+  factory SyncConflictItem.fromJson(Map<String, dynamic> json) =>
+      SyncConflictItem(
+        id: (json['id'] ?? '').toString(),
+        idempotencyKey:
+            (json['idempotencyKey'] ?? json['idempotency_key'] ?? '')
+                .toString(),
+        entity: (json['entity'] ?? 'bill').toString(),
+        reason: (json['reason'] ?? 'Cloud reconciliation conflict').toString(),
+        detectedAt:
+            DateTime.tryParse(
+              (json['detectedAt'] ?? json['detected_at'] ?? '').toString(),
+            ) ??
+            DateTime.now().toUtc(),
+        billNumber:
+            (json['billNumber'] ?? json['bill_number'])?.toString(),
+        tableCode: (json['tableCode'] ?? json['table_code'])?.toString(),
+      );
+}
+
+/// Live cloud synchronization telemetry shown in the shell and Cloud Hub.
+class CloudSyncStatus {
+  const CloudSyncStatus({
+    this.mode = AppMode.offlineCounter,
     this.isOnline = false,
-    this.hostIp = '127.0.0.1',
-    this.port = 8080,
-    this.ssid = '',
-    this.hostAlias = '',
-    this.maskHostIp = true,
-    this.startedAt,
-    this.connectedClientCount = 0,
+    this.isPaired = false,
+    this.cloudApiBaseUrl = '',
+    this.publicOrderBaseUrl = 'https://order.plategrid.in',
+    this.restaurantId = '',
+    this.restaurantSlug = '',
+    this.restaurantName = '',
+    this.deviceId = '',
+    this.deviceName = 'Counter PC',
+    this.connectedDeviceCount = 0,
     this.lastSyncAt,
+    this.lastEventSeq = 0,
+    this.pendingOutboxCount = 0,
+    this.conflictCount = 0,
+    this.autoPrintBills = false,
+    this.autoPrintKots = false,
     this.errorMessage,
   });
 
   final AppMode mode;
   final bool isOnline;
-  final String hostIp;
-  final int port;
-  final String ssid;
-  final String hostAlias;
-  final bool maskHostIp;
-  final DateTime? startedAt;
-  final int connectedClientCount;
+  final bool isPaired;
+  final String cloudApiBaseUrl;
+  final String publicOrderBaseUrl;
+  final String restaurantId;
+  final String restaurantSlug;
+  final String restaurantName;
+  final String deviceId;
+  final String deviceName;
+  final int connectedDeviceCount;
   final DateTime? lastSyncAt;
+  final int lastEventSeq;
+  final int pendingOutboxCount;
+  final int conflictCount;
+  final bool autoPrintBills;
+  final bool autoPrintKots;
   final String? errorMessage;
 
-  String get effectiveHost =>
-      hostAlias.trim().isNotEmpty ? hostAlias.trim() : hostIp;
-
-  String get baseUrl => 'http://$hostIp:$port';
-  String get publicBaseUrl => 'http://$effectiveHost:$port';
-  String get wsUrl => 'ws://$hostIp:$port/ws';
-
-  /// Formats the LAN endpoint respecting [hostAlias] and [maskHostIp] for non-admins.
-  String displayEndpoint({required bool isAdminOrManager}) {
-    final alias = hostAlias.trim();
-    if (alias.isNotEmpty) {
-      return '$alias:$port';
+  String get displayEndpoint {
+    final uri = Uri.tryParse(cloudApiBaseUrl.trim());
+    if (uri != null && uri.host.isNotEmpty) {
+      return uri.hasPort ? '${uri.host}:${uri.port}' : uri.host;
     }
-    if (isAdminOrManager || !maskHostIp) {
-      return '$hostIp:$port';
-    }
-    return '${_maskIp(hostIp)}:$port';
+    return isPaired ? 'Cloud Paired' : 'Not Paired';
   }
 
-  static String _maskIp(String ip) {
-    var clean = ip.trim();
-    if (clean.toLowerCase().startsWith('::ffff:')) {
-      clean = clean.substring(7);
-    }
-    if (clean.isEmpty ||
-        clean == '127.0.0.1' ||
-        clean == '::1' ||
-        clean.toLowerCase() == 'localhost') {
-      return 'local-host';
-    }
-    final parts = clean.split('.');
-    if (parts.length == 4 && parts.every((p) => int.tryParse(p) != null)) {
-      return '•••.•••.•••.${parts[3]}';
-    }
-    return 'local-hub';
-  }
-
-  Duration get uptime =>
-      startedAt == null ? Duration.zero : DateTime.now().difference(startedAt!);
-
-  LanStatus copyWith({
+  CloudSyncStatus copyWith({
     AppMode? mode,
     bool? isOnline,
-    String? hostIp,
-    int? port,
-    String? ssid,
-    String? hostAlias,
-    bool? maskHostIp,
-    DateTime? startedAt,
-    bool clearStartedAt = false,
-    int? connectedClientCount,
+    bool? isPaired,
+    String? cloudApiBaseUrl,
+    String? publicOrderBaseUrl,
+    String? restaurantId,
+    String? restaurantSlug,
+    String? restaurantName,
+    String? deviceId,
+    String? deviceName,
+    int? connectedDeviceCount,
     DateTime? lastSyncAt,
+    int? lastEventSeq,
+    int? pendingOutboxCount,
+    int? conflictCount,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
     String? errorMessage,
     bool clearError = false,
   }) {
-    return LanStatus(
+    return CloudSyncStatus(
       mode: mode ?? this.mode,
       isOnline: isOnline ?? this.isOnline,
-      hostIp: hostIp ?? this.hostIp,
-      port: port ?? this.port,
-      ssid: ssid ?? this.ssid,
-      hostAlias: hostAlias ?? this.hostAlias,
-      maskHostIp: maskHostIp ?? this.maskHostIp,
-      startedAt: clearStartedAt ? null : (startedAt ?? this.startedAt),
-      connectedClientCount: connectedClientCount ?? this.connectedClientCount,
+      isPaired: isPaired ?? this.isPaired,
+      cloudApiBaseUrl: cloudApiBaseUrl ?? this.cloudApiBaseUrl,
+      publicOrderBaseUrl: publicOrderBaseUrl ?? this.publicOrderBaseUrl,
+      restaurantId: restaurantId ?? this.restaurantId,
+      restaurantSlug: restaurantSlug ?? this.restaurantSlug,
+      restaurantName: restaurantName ?? this.restaurantName,
+      deviceId: deviceId ?? this.deviceId,
+      deviceName: deviceName ?? this.deviceName,
+      connectedDeviceCount: connectedDeviceCount ?? this.connectedDeviceCount,
       lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+      lastEventSeq: lastEventSeq ?? this.lastEventSeq,
+      pendingOutboxCount: pendingOutboxCount ?? this.pendingOutboxCount,
+      conflictCount: conflictCount ?? this.conflictCount,
+      autoPrintBills: autoPrintBills ?? this.autoPrintBills,
+      autoPrintKots: autoPrintKots ?? this.autoPrintKots,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -353,9 +449,14 @@ class LanStatus {
 abstract final class WsEventType {
   static const String kotCreated = 'KOT_CREATED';
   static const String kotUpdated = 'KOT_UPDATED';
+  static const String sessionOpened = 'SESSION_OPENED';
   static const String sessionDraftReady = 'SESSION_DRAFT_READY';
   static const String sessionVerified = 'SESSION_VERIFIED';
   static const String sessionClosed = 'SESSION_CLOSED';
+  static const String pinRotated = 'PIN_ROTATED';
+  static const String pinAutoRotated = 'PIN_AUTO_ROTATED';
+  static const String pendingQrOrderCreated = 'PENDING_QR_ORDER_CREATED';
+  static const String pendingQrOrderUpdated = 'PENDING_QR_ORDER_UPDATED';
   static const String billCreated = 'BILL_CREATED';
   static const String billUpdated = 'BILL_UPDATED';
   static const String billDeleted = 'BILL_DELETED';
@@ -369,29 +470,33 @@ abstract final class WsEventType {
   static const String fullReload = 'FULL_RELOAD';
 }
 
-/// Envelope broadcast over `ws://<host>:<port>/ws`.
+/// Envelope broadcast over `wss://<api>/ws`.
 class WsEvent {
   const WsEvent({
     required this.type,
     required this.payload,
     required this.timestamp,
-    this.originDeviceId = 'host',
+    this.eventSeq,
+    this.originDeviceId = 'cloud',
   });
 
   final String type;
   final Map<String, dynamic> payload;
   final DateTime timestamp;
+  final int? eventSeq;
   final String originDeviceId;
 
   Map<String, dynamic> toJson() => {
     'type': type,
     'payload': payload,
     'timestamp': timestamp.toIso8601String(),
+    if (eventSeq != null) 'eventSeq': eventSeq,
     'originDeviceId': originDeviceId,
   };
 
   factory WsEvent.fromJson(Map<String, dynamic> json) {
     final payloadRaw = json['payload'];
+    final seqRaw = json['event_seq'] ?? json['eventSeq'];
     return WsEvent(
       type: (json['type'] ?? '').toString(),
       payload: payloadRaw is Map
@@ -400,7 +505,44 @@ class WsEvent {
       timestamp:
           DateTime.tryParse((json['timestamp'] ?? '').toString()) ??
           DateTime.now().toUtc(),
-      originDeviceId: (json['originDeviceId'] ?? 'host').toString(),
+      eventSeq: (seqRaw as num?)?.toInt(),
+      originDeviceId:
+          (json['originDeviceId'] ?? json['origin_device_id'] ?? 'cloud')
+              .toString(),
     );
   }
+}
+
+/// Persistent FIFO outbox mutation waiting to drain to cloud `/api/v1/sync/outbox`.
+class OutboxEntry {
+  const OutboxEntry({
+    required this.seq,
+    required this.idempotencyKey,
+    required this.entity,
+    required this.op,
+    required this.payload,
+    this.status = 'pending',
+    this.attempts = 0,
+    this.lastError,
+    required this.createdAt,
+    this.syncedAt,
+  });
+
+  final int seq;
+  final String idempotencyKey;
+  final String entity;
+  final String op;
+  final Map<String, dynamic> payload;
+  final String status;
+  final int attempts;
+  final String? lastError;
+  final DateTime createdAt;
+  final DateTime? syncedAt;
+
+  Map<String, dynamic> toApiItem() => {
+    'idempotency_key': idempotencyKey,
+    'entity': entity,
+    'op': op,
+    'payload': payload,
+  };
 }

@@ -39,6 +39,20 @@ app.*.symbols
 # Obfuscation related
 app.*.map.json
 
+# Environment secrets & local Python/backup artifacts
+.env
+backend/.env
+infra/.env
+backend/.venv/
+backend/*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+__pycache__/
+infra/backup/*.dump*
+infra/backup/*.wal*
+infra/backup/*.meta.json
+
 # Android Studio will place build artifacts here
 /android/app/debug
 /android/app/profile

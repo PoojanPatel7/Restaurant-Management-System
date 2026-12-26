@@ -187,7 +187,14 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
 
   Future<void> _handleEditBill(BillModel bill) async {
     if (bill.isVoided) {
-      PgToast.warning(context, 'Voided bills cannot be edited.');
+      PgToast.warning(context, 'Voided bills are immutable and cannot be edited.');
+      return;
+    }
+    if (ref.read(cloudStatusProvider).isPaired) {
+      PgToast.warning(
+        context,
+        'Cloud invoices are immutable once issued. Void the bill with a reason instead.',
+      );
       return;
     }
     final updated = await showBillFormDialog(context, existing: bill);
@@ -238,7 +245,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
         'Voided ${bill.billNumber}.',
         dedupeKey: 'bill_void_${bill.id}',
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -282,7 +289,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
         'Deleted ${bill.billNumber}.',
         dedupeKey: 'bill_del_${bill.id}',
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -340,17 +347,20 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
       );
     }
 
+    final isCloudPaired = ref.watch(cloudStatusProvider).isPaired;
     final canManageBills =
-        user.role == UserRole.admin ||
-        user.role == UserRole.manager ||
-        user.role == UserRole.cashier ||
-        user.permissions.canMakeDirectBill;
+        !isCloudPaired &&
+        (user.role == UserRole.admin ||
+            user.role == UserRole.manager ||
+            user.role == UserRole.cashier ||
+            user.permissions.canMakeDirectBill);
     final canVoid =
         user.role == UserRole.admin || user.permissions.canVoidItem;
     final canDelete =
-        user.role == UserRole.admin ||
-        user.role == UserRole.manager ||
-        user.permissions.canVoidItem;
+        !isCloudPaired &&
+        (user.role == UserRole.admin ||
+            user.role == UserRole.manager ||
+            user.permissions.canVoidItem);
 
     final filtered = _applyFilters(allBills);
     final activeBills = filtered.where((b) => !b.isVoided).toList();
@@ -740,7 +750,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                                 isExpanded: isExpanded,
                                 canEdit: canManageBills && !bill.isVoided,
                                 canVoid: canVoid,
-                                canDelete: canDelete,
+                                canDelete: canDelete && !bill.isVoided,
                                 onTap: () {
                                   setState(() {
                                     _selectedBillId = bill.id;
@@ -815,7 +825,10 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
                             canManageBills &&
                             selectedBill != null &&
                             !selectedBill.isVoided,
-                        canDelete: canDelete && selectedBill != null,
+                        canDelete:
+                            canDelete &&
+                            selectedBill != null &&
+                            !selectedBill.isVoided,
                         onPaperSizeChanged: (s) =>
                             setState(() => _previewPaperSize = s),
                         onPrint: selectedBill == null
@@ -1813,7 +1826,7 @@ class _BillsTableCard extends StatelessWidget {
                     isSelected: selectedBillId == bills[i].id,
                     canEdit: canManageBills && !bills[i].isVoided,
                     canVoid: canVoid && !bills[i].isVoided,
-                    canDelete: canDelete,
+                    canDelete: canDelete && !bills[i].isVoided,
                     onTap: () => onSelectBill(bills[i]),
                     onReprint: () => onReprint(bills[i]),
                     onEdit: () => onEdit(bills[i]),

@@ -458,7 +458,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
           notes: '${_channel.label} Direct Order',
         ),
       );
-      if (!notifier.isClientMode) {
+      if (!notifier.isCloudPaired) {
         await notifier.logEvent(
           category: AuditCategory.ordersKot,
           action: 'DIRECT_KOT_PRINTED',
@@ -496,7 +496,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
           dedupeKey: 'direct_kot_${kot.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     } catch (_) {
       if (mounted) {
@@ -557,9 +557,9 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
 
     try {
       final notifier = ref.read(appDataProvider.notifier);
-      final isClientMode = notifier.isClientMode;
+      final isCloudPaired = notifier.isCloudPaired;
       final billNumber =
-          isClientMode ? '' : await notifier.allocateNextBillNumber();
+          isCloudPaired ? '' : await notifier.allocateNextBillNumber();
       final now = DateTime.now().toUtc();
 
       final bill = BillCalculator.buildBill(
@@ -597,13 +597,13 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
             ),
           );
           kotNumber = kot.kotNumber;
-        } on LanMutationException catch (e) {
+        } on SyncMutationException catch (e) {
           kotWarning =
               'Bill ${savedBill.billNumber} saved, but Takeaway KOT failed: ${e.message}';
         }
       }
 
-      if (!isClientMode) {
+      if (!isCloudPaired) {
         await notifier.logEvent(
           category: AuditCategory.billing,
           action: 'BILL_CREATED',
@@ -670,7 +670,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
           );
         }),
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }

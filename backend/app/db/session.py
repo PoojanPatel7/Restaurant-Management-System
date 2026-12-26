@@ -1,0 +1,54 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+
+def create_engine_and_sessionmaker(
+    database_url: str,
+) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
+    engine = create_async_engine(
+        database_url,
+        pool_pre_ping=True,
+        pool_recycle=300,
+        pool_size=20,
+        max_overflow=20,
+    )
+    maker = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
+    return engine, maker
+
+
+@asynccontextmanager
+async def with_tenant(
+    session_maker: async_sessionmaker[AsyncSession],
+    restaurant_id: uuid.UUID | str,
+) -> AsyncIterator[AsyncSession]:
+    """Open an ACID transaction pinned to `app.restaurant_id` for PostgreSQL FORCE RLS."""
+    rid_str = str(uuid.UUID(str(restaurant_id)))
+    async with session_maker() as session:
+        async with session.begin():
+            await session.execute(
+                text("SELECT set_config('app.restaurant_id', :rid, true)"),
+                {"rid": rid_str},
+            )
+            yield session
+
+
+@asynccontextmanager
+async def with_public_lookup(
+    session_maker: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[AsyncSession]:
+    """Open a read/lookup transaction without tenant GUC (can only read non-RLS tables)."""
+    async with session_maker() as session:
+        async with session.begin():
+            await session.execute(text("SELECT set_config('app.restaurant_id', '', true)"))
+            yield session

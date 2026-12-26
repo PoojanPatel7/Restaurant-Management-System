@@ -10,7 +10,7 @@ import '../../../core/widgets/widgets.dart';
 import 'qr_studio_models.dart';
 
 /// Center recessed architectural dot-grid preview stage with format switcher,
-/// WYSIWYG [QrPrintableCardWidget] wrapped in a [RepaintBoundary], and LAN URL bar.
+/// WYSIWYG [QrPrintableCardWidget] wrapped in a [RepaintBoundary], and Cloud URL bar.
 class QrLivePreviewStage extends StatelessWidget {
   const QrLivePreviewStage({
     super.key,
@@ -18,7 +18,7 @@ class QrLivePreviewStage extends StatelessWidget {
     required this.restaurantName,
     required this.orderUrl,
     required this.displayHostPort,
-    required this.isLanOnline,
+    required this.isCloudOnline,
     required this.designConfig,
     required this.repaintBoundaryKey,
     required this.onFormatChanged,
@@ -29,7 +29,7 @@ class QrLivePreviewStage extends StatelessWidget {
   final String restaurantName;
   final String orderUrl;
   final String displayHostPort;
-  final bool isLanOnline;
+  final bool isCloudOnline;
   final QrCardDesignConfig designConfig;
   final GlobalKey repaintBoundaryKey;
   final ValueChanged<QrPrintFormat> onFormatChanged;
@@ -112,7 +112,7 @@ class QrLivePreviewStage extends StatelessWidget {
 
                 const SizedBox(height: AppSpacing.md),
 
-                // Bottom live LAN URL bar
+                // Bottom live Cloud URL bar
                 Container(
                   constraints: const BoxConstraints(maxWidth: 420),
                   padding: const EdgeInsets.symmetric(
@@ -131,7 +131,7 @@ class QrLivePreviewStage extends StatelessWidget {
                         width: 8,
                         height: 8,
                         decoration: BoxDecoration(
-                          color: isLanOnline ? colors.primary : colors.secondary,
+                          color: isCloudOnline ? colors.primary : colors.secondary,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -140,7 +140,7 @@ class QrLivePreviewStage extends StatelessWidget {
                         child: Tooltip(
                           message: orderUrl,
                           child: Text(
-                            'LAN $displayHostPort • Table ${table.code}',
+                            '$displayHostPort • Table ${table.code}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: AppTextStyles.monoSmall.copyWith(
@@ -318,7 +318,7 @@ class QrPrintableCardWidget extends StatelessWidget {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: QrImageView(
-                          data: orderUrl.isEmpty ? 'https://plategrid.local' : orderUrl,
+                          data: orderUrl.isEmpty ? 'https://dawatos.local' : orderUrl,
                           version: QrVersions.auto,
                           size: qrSize,
                           backgroundColor: const Color(0xFFFFFFFF),
@@ -383,36 +383,17 @@ class QrPrintableCardWidget extends StatelessWidget {
                     ),
                   ],
 
-                  if (config.showGuestWifi &&
-                      config.guestWifiSsid.trim().isNotEmpty) ...[
-                    const SizedBox(height: 14),
-                    Divider(height: 1, color: config.cardBorderColor),
-                    const SizedBox(height: 10),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          LucideIcons.wifi,
-                          size: 13,
-                          color: config.cardMutedInkColor,
-                        ),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            'Wi-Fi: ${config.guestWifiSsid.trim()}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.caption.copyWith(
-                              fontSize: 11,
-                              color: config.cardMutedInkColor,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 12),
+                  Text(
+                    'Works over 4G / 5G · Ask Waiter for Table PIN',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.caption.copyWith(
+                      fontSize: 10.5,
+                      color: config.cardMutedInkColor,
+                      fontWeight: FontWeight.w500,
                     ),
-                  ],
+                  ),
                 ],
               ),
             ),

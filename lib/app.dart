@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -8,20 +9,24 @@ import 'core/navigation/app_router.dart';
 import 'core/providers/app_providers.dart';
 import 'core/theme/plategrid_theme.dart';
 import 'core/widgets/widgets.dart';
-import 'features/customer_qr/customer_qr.dart';
-import 'features/lan_server/lan_server.dart';
+import 'features/cloud_sync/cloud_sync.dart';
+import 'features/splash/splash.dart';
 
-/// Root MaterialApp wired to PlateGrid themes, offline QR web bundle,
-/// LAN Host/Client sync bridge, inactivity auto-lock, and `go_router`.
+/// Root MaterialApp wired to PlateGrid themes, encrypted SQLite outbox sync,
+/// cloud WSS client, pointer+keyboard inactivity auto-lock, and `go_router`.
 class PlateGridApp extends ConsumerStatefulWidget {
   const PlateGridApp({
     super.key,
     this.idleLockTimeout = const Duration(minutes: 15),
+    this.showSplash = false,
   });
 
   /// Inactivity timeout after which an authenticated session auto-locks.
   /// Pass `Duration.zero` to disable automatic inactivity locking.
   final Duration idleLockTimeout;
+
+  /// Controls whether [DawatosSplashGate] wraps the router workspace.
+  final bool showSplash;
 
   @override
   ConsumerState<PlateGridApp> createState() => _PlateGridAppState();
@@ -30,21 +35,28 @@ class PlateGridApp extends ConsumerStatefulWidget {
 class _PlateGridAppState extends ConsumerState<PlateGridApp> {
   Timer? _idleTimer;
 
+  bool _handleIdleKeyEvent(KeyEvent event) {
+    if (!mounted) return false;
+    final state = ref.read(appDataProvider);
+    if (state.isAuthenticated) {
+      _resetIdleTimer(true);
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
     GoogleFonts.config.allowRuntimeFetching = false;
-    // Register the offline Customer QR Ordering Web App so GET /order/<tableId>
-    // and GET /order/assets/qr.js work immediately when the LAN server starts.
-    CustomerWebAppBundle.register(ref.read(customerWebAppRegistryProvider));
-    // Bind the default LAN sync delegate so Host/Client sync is always initialized.
-    final repo = ref.read(appDataProvider.notifier);
-    repo.registerLanSyncDelegate(ref.read(lanHostServerProvider));
-    repo.registerLogoutHook(() => ref.read(lanClientServiceProvider).logout());
+    HardwareKeyboard.instance.addHandler(_handleIdleKeyEvent);
+    // Initialize the CloudSyncService singleton so pairing, outbox counts,
+    // and WSS/logout hooks are bound immediately on boot.
+    ref.read(cloudSyncServiceProvider);
   }
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleIdleKeyEvent);
     _idleTimer?.cancel();
     _idleTimer = null;
     super.dispose();
@@ -92,7 +104,7 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
       },
       child: PgThemeRevealHost(
         child: MaterialApp.router(
-          title: 'PlateGrid Local',
+          title: 'Dawat OS',
           debugShowCheckedModeBanner: false,
           theme: PlateGridTheme.light(),
           darkTheme: PlateGridTheme.dark(),
@@ -100,8 +112,11 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
           themeAnimationDuration: Duration.zero,
           routerConfig: router,
           builder: (context, child) {
-            return PgToastScope(
-              child: child ?? const SizedBox.shrink(),
+            return DawatosSplashGate(
+              enabled: widget.showSplash,
+              child: PgToastScope(
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
           },
         ),

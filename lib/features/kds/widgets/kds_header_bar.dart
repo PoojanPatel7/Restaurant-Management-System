@@ -20,7 +20,7 @@ class KdsHeaderBar extends StatelessWidget {
   const KdsHeaderBar({
     super.key,
     required this.activeStationLabel,
-    required this.lanStatus,
+    required this.cloudStatus,
     required this.nowListenable,
     required this.chime,
     required this.historyCount,
@@ -32,7 +32,7 @@ class KdsHeaderBar extends StatelessWidget {
   });
 
   final String activeStationLabel;
-  final LanStatus lanStatus;
+  final CloudSyncStatus cloudStatus;
   final ValueListenable<DateTime> nowListenable;
   final KdsAudioChime chime;
   final int historyCount;
@@ -50,11 +50,9 @@ class KdsHeaderBar extends StatelessWidget {
     final isCompact = width < 720;
     final stackHeader = width < 1040;
 
-    final syncLabel = lanStatus.isOnline
-        ? (lanStatus.mode == AppMode.client
-              ? 'Client Sync Active'
-              : 'Host Sync Active')
-        : 'Local Mode';
+    final syncLabel = cloudStatus.isOnline
+        ? 'Cloud Sync Live'
+        : (cloudStatus.isPaired ? 'Cloud Reconnecting' : 'Local Mode');
 
     final titleBlock = Row(
       mainAxisSize: MainAxisSize.min,
@@ -96,7 +94,7 @@ class KdsHeaderBar extends StatelessWidget {
               _KdsIsolatedClockSubtitle(
                 activeStationLabel: activeStationLabel,
                 syncLabel: syncLabel,
-                isSyncOnline: lanStatus.isOnline,
+                isSyncOnline: cloudStatus.isOnline,
                 nowListenable: nowListenable,
               ),
             ],

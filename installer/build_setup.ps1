@@ -11,7 +11,7 @@ try {
     }
 
     # 2. Build Flutter Windows Release binary.
-    Write-Host "==> Building PlateGrid Local (Windows x64 Release)..." -ForegroundColor Cyan
+    Write-Host "==> Building Dawat OS (Windows x64 Release)..." -ForegroundColor Cyan
     flutter config --enable-windows-desktop | Out-Null
     flutter build windows --release
     if ($LASTEXITCODE -ne 0) {
@@ -19,8 +19,8 @@ try {
     }
 
     $releaseDir = Join-Path $repoRoot "build\windows\x64\runner\Release"
-    if (-not (Test-Path (Join-Path $releaseDir "plategrid_local.exe"))) {
-        throw "Expected executable not found at $releaseDir\plategrid_local.exe"
+    if (-not (Test-Path (Join-Path $releaseDir "DawatOS.exe"))) {
+        throw "Expected executable not found at $releaseDir\DawatOS.exe"
     }
 
     # 3. Bundle MSVC x64 CRT runtime DLLs so target PCs do not need VS Build Tools.
@@ -49,13 +49,13 @@ try {
     }
 
     # 5. Compile single shareable installer.
-    Write-Host "==> Compiling PlateGridLocal-Setup.exe with $iscc..." -ForegroundColor Cyan
+    Write-Host "==> Compiling DawatOS-Setup.exe with $iscc..." -ForegroundColor Cyan
     & $iscc (Join-Path $PSScriptRoot "plategrid_local.iss")
     if ($LASTEXITCODE -ne 0) {
         throw "ISCC failed with exit code $LASTEXITCODE"
     }
 
-    $outputExe = Join-Path $repoRoot "build\installer\PlateGridLocal-Setup.exe"
+    $outputExe = Join-Path $repoRoot "build\installer\DawatOS-Setup.exe"
     if (Test-Path $outputExe) {
         $sizeMb = [Math]::Round((Get-Item $outputExe).Length / 1MB, 2)
         Write-Host "==> DONE: $outputExe ($sizeMb MB)" -ForegroundColor Green

@@ -24,6 +24,7 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     for (var attempt = 0; attempt < 5; attempt++) {
       try {
         if (await tempDir.exists()) {
@@ -98,7 +99,7 @@ void main() {
         expect(find.byKey(const Key('login_pin_submit_btn')), findsOneWidget);
         expect(find.byKey(const Key('login_theme_toggle_btn')), findsOneWidget);
         if (size.width >= 960) {
-          expect(find.text('Terminal & LAN Status'), findsOneWidget);
+          expect(find.text('Terminal & Cloud Status'), findsOneWidget);
           expect(find.textContaining('Tables Live'), findsOneWidget);
           expect(find.textContaining('Open KOTs'), findsOneWidget);
         }
@@ -148,19 +149,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('admin99'), findsOneWidget);
 
-      // Switch back to Quick PIN and verify modal ConnectHostDialog TextField is not hijacked
+      // Switch back to Quick PIN and verify modal PairTerminalDialog TextField is not hijacked
       await tester.tap(find.byKey(const Key('login_tab_pin')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('login_connect_host_btn')));
+      await tester.tap(find.byKey(const Key('login_pair_terminal_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('Connect to Counter Host'), findsOneWidget);
+      expect(find.text('Pair Terminal with Cloud'), findsOneWidget);
 
       await tester.enterText(
-        find.byKey(const Key('connect_host_ip_field')),
-        '192.168.1.50',
+        find.byKey(const Key('pair_cloud_url_field')),
+        'https://api.example.com',
       );
       await tester.pumpAndSettle();
-      expect(find.text('192.168.1.50'), findsOneWidget);
+      expect(find.text('https://api.example.com'), findsOneWidget);
 
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
@@ -246,6 +247,117 @@ void main() {
       expect(kdsDarkCtx.pgTokens.isDark, isTrue);
       expect(Theme.of(kdsDarkCtx).brightness, Brightness.dark);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'All staff roles are immediately accessible, filterable, and side-docked numpad accepts physical numpad input immediately on mount',
+    (tester) async {
+      UserAccount? signedInUser;
+      await pumpLoginHarness(
+        tester,
+        size: const Size(1440, 900),
+        onLoginSuccess: (u) => signedInUser = u,
+      );
+
+      // All 5 seeded roles + Any Staff are immediately visible on screen (no hidden scroll)
+      for (final name in const [
+        'Any Staff',
+        'Owner Admin',
+        'Rohan Mehta',
+        'Priya Nair',
+        'Chef Arjun',
+        'Karan Shah',
+      ]) {
+        expect(find.text(name), findsOneWidget);
+      }
+
+      // Side-docked numpad sits to the right of the staff profile selector on desktop
+      final staffCardCenter = tester.getCenter(find.text('Owner Admin'));
+      final keypadCenter = tester.getCenter(find.byKey(const Key('pin_key_1')));
+      expect(keypadCenter.dx, greaterThan(staffCardCenter.dx));
+
+      // Role filter chips isolate Kitchen and Cashier cleanly without overflow
+      await tester.tap(find.byKey(const Key('login_role_filter_kitchen')));
+      await tester.pumpAndSettle();
+      expect(find.text('Chef Arjun'), findsOneWidget);
+      expect(find.text('Owner Admin'), findsNothing);
+      expect(find.text('Karan Shah'), findsNothing);
+
+      // Select Chef Arjun and toggle PIN visibility while typing via numpad
+      await tester.tap(find.text('Chef Arjun'));
+      await tester.pumpAndSettle();
+      expect(find.text('Unlock Terminal · Chef'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('login_pin_visibility_toggle')));
+      await tester.pumpAndSettle();
+
+      for (final key in const [
+        LogicalKeyboardKey.numpad4,
+        LogicalKeyboardKey.numpad4,
+        LogicalKeyboardKey.numpad4,
+        LogicalKeyboardKey.numpad4,
+      ]) {
+        await tester.sendKeyEvent(key);
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('4'), findsNWidgets(5)); // 4 revealed PIN digits + keypad '4'
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+      await flushRealIo(tester);
+      expect(signedInUser?.username, 'kitchen');
+      expect(signedInUser?.role, UserRole.kitchen);
+
+      // Re-mount cleanly and verify immediate numpad PIN auto-match WITHOUT clicking any profile first
+      signedInUser = null;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      await pumpLoginHarness(
+        tester,
+        size: const Size(1024, 768),
+        onLoginSuccess: (u) => signedInUser = u,
+      );
+
+      // Verify Ctrl+1 is NOT captured as a PIN digit, whereas side numpad 5555 (even NumLock-off physical keys) unlocks Cashier
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+
+      // Simulate physical side numpad keys (including NumLock-off logical mapping)
+      for (var i = 0; i < 4; i++) {
+        HardwareKeyboard.instance.handleKeyEvent(
+          KeyDownEvent(
+            physicalKey: PhysicalKeyboardKey.numpad5,
+            logicalKey: LogicalKeyboardKey.clear,
+            timeStamp: Duration(milliseconds: 100 + i * 20),
+          ),
+        );
+        HardwareKeyboard.instance.handleKeyEvent(
+          KeyUpEvent(
+            physicalKey: PhysicalKeyboardKey.numpad5,
+            logicalKey: LogicalKeyboardKey.clear,
+            timeStamp: Duration(milliseconds: 110 + i * 20),
+          ),
+        );
+      }
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+      await flushRealIo(tester);
+
+      expect(signedInUser?.username, 'cashier');
+      expect(signedInUser?.role, UserRole.cashier);
+
+      // Dismiss welcome toast overlay before switching to the Password tab
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+
+      // Password mode also exposes role quick-fill chips cleanly
+      await tester.tap(find.byKey(const Key('login_tab_password')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Waiter · @waiter'));
+      await tester.pumpAndSettle();
+      expect(find.text('waiter'), findsOneWidget);
     },
   );
 }

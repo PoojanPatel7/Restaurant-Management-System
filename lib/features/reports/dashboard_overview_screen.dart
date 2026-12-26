@@ -148,11 +148,13 @@ class _DashboardOverviewScreenState
         ),
       if (canLan)
         DashboardQuickAction(
-          label: 'LAN & Backup',
-          subtitle: state.lanStatus.isOnline ? 'Connected' : 'Setup needed',
-          icon: LucideIcons.wifi,
+          label: 'Cloud & Print',
+          subtitle: state.cloudStatus.isOnline
+              ? 'Connected'
+              : (state.cloudStatus.isPaired ? 'Outbox ready' : 'Setup needed'),
+          icon: LucideIcons.cloud,
           color: tokens.lanOnlineColor,
-          route: AppRoutes.lan,
+          route: AppRoutes.cloud,
         ),
     ];
     final quickActions = allQuickActions.take(4).toList(growable: false);
@@ -239,11 +241,11 @@ class _DashboardOverviewScreenState
                   DashboardHeroBanner(
                     config: config,
                     user: user,
-                    lanStatus: state.lanStatus,
+                    cloudStatus: state.cloudStatus,
                     snapshot: snapshot,
                     actions: quickActions,
                     onNavigate: _go,
-                    onLanTap: canLan ? () => _go(AppRoutes.lan) : null,
+                    onCloudTap: canLan ? () => _go(AppRoutes.cloud) : null,
                     isCompact: isCompact,
                   ),
                   if (draftSessions.isNotEmpty || readyKots.isNotEmpty) ...[

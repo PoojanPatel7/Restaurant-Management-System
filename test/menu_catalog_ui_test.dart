@@ -100,6 +100,7 @@ void main() {
   });
 
   tearDown(() async {
+    await db.close();
     for (var attempt = 0; attempt < 6; attempt++) {
       try {
         if (await tempDir.exists()) {

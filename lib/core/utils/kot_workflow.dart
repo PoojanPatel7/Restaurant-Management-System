@@ -57,7 +57,7 @@ class KotWorkflowOutcome {
 }
 
 /// Pure, deterministic KOT validation, split-timing state machine, and
-/// post-settlement immutability rules shared by [AppDataRepository] and `LanHostServer`.
+/// post-settlement immutability rules shared by [AppDataRepository] and Cloud Sync.
 abstract final class KotWorkflow {
   static String _lockedMessage(KotOrder kot) =>
       'Cannot undo or modify ${kot.kotNumber} after the table bill is settled and closed.';
@@ -232,16 +232,11 @@ abstract final class KotWorkflow {
     }
 
     return KotWorkflowOutcome.ok(
-      existing.copyWith(
+      _copyWithTransitionTimestamps(
+        existing,
+        nextStatus: nextStatus,
         items: nextItems,
-        status: nextStatus,
-        preparedAt: nextStatus == KotStatus.preparing
-            ? (existing.preparedAt ?? now)
-            : existing.preparedAt,
-        readyAt: nextStatus == KotStatus.ready
-            ? (existing.readyAt ?? now)
-            : existing.readyAt,
-        updatedAt: now,
+        now: now,
       ),
     );
   }
@@ -326,16 +321,11 @@ abstract final class KotWorkflow {
                     : existing.status));
 
     return KotWorkflowOutcome.ok(
-      existing.copyWith(
+      _copyWithTransitionTimestamps(
+        existing,
+        nextStatus: nextStatus,
         items: nextItems,
-        status: nextStatus,
-        readyAt: nextStatus == KotStatus.ready
-            ? (existing.readyAt ?? now)
-            : existing.readyAt,
-        servedAt: nextStatus == KotStatus.served
-            ? (existing.servedAt ?? now)
-            : existing.servedAt,
-        updatedAt: now,
+        now: now,
       ),
     );
   }
@@ -382,14 +372,45 @@ abstract final class KotWorkflow {
     final nextStatus = allServed ? KotStatus.served : existing.status;
 
     return KotWorkflowOutcome.ok(
-      existing.copyWith(
+      _copyWithTransitionTimestamps(
+        existing,
+        nextStatus: nextStatus,
         items: nextItems,
-        status: nextStatus,
-        servedAt: nextStatus == KotStatus.served
-            ? (existing.servedAt ?? now)
-            : existing.servedAt,
-        updatedAt: now,
+        now: now,
       ),
+    );
+  }
+
+  /// Applies status transition timestamps and clears downstream timestamps on rollback.
+  static KotOrder _copyWithTransitionTimestamps(
+    KotOrder existing, {
+    required KotStatus nextStatus,
+    required List<OrderLineItem> items,
+    required DateTime now,
+  }) {
+    final clearPrepared = nextStatus == KotStatus.newOrder;
+    final clearReady =
+        nextStatus == KotStatus.newOrder || nextStatus == KotStatus.preparing;
+    final clearServed =
+        nextStatus == KotStatus.newOrder ||
+        nextStatus == KotStatus.preparing ||
+        nextStatus == KotStatus.ready;
+    return existing.copyWith(
+      status: nextStatus,
+      items: items,
+      updatedAt: now,
+      preparedAt: nextStatus == KotStatus.preparing
+          ? (existing.preparedAt ?? now)
+          : existing.preparedAt,
+      clearPreparedAt: clearPrepared,
+      readyAt: nextStatus == KotStatus.ready
+          ? (existing.readyAt ?? now)
+          : existing.readyAt,
+      clearReadyAt: clearReady,
+      servedAt: nextStatus == KotStatus.served
+          ? (existing.servedAt ?? now)
+          : existing.servedAt,
+      clearServedAt: clearServed,
     );
   }
 
@@ -480,7 +501,8 @@ abstract final class KotWorkflow {
           nextItems = existing.items;
         }
       case KotStatus.newOrder:
-        if (existing.status == KotStatus.served) {
+        if (existing.status == KotStatus.served ||
+            existing.status == KotStatus.ready) {
           nextItems = existing.items
               .map(
                 (i) => i.isVoided
@@ -501,19 +523,11 @@ abstract final class KotWorkflow {
     }
 
     return KotWorkflowOutcome.ok(
-      existing.copyWith(
-        status: nextStatus,
+      _copyWithTransitionTimestamps(
+        existing,
+        nextStatus: nextStatus,
         items: nextItems,
-        updatedAt: now,
-        preparedAt: nextStatus == KotStatus.preparing
-            ? (existing.preparedAt ?? now)
-            : existing.preparedAt,
-        readyAt: nextStatus == KotStatus.ready
-            ? (existing.readyAt ?? now)
-            : existing.readyAt,
-        servedAt: nextStatus == KotStatus.served
-            ? (existing.servedAt ?? now)
-            : existing.servedAt,
+        now: now,
       ),
     );
   }

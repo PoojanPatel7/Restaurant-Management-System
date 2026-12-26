@@ -320,11 +320,12 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
 
     try {
       final repo = ref.read(appDataProvider.notifier);
-      final isClientMode = repo.isClientMode;
+      final isCloudPaired = repo.isCloudPaired;
       final now = DateTime.now().toUtc();
       final ticketNote = _posNoteController.text.trim();
       final lineItems = List<OrderLineItem>.from(_posCart);
       final hasOpenSession = existingSession != null && existingSession.isOpen;
+      String? openedPin;
 
       if (hasOpenSession) {
         final latestSession = ref
@@ -341,7 +342,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
           return;
         }
 
-        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+        final kotNumber = isCloudPaired ? '' : await repo.allocateNextKotNumber();
         final newKot = await repo.createKot(
           KotOrder(
             id: _uuid.v4(),
@@ -360,7 +361,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
           ),
         );
 
-        if (!isClientMode) {
+        if (!isCloudPaired) {
           final refreshedSession = ref
                   .read(sessionsProvider)
                   .where((s) => s.sessionId == latestSession.sessionId)
@@ -387,15 +388,19 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
           );
         }
       } else {
-        final sessionId = _uuid.v4();
-        final token = SecurityUtils.generateToken();
-        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+        final openedSession = await repo.openTableSession(
+          table.id,
+          guestCount: _posGuestCount,
+          customerNote: ticketNote,
+        );
+        openedPin = openedSession.tablePin;
+        final kotNumber = isCloudPaired ? '' : await repo.allocateNextKotNumber();
 
         final firstKot = await repo.createKot(
           KotOrder(
             id: _uuid.v4(),
             kotNumber: kotNumber,
-            sessionId: sessionId,
+            sessionId: openedSession.sessionId,
             tableId: table.id,
             tableCode: table.code,
             source: KotSource.table,
@@ -409,29 +414,19 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
           ),
         );
 
-        final newSession = TableSession(
-          sessionId: sessionId,
-          tableId: table.id,
-          tableCode: table.code,
-          status: SessionStatus.waiterVerified,
-          token: token,
-          kotIds: <String>[firstKot.id],
-          verifiedByWaiterId: currentUser.id,
-          verifiedByWaiterName: currentUser.displayName,
-          createdAt: now,
-          verifiedAt: now,
-          guestCount: _posGuestCount,
-        );
-
-        await repo.upsertSession(newSession);
-        await repo.upsertTable(
-          table.copyWith(
-            status: TableStatus.activeSession,
-            currentSessionId: sessionId,
-            updatedAt: now,
-          ),
-        );
-        if (!isClientMode) {
+        if (!isCloudPaired) {
+          final latestSess = ref
+                  .read(sessionsProvider)
+                  .where((s) => s.sessionId == openedSession.sessionId)
+                  .firstOrNull ??
+              openedSession;
+          if (!latestSess.kotIds.contains(firstKot.id)) {
+            await repo.upsertSession(
+              latestSess.copyWith(
+                kotIds: <String>[...latestSess.kotIds, firstKot.id],
+              ),
+            );
+          }
           await repo.logEvent(
             category: AuditCategory.sessions,
             action: 'WAITER_SESSION_STARTED',
@@ -440,7 +435,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
             metadata: {
               'tableId': table.id,
               'tableCode': table.code,
-              'sessionId': sessionId,
+              'sessionId': openedSession.sessionId,
               'kotId': firstKot.id,
               'kotNumber': firstKot.kotNumber,
               'guestCount': _posGuestCount,
@@ -460,9 +455,10 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
       PgToast.success(
         context,
         'KOT sent to kitchen for ${table.code}',
+        subtitle: openedPin != null ? 'Guest Table PIN: $openedPin' : null,
         dedupeKey: 'waiter_inline_kot_${table.id}',
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) _mutatePosBoth(() => _posErrorMessage = e.message);
     } catch (_) {
       if (mounted) {
@@ -488,7 +484,84 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
         dedupeKey: 'kot_served_${alert.kot.id}',
         duration: const Duration(seconds: 2),
       );
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _openTableWithPin(TableModel table) async {
+    try {
+      final session = await ref.read(appDataProvider.notifier).openTableSession(
+            table.id,
+            guestCount: table.capacity.clamp(1, 4),
+          );
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'Opened Table ${table.code}',
+        subtitle: session.tablePin != null
+            ? 'Guest Table PIN: ${session.tablePin}'
+            : null,
+        dedupeKey: 'waiter_open_table_${table.id}',
+      );
+    } on SyncMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    }
+  }
+
+  Future<void> _showRotatePinDialog(TableModel table) async {
+    var disconnectExisting = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Rotate PIN for ${table.code}?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Generates a fresh 4-digit Table PIN for new guests scanning this table QR.',
+              ),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: disconnectExisting,
+                onChanged: (v) =>
+                    setDialogState(() => disconnectExisting = v ?? false),
+                title: const Text('Disconnect phones already joined'),
+                subtitle: const Text(
+                  'Increments token_version so existing guests must re-enter the new PIN.',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Rotate PIN'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final rotated = await ref.read(appDataProvider.notifier).rotateTablePin(
+            table.id,
+            disconnectExistingGuests: disconnectExisting,
+          );
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'New Table ${table.code} PIN: ${rotated.tablePin ?? '----'}',
+        subtitle: 'PIN version v${rotated.pinVersion}',
+      );
+    } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -531,15 +604,19 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
             ),
             const SizedBox(height: AppSpacing.sm),
             Flexible(
-              child: GridView.builder(
-                shrinkWrap: true,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  crossAxisSpacing: AppSpacing.sm,
-                  mainAxisSpacing: AppSpacing.sm,
-                  childAspectRatio: 1.5,
-                ),
-                itemCount: tables.length,
+              child: LayoutBuilder(
+                builder: (context, gridConstraints) {
+                  final w = gridConstraints.maxWidth;
+                  final cols = w < 300 ? 2 : (w >= 460 ? 4 : 3);
+                  return GridView.builder(
+                    shrinkWrap: true,
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      crossAxisSpacing: AppSpacing.sm,
+                      mainAxisSpacing: AppSpacing.sm,
+                      childAspectRatio: cols == 2 ? 1.65 : 1.45,
+                    ),
+                    itemCount: tables.length,
                 itemBuilder: (_, idx) {
                   final t = tables[idx];
                   final isCurrent = t.id == _posTableId;
@@ -589,6 +666,8 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                       ),
                     ),
                   );
+                },
+              );
                 },
               ),
             ),
@@ -808,6 +887,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     final tables = List<TableModel>.from(ref.watch(tablesProvider))
       ..sort((a, b) => a.code.compareTo(b.code));
     final sessions = ref.watch(sessionsProvider);
+    final pendingQrOrders = ref.watch(pendingQrOrdersProvider);
     final kots = ref.watch(kotsProvider);
     final chime = _chime;
 
@@ -820,6 +900,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     final draftSessions =
         sessions.where((s) => s.status == SessionStatus.draftQr).toList()
           ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final totalPendingQrCount = draftSessions.length + pendingQrOrders.length;
 
     final activeTables = tables.where((t) {
       if (t.status == TableStatus.activeSession ||
@@ -874,7 +955,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                       ? posSession.guestCount
                       : _posGuestCount,
                   elapsedLabel: elapsedLabel,
-                  pendingQrCount: draftSessions.length,
+                  pendingQrCount: totalPendingQrCount,
                   searchController: _posSearchController,
                   searchFocusNode: _posSearchFocusNode,
                   vegOnly: _posVegOnly,
@@ -917,7 +998,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
               }
               return WaiterMobileOrderView(
                 table: posTable,
-                pendingQrCount: draftSessions.length,
+                pendingQrCount: totalPendingQrCount,
                 searchController: _posSearchController,
                 searchFocusNode: _posSearchFocusNode,
                 vegOnly: _posVegOnly,
@@ -971,7 +1052,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
           children: [
             _buildHeader(
               activeCount: activeTables.length,
-              draftCount: draftSessions.length,
+              draftCount: totalPendingQrCount,
               readyCount: readyAlerts.length,
               chime: chime,
               canVerifyQr: canVerifyQr,
@@ -1153,6 +1234,16 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                                       session,
                                                     );
                                                   },
+                                                  onOpenTable: () =>
+                                                      _openTableWithPin(table),
+                                                  onRotateTablePin:
+                                                      activeSession != null &&
+                                                          activeSession.isOpen
+                                                      ? () =>
+                                                            _showRotatePinDialog(
+                                                              table,
+                                                            )
+                                                      : null,
                                                   onVerifyQr: (sessionId) =>
                                                       widget.onOpenVerifyQr
                                                           ?.call(sessionId),
@@ -1841,6 +1932,8 @@ class _WaiterTableCard extends StatelessWidget {
     required this.onAddItems,
     required this.onVerifyQr,
     required this.onOpenSettlement,
+    this.onOpenTable,
+    this.onRotateTablePin,
     this.onInspectKots,
   });
 
@@ -1855,6 +1948,8 @@ class _WaiterTableCard extends StatelessWidget {
   final ValueChanged<TableSession?> onAddItems;
   final ValueChanged<String?> onVerifyQr;
   final VoidCallback onOpenSettlement;
+  final VoidCallback? onOpenTable;
+  final VoidCallback? onRotateTablePin;
   final VoidCallback? onInspectKots;
 
   @override
@@ -2024,6 +2119,59 @@ class _WaiterTableCard extends StatelessWidget {
                             tone: PgBadgeTone.warning,
                           ),
                       ],
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                    Container(
+                      key: ValueKey('waiter_table_pin_${table.id}'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm + 2,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.primary.withValues(alpha: 0.12),
+                        borderRadius: AppRadius.controlBorder,
+                        border: Border.all(
+                          color: tokens.primary.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            LucideIcons.keyRound,
+                            size: 14,
+                            color: tokens.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Guest PIN: ${(session!.tablePin ?? '').isNotEmpty ? session!.tablePin : '----'} (v${session!.pinVersion})',
+                              style: AppTextStyles.monoSmall.copyWith(
+                                color: tokens.primary,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          if (onRotateTablePin != null)
+                            InkWell(
+                              key: ValueKey('waiter_rotate_pin_${table.id}'),
+                              borderRadius: AppRadius.pillBorder,
+                              onTap: onRotateTablePin,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                child: Text(
+                                  'Rotate PIN',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                     if (newCount > 0 || prepCount > 0 || readyCount > 0) ...[
                       const SizedBox(height: AppSpacing.sm),
@@ -2238,6 +2386,18 @@ class _WaiterTableCard extends StatelessWidget {
                       expand: true,
                       onPressed: () => onAddItems(null),
                     ),
+                    if (onOpenTable != null) ...[
+                      const SizedBox(height: AppSpacing.xs + 2),
+                      PgButton(
+                        key: ValueKey('waiter_open_table_${table.id}'),
+                        label: 'Open Table & Guest PIN',
+                        icon: LucideIcons.keyRound,
+                        variant: PgButtonVariant.outline,
+                        compact: true,
+                        expand: true,
+                        onPressed: onOpenTable,
+                      ),
+                    ],
                   ],
                 ],
               ),
@@ -2330,10 +2490,10 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
             'reason': trimmed,
           },
         );
-      } on LanMutationException {
+      } on SyncMutationException {
         // Item already voided on Host.
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -2399,10 +2559,10 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
             'reason': trimmed,
           },
         );
-      } on LanMutationException {
+      } on SyncMutationException {
         // KOT already voided on Host.
       }
-    } on LanMutationException catch (e) {
+    } on SyncMutationException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -2679,7 +2839,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                                         kot.id,
                                                         i,
                                                       );
-                                                } on LanMutationException catch (
+                                                } on SyncMutationException catch (
                                                   e
                                                 ) {
                                                   if (context.mounted) {

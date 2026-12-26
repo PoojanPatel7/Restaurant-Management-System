@@ -1,0 +1,410 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import socket
+import uuid
+from typing import Any
+
+import pytest
+import uvicorn
+from httpx import AsyncClient
+from playwright.async_api import ConsoleMessage, async_playwright
+
+from tests.conftest import login_staff
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _browser_executable() -> str | None:
+    candidates = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+class _NoSignalServer(uvicorn.Server):
+    def install_signal_handlers(self) -> None:
+        return None
+
+
+async def _start_uvicorn(app_instance: Any) -> tuple[int, _NoSignalServer, asyncio.Task[None]]:
+    port = _free_port()
+    config = uvicorn.Config(
+        app_instance,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        lifespan="off",
+    )
+    server = _NoSignalServer(config)
+    task = asyncio.create_task(server.serve())
+    deadline = asyncio.get_running_loop().time() + 5.0
+    while not server.started:  # noqa: ASYNC110
+        if asyncio.get_running_loop().time() > deadline:
+            raise TimeoutError("Test uvicorn server did not start in time")
+        await asyncio.sleep(0.05)
+    return port, server, task
+
+
+@pytest.mark.asyncio
+async def test_web_guest_strict_csp_assets_and_xss_neutralization(
+    app_instance: Any,
+    client: AsyncClient,
+    seeded_tenants: dict[str, dict[str, Any]],
+) -> None:
+    rid = seeded_tenants["a"]["restaurant_id"]
+    slug = seeded_tenants["a"]["slug"]
+    admin_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="admin", pin="1234", device_id="admin-csp"
+    )
+
+    menu_resp = (
+        await client.get("/api/v1/menu", headers={"Authorization": f"Bearer {admin_tok}"})
+    ).json()
+    cat_id = menu_resp["categories"][0]["id"]
+
+    # Inject classic XSS vector into menu item name & description
+    xss_payload = '<img src=x onerror="window.__pg_xss_fired=1">'
+    create_item = await client.post(
+        "/api/v1/menu",
+        json={
+            "category_id": cat_id,
+            "name": f"XSS-Dish {xss_payload}",
+            "description": f"Chef special {xss_payload}",
+            "price": 240.0,
+            "gst_percent": 5.0,
+            "dietary_type": "veg",
+            "is_available": True,
+        },
+        headers={"Authorization": f"Bearer {admin_tok}"},
+    )
+    assert create_item.status_code == 200
+
+    tables = (
+        await client.get("/api/v1/tables", headers={"Authorization": f"Bearer {admin_tok}"})
+    ).json()
+    t01 = next(t for t in tables if t["code"] == "T01")
+    sig = t01["qr_sig"]
+
+    # 1. Verify strict CSP headers & zero inline HTML attributes/scripts
+    html_resp = await client.get(f"/r/{slug}/t/T01?sig={sig}")
+    assert html_resp.status_code == 200
+    csp = html_resp.headers.get("content-security-policy", "")
+    assert "script-src 'self'" in csp
+    assert "style-src 'self'" in csp
+    assert "'unsafe-inline'" not in csp
+    assert "'unsafe-eval'" not in csp
+    assert "frame-ancestors 'none'" in csp
+    assert html_resp.headers.get("x-content-type-options") == "nosniff"
+    assert not re.search(r"\son\w+\s*=", html_resp.text, flags=re.IGNORECASE)
+    assert not re.search(r"\sstyle\s*=", html_resp.text, flags=re.IGNORECASE)
+
+    # 2. Verify guest assets & path traversal protection
+    for asset, ctype in [
+        ("theme-init.js", "javascript"),
+        ("styles.css", "text/css"),
+        ("app.js", "javascript"),
+    ]:
+        ar = await client.get(f"/guest-assets/{asset}")
+        assert ar.status_code == 200
+        assert ctype in ar.headers.get("content-type", "")
+    trav = await client.get("/guest-assets/%2e%2e%2fbackend%2f.env")
+    assert trav.status_code == 404
+
+    # 3. Verify real headless Chromium enforces CSP cleanly with zero XSS & works across F5 reload
+    port, server, task = await _start_uvicorn(app_instance)
+    try:
+        async with async_playwright() as p:
+            exe = _browser_executable()
+            browser = await p.chromium.launch(executable_path=exe, headless=True)
+            context = await browser.new_context()
+            page = await context.new_page()
+
+            csp_violations: list[str] = []
+            page_errors: list[str] = []
+            console_errors: list[str] = []
+
+            await page.add_init_script(
+                "window.__cspList = [];"
+                "document.addEventListener('securitypolicyviolation', function(e) {"
+                "  window.__cspList.push(e.violatedDirective + ':' + e.blockedURI);"
+                "});"
+            )
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            def _on_console(msg: ConsoleMessage) -> None:
+                if msg.type == "error":
+                    console_errors.append(msg.text)
+
+            page.on("console", _on_console)
+
+            await page.goto(f"http://127.0.0.1:{port}/r/{slug}/t/T01?sig={sig}")
+            await page.locator(".dish-name", has_text="XSS-Dish").wait_for(timeout=5000)
+
+            # Confirm ?sig= was stripped cleanly from address bar
+            assert "sig=" not in page.url
+            # Confirm zero XSS execution and literal escaped text visible
+            assert await page.evaluate("window.__pg_xss_fired === undefined") is True
+            assert await page.locator("img[onerror]").count() == 0
+
+            # Confirm reload works cleanly using HttpOnly pg_tbl_ctx cookie after ?sig= stripped
+            await page.reload()
+            await page.locator(".dish-name", has_text="XSS-Dish").wait_for(timeout=5000)
+
+            csp_violations = await page.evaluate("window.__cspList")
+            assert csp_violations == []
+            assert page_errors == []
+            assert console_errors == []
+            await browser.close()
+    finally:
+        server.should_exit = True
+        server.force_exit = True
+        try:
+            await asyncio.wait_for(task, timeout=5.0)
+        except TimeoutError:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settlement(
+    app_instance: Any,
+    client: AsyncClient,
+    seeded_tenants: dict[str, dict[str, Any]],
+) -> None:
+    rid = seeded_tenants["a"]["restaurant_id"]
+    slug = seeded_tenants["a"]["slug"]
+    admin_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="admin", pin="1234", device_id="admin-e2e"
+    )
+    kitchen_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="kitchen", pin="4444", device_id="kds-e2e"
+    )
+
+    tables = (
+        await client.get("/api/v1/tables", headers={"Authorization": f"Bearer {admin_tok}"})
+    ).json()
+    t01 = next(t for t in tables if t["code"] == "T01")
+    t01_id = t01["id"]
+    sig = t01["qr_sig"]
+
+    port, server, task = await _start_uvicorn(app_instance)
+    try:
+        async with async_playwright() as p:
+            exe = _browser_executable()
+            browser = await p.chromium.launch(executable_path=exe, headless=True)
+            context = await browser.new_context()
+            page = await context.new_page()
+
+            page_errors: list[str] = []
+            order_requests: list[dict[str, Any]] = []
+            await page.add_init_script(
+                "window.__cspList = [];"
+                "document.addEventListener('securitypolicyviolation', function(e) {"
+                "  window.__cspList.push(e.violatedDirective);"
+                "});"
+            )
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            def _track_req(req: Any) -> None:
+                if req.method == "POST" and req.url.endswith("/orders"):
+                    try:
+                        body = json.loads(req.post_data or "{}")
+                    except Exception:
+                        body = {}
+                    order_requests.append({"url": req.url, "body": body})
+
+            page.on("request", _track_req)
+
+            # 1. Browse-First Mode on vacant table + localStorage cart persistence
+            await page.goto(f"http://127.0.0.1:{port}/r/{slug}/t/T01?sig={sig}")
+            await page.locator("#vacantTableBanner").wait_for(timeout=5000)
+            assert await page.locator("#vacantTableBanner").is_visible()
+
+            paneer_add = page.locator(
+                '.dish-card:has-text("Charcoal Paneer Tikka") [data-add-item]'
+            )
+            await paneer_add.click()
+            # Customizable item -> complete variant/add-on modal
+            await page.locator("#modalConfirmBtn").click()
+            await page.locator("#stickyCartBtn").wait_for(timeout=5000)
+            await page.locator("#stickyCartBtn").click()
+            await page.locator("text=Check Table Status").wait_for(timeout=5000)
+            assert len(order_requests) == 0
+
+            # Reload browser -> cart persisted in localStorage!
+            await page.reload()
+            await page.locator("#stickyCartBtn").wait_for(timeout=5000)
+            assert await page.locator("#stickyCartBtn").inner_text()
+
+            # 2. Staff opens Table T01 -> browser auto-updates over /ws/public!
+            open_resp = await client.post(
+                f"/api/v1/tables/{t01_id}/open",
+                json={"guest_count": 3},
+                headers={"Authorization": f"Bearer {admin_tok}"},
+            )
+            assert open_resp.status_code == 200
+            opened_data = open_resp.json()
+            table_pin = opened_data["session"]["table_pin"]
+            session_id = opened_data["session"]["session_id"]
+
+            await page.locator("#openPinBanner").wait_for(timeout=5000)
+
+            # 3. Click sticky cart bar -> opens 4-digit PIN modal (NOT auto-submitting!)
+            await page.locator("#stickyCartBtn").click()
+            await page.locator("#pinDialogTitle").wait_for(timeout=5000)
+
+            # Wrong PIN first -> inline error
+            for digit in "0000":
+                await page.locator(f'[data-pin-key="{digit}"]').click()
+            await page.locator("#pinErrorMsg", has_text="Incorrect").wait_for(timeout=5000)
+            assert len(order_requests) == 0
+
+            # Correct 4-digit PIN -> sets HttpOnly cookie & opens Check Your Order (never auto)
+            for digit in table_pin:
+                await page.locator(f'[data-pin-key="{digit}"]').click()
+            await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
+                timeout=5000
+            )
+            await page.locator(
+                "text=Once sent to the kitchen, orders cannot be cancelled"
+            ).wait_for(timeout=3000)
+            assert len(order_requests) == 0
+
+            # 4. Inline review edit + 7s countdown + Cancel & Edit abort
+            await page.locator('[data-rev-key][data-delta="1"]').first.click()
+            await page.locator("#reviewNoteInput").fill("Less spicy please")
+            await page.locator("#reviewConfirmBtn").click()
+
+            await page.locator("#undoProgressBar").wait_for(timeout=3000)
+            await asyncio.sleep(1.1)
+            assert len(order_requests) == 0  # Still in 7s grace window!
+
+            # Cancel & Edit returns cleanly to Check Your Order without sending anything
+            await page.locator("#undoCancelBtn").click()
+            await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
+                timeout=3000
+            )
+            await asyncio.sleep(0.4)
+            assert len(order_requests) == 0
+
+            # 5. Let natural 7-second countdown auto-dispatch order -> Live KOT Tracker
+            await page.locator('[data-rev-key][data-delta="1"]').first.click()  # qty -> 3
+            await page.locator("#reviewConfirmBtn").click()
+            await page.locator("#undoProgressBar").wait_for(timeout=3000)
+
+            await page.locator(".kot-num", has_text="KOT-0001").wait_for(timeout=10000)
+            assert len(order_requests) == 1
+            sent_body = order_requests[0]["body"]
+            uuid.UUID(sent_body["idempotency_key"])
+            assert sent_body["note"] == "Less spicy please"
+            assert sent_body["items"][0]["qty"] == 3
+
+            # Verify live KOT update over /ws/public when kitchen moves ticket -> preparing
+            kots_list = (
+                await client.get("/api/v1/kots", headers={"Authorization": f"Bearer {admin_tok}"})
+            ).json()
+            kot_id = kots_list[0]["id"]
+            st_resp = await client.post(
+                f"/api/v1/kots/{kot_id}/status",
+                json={"status": "preparing"},
+                headers={"Authorization": f"Bearer {kitchen_tok}"},
+            )
+            assert st_resp.status_code == 200
+            await page.locator(".kot-card .badge", has_text="Preparing").wait_for(timeout=5000)
+
+            # 6. Round 2 repeat order -> "Already ordered" summary -> Confirm -> Send Now
+            await page.locator('[data-action="order-more"]').click()
+            await page.locator(
+                '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
+            ).click()
+            await page.locator("#stickyCartBtn").click()
+            await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
+                timeout=5000
+            )
+            await page.locator(
+                ".group-orders-box", has_text="Already ordered on Table T01"
+            ).wait_for(timeout=3000)
+            await page.locator("#reviewConfirmBtn").click()
+            await page.locator("#undoSendNowBtn").click()
+            await page.locator(".kot-num", has_text="KOT-0002").wait_for(timeout=5000)
+            assert len(order_requests) == 2
+
+            # 7. Settlement -> Digital Receipt Screen + Post-Settlement 401 Cookie Revocation
+            bill_resp = await client.post(
+                "/api/v1/bills",
+                json={
+                    "idempotency_key": str(uuid.uuid4()),
+                    "order_type": "table",
+                    "session_id": session_id,
+                    "payment_mode": "upi",
+                },
+                headers={"Authorization": f"Bearer {admin_tok}"},
+            )
+            assert bill_resp.status_code == 201
+            bill_number = bill_resp.json()["bill_number"]
+
+            await page.locator(".receipt-title", has_text="Session Settled").wait_for(timeout=5000)
+            await page.locator(".badge", has_text=bill_number).wait_for(timeout=5000)
+            await page.locator("text=UPI").wait_for(timeout=5000)
+
+            # Verify old guest session cookie is immediately revoked (401) from browser context
+            revoked_status = await page.evaluate(
+                """async (sid) => {
+                    const r = await fetch(
+                        '/api/v1/public/sessions/' + sid,
+                        {credentials: 'same-origin'}
+                    );
+                    return r.status;
+                }""",
+                session_id,
+            )
+            assert revoked_status == 401
+
+            revoked_post = await page.evaluate(
+                """async (args) => {
+                    const r = await fetch('/api/v1/public/sessions/' + args.sid + '/orders', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({
+                            idempotency_key: args.idem,
+                            items: [{menuItemId: args.itemId, qty: 1}],
+                            note: ''
+                        })
+                    });
+                    return r.status;
+                }""",
+                {
+                    "sid": session_id,
+                    "idem": str(uuid.uuid4()),
+                    "itemId": sent_body["items"][0]["menuItemId"],
+                },
+            )
+            assert revoked_post == 401
+
+            csp_violations = await page.evaluate("window.__cspList")
+            assert csp_violations == []
+            assert page_errors == []
+            await browser.close()
+    finally:
+        server.should_exit = True
+        server.force_exit = True
+        try:
+            await asyncio.wait_for(task, timeout=5.0)
+        except TimeoutError:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

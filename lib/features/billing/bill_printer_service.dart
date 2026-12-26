@@ -71,7 +71,7 @@ abstract final class BillPrinterService {
     final doc = pw.Document(
       title: isInterim ? 'Interim Bill $safeBillNo' : 'Bill $safeBillNo',
       author: sanitizePdfText(config.name),
-      creator: 'PlateGrid Local',
+      creator: 'Dawat OS',
     );
 
     final baseTheme = pw.ThemeData.withFont(
@@ -190,7 +190,7 @@ abstract final class BillPrinterService {
     final doc = pw.Document(
       title: 'KOT ${table.code}',
       author: sanitizePdfText(config.name),
-      creator: 'PlateGrid Local',
+      creator: 'Dawat OS',
     );
     final mono = pw.Font.courier();
     final monoBold = pw.Font.courierBold();
