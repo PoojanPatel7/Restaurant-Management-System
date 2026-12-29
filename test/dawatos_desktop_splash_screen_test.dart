@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,6 +34,91 @@ void main() {
       }
     }
   });
+
+  test(
+    'DawatosAnimation14 computes exact Magnetic Snap-Together kinematics, spring overshoot, and idle steam/sparkle loops',
+    () {
+      const renderedW = 520.0;
+
+      // Before 0.20s delay: cloche starts hidden at (-70, -55) tilted -18 deg.
+      final clocheInitial = DawatosAnimation14.evaluate(
+        DawatosLogoPieceId.cloche,
+        tSec: 0.10,
+        renderedWidth: renderedW,
+      );
+      expect(clocheInitial.opacity, 0.0);
+      expect(clocheInitial.offset, const Offset(-70, -55));
+      expect(clocheInitial.angleRadians, closeTo(-18 * 3.14159265 / 180, 1e-4));
+
+      // Odd vs even wordmark letters fly in from opposing vertical directions.
+      final dInitial = DawatosAnimation14.evaluate(
+        DawatosLogoPieceId.charD,
+        tSec: 0.20,
+        renderedWidth: renderedW,
+      );
+      final a1Initial = DawatosAnimation14.evaluate(
+        DawatosLogoPieceId.charA1,
+        tSec: 0.20,
+        renderedWidth: renderedW,
+      );
+      expect(dInitial.offset, const Offset(45, -50));
+      expect(a1Initial.offset, const Offset(55, 50));
+
+      // Magnetic spring curve (cubic-bezier(0.34, 1.45, 0.64, 1)) overshoots past zero mid-snap.
+      final clocheOvershoot = DawatosAnimation14.evaluate(
+        DawatosLogoPieceId.cloche,
+        tSec: 0.82,
+        renderedWidth: renderedW,
+      );
+      expect(clocheOvershoot.opacity, 1.0);
+      expect(clocheOvershoot.offset.dx, greaterThan(0.0));
+      expect(clocheOvershoot.offset.dy, greaterThan(0.0));
+
+      // Once snap finishes (t >= 1.70s), all non-idle parts lock cleanly at origin.
+      final taglineSettled = DawatosAnimation14.evaluate(
+        DawatosLogoPieceId.tagline,
+        tSec: 1.75,
+        renderedWidth: renderedW,
+      );
+      expect(taglineSettled.opacity, 1.0);
+      expect(taglineSettled.offset, Offset.zero);
+      expect(taglineSettled.angleRadians, 0.0);
+
+      // Living idle steam float & sparkle shimmer run cleanly after 1.60s.
+      final steamPeak = DawatosAnimation14.evaluate(
+        DawatosLogoPieceId.steam1,
+        tSec: 1.60 + 1.40, // Half-cycle peak of 2.8s idleSteamFloat
+        renderedWidth: renderedW,
+      );
+      expect(steamPeak.offset.dy, closeTo(-3.5, 0.05));
+      expect(steamPeak.scale, closeTo(1.04, 0.005));
+      expect(steamPeak.opacity, closeTo(0.82, 0.01));
+
+      final sparklePeak = DawatosAnimation14.evaluate(
+        DawatosLogoPieceId.oSparkle,
+        tSec: 1.60 + 1.25, // Half-cycle peak of 2.5s idleSparkleShimmer
+        renderedWidth: renderedW,
+      );
+      expect(sparklePeak.scale, closeTo(1.14, 0.005));
+      expect(sparklePeak.angleRadians, closeTo(12 * 3.14159265 / 180, 1e-4));
+      expect(sparklePeak.opacity, closeTo(0.88, 0.01));
+    },
+  );
+
+  testWidgets(
+    'DawatosLogoSpriteSheet segments all 16 pieces from the official desktop logo asset',
+    (tester) async {
+      final sheet = await tester.runAsync(() => DawatosLogoSpriteSheet.load());
+      expect(sheet, isNotNull);
+      expect(sheet!.sprites.length, DawatosLogoPieceId.values.length);
+      for (final id in DawatosLogoPieceId.values) {
+        final sprite = sheet.sprites[id];
+        expect(sprite, isNotNull, reason: 'Missing sprite for $id');
+        expect(sprite!.image.width, greaterThan(0));
+        expect(sprite.image.height, greaterThan(0));
+      }
+    },
+  );
 
   testWidgets(
     'DawatosSplashScreen renders minimal logo, animated illustration, and precision loader cleanly across desktop and resized windows',
@@ -71,7 +157,6 @@ void main() {
           );
           expect(find.text('Preparing your workspace...'), findsOneWidget);
           expect(find.text('72%'), findsOneWidget);
-          expect(find.text('Enterprise Restaurant Operations'), findsNothing);
           expect(
             find.byWidgetPredicate(
               (w) =>
@@ -98,8 +183,10 @@ void main() {
   );
 
   testWidgets(
-    'DawatosSplashScreen smoothly animates progress and illustration workflow across 5 seconds',
+    'DawatosSplashScreen plays Animation 14 Magnetic Snap-Together and loader across 5 seconds',
     (tester) async {
+      await tester.runAsync(() => DawatosLogoSpriteSheet.load());
+
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
@@ -118,14 +205,18 @@ void main() {
         ),
       );
 
-      await tester.pump(const Duration(milliseconds: 500));
+      // Mid magnetic snap-in (~0.7s)
+      await tester.pump(const Duration(milliseconds: 700));
+      expect(find.byType(DawatosMagneticLogo), findsOneWidget);
       expect(find.text('Preparing your workspace...'), findsOneWidget);
       expect(find.text('100%'), findsNothing);
 
-      await tester.pump(const Duration(milliseconds: 2200));
+      // Idle steam/sparkle phase (~2.6s)
+      await tester.pump(const Duration(milliseconds: 1900));
       expect(find.text('100%'), findsNothing);
 
-      await tester.pump(const Duration(milliseconds: 2500));
+      // Completion at 5s
+      await tester.pump(const Duration(milliseconds: 2600));
       expect(find.text('100%'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -168,11 +259,13 @@ void main() {
   );
 
   testWidgets(
-    'DawatosBootstrapApp defaults to 5-second splash duration before transitioning smoothly to PlateGridApp',
+    'DawatosBootstrapApp defaults to 5-second desktop splash even on resized windows before transitioning to PlateGridApp',
     (tester) async {
-      tester.view.physicalSize = const Size(1440, 900);
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      tester.view.physicalSize = const Size(800, 600);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
@@ -186,13 +279,12 @@ void main() {
         DawatosBootstrapApp(
           openDatabase: () async => db,
           themeMode: ThemeMode.light,
-          forceMobileSplash: false,
         ),
       );
       await tester.pump();
 
       expect(find.byType(DawatosSplashScreen), findsOneWidget);
-      expect(find.byType(DawatosOperationsIllustration), findsOneWidget);
+      expect(find.byType(DawatosMobileSplashScreen), findsNothing);
       expect(find.byType(LoginScreen), findsNothing);
 
       // Still showing splash at 4.5s

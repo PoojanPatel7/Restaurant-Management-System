@@ -5,13 +5,15 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/plategrid_theme.dart';
 import 'dawatos_splash_colors.dart';
+import 'widgets/dawatos_magnetic_logo.dart';
 import 'widgets/dawatos_operations_illustration.dart';
 
 /// Full-window responsive desktop splash screen for DAWATOS.
 ///
-/// Keeps the visual composition calm, minimal, and richly animated:
-/// - Prominent unmodified official DAWATOS logo (with its embedded
-///   "Smart Restaurant. Seamless Orders." tagline).
+/// Features:
+/// - **Animation #14 ("Magnetic Snap-Together")** from
+///   `docs/Dawatos — 30 Landing Page Intro Animations.html` applied to the
+///   official DAWATOS logo components + living steam & sparkle idle motion.
 /// - Precision-animated loader bar with `"Preparing your workspace..."`.
 /// - Live choreographed restaurant-operations illustration on the right.
 class DawatosSplashScreen extends StatefulWidget {
@@ -39,7 +41,7 @@ class DawatosSplashScreen extends StatefulWidget {
   final Duration sequenceDuration;
 
   /// Enables full timeline animation inside `flutter_test` when verifying
-  /// animated progress and workflow beats.
+  /// animated progress, Animation #14 frames, and workflow beats.
   final bool animateTimelineInTests;
 
   /// Optional fatal startup error message (renders inline recovery only on failure).
@@ -56,7 +58,6 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
     with TickerProviderStateMixin {
   late final AnimationController _entranceCtrl;
   late final AnimationController _storyCtrl;
-  late final AnimationController _sheenCtrl;
   late final AnimationController _pulseCtrl;
   bool _initialized = false;
   bool _pulseRunning = false;
@@ -73,10 +74,6 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
       duration: widget.sequenceDuration <= Duration.zero
           ? const Duration(milliseconds: 1)
           : widget.sequenceDuration,
-    );
-    _sheenCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1450),
     );
     _pulseCtrl = AnimationController(
       vsync: this,
@@ -98,15 +95,9 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
       if (skipTimeline) {
         _entranceCtrl.value = 1.0;
         _storyCtrl.value = 1.0;
-        _sheenCtrl.value = 1.0;
       } else {
         _entranceCtrl.forward();
         _storyCtrl.forward();
-        unawaited(
-          Future<void>.delayed(const Duration(milliseconds: 380), () {
-            if (mounted) _sheenCtrl.forward();
-          }),
-        );
       }
     }
 
@@ -133,7 +124,6 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
   void dispose() {
     _entranceCtrl.dispose();
     _storyCtrl.dispose();
-    _sheenCtrl.dispose();
     _pulseCtrl.dispose();
     super.dispose();
   }
@@ -142,11 +132,11 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
   Widget build(BuildContext context) {
     final palette = DawatosSplashColors.of(context);
     final reduced = PgMotion.reduced(context);
+    final staticLogoFallback =
+        reduced ||
+        (PgMotion.isTestEnvironment && !widget.animateTimelineInTests) ||
+        widget.sequenceDuration <= Duration.zero;
 
-    final logoAnim = CurvedAnimation(
-      parent: _entranceCtrl,
-      curve: const Interval(0.0, 0.62, curve: PgMotion.emphasizedDecelerate),
-    );
     final loaderAnim = CurvedAnimation(
       parent: _entranceCtrl,
       curve: const Interval(0.24, 0.88, curve: PgMotion.emphasizedDecelerate),
@@ -192,15 +182,15 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
                             palette: palette,
                             logoWidth: (width - horizontalPad * 2).clamp(
                               250.0,
-                              400.0,
+                              420.0,
                             ),
-                            logoAnim: logoAnim,
                             loaderAnim: loaderAnim,
                             storyAnim: _storyCtrl,
-                            sheenAnim: _sheenCtrl,
                             pulseAnim: _pulseCtrl,
                             pulseActive: _pulseRunning,
                             reducedMotion: reduced,
+                            staticLogoFallback: staticLogoFallback,
+                            sequenceDuration: widget.sequenceDuration,
                             explicitProgress: widget.progress,
                             statusText: widget.statusText,
                             errorMessage: widget.errorMessage,
@@ -233,7 +223,7 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
               final contentMaxWidth = width >= 1600 ? 1320.0 : 1200.0;
               final gutter = (width * 0.045).clamp(36.0, 68.0);
               final leftColumnLogoWidth = ((width - horizontalPad * 2) * 0.36)
-                  .clamp(310.0, 460.0);
+                  .clamp(320.0, 470.0);
 
               return Center(
                 child: Padding(
@@ -254,13 +244,13 @@ class _DawatosSplashScreenState extends State<DawatosSplashScreen>
                           child: _MinimalBrandColumn(
                             palette: palette,
                             logoWidth: leftColumnLogoWidth,
-                            logoAnim: logoAnim,
                             loaderAnim: loaderAnim,
                             storyAnim: _storyCtrl,
-                            sheenAnim: _sheenCtrl,
                             pulseAnim: _pulseCtrl,
                             pulseActive: _pulseRunning,
                             reducedMotion: reduced,
+                            staticLogoFallback: staticLogoFallback,
+                            sequenceDuration: widget.sequenceDuration,
                             explicitProgress: widget.progress,
                             statusText: widget.statusText,
                             errorMessage: widget.errorMessage,
@@ -314,13 +304,13 @@ class _MinimalBrandColumn extends StatelessWidget {
   const _MinimalBrandColumn({
     required this.palette,
     required this.logoWidth,
-    required this.logoAnim,
     required this.loaderAnim,
     required this.storyAnim,
-    required this.sheenAnim,
     required this.pulseAnim,
     required this.pulseActive,
     required this.reducedMotion,
+    required this.staticLogoFallback,
+    required this.sequenceDuration,
     required this.explicitProgress,
     required this.statusText,
     required this.errorMessage,
@@ -330,13 +320,13 @@ class _MinimalBrandColumn extends StatelessWidget {
 
   final DawatosSplashColors palette;
   final double logoWidth;
-  final Animation<double> logoAnim;
   final Animation<double> loaderAnim;
   final Animation<double> storyAnim;
-  final Animation<double> sheenAnim;
   final Animation<double> pulseAnim;
   final bool pulseActive;
   final bool reducedMotion;
+  final bool staticLogoFallback;
+  final Duration sequenceDuration;
   final double? explicitProgress;
   final String statusText;
   final String? errorMessage;
@@ -345,95 +335,26 @@ class _MinimalBrandColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final totalSeconds = math.max(
+      2.0,
+      sequenceDuration.inMilliseconds / 1000.0,
+    );
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Official unmodified DAWATOS logo plinth with smooth entrance & light sweep
+        // Animation #14: Magnetic Snap-Together DAWATOS logo lockup
         AnimatedBuilder(
-          animation: Listenable.merge([logoAnim, sheenAnim]),
-          builder: (context, child) {
-            final t = logoAnim.value.clamp(0.0, 1.0);
-            final dy = reducedMotion ? 0.0 : (1.0 - t) * 16.0;
-            final scale = reducedMotion ? 1.0 : 0.95 + (0.05 * t);
-            final sheenPos =
-                -1.4 + Curves.easeInOutCubic.transform(sheenAnim.value) * 2.8;
-            final showSheen =
-                !reducedMotion &&
-                sheenAnim.value > 0.01 &&
-                sheenAnim.value < 0.99;
-
-            return Opacity(
-              opacity: t,
-              child: Transform.translate(
-                offset: Offset(0, dy),
-                child: Transform.scale(
-                  scale: scale,
-                  alignment: Alignment.centerLeft,
-                  child: Stack(
-                    children: [
-                      child!,
-                      if (showSheen)
-                        Positioned.fill(
-                          child: IgnorePointer(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(20),
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment(sheenPos - 0.5, -0.6),
-                                    end: Alignment(sheenPos + 0.5, 0.6),
-                                    colors: [
-                                      Colors.white.withValues(alpha: 0.0),
-                                      palette.primarySoft.withValues(
-                                        alpha: 0.28,
-                                      ),
-                                      Colors.white.withValues(alpha: 0.0),
-                                    ],
-                                    stops: const [0.0, 0.5, 1.0],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+          animation: storyAnim,
+          builder: (context, _) {
+            return DawatosMagneticLogo(
+              palette: palette,
+              width: logoWidth,
+              elapsedSeconds: storyAnim.value * totalSeconds,
+              staticFallback: staticLogoFallback,
             );
           },
-          child: Semantics(
-            label: 'DAWATOS — Smart Restaurant. Seamless Orders.',
-            image: true,
-            child: Container(
-              width: logoWidth,
-              decoration: BoxDecoration(
-                color: palette.logoPlinth,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(
-                  color: palette.isDark ? palette.borderStrong : palette.border,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: palette.shadowColor,
-                    blurRadius: palette.isDark ? 28 : 22,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Align(
-                alignment: const Alignment(0, -0.065),
-                heightFactor: 0.56,
-                child: Image.asset(
-                  DawatosSplashScreen.logoAssetPath,
-                  fit: BoxFit.contain,
-                  filterQuality: FilterQuality.high,
-                ),
-              ),
-            ),
-          ),
         ),
         SizedBox(height: compact ? 28 : 36),
 
@@ -585,7 +506,6 @@ class _PrecisionLoaderPainter extends CustomPainter {
       const Radius.circular(999),
     );
 
-    // Subtle recessed track with crisp hairline contour.
     canvas.drawRRect(trackRRect, Paint()..color = palette.primarySoft);
     canvas.drawRRect(
       trackRRect,
@@ -602,7 +522,6 @@ class _PrecisionLoaderPainter extends CustomPainter {
       const Radius.circular(999),
     );
 
-    // Primary smooth gradient fill.
     final baseGradient = LinearGradient(
       colors: [
         palette.primaryDark,
@@ -616,7 +535,6 @@ class _PrecisionLoaderPainter extends CustomPainter {
       Paint()..shader = baseGradient.createShader(fillRect),
     );
 
-    // Smooth traveling specular highlight across the filled segment.
     if (!reducedMotion && fillWidth > 18) {
       canvas.save();
       canvas.clipRRect(fillRRect);
@@ -636,7 +554,6 @@ class _PrecisionLoaderPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // Soft glowing leading cap at the progress tip.
     if (progress > 0.02 && progress < 0.995) {
       final tipCenter = Offset(fillWidth - 2.0, size.height * 0.5);
       final pulseScale = reducedMotion
@@ -784,10 +701,13 @@ class _DawatosSplashGateState extends State<DawatosSplashGate>
 
     final precacheFuture = PgMotion.isTestEnvironment
         ? Future<void>.value()
-        : precacheImage(
-            const AssetImage(DawatosSplashScreen.logoAssetPath),
-            context,
-          ).catchError((_) {});
+        : Future.wait<void>([
+            precacheImage(
+              const AssetImage(DawatosSplashScreen.logoAssetPath),
+              context,
+            ).catchError((_) {}),
+            DawatosLogoSpriteSheet.load().then((_) {}).catchError((_) {}),
+          ]);
 
     final customPrep = widget.onPrepareWorkspace?.call() ?? Future<void>.value();
 

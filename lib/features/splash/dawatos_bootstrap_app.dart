@@ -10,6 +10,7 @@ import '../../core/storage/json_database.dart';
 import '../../core/theme/plategrid_theme.dart';
 import 'dawatos_mobile_splash_screen.dart';
 import 'dawatos_splash_screen.dart';
+import 'widgets/dawatos_magnetic_logo.dart';
 
 /// Launches immediately on frame 1 with the platform-appropriate DAWATOS splash
 /// screen ([DawatosMobileSplashScreen] on mobile/Android or narrow viewports,
@@ -101,25 +102,26 @@ class _DawatosBootstrapAppState extends State<DawatosBootstrapApp> {
     }
   }
 
-  bool _shouldUseMobileSplash(BuildContext context) {
+  bool _shouldUseMobileSplash() {
     if (widget.forceMobileSplash != null) {
       return widget.forceMobileSplash!;
     }
-    final isMobilePlatform =
-        defaultTargetPlatform == TargetPlatform.android ||
+    return defaultTargetPlatform == TargetPlatform.android ||
         defaultTargetPlatform == TargetPlatform.iOS;
-    if (isMobilePlatform) return true;
-    return MediaQuery.sizeOf(context).width < 900;
   }
 
   Future<void> _safePrecacheLogo() async {
     if (!mounted || PgMotion.isTestEnvironment) return;
-    final useMobile = _shouldUseMobileSplash(context);
+    final useMobile = _shouldUseMobileSplash();
     final assetPath = useMobile
         ? DawatosMobileSplashScreen.logoAssetPath
         : DawatosSplashScreen.logoAssetPath;
     try {
-      await precacheImage(AssetImage(assetPath), context);
+      await Future.wait<void>([
+        precacheImage(AssetImage(assetPath), context),
+        if (!useMobile)
+          DawatosLogoSpriteSheet.load().then((_) {}).catchError((_) {}),
+      ]);
     } catch (_) {
       // Asset precache is an optimization; never block startup if skipped.
     }
@@ -144,7 +146,7 @@ class _DawatosBootstrapAppState extends State<DawatosBootstrapApp> {
         themeMode: widget.themeMode,
         home: Builder(
           builder: (context) {
-            final useMobile = _shouldUseMobileSplash(context);
+            final useMobile = _shouldUseMobileSplash();
             final retry = _errorMessage != null
                 ? () => unawaited(_bootstrap())
                 : null;
