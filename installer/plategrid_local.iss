@@ -7,11 +7,11 @@
 #define MyAppName "Dawatos"
 #define MyAppVersion "1.3.0"
 #define MyAppPublisher "Dawatos"
-#define MyAppExeName "plategrid_local.exe"
+#define MyAppExeName "dawatos.exe"
 #define MyReleaseDir "..\build\windows\x64\runner\Release"
 
 [Setup]
-AppId={{8F6E1F2A-6BD9-4CCA-B376-E6C7635ADC72}
+AppId={{3D5B7A1C-9E42-4F8B-A6D1-0C7E2B94F5A3}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
@@ -30,6 +30,8 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile=wizard_large.bmp
+WizardSmallImageFile=wizard_small.bmp
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

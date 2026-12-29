@@ -19,8 +19,8 @@ try {
     }
 
     $releaseDir = Join-Path $repoRoot "build\windows\x64\runner\Release"
-    if (-not (Test-Path (Join-Path $releaseDir "plategrid_local.exe"))) {
-        throw "Expected executable not found at $releaseDir\plategrid_local.exe"
+    if (-not (Test-Path (Join-Path $releaseDir "dawatos.exe"))) {
+        throw "Expected executable not found at $releaseDir\dawatos.exe"
     }
 
     # 3. Bundle MSVC x64 CRT runtime DLLs so target PCs do not need VS Build Tools.

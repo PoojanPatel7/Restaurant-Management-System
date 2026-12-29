@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'core/branding/branding.dart';
 import 'core/navigation/app_router.dart';
 import 'core/providers/app_providers.dart';
 import 'core/theme/plategrid_theme.dart';
@@ -17,7 +18,11 @@ class PlateGridApp extends ConsumerStatefulWidget {
     super.key,
     this.idleLockTimeout = const Duration(minutes: 15),
     this.enableAutoBackupScheduler = true,
+    this.showIntro = true,
   });
+
+  /// Plays the white-theme Dawatos landing intro on cold start.
+  final bool showIntro;
 
   /// Inactivity timeout after which an authenticated session auto-locks.
   /// Pass `Duration.zero` to disable automatic inactivity locking.
@@ -106,8 +111,11 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
           themeAnimationDuration: Duration.zero,
           routerConfig: router,
           builder: (context, child) {
-            return PgToastScope(
-              child: child ?? const SizedBox.shrink(),
+            return DawatosIntroGate(
+              enabled: widget.showIntro,
+              child: PgToastScope(
+                child: child ?? const SizedBox.shrink(),
+              ),
             );
           },
         ),

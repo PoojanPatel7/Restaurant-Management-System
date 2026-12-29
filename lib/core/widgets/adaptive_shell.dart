@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../branding/branding.dart';
 import '../models/models.dart';
 import '../theme/plategrid_theme.dart';
 import 'pg_async_action.dart';
@@ -666,22 +667,84 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         actions: [
           ...widget.trailingActions,
           if (widget.onToggleTheme != null)
-            Builder(
-              builder: (btnCtx) => PgAsyncIconButton(
-                key: const Key('shell_theme_toggle_btn'),
-                onPressed: () => PgThemeReveal.trigger(
-                  btnCtx,
-                  onSwitchTheme: widget.onToggleTheme!,
-                ),
-                debounceCooldown: Duration.zero,
-                showSuccessFeedback: false,
-                tooltip: tokens.isDark
-                    ? 'Switch to Light Mode'
-                    : 'Switch to Dark Mode',
-                icon: Icon(
-                  tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                  size: 18,
-                  color: tokens.isDark ? tokens.secondary : tokens.primary,
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              child: Center(
+                child: Tooltip(
+                  message: tokens.isDark
+                      ? 'Switch to Light Mode'
+                      : 'Switch to Dark Mode',
+                  child: Builder(
+                    builder: (btnCtx) => PgAsyncInkWell(
+                      key: const Key('shell_theme_toggle_btn'),
+                      onTap: () => PgThemeReveal.trigger(
+                        btnCtx,
+                        onSwitchTheme: widget.onToggleTheme!,
+                      ),
+                      debounceCooldown: Duration.zero,
+                      borderRadius: AppRadius.pillBorder,
+                      showProgressBar: false,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: tokens.isDark
+                              ? tokens.surfaceCard
+                              : tokens.surfaceLowest,
+                          borderRadius: AppRadius.pillBorder,
+                          border: Border.all(
+                            color: tokens.border.withValues(alpha: 0.65),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AnimatedSwitcher(
+                              duration: PgMotion.duration(
+                                context,
+                                const Duration(milliseconds: 360),
+                              ),
+                              switchInCurve: Curves.easeOutBack,
+                              transitionBuilder: (child, anim) =>
+                                  RotationTransition(
+                                    turns: Tween<double>(
+                                      begin: 0.5,
+                                      end: 1.0,
+                                    ).animate(anim),
+                                    child: ScaleTransition(
+                                      scale: anim,
+                                      child: FadeTransition(
+                                        opacity: anim,
+                                        child: child,
+                                      ),
+                                    ),
+                                  ),
+                              child: Icon(
+                                tokens.isDark
+                                    ? LucideIcons.sun
+                                    : LucideIcons.moon,
+                                key: ValueKey<bool>(tokens.isDark),
+                                size: 14,
+                                color: tokens.isDark
+                                    ? tokens.secondary
+                                    : tokens.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              tokens.isDark ? 'Light' : 'Dark',
+                              style: AppTextStyles.caption.copyWith(
+                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -898,12 +961,34 @@ class _TopBar extends StatelessWidget {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                          size: 14,
-                          color: tokens.isDark
-                              ? tokens.secondary
-                              : tokens.primary,
+                        AnimatedSwitcher(
+                          duration: PgMotion.duration(
+                            context,
+                            const Duration(milliseconds: 360),
+                          ),
+                          switchInCurve: Curves.easeOutBack,
+                          transitionBuilder: (child, anim) =>
+                              RotationTransition(
+                                turns: Tween<double>(
+                                  begin: 0.5,
+                                  end: 1.0,
+                                ).animate(anim),
+                                child: ScaleTransition(
+                                  scale: anim,
+                                  child: FadeTransition(
+                                    opacity: anim,
+                                    child: child,
+                                  ),
+                                ),
+                              ),
+                          child: Icon(
+                            tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+                            key: ValueKey<bool>(tokens.isDark),
+                            size: 14,
+                            color: tokens.isDark
+                                ? tokens.secondary
+                                : tokens.primary,
+                          ),
                         ),
                         const SizedBox(width: 6),
                         Text(
@@ -1095,6 +1180,7 @@ class _ObsidianSidebar extends StatelessWidget {
                           'Dawatos',
                           style: AppTextStyles.h3.copyWith(
                             color: tokens.textPrimary,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         Text(
@@ -1864,20 +1950,7 @@ class _BrandAvatar extends StatelessWidget {
         child: Image.memory(bytes, fit: BoxFit.cover),
       );
     }
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        color: tokens.primary,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      alignment: Alignment.center,
-      child: Icon(
-        LucideIcons.utensilsCrossed,
-        size: size * 0.48,
-        color: tokens.onPrimary,
-      ),
-    );
+    return DawatosAppIcon(size: size, shadow: false);
   }
 }
 

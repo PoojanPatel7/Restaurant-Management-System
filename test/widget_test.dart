@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plategrid_local/app.dart';
+import 'package:plategrid_local/core/branding/branding.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
 
@@ -33,7 +34,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Dawatos'), findsWidgets);
+    expect(find.byType(DawatosWordmark), findsWidgets);
+    expect(find.text(kDawatosTagline), findsWidgets);
     expect(find.text('Staff Sign In'), findsOneWidget);
     expect(find.text('Sign In with PIN'), findsOneWidget);
   });
