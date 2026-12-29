@@ -160,9 +160,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('shell_tab_more')));
       await tester.pumpAndSettle();
       expect(find.text('Cloud Sync Live'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('APPEARANCE'),
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
       expect(find.text('APPEARANCE'), findsOneWidget);
       expect(find.byKey(const Key('shell_theme_mode_selector')), findsOneWidget);
 
+      await tester.scrollUntilVisible(
+        find.text('Kitchen KDS'),
+        -200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Kitchen KDS'));
       await tester.pumpAndSettle();
       expect(activeRoute, AppRoutes.kds);

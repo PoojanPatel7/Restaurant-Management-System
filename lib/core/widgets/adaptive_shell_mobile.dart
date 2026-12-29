@@ -251,14 +251,59 @@ class _DockButtonState extends State<_DockButton> {
 
 /// Phone: floating bottom dock with an optional detached accessory pill.
 class _FloatingTabBar extends StatelessWidget {
-  const _FloatingTabBar({required this.entries, this.accessories = const []});
+  const _FloatingTabBar({
+    required this.entries,
+    this.centerKey,
+    this.accessories = const [],
+  });
 
   final List<_DockEntry> entries;
+  final Key? centerKey;
   final List<Widget> accessories;
 
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewPaddingOf(context).bottom;
+    final centerIdx = centerKey == null
+        ? -1
+        : entries.indexWhere((e) => e.key == centerKey);
+    final Widget dockRow;
+    if (centerIdx >= 0 && entries.length >= 2) {
+      final leftEntries = entries.sublist(0, centerIdx);
+      final centerEntry = entries[centerIdx];
+      final rightEntries = entries.sublist(centerIdx + 1);
+      dockRow = Row(
+        children: [
+          Expanded(
+            child: Row(
+              children: [
+                for (final e in leftEntries)
+                  Expanded(child: Center(child: _DockButton(entry: e))),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: _DockButton(entry: centerEntry),
+          ),
+          Expanded(
+            child: Row(
+              children: [
+                for (final e in rightEntries)
+                  Expanded(child: Center(child: _DockButton(entry: e))),
+              ],
+            ),
+          ),
+        ],
+      );
+    } else {
+      dockRow = Row(
+        children: [
+          for (final e in entries)
+            Expanded(child: Center(child: _DockButton(entry: e))),
+        ],
+      );
+    }
     return Padding(
       key: const ValueKey('shell_phone_bottom_bar'),
       padding: EdgeInsets.fromLTRB(
@@ -273,12 +318,7 @@ class _FloatingTabBar extends StatelessWidget {
             child: _GlassPanel(
               height: 66,
               radius: 30,
-              child: Row(
-                children: [
-                  for (final e in entries)
-                    Expanded(child: Center(child: _DockButton(entry: e))),
-                ],
-              ),
+              child: dockRow,
             ),
           ),
           if (accessories.isNotEmpty) ...[
@@ -461,7 +501,10 @@ extension on _AdaptiveShellState {
     return [
       for (final item in model.tabs)
         _DockEntry(
-          key: ValueKey('shell_tab_${item.route}'),
+          key: item.route == '/waiter/verify' &&
+                  widget.currentUser?.role == UserRole.waiter
+              ? const Key('mobile_center_scan_qr_btn')
+              : ValueKey('shell_tab_${item.route}'),
           icon: item.icon,
           label: _dockLabel(item.label),
           badge: item.badgeCount,
@@ -546,6 +589,9 @@ extension on _AdaptiveShellState {
               child: showBar
                   ? _FloatingTabBar(
                       entries: _dockEntries(context, model, visible),
+                      centerKey: widget.currentUser?.role == UserRole.waiter
+                          ? const Key('mobile_center_scan_qr_btn')
+                          : null,
                       accessories: widget.trailingActions,
                     )
                   : const SizedBox(width: double.infinity),

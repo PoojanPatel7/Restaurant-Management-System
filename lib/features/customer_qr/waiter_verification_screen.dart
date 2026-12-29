@@ -500,6 +500,50 @@ class _WaiterVerificationScreenState
     return true;
   }
 
+  Future<void> _approveLegacyDraftQuick(TableSession draft) async {
+    if (_isBusy) return;
+    if (draft.status != SessionStatus.draftQr || draft.draftItems.isEmpty) {
+      _loadLegacyDraftSession(draft);
+      return;
+    }
+    setState(() {
+      _isBusy = true;
+      _errorMessage = null;
+    });
+    try {
+      final result = await verifySessionAndCreateKot(
+        repository: ref.read(appDataProvider.notifier),
+        currentState: ref.read(appDataProvider),
+        sessionId: draft.sessionId,
+        items: draft.draftItems,
+        customerNote: draft.customerNote,
+        suppliedToken: draft.token,
+        expectedTableId: draft.tableId,
+        actor: ref.read(currentUserProvider),
+        authToken: ref.read(authTokenProvider),
+      );
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _verifiedResult = result;
+      });
+      PgToast.success(
+        context,
+        'Order placed to Kitchen (${result.kot.kotNumber})',
+        subtitle:
+            'Table ${result.table?.code ?? result.session.tableCode} • ${draft.draftItems.length} item(s)',
+        dedupeKey: 'qr_approved_${draft.sessionId}',
+      );
+      widget.onSessionVerified?.call(result);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isBusy = false;
+        _errorMessage = e.toString();
+      });
+    }
+  }
+
   Future<void> _confirmAndPlaceToKot({
     required List<TableModel> tables,
     required TableSession? legacyDraftSession,
@@ -1033,6 +1077,60 @@ class _WaiterVerificationScreenState
             ],
           ),
         ),
+
+        if (waitingLegacyDrafts.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          PgCard(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'LOCAL DRAFT CARTS (${waitingLegacyDrafts.length})',
+                  style: AppTextStyles.label.copyWith(
+                    color: tokens.textMuted,
+                    fontSize: 10.5,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final draft in waitingLegacyDrafts)
+                  Material(
+                    color: Colors.transparent,
+                    child: ListTile(
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      leading: PgBadge(
+                        label: draft.tableCode,
+                        tone: PgBadgeTone.warning,
+                      ),
+                      title: Text(
+                        draft.sessionId,
+                        style: AppTextStyles.monoSmall.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${draft.draftItems.length} item(s)',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      trailing: PgButton(
+                        key: ValueKey('qr_approve_${draft.sessionId}'),
+                        label: 'Approve',
+                        compact: true,
+                        onPressed: _isBusy
+                            ? null
+                            : () => _approveLegacyDraftQuick(draft),
+                      ),
+                      onTap: () => _loadLegacyDraftSession(draft),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: AppSpacing.md),
 
         // Waiter Quick Guide Card
@@ -1067,54 +1165,6 @@ class _WaiterVerificationScreenState
             ],
           ),
         ),
-
-        if (waitingLegacyDrafts.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
-          PgCard(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'LOCAL DRAFT CARTS (${waitingLegacyDrafts.length})',
-                  style: AppTextStyles.label.copyWith(
-                    color: tokens.textMuted,
-                    fontSize: 10.5,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                for (final draft in waitingLegacyDrafts)
-                  ListTile(
-                    dense: true,
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                    leading: PgBadge(
-                      label: draft.tableCode,
-                      tone: PgBadgeTone.warning,
-                    ),
-                    title: Text(
-                      draft.sessionId,
-                      style: AppTextStyles.monoSmall.copyWith(
-                        color: tokens.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: Text(
-                      '${draft.draftItems.length} item(s)',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                    trailing: Icon(
-                      LucideIcons.chevronRight,
-                      size: 16,
-                      color: tokens.textMuted,
-                    ),
-                    onTap: () => _loadLegacyDraftSession(draft),
-                  ),
-              ],
-            ),
-          ),
-        ],
       ],
     );
   }
@@ -1186,6 +1236,11 @@ class _WaiterVerificationScreenState
                     label: '${res.kot.items.length} item(s)',
                     tone: PgBadgeTone.neutral,
                   ),
+                  if (!sessions.any((s) => s.status == SessionStatus.draftQr))
+                    const PgBadge(
+                      label: 'All QR Orders Verified',
+                      tone: PgBadgeTone.success,
+                    ),
                 ],
               ),
               const SizedBox(height: AppSpacing.xl),
@@ -2505,35 +2560,38 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
                           separatorBuilder: (_, _) => const Divider(height: 1),
                           itemBuilder: (context, idx) {
                             final item = available[idx];
-                            return ListTile(
-                              minVerticalPadding: AppSpacing.md,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.xs,
-                              ),
-                              leading: PgVegIndicator(
-                                dietaryType: item.dietaryType,
-                              ),
-                              title: Text(
-                                item.name,
-                                style: AppTextStyles.bodyMedium.copyWith(
-                                  color: tokens.textPrimary,
-                                  fontWeight: FontWeight.w600,
+                            return Material(
+                              color: Colors.transparent,
+                              child: ListTile(
+                                minVerticalPadding: AppSpacing.md,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.xs,
                                 ),
-                              ),
-                              subtitle: Text(
-                                PgFormatters.inr(
-                                  item.price,
-                                  symbol: widget.currencySymbol,
+                                leading: PgVegIndicator(
+                                  dietaryType: item.dietaryType,
                                 ),
-                                style: AppTextStyles.monoSmall.copyWith(
-                                  color: tokens.textSecondary,
+                                title: Text(
+                                  item.name,
+                                  style: AppTextStyles.bodyMedium.copyWith(
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
+                                subtitle: Text(
+                                  PgFormatters.inr(
+                                    item.price,
+                                    symbol: widget.currencySymbol,
+                                  ),
+                                  style: AppTextStyles.monoSmall.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                                trailing: Icon(
+                                  LucideIcons.plusCircle,
+                                  color: tokens.primary,
+                                ),
+                                onTap: () => _selectItem(item),
                               ),
-                              trailing: Icon(
-                                LucideIcons.plusCircle,
-                                color: tokens.primary,
-                              ),
-                              onTap: () => _selectItem(item),
                             );
                           },
                         ),

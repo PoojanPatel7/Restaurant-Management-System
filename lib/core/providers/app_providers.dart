@@ -641,10 +641,18 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   void setCurrentUser(UserAccount? user, {String? authToken}) {
     if (!mounted) return;
     if (user == null || !user.isActive) {
-      state = state.copyWith(clearCurrentUser: true);
+      state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
     } else {
       clearAuthLockout();
-      state = state.copyWith(currentUser: user, clearError: true);
+      final cleanToken = authToken?.trim();
+      state = state.copyWith(
+        currentUser: user,
+        authToken: (cleanToken != null && cleanToken.isNotEmpty)
+            ? cleanToken
+            : null,
+        clearAuthToken: cleanToken == null || cleanToken.isEmpty,
+        clearError: true,
+      );
     }
   }
 
@@ -680,7 +688,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     }
     await _invokeLogoutHook();
     if (mounted) {
-      state = state.copyWith(clearCurrentUser: true);
+      state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
     }
   }
 

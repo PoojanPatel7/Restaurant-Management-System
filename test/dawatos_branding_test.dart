@@ -20,8 +20,11 @@ import 'package:plategrid_local/features/accounts/accounts.dart';
 ///   $env:DAWATOS_PREVIEW_DIR = 'C:\tmp\previews'; flutter test test/dawatos_branding_test.dart
 void main() {
   final String? previewDir = Platform.environment['DAWATOS_PREVIEW_DIR'];
+  var fontsLoaded = false;
 
   Future<void> loadFonts() async {
+    if (fontsLoaded) return;
+    fontsLoaded = true;
     final candidates = <String, String>{
       'Segoe UI': r'C:\Windows\Fonts\segoeui.ttf',
     };
@@ -127,13 +130,13 @@ void main() {
     testWidgets('login renders light + dark at phone and desktop sizes',
         (tester) async {
       await loadFonts();
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
       for (final size in const [Size(1440, 900), Size(390, 844), Size(820, 1180)]) {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
-        });
         for (final mode in const [ThemeMode.light, ThemeMode.dark]) {
           final key = GlobalKey();
           await tester.pumpWidget(
@@ -169,6 +172,8 @@ void main() {
           );
         }
       }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
     });
   });
 }
