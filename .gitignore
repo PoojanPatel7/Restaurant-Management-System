@@ -62,3 +62,4 @@ infra/backup/*.meta.json
 
 # Firebase CLI local cache
 .firebase/
+/dist/

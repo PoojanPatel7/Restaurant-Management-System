@@ -67,17 +67,19 @@ void main() {
   }
 
   testWidgets(
-    'Mobile (320x568, 390x844) & Tablet (820x1180, 1024x768) show Floating Magnetic Dock with no sidebar/drawer',
+    'Mobile (320x568, 390x844) & Tablet (820x1180, 1024x768) show header-less Apple-style dock/rail with no AppBar or drawer',
     (tester) async {
       final admin = makeUser(UserRole.admin);
-      const mobileTabletSizes = <Size>[
+      const mobileSizes = <Size>[
         Size(320, 568),
         Size(390, 844),
+      ];
+      const tabletSizes = <Size>[
         Size(820, 1180),
         Size(1024, 768),
       ];
 
-      for (final size in mobileTabletSizes) {
+      for (final size in mobileSizes) {
         tester.view.physicalSize = size;
         tester.view.devicePixelRatio = 1.0;
 
@@ -95,14 +97,34 @@ void main() {
 
         expect(tester.takeException(), isNull, reason: 'Overflow at $size');
         expect(find.byKey(const ValueKey('shell_phone_bottom_bar')), findsOneWidget);
-        expect(find.byKey(const ValueKey('shell_dock_hub_btn')), findsOneWidget);
+        expect(find.byKey(const ValueKey('shell_tab_more')), findsOneWidget);
+        expect(find.byType(AppBar), findsNothing);
         expect(find.byType(Drawer), findsNothing);
         expect(find.byKey(const ValueKey('desktop_sidebar_expanded')), findsNothing);
         expect(find.byKey(const ValueKey('desktop_rail_compact')), findsNothing);
+      }
 
-        // Active tab expands to show concise label ('Home'), inactive dock tabs stay icon-only
-        expect(find.text('Home'), findsOneWidget);
-        expect(find.text('Tables'), findsNothing);
+      for (final size in tabletSizes) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+
+        String activeRoute = AppRoutes.dashboard;
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder: (context, setState) => buildShell(
+              currentRoute: activeRoute,
+              user: admin,
+              onNavigate: (r) => setState(() => activeRoute = r),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull, reason: 'Overflow at $size');
+        expect(find.byKey(const ValueKey('shell_tab_more')), findsOneWidget);
+        expect(find.byType(AppBar), findsNothing);
+        expect(find.byType(Drawer), findsNothing);
+        expect(find.byKey(const ValueKey('desktop_sidebar_expanded')), findsNothing);
       }
 
       tester.view.resetPhysicalSize();
@@ -111,7 +133,7 @@ void main() {
   );
 
   testWidgets(
-    'Tapping dock tabs morphs active pill and Center Hub opens Workspace Hub sheet & long-press shows Quick Fan',
+    'Tapping dock tabs navigates and More sheet shows Cloud status, theme mode selector, and routes',
     (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -131,28 +153,16 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Tap inactive Tables tab via semantic label
-      await tester.tap(find.bySemanticsLabel('Tables tab'));
+      await tester.tap(find.byKey(const ValueKey('shell_tab_/tables')));
       await tester.pumpAndSettle();
       expect(activeRoute, AppRoutes.tables);
-      expect(find.text('Tables'), findsWidgets);
 
-      // Long-press Center Hub -> Quick Fan appears with role-filtered quick chips
-      await tester.longPress(find.byKey(const ValueKey('shell_dock_hub_btn')));
+      await tester.tap(find.byKey(const ValueKey('shell_tab_more')));
       await tester.pumpAndSettle();
-      expect(find.text('Bill'), findsOneWidget);
-      expect(find.text('QR'), findsOneWidget);
-      expect(find.text('KDS'), findsOneWidget);
-
-      // Tap Center Hub -> closes Quick Fan and opens Workspace Hub bottom sheet
-      await tester.tap(find.byKey(const ValueKey('shell_dock_hub_btn')));
-      await tester.pumpAndSettle();
-      expect(find.text('OPERATIONS'), findsOneWidget);
-      expect(find.text('CATALOG & SALES'), findsOneWidget);
-      expect(find.text('SYSTEM'), findsOneWidget);
+      expect(find.text('Cloud Sync Live'), findsOneWidget);
+      expect(find.text('APPEARANCE'), findsOneWidget);
       expect(find.byKey(const Key('shell_theme_mode_selector')), findsOneWidget);
 
-      // Tap Kitchen KDS inside Workspace Hub sheet
       await tester.tap(find.text('Kitchen KDS'));
       await tester.pumpAndSettle();
       expect(activeRoute, AppRoutes.kds);
