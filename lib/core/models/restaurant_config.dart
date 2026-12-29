@@ -17,235 +17,271 @@ enum PrinterPaperSize {
   }
 }
 
-/// Restaurant profile, GST, LAN server, security, printer, and backup configuration.
+/// Default live Firebase Hosting & Firestore configuration for Dawatos Web Menu.
+abstract final class DefaultCloudMenuConfig {
+  static const String hostedMenuUrl = 'https://plategrid-live-menu-2026.web.app';
+  static const String firebaseProjectId = 'plategrid-live-menu-2026';
+  static const String cloudSyncKey = 'pg-sync-7f4e9c2a8b1d6e3f5a9c4b2d8e1f6a3c';
+}
+
+/// Restaurant profile, branding logo, GST, Live Hosted Web Menu sync, printer, and backup configuration.
 class RestaurantConfig {
   const RestaurantConfig({
     required this.name,
     required this.address,
     required this.phone,
+    this.tagline = '',
+    this.ownerName = '',
+    this.email = '',
+    this.website = '',
+    this.logoBase64,
     this.gstin = '',
     this.gstEnabledByDefault = true,
     this.defaultGstPercent = 5.0,
-    this.lanPort = 8080,
     this.autoBackupIntervalMinutes = 30,
     this.printerPaperSize = PrinterPaperSize.mm80,
-    this.wifiSsid = '',
-    this.wifiPassword = '',
     this.currencySymbol = '₹',
     this.billFooterNote = 'Thank you for dining with us!',
-    this.hostDeviceName = 'PlateGrid Counter PC',
-    this.enableCustomerSelfOrder = true,
+    this.terminalName = 'Dawatos Counter PC',
     this.nextKotSeq = 1,
     this.nextBillSeq = 1,
-    this.qrSigningSecret = '',
-    this.qrKeyVersion = 1,
-    this.enableSubnetLock = true,
-    this.requireSignedQrUrls = true,
-    this.bindSessionToClientIp = true,
-    this.maskHostIpInUi = true,
-    this.hostAlias = '',
-    this.bannedIps = const [],
+    this.backupSigningSecret = '',
+    this.hostedMenuUrl = DefaultCloudMenuConfig.hostedMenuUrl,
+    this.firebaseProjectId = DefaultCloudMenuConfig.firebaseProjectId,
+    this.cloudSyncKey = DefaultCloudMenuConfig.cloudSyncKey,
+    this.hideUnavailableOnWebMenu = false,
+    this.liveMenuVersion = 0,
+    this.lastMenuPushAt,
+    this.pendingMenuChanges = const [],
     required this.updatedAt,
   });
 
   final String name;
   final String address;
   final String phone;
+  final String tagline;
+  final String ownerName;
+  final String email;
+  final String website;
+  final String? logoBase64;
   final String gstin;
   final bool gstEnabledByDefault;
   final double defaultGstPercent;
-  final int lanPort;
   final int autoBackupIntervalMinutes;
   final PrinterPaperSize printerPaperSize;
-  final String wifiSsid;
-  final String wifiPassword;
   final String currencySymbol;
   final String billFooterNote;
-  final String hostDeviceName;
-  final bool enableCustomerSelfOrder;
+  final String terminalName;
   final int nextKotSeq;
   final int nextBillSeq;
-  final String qrSigningSecret;
-  final int qrKeyVersion;
-  final bool enableSubnetLock;
-  final bool requireSignedQrUrls;
-  final bool bindSessionToClientIp;
-  final bool maskHostIpInUi;
-  final String hostAlias;
-  final List<String> bannedIps;
+  final String backupSigningSecret;
+  final String hostedMenuUrl;
+  final String firebaseProjectId;
+  final String cloudSyncKey;
+  final bool hideUnavailableOnWebMenu;
+  final int liveMenuVersion;
+  final DateTime? lastMenuPushAt;
+  final List<String> pendingMenuChanges;
   final DateTime updatedAt;
+
+  bool get hasLogo => logoBase64 != null && logoBase64!.trim().isNotEmpty;
+
+  bool get hasPendingMenuChanges => pendingMenuChanges.isNotEmpty;
+
+  bool get isWebMenuConfigured =>
+      hostedMenuUrl.trim().isNotEmpty &&
+      firebaseProjectId.trim().isNotEmpty &&
+      cloudSyncKey.trim().isNotEmpty;
+
+  /// Normalized public menu base URL without trailing slash.
+  String get normalizedHostedMenuUrl {
+    final trimmed = hostedMenuUrl.trim();
+    if (trimmed.isEmpty) return DefaultCloudMenuConfig.hostedMenuUrl;
+    return trimmed.replaceAll(RegExp(r'/+$'), '');
+  }
 
   RestaurantConfig copyWith({
     String? name,
     String? address,
     String? phone,
+    String? tagline,
+    String? ownerName,
+    String? email,
+    String? website,
+    String? logoBase64,
+    bool clearLogoBase64 = false,
     String? gstin,
     bool? gstEnabledByDefault,
     double? defaultGstPercent,
-    int? lanPort,
     int? autoBackupIntervalMinutes,
     PrinterPaperSize? printerPaperSize,
-    String? wifiSsid,
-    String? wifiPassword,
     String? currencySymbol,
     String? billFooterNote,
-    String? hostDeviceName,
-    bool? enableCustomerSelfOrder,
+    String? terminalName,
     int? nextKotSeq,
     int? nextBillSeq,
-    String? qrSigningSecret,
-    int? qrKeyVersion,
-    bool? enableSubnetLock,
-    bool? requireSignedQrUrls,
-    bool? bindSessionToClientIp,
-    bool? maskHostIpInUi,
-    String? hostAlias,
-    List<String>? bannedIps,
+    String? backupSigningSecret,
+    String? hostedMenuUrl,
+    String? firebaseProjectId,
+    String? cloudSyncKey,
+    bool? hideUnavailableOnWebMenu,
+    int? liveMenuVersion,
+    DateTime? lastMenuPushAt,
+    bool clearLastMenuPushAt = false,
+    List<String>? pendingMenuChanges,
     DateTime? updatedAt,
   }) {
     return RestaurantConfig(
       name: name ?? this.name,
       address: address ?? this.address,
       phone: phone ?? this.phone,
+      tagline: tagline ?? this.tagline,
+      ownerName: ownerName ?? this.ownerName,
+      email: email ?? this.email,
+      website: website ?? this.website,
+      logoBase64: clearLogoBase64 ? null : (logoBase64 ?? this.logoBase64),
       gstin: gstin ?? this.gstin,
       gstEnabledByDefault: gstEnabledByDefault ?? this.gstEnabledByDefault,
       defaultGstPercent: defaultGstPercent ?? this.defaultGstPercent,
-      lanPort: lanPort ?? this.lanPort,
       autoBackupIntervalMinutes:
           autoBackupIntervalMinutes ?? this.autoBackupIntervalMinutes,
       printerPaperSize: printerPaperSize ?? this.printerPaperSize,
-      wifiSsid: wifiSsid ?? this.wifiSsid,
-      wifiPassword: wifiPassword ?? this.wifiPassword,
       currencySymbol: currencySymbol ?? this.currencySymbol,
       billFooterNote: billFooterNote ?? this.billFooterNote,
-      hostDeviceName: hostDeviceName ?? this.hostDeviceName,
-      enableCustomerSelfOrder:
-          enableCustomerSelfOrder ?? this.enableCustomerSelfOrder,
+      terminalName: terminalName ?? this.terminalName,
       nextKotSeq: nextKotSeq ?? this.nextKotSeq,
       nextBillSeq: nextBillSeq ?? this.nextBillSeq,
-      qrSigningSecret: qrSigningSecret ?? this.qrSigningSecret,
-      qrKeyVersion: qrKeyVersion ?? this.qrKeyVersion,
-      enableSubnetLock: enableSubnetLock ?? this.enableSubnetLock,
-      requireSignedQrUrls: requireSignedQrUrls ?? this.requireSignedQrUrls,
-      bindSessionToClientIp:
-          bindSessionToClientIp ?? this.bindSessionToClientIp,
-      maskHostIpInUi: maskHostIpInUi ?? this.maskHostIpInUi,
-      hostAlias: hostAlias ?? this.hostAlias,
-      bannedIps: bannedIps ?? this.bannedIps,
+      backupSigningSecret: backupSigningSecret ?? this.backupSigningSecret,
+      hostedMenuUrl: hostedMenuUrl ?? this.hostedMenuUrl,
+      firebaseProjectId: firebaseProjectId ?? this.firebaseProjectId,
+      cloudSyncKey: cloudSyncKey ?? this.cloudSyncKey,
+      hideUnavailableOnWebMenu:
+          hideUnavailableOnWebMenu ?? this.hideUnavailableOnWebMenu,
+      liveMenuVersion: liveMenuVersion ?? this.liveMenuVersion,
+      lastMenuPushAt: clearLastMenuPushAt
+          ? null
+          : (lastMenuPushAt ?? this.lastMenuPushAt),
+      pendingMenuChanges: pendingMenuChanges ?? this.pendingMenuChanges,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
-  /// Returns a sanitized projection safe for LAN APIs and WebSocket broadcasts.
-  ///
-  /// Always strips [qrSigningSecret]. Strips [wifiPassword] and [bannedIps]
-  /// unless [includeAdminFields] is `true`.
-  Map<String, dynamic> toPublicJson({bool includeAdminFields = false}) => {
+  /// Sanitized public projection safe for customer-facing web menus (strips secrets).
+  Map<String, dynamic> toPublicJson() => {
     'name': name,
+    'tagline': tagline,
     'address': address,
     'phone': phone,
+    'email': email,
+    'website': website,
+    if (logoBase64 != null && logoBase64!.trim().isNotEmpty)
+      'logoBase64': logoBase64,
     'gstin': gstin,
     'gstEnabledByDefault': gstEnabledByDefault,
     'defaultGstPercent': defaultGstPercent,
-    'lanPort': lanPort,
-    'autoBackupIntervalMinutes': autoBackupIntervalMinutes,
-    'printerPaperSize': printerPaperSize.wireValue,
-    'wifiSsid': wifiSsid,
-    if (includeAdminFields) 'wifiPassword': wifiPassword,
     'currencySymbol': currencySymbol,
     'billFooterNote': billFooterNote,
-    'hostDeviceName': hostDeviceName,
-    'enableCustomerSelfOrder': enableCustomerSelfOrder,
-    'nextKotSeq': nextKotSeq,
-    'nextBillSeq': nextBillSeq,
-    'qrKeyVersion': qrKeyVersion,
-    'enableSubnetLock': enableSubnetLock,
-    'requireSignedQrUrls': requireSignedQrUrls,
-    'bindSessionToClientIp': bindSessionToClientIp,
-    'maskHostIpInUi': maskHostIpInUi,
-    'hostAlias': hostAlias,
-    if (includeAdminFields) 'bannedIps': bannedIps,
+    'hideUnavailableOnWebMenu': hideUnavailableOnWebMenu,
+    'liveMenuVersion': liveMenuVersion,
     'updatedAt': updatedAt.toIso8601String(),
   };
 
   Map<String, dynamic> toJson() => {
     'name': name,
+    'tagline': tagline,
+    'ownerName': ownerName,
     'address': address,
     'phone': phone,
+    'email': email,
+    'website': website,
+    if (logoBase64 != null && logoBase64!.trim().isNotEmpty)
+      'logoBase64': logoBase64,
     'gstin': gstin,
     'gstEnabledByDefault': gstEnabledByDefault,
     'defaultGstPercent': defaultGstPercent,
-    'lanPort': lanPort,
     'autoBackupIntervalMinutes': autoBackupIntervalMinutes,
     'printerPaperSize': printerPaperSize.wireValue,
-    'wifiSsid': wifiSsid,
-    'wifiPassword': wifiPassword,
     'currencySymbol': currencySymbol,
     'billFooterNote': billFooterNote,
-    'hostDeviceName': hostDeviceName,
-    'enableCustomerSelfOrder': enableCustomerSelfOrder,
+    'terminalName': terminalName,
     'nextKotSeq': nextKotSeq,
     'nextBillSeq': nextBillSeq,
-    'qrSigningSecret': qrSigningSecret,
-    'qrKeyVersion': qrKeyVersion,
-    'enableSubnetLock': enableSubnetLock,
-    'requireSignedQrUrls': requireSignedQrUrls,
-    'bindSessionToClientIp': bindSessionToClientIp,
-    'maskHostIpInUi': maskHostIpInUi,
-    'hostAlias': hostAlias,
-    'bannedIps': bannedIps,
+    'backupSigningSecret': backupSigningSecret,
+    'hostedMenuUrl': hostedMenuUrl,
+    'firebaseProjectId': firebaseProjectId,
+    'cloudSyncKey': cloudSyncKey,
+    'hideUnavailableOnWebMenu': hideUnavailableOnWebMenu,
+    'liveMenuVersion': liveMenuVersion,
+    if (lastMenuPushAt != null)
+      'lastMenuPushAt': lastMenuPushAt!.toIso8601String(),
+    'pendingMenuChanges': pendingMenuChanges,
     'updatedAt': updatedAt.toIso8601String(),
   };
 
   factory RestaurantConfig.fromJson(Map<String, dynamic> json) {
-    final bannedRaw = json['bannedIps'];
-    final banned = bannedRaw is List
-        ? bannedRaw
+    final pendingRaw = json['pendingMenuChanges'];
+    final pending = pendingRaw is List
+        ? pendingRaw
               .map((e) => e.toString().trim())
               .where((e) => e.isNotEmpty)
               .toList()
         : const <String>[];
+
+    final rawUrl = (json['hostedMenuUrl'] ?? '').toString().trim();
+    final rawProject = (json['firebaseProjectId'] ?? '').toString().trim();
+    final rawKey = (json['cloudSyncKey'] ?? '').toString().trim();
+    final rawLogo = json['logoBase64']?.toString().trim();
+
     return RestaurantConfig(
-      name: (json['name'] ?? 'PlateGrid Bistro & Cafe').toString(),
+      name: (json['name'] ?? 'Dawatos Bistro & Cafe').toString(),
+      tagline: (json['tagline'] ?? '').toString(),
+      ownerName: (json['ownerName'] ?? '').toString(),
       address: (json['address'] ?? '').toString(),
       phone: (json['phone'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      website: (json['website'] ?? '').toString(),
+      logoBase64: rawLogo != null && rawLogo.isNotEmpty ? rawLogo : null,
       gstin: (json['gstin'] ?? '').toString(),
       gstEnabledByDefault: json['gstEnabledByDefault'] as bool? ?? true,
       defaultGstPercent: (json['defaultGstPercent'] as num?)?.toDouble() ?? 5.0,
-      lanPort: (json['lanPort'] as num?)?.toInt() ?? 8080,
       autoBackupIntervalMinutes:
           (json['autoBackupIntervalMinutes'] as num?)?.toInt() ?? 30,
       printerPaperSize: PrinterPaperSize.fromWire(
         json['printerPaperSize']?.toString(),
       ),
-      wifiSsid: (json['wifiSsid'] ?? '').toString(),
-      wifiPassword: (json['wifiPassword'] ?? '').toString(),
       currencySymbol: (json['currencySymbol'] ?? '₹').toString(),
       billFooterNote:
           (json['billFooterNote'] ?? 'Thank you for dining with us!')
               .toString(),
-      hostDeviceName:
-          (json['hostDeviceName'] ?? 'PlateGrid Counter PC').toString(),
-      enableCustomerSelfOrder:
-          json['enableCustomerSelfOrder'] as bool? ?? true,
+      terminalName:
+          (json['terminalName'] ??
+                  json['hostDeviceName'] ??
+                  'Dawatos Counter PC')
+              .toString(),
       nextKotSeq: (json['nextKotSeq'] as num?)?.toInt() ?? 1,
       nextBillSeq: (json['nextBillSeq'] as num?)?.toInt() ?? 1,
-      qrSigningSecret:
-          (json['qrSigningSecret'] ?? json['lanSecuritySecret'] ?? '')
+      backupSigningSecret:
+          (json['backupSigningSecret'] ??
+                  json['qrSigningSecret'] ??
+                  json['lanSecuritySecret'] ??
+                  '')
               .toString(),
-      qrKeyVersion: ((json['qrKeyVersion'] as num?)?.toInt() ?? 1).clamp(
-        1,
-        1000000,
-      ),
-      enableSubnetLock: json['enableSubnetLock'] as bool? ?? true,
-      requireSignedQrUrls:
-          (json['requireSignedQrUrls'] ?? json['requireSignedTableQr'])
-              as bool? ??
-          true,
-      bindSessionToClientIp: json['bindSessionToClientIp'] as bool? ?? true,
-      maskHostIpInUi: json['maskHostIpInUi'] as bool? ?? true,
-      hostAlias: (json['hostAlias'] ?? '').toString().trim(),
-      bannedIps: banned,
+      hostedMenuUrl: rawUrl.isNotEmpty
+          ? rawUrl
+          : DefaultCloudMenuConfig.hostedMenuUrl,
+      firebaseProjectId: rawProject.isNotEmpty
+          ? rawProject
+          : DefaultCloudMenuConfig.firebaseProjectId,
+      cloudSyncKey: rawKey.isNotEmpty
+          ? rawKey
+          : DefaultCloudMenuConfig.cloudSyncKey,
+      hideUnavailableOnWebMenu:
+          json['hideUnavailableOnWebMenu'] as bool? ?? false,
+      liveMenuVersion: (json['liveMenuVersion'] as num?)?.toInt() ?? 0,
+      lastMenuPushAt: json['lastMenuPushAt'] != null
+          ? DateTime.tryParse(json['lastMenuPushAt'].toString())
+          : null,
+      pendingMenuChanges: pending,
       updatedAt:
           DateTime.tryParse((json['updatedAt'] ?? '').toString()) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),

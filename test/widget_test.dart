@@ -33,7 +33,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('PlateGrid Local'), findsWidgets);
+    expect(find.text('Dawatos'), findsWidgets);
     expect(find.text('Staff Sign In'), findsOneWidget);
     expect(find.text('Sign In with PIN'), findsOneWidget);
   });

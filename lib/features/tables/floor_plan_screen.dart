@@ -15,12 +15,12 @@ import '../billing/bill_calculator.dart';
 import '../billing/bill_printer_service.dart';
 import '../billing/table_settlement_sheet.dart';
 import '../customer_qr/customer_qr_service.dart';
-import '../lan_server/lan_providers.dart';
 import '../waiter_orders/waiter_add_order_sheet.dart';
 import 'qr_studio_screen.dart';
 import 'table_form_dialog.dart';
 import 'widgets/floor_dot_canvas.dart';
 import 'widgets/floor_slim_toolbar.dart';
+import 'widgets/pre_book_table_dialog.dart';
 import 'widgets/table_live_snapshot.dart';
 import 'widgets/table_order_inspector.dart';
 
@@ -124,7 +124,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
       await ref
           .read(appDataProvider.notifier)
           .toggleKotItemServed(kotId, itemIndex);
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -144,7 +144,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           dedupeKey: 'floor_served_ready_${snapshot.table.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -163,7 +163,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           dedupeKey: 'floor_alert_served_${alert.kot.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -277,6 +277,16 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                 onToggleItemServed: (kotId, itemIdx) =>
                     unawaited(_toggleKotItemServed(kotId, itemIdx)),
                 onServeAllReady: () => unawaited(_serveReadyForTable(latestSnap)),
+                onTogglePreBooked: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(
+                    runToggleTablePreBookedFlow(
+                      context,
+                      ref,
+                      table: latestSnap.table,
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -346,23 +356,22 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
         snapshot.table.copyWith(
           status: TableStatus.activeSession,
           currentSessionId: sessionId,
+          clearPreBooking: true,
           updatedAt: now,
         ),
       );
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.sessions,
-          action: 'WAITER_SEATED_TABLE',
-          message:
-              'Seated $guestCount guests at Table ${snapshot.table.code}.',
-          metadata: {
-            'tableId': snapshot.table.id,
-            'tableCode': snapshot.table.code,
-            'sessionId': sessionId,
-            'guestCount': guestCount,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.sessions,
+        action: 'WAITER_SEATED_TABLE',
+        message:
+            'Seated $guestCount guests at Table ${snapshot.table.code}.',
+        metadata: {
+          'tableId': snapshot.table.id,
+          'tableCode': snapshot.table.code,
+          'sessionId': sessionId,
+          'guestCount': guestCount,
+        },
+      );
       if (mounted) {
         PgToast.success(
           context,
@@ -370,7 +379,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           dedupeKey: 'seated_${snapshot.table.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -405,24 +414,22 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
     }
 
     final repo = ref.read(appDataProvider.notifier);
-    if (!repo.isClientMode) {
-      unawaited(
-        repo
-            .logEvent(
-              category: AuditCategory.ordersKot,
-              action: 'KOT_PRINTED',
-              message:
-                  'Printed ${snapshot.linkedKots.length} KOT(s) for Table ${snapshot.table.code}.',
-              metadata: {
-                'tableId': snapshot.table.id,
-                'tableCode': snapshot.table.code,
-                'kotNumbers':
-                    snapshot.linkedKots.map((k) => k.kotNumber).toList(),
-              },
-            )
-            .catchError((_) {}),
-      );
-    }
+    unawaited(
+      repo
+          .logEvent(
+            category: AuditCategory.ordersKot,
+            action: 'KOT_PRINTED',
+            message:
+                'Printed ${snapshot.linkedKots.length} KOT(s) for Table ${snapshot.table.code}.',
+            metadata: {
+              'tableId': snapshot.table.id,
+              'tableCode': snapshot.table.code,
+              'kotNumbers':
+                  snapshot.linkedKots.map((k) => k.kotNumber).toList(),
+            },
+          )
+          .catchError((_) {}),
+    );
 
     if (!PgMotion.isTestEnvironment) {
       try {
@@ -506,20 +513,18 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           currentSessionId: session?.sessionId ?? snapshot.table.currentSessionId,
         ),
       );
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.billing,
-          action: 'INTERIM_BILL_PRINTED',
-          message:
-              'Printed interim bill for ${snapshot.table.code} (${PgFormatters.inr(computation.grandTotal, symbol: config.currencySymbol)}).',
-          metadata: {
-            'tableId': snapshot.table.id,
-            'tableCode': snapshot.table.code,
-            if (session != null) 'sessionId': session.sessionId,
-            'grandTotal': computation.grandTotal,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.billing,
+        action: 'INTERIM_BILL_PRINTED',
+        message:
+            'Printed interim bill for ${snapshot.table.code} (${PgFormatters.inr(computation.grandTotal, symbol: config.currencySymbol)}).',
+        metadata: {
+          'tableId': snapshot.table.id,
+          'tableCode': snapshot.table.code,
+          if (session != null) 'sessionId': session.sessionId,
+          'grandTotal': computation.grandTotal,
+        },
+      );
 
       final interimBill = BillCalculator.buildBill(
         id: 'interim-${session?.sessionId ?? snapshot.table.id}',
@@ -540,7 +545,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
         config: config,
         isInterim: true,
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -944,19 +949,17 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           updatedAt: now,
         ),
       );
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.tables,
-          action: 'TABLE_TRANSFERRED',
-          message:
-              'Transferred Table ${snapshot.table.code} to Table ${dest.code}.',
-          metadata: {
-            'fromTableId': snapshot.table.id,
-            'toTableId': dest.id,
-            if (session != null) 'sessionId': session.sessionId,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.tables,
+        action: 'TABLE_TRANSFERRED',
+        message:
+            'Transferred Table ${snapshot.table.code} to Table ${dest.code}.',
+        metadata: {
+          'fromTableId': snapshot.table.id,
+          'toTableId': dest.id,
+          if (session != null) 'sessionId': session.sessionId,
+        },
+      );
       if (mounted) {
         setState(() => _selectedTableId = dest.id);
         PgToast.success(
@@ -964,7 +967,7 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
           'Transferred ${snapshot.table.code} → ${dest.code}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) PgToast.error(context, e.message);
     }
   }
@@ -1017,17 +1020,12 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
             );
           }
         }
-        final stateToken = ref.read(authTokenProvider);
-        final token = (stateToken != null && stateToken.trim().isNotEmpty)
-            ? stateToken.trim()
-            : ref.read(lanClientServiceProvider).authToken;
         await CustomerQrService.closeCustomerSession(
           repository: repo,
           currentState: currentState,
           sessionId: snapshot.session!.sessionId,
           reason: 'Table ${snapshot.table.code} reset to Free from Floor Plan',
           actor: actor,
-          authToken: token,
         );
       } else {
         await repo.upsertTable(
@@ -1078,17 +1076,15 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
       if (_selectedTableId == snapshot.table.id) {
         setState(() => _selectedTableId = null);
       }
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.tables,
-          severity: AuditSeverity.warning,
-          action: 'TABLE_DELETED',
-          message:
-              'Deleted table ${snapshot.table.code} (${snapshot.table.name}).',
-          metadata: {'tableId': snapshot.table.id, 'code': snapshot.table.code},
-        );
-      }
-    } on LanMutationException catch (e) {
+      await repo.logEvent(
+        category: AuditCategory.tables,
+        severity: AuditSeverity.warning,
+        action: 'TABLE_DELETED',
+        message:
+            'Deleted table ${snapshot.table.code} (${snapshot.table.name}).',
+        metadata: {'tableId': snapshot.table.id, 'code': snapshot.table.code},
+      );
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -1529,6 +1525,15 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                     ? null
                                     : () => unawaited(
                                         _serveReadyForTable(selectedSnap),
+                                      ),
+                                onTogglePreBooked: selectedSnap == null
+                                    ? null
+                                    : () => unawaited(
+                                        runToggleTablePreBookedFlow(
+                                          context,
+                                          ref,
+                                          table: selectedSnap.table,
+                                        ),
                                       ),
                               ),
                             ),

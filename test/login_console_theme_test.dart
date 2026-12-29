@@ -98,7 +98,7 @@ void main() {
         expect(find.byKey(const Key('login_pin_submit_btn')), findsOneWidget);
         expect(find.byKey(const Key('login_theme_toggle_btn')), findsOneWidget);
         if (size.width >= 960) {
-          expect(find.text('Terminal & LAN Status'), findsOneWidget);
+          expect(find.text('Terminal & Live Web Menu'), findsOneWidget);
           expect(find.textContaining('Tables Live'), findsOneWidget);
           expect(find.textContaining('Open KOTs'), findsOneWidget);
         }
@@ -148,21 +148,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('admin99'), findsOneWidget);
 
-      // Switch back to Quick PIN and verify modal ConnectHostDialog TextField is not hijacked
+      // Switch back to Quick PIN and verify Live Hosted Web Menu info dialog opens & closes cleanly
       await tester.tap(find.byKey(const Key('login_tab_pin')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('login_connect_host_btn')));
+      await tester.tap(find.byKey(const Key('login_status_inspect_btn')));
       await tester.pumpAndSettle();
-      expect(find.text('Connect to Counter Host'), findsOneWidget);
+      expect(find.text('Live Hosted Web Menu'), findsOneWidget);
 
-      await tester.enterText(
-        find.byKey(const Key('connect_host_ip_field')),
-        '192.168.1.50',
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('192.168.1.50'), findsOneWidget);
-
-      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 
       // Enter valid admin PIN (1234) via hardware keyboard and unlock

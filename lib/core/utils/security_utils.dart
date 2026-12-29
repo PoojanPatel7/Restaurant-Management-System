@@ -275,6 +275,8 @@ abstract final class SecurityUtils {
     if (_safeChecksumKeys.contains(lowerKey)) return false;
     return lowerKey.contains('token') ||
         lowerKey.contains('secret') ||
+        lowerKey.contains('synckey') ||
+        lowerKey.contains('apikey') ||
         lowerKey.contains('password') ||
         lowerKey == 'pin' ||
         lowerKey.contains('pinhash') ||

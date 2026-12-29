@@ -11,44 +11,6 @@ import 'package:plategrid_local/features/billing/bill_calculator.dart';
 import 'package:plategrid_local/features/kds/kds.dart';
 import 'package:plategrid_local/features/waiter_orders/waiter_orders.dart';
 
-class _ClientModeStubDelegate implements LanSyncDelegate {
-  final List<({String method, String path, Map<String, dynamic>? body})>
-  mutations = [];
-  bool succeed = true;
-  int? lastMutationStatusCode;
-  String? lastMutationError;
-  Map<String, dynamic>? lastMutationResponseBody;
-
-  @override
-  Future<void> broadcastEvent(WsEvent event) async {}
-
-  @override
-  Future<bool> forwardMutation({
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-  }) async {
-    mutations.add((method: method, path: path, body: body));
-    if (!succeed) {
-      lastMutationStatusCode = 403;
-      lastMutationError = 'Host rejected request (HTTP 403).';
-      lastMutationResponseBody = null;
-      return false;
-    }
-    lastMutationStatusCode = 201;
-    lastMutationError = null;
-    if (body != null && path == '/api/kots') {
-      lastMutationResponseBody = {
-        ...body,
-        'kotNumber': 'KOT-0777',
-      };
-    } else {
-      lastMutationResponseBody = body;
-    }
-    return true;
-  }
-}
-
 void main() {
   late Directory tempDir;
   late JsonDatabase db;
@@ -1277,108 +1239,6 @@ void main() {
     );
 
     testWidgets(
-      'WaiterAddOrderSheet in Client Mode does not overwrite session.kotIds and keeps sheet open on Host rejection',
-      (tester) async {
-        await setViewport(tester, const Size(1440, 900));
-        final container = makeContainer();
-        addTearDown(container.dispose);
-
-        final repo = container.read(appDataProvider.notifier);
-        final table = db.tables.first.copyWith(
-          status: TableStatus.activeSession,
-          currentSessionId: 'sess-client-1',
-        );
-        final activeSession = TableSession(
-          sessionId: 'sess-client-1',
-          tableId: table.id,
-          tableCode: table.code,
-          status: SessionStatus.waiterVerified,
-          token: 'CLIENT_SESSION_TOK',
-          kotIds: const ['kot-existing-1'],
-          createdAt: fixedNow.subtract(const Duration(minutes: 15)),
-          verifiedAt: fixedNow.subtract(const Duration(minutes: 10)),
-        );
-        await tester.runAsync(() async {
-          await repo.upsertTable(table);
-          await repo.upsertSession(activeSession);
-        });
-
-        final delegate = _ClientModeStubDelegate()..succeed = false;
-        repo.registerLanSyncDelegate(delegate);
-        repo.setLanStatus(
-          const LanStatus(
-            mode: AppMode.client,
-            isOnline: true,
-            hostIp: '192.168.1.10',
-            port: 8080,
-          ),
-        );
-
-        final simpleItem = db.menuItems.firstWhere(
-          (m) => m.isAvailable && m.variants.isEmpty && m.addOns.isEmpty,
-        );
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              theme: PlateGridTheme.light(),
-              home: Scaffold(
-                body: WaiterAddOrderSheet(
-                  table: table,
-                  existingSession: activeSession,
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pump();
-
-        await tester.enterText(find.byType(TextField).first, simpleItem.name);
-        await tester.pump();
-        await tester.tap(find.byKey(ValueKey('waiter_menu_item_${simpleItem.id}')));
-        await tester.pump();
-
-        // 1. Host rejects -> error banner shown, sheet stays open, never calls POST /api/sessions.
-        await tester.runAsync(() async {
-          await tester.tap(find.byKey(const ValueKey('waiter_fire_kot_button')));
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        });
-        await tester.pumpAndSettle();
-
-        expect(find.byType(WaiterAddOrderSheet), findsOneWidget);
-        expect(find.textContaining('Host rejected'), findsOneWidget);
-        expect(
-          delegate.mutations.any((m) => m.path == '/api/sessions'),
-          isFalse,
-        );
-
-        // 2. Host accepts -> sends empty kotNumber to POST /api/kots and does NOT overwrite /api/sessions!
-        delegate.mutations.clear();
-        delegate.succeed = true;
-        await tester.runAsync(() async {
-          await tester.tap(find.byKey(const ValueKey('waiter_fire_kot_button')));
-          await Future<void>.delayed(const Duration(milliseconds: 100));
-        });
-        await tester.pumpAndSettle();
-
-        expect(
-          delegate.mutations.any(
-            (m) =>
-                m.method == 'POST' &&
-                m.path == '/api/kots' &&
-                (m.body?['kotNumber'] ?? '') == '',
-          ),
-          isTrue,
-        );
-        expect(
-          delegate.mutations.any((m) => m.path == '/api/sessions'),
-          isFalse,
-        );
-      },
-    );
-
-    testWidgets(
       'split-timing order notifies waiter per table as early items become ready while slow items keep cooking',
       (tester) async {
         await setViewport(tester, const Size(1440, 900));
@@ -1605,14 +1465,14 @@ void main() {
           findsNothing,
         );
 
-        // Backend repository MUST throw 409 LanMutationException on every undo/edit attempt.
+        // Backend repository MUST throw 409 PosActionException on every undo/edit attempt.
         final lockedKot = container
             .read(kotsProvider)
             .firstWhere((k) => k.id == 'k-locked-1');
         await expectLater(
           repo.toggleKotItemServed(lockedKot.id, 0),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<PosActionException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,
@@ -1622,7 +1482,7 @@ void main() {
         await expectLater(
           repo.toggleKotItemReady(lockedKot.id, 0),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<PosActionException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,
@@ -1632,7 +1492,7 @@ void main() {
         await expectLater(
           repo.updateKotStatus(lockedKot.id, KotStatus.ready),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<PosActionException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,
@@ -1642,7 +1502,7 @@ void main() {
         await expectLater(
           repo.upsertKot(lockedKot.copyWith(notes: 'try modify')),
           throwsA(
-            isA<LanMutationException>().having(
+            isA<PosActionException>().having(
               (e) => e.statusCode,
               'statusCode',
               409,

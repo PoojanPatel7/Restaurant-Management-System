@@ -342,7 +342,6 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
 
     try {
       final repo = ref.read(appDataProvider.notifier);
-      final isClientMode = repo.isClientMode;
       final waiterId = currentUser!.id;
       final waiterName = currentUser.displayName;
       final now = DateTime.now().toUtc();
@@ -350,7 +349,6 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
       final lineItems = List<OrderLineItem>.from(_cart);
 
       if (_hasActiveSession) {
-        // Re-read the latest session so concurrent waiter/customer KOTs are never lost.
         final latestSession = ref
             .read(sessionsProvider)
             .where((s) => s.sessionId == widget.existingSession!.sessionId)
@@ -366,7 +364,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           return;
         }
 
-        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+        final kotNumber = await repo.allocateNextKotNumber();
         final newKot = await repo.createKot(
           KotOrder(
             id: _uuid.v4(),
@@ -385,37 +383,31 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           ),
         );
 
-        // In Client Mode, Host atomically appends `newKot.id` to open
-        // `TableSession.kotIds` inside POST /api/v1/kots (avoid overwriting
-        // concurrent waiter/customer KOT IDs from local client cache).
-        if (!isClientMode) {
-          // Preserve token, status, verifiedBy*, verifiedAt, and ALL prior kotIds!
-          final refreshedSession = ref
-              .read(sessionsProvider)
-              .where((s) => s.sessionId == latestSession.sessionId)
-              .firstOrNull ??
-              latestSession;
-          final updatedKotIds = refreshedSession.kotIds.contains(newKot.id)
-              ? refreshedSession.kotIds
-              : <String>[...refreshedSession.kotIds, newKot.id];
-          await repo.upsertSession(
-            refreshedSession.copyWith(kotIds: updatedKotIds),
-          );
+        final refreshedSession = ref
+            .read(sessionsProvider)
+            .where((s) => s.sessionId == latestSession.sessionId)
+            .firstOrNull ??
+            latestSession;
+        final updatedKotIds = refreshedSession.kotIds.contains(newKot.id)
+            ? refreshedSession.kotIds
+            : <String>[...refreshedSession.kotIds, newKot.id];
+        await repo.upsertSession(
+          refreshedSession.copyWith(kotIds: updatedKotIds),
+        );
 
-          await repo.logEvent(
-            category: AuditCategory.ordersKot,
-            action: 'WAITER_ADD_ON_KOT',
-            message:
-                'Added ${newKot.kotNumber} (${lineItems.length} lines) to Table ${widget.table.code} session.',
-            metadata: {
-              'tableId': widget.table.id,
-              'tableCode': widget.table.code,
-              'sessionId': refreshedSession.sessionId,
-              'kotId': newKot.id,
-              'kotNumber': newKot.kotNumber,
-            },
-          );
-        }
+        await repo.logEvent(
+          category: AuditCategory.ordersKot,
+          action: 'WAITER_ADD_ON_KOT',
+          message:
+              'Added ${newKot.kotNumber} (${lineItems.length} lines) to Table ${widget.table.code} session.',
+          metadata: {
+            'tableId': widget.table.id,
+            'tableCode': widget.table.code,
+            'sessionId': refreshedSession.sessionId,
+            'kotId': newKot.id,
+            'kotNumber': newKot.kotNumber,
+          },
+        );
 
         if (mounted) {
           Navigator.of(context).pop(newKot);
@@ -424,7 +416,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
         // Fresh waiter-initiated verified session on a free table.
         final sessionId = _uuid.v4();
         final token = SecurityUtils.generateToken();
-        final kotNumber = isClientMode ? '' : await repo.allocateNextKotNumber();
+        final kotNumber = await repo.allocateNextKotNumber();
 
         final firstKot = await repo.createKot(
           KotOrder(
@@ -463,31 +455,30 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
           widget.table.copyWith(
             status: TableStatus.activeSession,
             currentSessionId: sessionId,
+            clearPreBooking: true,
             updatedAt: now,
           ),
         );
-        if (!isClientMode) {
-          await repo.logEvent(
-            category: AuditCategory.sessions,
-            action: 'WAITER_SESSION_STARTED',
-            message:
-                'Started verified session on Table ${widget.table.code} with ${firstKot.kotNumber}.',
-            metadata: {
-              'tableId': widget.table.id,
-              'tableCode': widget.table.code,
-              'sessionId': sessionId,
-              'kotId': firstKot.id,
-              'kotNumber': firstKot.kotNumber,
-              'guestCount': _guestCount,
-            },
-          );
-        }
+        await repo.logEvent(
+          category: AuditCategory.sessions,
+          action: 'WAITER_SESSION_STARTED',
+          message:
+              'Started verified session on Table ${widget.table.code} with ${firstKot.kotNumber}.',
+          metadata: {
+            'tableId': widget.table.id,
+            'tableCode': widget.table.code,
+            'sessionId': sessionId,
+            'kotId': firstKot.id,
+            'kotNumber': firstKot.kotNumber,
+            'guestCount': _guestCount,
+          },
+        );
 
         if (mounted) {
           Navigator.of(context).pop(firstKot);
         }
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         setState(() {
           _isSubmitting = false;

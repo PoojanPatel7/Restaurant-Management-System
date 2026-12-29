@@ -1,12 +1,11 @@
+import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/core/widgets/widgets.dart';
-import 'package:plategrid_local/features/customer_qr/customer_qr.dart';
 
 Future<ui.Image> _createDummyImage({int width = 8, int height = 8}) async {
   final recorder = ui.PictureRecorder();
@@ -544,32 +543,18 @@ void main() {
     );
   });
 
-  group('CustomerWebAppBundle View Transitions Circular Reveal', () {
-    test('embeds progressive-enhancement circular View Transition & theme toggle with zero external URLs', () {
-      final html = CustomerWebAppBundle.buildHtmlPage(
-        'tbl-t01',
-        config: RestaurantConfig(
-          name: 'PlateGrid Bistro',
-          address: '12 Roast Lane, Bengaluru',
-          phone: '+91 90000 00000',
-          updatedAt: DateTime.utc(2026, 12, 24),
-        ),
-      );
+  group('Hosted Customer Web Menu Theme Toggle', () {
+    test('customer_web assets include Light/Dark dual-mode CSS & theme toggle', () {
+      final html = File('customer_web/index.html').readAsStringSync();
+      final css = File('customer_web/styles.css').readAsStringSync();
+      final js = File('customer_web/app.js').readAsStringSync();
 
-      expect(html, isNot(contains('http://')));
-      expect(html, isNot(contains('https://')));
-      expect(html, contains('id="themeToggleBtn"'));
-      expect(html, contains('pg_customer_theme'));
-      expect(html, contains('document.startViewTransition'));
-      expect(html, contains('::view-transition-new(root)'));
-      expect(html, contains('buildLiquidPolygonFrames'));
-      expect(html, contains('pg-theme-wave-ring'));
-      expect(html, contains('prefers-reduced-motion: reduce'));
       expect(html, contains('data-theme="light"'));
-      expect(html, contains('#0A84FF'));
-      expect(html, contains('#0071E3'));
-      expect(html, contains('#FF9F0A'));
-      expect(html, contains('#C96A00'));
+      expect(html, contains('id="theme-btn"'));
+      expect(css, contains('[data-theme="dark"]'));
+      expect(css, contains('#0071e3'));
+      expect(css, contains('#0a84ff'));
+      expect(js, contains('plategrid_live_theme_v1'));
     });
   });
 }

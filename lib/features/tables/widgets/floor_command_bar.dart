@@ -63,6 +63,7 @@ class FloorCommandBar extends StatelessWidget {
       seatedGuests += s.activeGuestCount;
       switch (s.visualState) {
         case FloorVisualState.vacant:
+        case FloorVisualState.preBooked:
           vacantCount++;
         case FloorVisualState.live:
           liveCount++;

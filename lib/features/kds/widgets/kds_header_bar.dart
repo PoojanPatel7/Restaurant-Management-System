@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/widgets.dart';
@@ -20,7 +19,6 @@ class KdsHeaderBar extends StatelessWidget {
   const KdsHeaderBar({
     super.key,
     required this.activeStationLabel,
-    required this.lanStatus,
     required this.nowListenable,
     required this.chime,
     required this.historyCount,
@@ -32,7 +30,6 @@ class KdsHeaderBar extends StatelessWidget {
   });
 
   final String activeStationLabel;
-  final LanStatus lanStatus;
   final ValueListenable<DateTime> nowListenable;
   final KdsAudioChime chime;
   final int historyCount;
@@ -49,12 +46,7 @@ class KdsHeaderBar extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     final isCompact = width < 720;
     final stackHeader = width < 1040;
-
-    final syncLabel = lanStatus.isOnline
-        ? (lanStatus.mode == AppMode.client
-              ? 'Client Sync Active'
-              : 'Host Sync Active')
-        : 'Local Mode';
+    const syncLabel = 'Kitchen Display Live';
 
     final titleBlock = Row(
       mainAxisSize: MainAxisSize.min,
@@ -96,7 +88,7 @@ class KdsHeaderBar extends StatelessWidget {
               _KdsIsolatedClockSubtitle(
                 activeStationLabel: activeStationLabel,
                 syncLabel: syncLabel,
-                isSyncOnline: lanStatus.isOnline,
+                isSyncOnline: true,
                 nowListenable: nowListenable,
               ),
             ],

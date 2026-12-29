@@ -9,7 +9,6 @@ import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/features/accounts/accounts.dart';
-import 'package:plategrid_local/features/lan_server/lan_server.dart';
 import 'package:plategrid_local/features/logs/logs.dart';
 
 void main() {
@@ -40,7 +39,6 @@ void main() {
     Widget child, {
     Size size = const Size(1440, 900),
     UserAccount? initialUser,
-    LanStatus? lanStatus,
   }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
@@ -56,9 +54,6 @@ void main() {
 
     if (initialUser != null) {
       container.read(appDataProvider.notifier).setCurrentUser(initialUser);
-    }
-    if (lanStatus != null) {
-      container.read(appDataProvider.notifier).setLanStatus(lanStatus);
     }
 
     await tester.pumpWidget(
@@ -101,15 +96,8 @@ void main() {
           tester,
           LoginScreen(onLoginSuccess: (_) {}),
           size: size,
-          lanStatus: const LanStatus(
-            mode: AppMode.host,
-            isOnline: true,
-            hostIp: '192.168.1.42',
-            port: 8080,
-          ),
         );
         expect(find.text(db.config.name), findsWidgets);
-        expect(find.textContaining('192.168.1.42'), findsNothing);
         expect(find.textContaining('admin · PIN 1234'), findsNothing);
         expect(tester.takeException(), isNull);
       }
@@ -299,77 +287,20 @@ void main() {
     });
 
     testWidgets(
-      'pre-login Connect to Counter Host modal validates private LAN IP/port and renders cleanly on phone, tablet, and desktop',
+      'displays Live Hosted Web Menu info dialog cleanly on tap',
       (tester) async {
-        for (final size in const [
-          Size(390, 844),
-          Size(820, 1180),
-          Size(1440, 900),
-        ]) {
-          await pumpWithScope(
-            tester,
-            LoginScreen(onLoginSuccess: (_) {}),
-            size: size,
-            lanStatus: const LanStatus(
-              mode: AppMode.offline,
-              isOnline: false,
-            ),
-          );
-          final connectBtn = find.byKey(const Key('login_connect_host_btn'));
-          expect(connectBtn, findsOneWidget);
-          await tester.ensureVisible(connectBtn);
-          await tester.tap(connectBtn);
-          await tester.pumpAndSettle();
-
-          expect(find.text('Connect to Counter Host'), findsOneWidget);
-          expect(
-            find.byKey(const Key('connect_host_scan_qr_btn')),
-            findsOneWidget,
-          );
-          expect(tester.takeException(), isNull);
-
-          // Reject public IP and privileged port (<1024)
-          await tester.enterText(
-            find.byKey(const Key('connect_host_ip_field')),
-            '8.8.8.8',
-          );
-          await tester.enterText(
-            find.byKey(const Key('connect_host_port_field')),
-            '80',
-          );
-          final submitBtn = find.byKey(const Key('connect_host_submit_btn'));
-          await tester.ensureVisible(submitBtn);
-          await tester.tap(submitBtn);
-          await tester.pumpAndSettle();
-
-          expect(find.textContaining('Port must be between 1024'), findsOneWidget);
-          expect(find.textContaining('private LAN'), findsOneWidget);
-
-          await tester.tap(find.text('Cancel'));
-          await tester.pumpAndSettle();
-        }
-
-        // Connected Client Mode displays Deep Teal banner with masked endpoint (never raw IP)
         await pumpWithScope(
           tester,
           LoginScreen(onLoginSuccess: (_) {}),
-          size: const Size(390, 844),
-          lanStatus: const LanStatus(
-            mode: AppMode.client,
-            isOnline: true,
-            hostIp: '192.168.1.42',
-            port: 8080,
-            maskHostIp: true,
-          ),
+          size: const Size(1440, 900),
         );
-        expect(
-          find.byKey(const Key('login_host_connected_banner')),
-          findsOneWidget,
-        );
-        expect(find.text('Connected to Counter Host'), findsOneWidget);
-        expect(find.text('•••.•••.•••.42:8080'), findsWidgets);
-        expect(find.textContaining('192.168.1.42'), findsNothing);
-        expect(tester.takeException(), isNull);
+        final inspectBtn = find.byKey(const Key('login_status_inspect_btn'));
+        expect(inspectBtn, findsOneWidget);
+        await tester.tap(inspectBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Live Hosted Web Menu'), findsOneWidget);
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
       },
     );
   });
@@ -588,21 +519,13 @@ void main() {
           isFalse,
         );
 
-        // Remote disable of currentUser forces immediate sign-out
-        container.read(appDataProvider.notifier).setCurrentUser(
-              db.accounts.firstWhere((a) => a.role == UserRole.waiter),
-            );
+        // Disabling currentUser locally forces immediate sign-out
+        final waiter = db.accounts.firstWhere((a) => a.role == UserRole.waiter);
+        container.read(appDataProvider.notifier).setCurrentUser(waiter);
         await tester.runAsync(
-          () => container.read(appDataProvider.notifier).applyRemoteWsEvent(
-                WsEvent(
-                  type: WsEventType.accountUpdated,
-                  payload: db.accounts
-                      .firstWhere((a) => a.role == UserRole.waiter)
-                      .copyWith(isActive: false)
-                      .toPublicJson(),
-                  timestamp: DateTime.now().toUtc(),
-                ),
-              ),
+          () => container
+              .read(appDataProvider.notifier)
+              .upsertAccount(waiter.copyWith(isActive: false)),
         );
         expect(container.read(currentUserProvider), isNull);
         expect(admin.role, UserRole.admin);
@@ -808,209 +731,5 @@ void main() {
         expect(meta['pinChanged'], isTrue);
       },
     );
-
-    test('AppDataRepository deduplicates incoming LOG_ADDED WS events by id', () async {
-      final repo = AppDataRepository(database: db, deviceId: 'test-dev');
-      final log = AuditLog(
-        id: 'log-dedup-1',
-        timestamp: DateTime.utc(2026, 12, 19, 12, 0),
-        category: AuditCategory.auth,
-        action: 'TEST_EVENT',
-        message: 'Single entry',
-      );
-      await repo.applyRemoteWsEvent(
-        WsEvent(
-          type: WsEventType.logAdded,
-          payload: log.toJson(),
-          timestamp: DateTime.utc(2026, 12, 19, 12, 0),
-        ),
-      );
-      await repo.applyRemoteWsEvent(
-        WsEvent(
-          type: WsEventType.logAdded,
-          payload: log.toJson(),
-          timestamp: DateTime.utc(2026, 12, 19, 12, 0),
-        ),
-      );
-      expect(
-        repo.state.logs.where((l) => l.id == 'log-dedup-1').length,
-        1,
-      );
-    });
   });
-
-  group('Wave 2B LAN Client Auth, Mutation Hydration & Config Redaction', () {
-    test(
-      'AppDataRepository client mode hydrates Host bill/KOT, surfaces 403 LanMutationException, revokes token on logout, and strips config secrets over WS',
-      () async {
-        // Restore real loopback sockets after earlier testWidgets() installed TestWidgetsFlutterBinding.
-        final prevHttpOverrides = HttpOverrides.current;
-        HttpOverrides.global = null;
-        try {
-          final hostRepo = AppDataRepository(database: db, deviceId: 'host-dev');
-          final hostServer = LanHostServer(
-            database: db,
-            repository: hostRepo,
-            hostDeviceId: 'host-dev',
-          );
-          hostRepo.registerLanSyncDelegate(hostServer);
-
-          // Capture WS events broadcasted by updateConfig
-          final capturedEvents = <WsEvent>[];
-          final spyHostRepo = AppDataRepository(database: db, deviceId: 'spy-host');
-          spyHostRepo.registerLanSyncDelegate(_SpyDelegate(capturedEvents));
-          await spyHostRepo.updateConfig(
-            db.config.copyWith(
-              wifiPassword: 'super-secret-wifi-pass',
-              hostAlias: 'bistro.local',
-            ),
-          );
-          expect(capturedEvents, isNotEmpty);
-          expect(capturedEvents.last.type, WsEventType.configUpdated);
-          expect(capturedEvents.last.payload.containsKey('qrSigningSecret'), isFalse);
-          expect(capturedEvents.last.payload.containsKey('wifiPassword'), isFalse);
-          expect(capturedEvents.last.payload['hostAlias'], 'bistro.local');
-
-          final status = await hostServer.start(port: 0, advertisedIp: '127.0.0.1');
-          final clientDir = await Directory.systemTemp.createTemp(
-            'plategrid_client_db_',
-          );
-          final clientDb = JsonDatabase(rootDirectory: clientDir);
-          await clientDb.init();
-          final clientRepo = AppDataRepository(
-            database: clientDb,
-            deviceId: 'client-term-1',
-          );
-          final clientService = LanClientService(
-            repository: clientRepo,
-            deviceId: 'client-term-1',
-          );
-          clientRepo.registerLanSyncDelegate(clientService);
-          clientRepo.registerLogoutHook(clientService.logout);
-
-          try {
-            final connected = await clientService.connect(
-              host: '127.0.0.1',
-              port: status.port,
-            );
-            expect(connected, isTrue);
-            expect(clientService.loginStaffDirectory, isNotEmpty);
-
-            // Authenticate as Admin via detailed PIN auth
-            final authRes = await clientService.authenticatePinDetailed(
-              username: 'admin',
-              pin: '1234',
-            );
-            expect(authRes.isSuccess, isTrue);
-            expect(authRes.token, isNotNull);
-            clientRepo.setCurrentUser(authRes.user, authToken: authRes.token);
-            expect(clientRepo.state.authToken, authRes.token);
-
-            // Authoritative KOT & Bill hydration from Host
-            final createdKot = await clientRepo.createKot(
-              KotOrder(
-                id: 'kot-client-1',
-                kotNumber: '',
-                items: const [
-                  OrderLineItem(
-                    menuItemId: 'itm-masala-chai',
-                    name: 'Kulhad Masala Chai',
-                    qty: 2,
-                    unitPrice: 75,
-                  ),
-                ],
-                createdByUserId: authRes.user!.id,
-                createdByName: authRes.user!.displayName,
-                createdAt: DateTime.now().toUtc(),
-                updatedAt: DateTime.now().toUtc(),
-              ),
-            );
-            expect(createdKot.kotNumber, startsWith('KOT-'));
-
-            final createdBill = await clientRepo.createBill(
-              BillModel(
-                id: 'bill-client-1',
-                billNumber: '',
-                orderType: OrderType.directCounter,
-                items: const [
-                  OrderLineItem(
-                    menuItemId: 'itm-masala-chai',
-                    name: 'Kulhad Masala Chai',
-                    qty: 2,
-                    unitPrice: 75,
-                    gstPercent: 5,
-                  ),
-                ],
-                subtotal: 150,
-                gstEnabled: true,
-                cgstAmount: 3.75,
-                sgstAmount: 3.75,
-                totalTax: 7.5,
-                grandTotal: 157.5,
-                paymentMode: PaymentMode.cash,
-                createdByUserId: authRes.user!.id,
-                createdByName: authRes.user!.displayName,
-                createdAt: DateTime.now().toUtc(),
-              ),
-            );
-            expect(createdBill.billNumber, startsWith('PG-'));
-
-            // Logout revokes token on Host and clears state
-            await clientRepo.logout();
-            expect(clientRepo.state.currentUser, isNull);
-            expect(clientRepo.state.authToken, isNull);
-            expect(clientService.hasAuthToken, isFalse);
-
-            // Sign in as Waiter -> Host rejects bill creation with HTTP 403 -> LanMutationException
-            final waiterAuth = await clientService.authenticatePinDetailed(
-              username: 'waiter',
-              pin: '3333',
-            );
-            expect(waiterAuth.isSuccess, isTrue);
-            clientRepo.setCurrentUser(
-              waiterAuth.user,
-              authToken: waiterAuth.token,
-            );
-            await expectLater(
-              () => clientRepo.createBill(
-                createdBill.copyWith(id: 'bill-unauth-1', billNumber: ''),
-              ),
-              throwsA(
-                isA<LanMutationException>().having(
-                  (e) => e.statusCode,
-                  'statusCode',
-                  403,
-                ),
-              ),
-            );
-          } finally {
-            await clientService.dispose();
-            await hostServer.stop();
-            if (await clientDir.exists()) {
-              await clientDir.delete(recursive: true);
-            }
-          }
-        } finally {
-          HttpOverrides.global = prevHttpOverrides;
-        }
-      },
-    );
-  });
-}
-
-class _SpyDelegate implements LanSyncDelegate {
-  _SpyDelegate(this.events);
-  final List<WsEvent> events;
-
-  @override
-  Future<void> broadcastEvent(WsEvent event) async {
-    events.add(event);
-  }
-
-  @override
-  Future<bool> forwardMutation({
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-  }) async => true;
 }

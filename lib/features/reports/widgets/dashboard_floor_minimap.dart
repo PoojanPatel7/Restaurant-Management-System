@@ -360,6 +360,13 @@ class _MiniMapTableTileState extends State<_MiniMapTableTile>
         'Vacant',
         false,
       ),
+      TableStatus.preBooked => (
+        const Color(0xFFAF52DE).withValues(alpha: 0.55),
+        const Color(0xFFAF52DE).withValues(alpha: tokens.isDark ? 0.16 : 0.10),
+        const Color(0xFFAF52DE),
+        'Pre-Booked',
+        true,
+      ),
       TableStatus.draftCart => (
         tokens.tableSeatedColor.withValues(alpha: 0.55),
         tokens.tableSeatedColor.withValues(alpha: tokens.isDark ? 0.16 : 0.10),

@@ -182,7 +182,7 @@ class JsonDatabase {
   /// Reloads all 9 collections from disk into memory.
   Future<void> reload() => _mutex.synchronized(_loadAllUnlocked);
 
-  /// Returns a serializable snapshot map of all collections for LAN sync.
+  /// Returns a serializable snapshot map of all 9 local collections.
   Map<String, dynamic> exportCollectionsMap() => {
     DbCollections.config: _config.toJson(),
     DbCollections.accounts: _accounts.map((e) => e.toJson()).toList(),
@@ -196,46 +196,6 @@ class JsonDatabase {
     DbCollections.bills: _bills.map((e) => e.toJson()).toList(),
     DbCollections.expenses: _expenses.map((e) => e.toJson()).toList(),
     DbCollections.logs: _logs.map((e) => e.toJson()).toList(),
-  };
-
-  /// Returns a sanitized sync snapshot with secrets, credential hashes, and
-  /// internal session client metadata redacted according to caller privileges.
-  Map<String, dynamic> exportPublicSyncState({
-    bool includeAdminFields = false,
-    bool includeSessionTokens = false,
-    bool includeLogs = true,
-    bool includeExpenses = true,
-    bool includeBills = true,
-  }) => {
-    DbCollections.config: _config.toPublicJson(
-      includeAdminFields: includeAdminFields,
-    ),
-    DbCollections.accounts: _accounts.map((e) => e.toPublicJson()).toList(),
-    DbCollections.menu: {
-      'categories': _categories.map((e) => e.toJson()).toList(),
-      'items': _menuItems.map((e) => e.toJson()).toList(),
-    },
-    DbCollections.tables: _tables.map((e) => e.toJson()).toList(),
-    DbCollections.sessions: _sessions
-        .map((e) => e.toPublicJson(includeToken: includeSessionTokens))
-        .toList(),
-    DbCollections.kots: _kots.map((e) => e.toJson()).toList(),
-    DbCollections.bills: includeBills
-        ? _bills.map((e) => e.toJson()).toList()
-        : const <Map<String, dynamic>>[],
-    DbCollections.expenses: includeExpenses
-        ? _expenses.map((e) => e.toJson()).toList()
-        : const <Map<String, dynamic>>[],
-    DbCollections.logs: includeLogs
-        ? _logs
-              .map(
-                (e) => {
-                  ...e.toJson(),
-                  'metadata': SecurityUtils.redactSensitiveMap(e.metadata),
-                },
-              )
-              .toList()
-        : const <Map<String, dynamic>>[],
   };
 
   Map<String, int> currentCounts() => {
@@ -398,11 +358,11 @@ class JsonDatabase {
         checksumSha256: checksum,
         schemaVersion: currentSchemaVersion,
       );
-    } else if (_config.qrSigningSecret.trim().isNotEmpty) {
+    } else if (_config.backupSigningSecret.trim().isNotEmpty) {
       hmacKind = 'server';
-      serverKeyId = SecurityUtils.keyFingerprint(_config.qrSigningSecret);
+      serverKeyId = SecurityUtils.keyFingerprint(_config.backupSigningSecret);
       integrityHmac = SecurityUtils.computeBackupHmac(
-        key: _config.qrSigningSecret,
+        key: _config.backupSigningSecret,
         checksumSha256: checksum,
         schemaVersion: currentSchemaVersion,
       );
@@ -627,11 +587,11 @@ class JsonDatabase {
       }
     } else if (hmacKind == 'server' && providedHmac.isNotEmpty) {
       final serverKeyId = decoded['serverKeyId']?.toString().trim() ?? '';
-      final localKeyId = SecurityUtils.keyFingerprint(_config.qrSigningSecret);
+      final localKeyId = SecurityUtils.keyFingerprint(_config.backupSigningSecret);
       if (localKeyId.isNotEmpty &&
           (serverKeyId.isEmpty || serverKeyId == localKeyId)) {
         final expectedHmac = SecurityUtils.computeBackupHmac(
-          key: _config.qrSigningSecret,
+          key: _config.backupSigningSecret,
           checksumSha256: expectedChecksum,
           schemaVersion: currentSchemaVersion,
         );
@@ -803,9 +763,9 @@ class JsonDatabase {
   Future<void> _loadAllUnlocked() async {
     final configRaw = await _readJsonObject(DbCollections.config);
     _config = RestaurantConfig.fromJson(configRaw);
-    if (_config.qrSigningSecret.trim().isEmpty) {
+    if (_config.backupSigningSecret.trim().isEmpty) {
       _config = _config.copyWith(
-        qrSigningSecret: SecurityUtils.generateSecretKey(),
+        backupSigningSecret: SecurityUtils.generateSecretKey(),
         updatedAt: DateTime.now().toUtc(),
       );
       await _writeJsonAtomicUnlocked(
@@ -903,7 +863,7 @@ class JsonDatabase {
       AuditLog(
         id: _uuid.v4(),
         timestamp: now,
-        category: AuditCategory.lanServer,
+        category: AuditCategory.webMenu,
         severity: AuditSeverity.info,
         action: 'SYSTEM_SEEDED',
         message:

@@ -322,20 +322,18 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertMenuItem(saved);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: _isEditing ? 'MENU_ITEM_UPDATED' : 'MENU_ITEM_CREATED',
-          message:
-              '${_isEditing ? "Updated" : "Added"} menu item "${saved.name}" (${PgFormatters.inr(saved.price, symbol: currencySymbol, trimZeroDecimals: true)}).',
-          metadata: {
-            'itemId': saved.id,
-            'categoryId': saved.categoryId,
-            'variants': saved.variants.length,
-            'addOns': saved.addOns.length,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: _isEditing ? 'MENU_ITEM_UPDATED' : 'MENU_ITEM_CREATED',
+        message:
+            '${_isEditing ? "Updated" : "Added"} menu item "${saved.name}" (${PgFormatters.inr(saved.price, symbol: currencySymbol, trimZeroDecimals: true)}).',
+        metadata: {
+          'itemId': saved.id,
+          'categoryId': saved.categoryId,
+          'variants': saved.variants.length,
+          'addOns': saved.addOns.length,
+        },
+      );
       if (mounted) {
         PgToast.success(
           context,
@@ -346,7 +344,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
         );
         Navigator.of(context).pop(saved);
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -370,15 +368,13 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.deleteMenuItem(existing.id);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          severity: AuditSeverity.warning,
-          action: 'MENU_ITEM_DELETED',
-          message: 'Deleted menu item "${existing.name}".',
-          metadata: {'itemId': existing.id},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        severity: AuditSeverity.warning,
+        action: 'MENU_ITEM_DELETED',
+        message: 'Deleted menu item "${existing.name}".',
+        metadata: {'itemId': existing.id},
+      );
       if (mounted) {
         PgToast.warning(
           context,
@@ -387,7 +383,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
         );
         Navigator.of(context).pop(null);
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -663,7 +659,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  'Syncs immediately to Waiter POS and Customer QR menu.',
+                                  'Updates Waiter POS immediately; push changes to update the live hosted web menu.',
                                   style: AppTextStyles.caption.copyWith(
                                     color: tokens.textMuted,
                                   ),

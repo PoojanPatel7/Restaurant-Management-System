@@ -1710,6 +1710,8 @@ abstract final class ReportsCalculator {
       switch (effectiveStatus) {
         case TableStatus.free:
           vacantTables += 1;
+        case TableStatus.preBooked:
+          vacantTables += 1;
         case TableStatus.draftCart:
           draftTables += 1;
         case TableStatus.activeSession:

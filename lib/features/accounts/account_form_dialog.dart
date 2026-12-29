@@ -248,27 +248,25 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
         plainPin: pinRaw.isNotEmpty ? pinRaw : null,
         plainPassword: passwordRaw.isNotEmpty ? passwordRaw : null,
       );
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.accounts,
-          severity: lockedLastAdmin || !saved.isActive
-              ? AuditSeverity.warning
-              : AuditSeverity.info,
-          action: _isEditing ? 'ACCOUNT_UPDATED' : 'ACCOUNT_CREATED',
-          message: _isEditing
-              ? 'Updated staff account ${saved.displayName} (@${saved.username}, ${saved.role.label}).'
-              : 'Created staff account ${saved.displayName} (@${saved.username}, ${saved.role.label}).',
-          metadata: {
-            'accountId': saved.id,
-            'username': saved.username,
-            'role': saved.role.wireValue,
-            'isActive': saved.isActive,
-            'maxDiscountPercent': saved.permissions.maxDiscountPercent,
-            'pinChanged': pinRaw.isNotEmpty,
-            'passwordChanged': passwordRaw.isNotEmpty,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.accounts,
+        severity: lockedLastAdmin || !saved.isActive
+            ? AuditSeverity.warning
+            : AuditSeverity.info,
+        action: _isEditing ? 'ACCOUNT_UPDATED' : 'ACCOUNT_CREATED',
+        message: _isEditing
+            ? 'Updated staff account ${saved.displayName} (@${saved.username}, ${saved.role.label}).'
+            : 'Created staff account ${saved.displayName} (@${saved.username}, ${saved.role.label}).',
+        metadata: {
+          'accountId': saved.id,
+          'username': saved.username,
+          'role': saved.role.wireValue,
+          'isActive': saved.isActive,
+          'maxDiscountPercent': saved.permissions.maxDiscountPercent,
+          'pinChanged': pinRaw.isNotEmpty,
+          'passwordChanged': passwordRaw.isNotEmpty,
+        },
+      );
       if (mounted) Navigator.of(context).pop(saved);
     } catch (e) {
       if (mounted) {
@@ -923,14 +921,14 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
                           ),
                         ),
                         _PermissionTile(
-                          tileKey: const Key('perm_canManageLanAndBackups'),
-                          title: 'Manage LAN & Backups',
+                          tileKey: const Key('perm_canManageWebMenuAndBackups'),
+                          title: 'Manage Web Menu & Backups',
                           subtitle:
-                              'Start/stop Host hub, kick devices & restore data',
-                          value: _permissions.canManageLanAndBackups,
+                              'Push live hosted menu updates & manage JSON backups',
+                          value: _permissions.canManageWebMenuAndBackups,
                           onChanged: (v) => setState(
                             () => _permissions = _permissions.copyWith(
-                              canManageLanAndBackups: v,
+                              canManageWebMenuAndBackups: v,
                             ),
                           ),
                         ),
@@ -1105,21 +1103,19 @@ class _ResetCredentialsDialogState
         plainPin: pinRaw.isNotEmpty ? pinRaw : null,
         plainPassword: passwordRaw.isNotEmpty ? passwordRaw : null,
       );
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.accounts,
-          severity: AuditSeverity.warning,
-          action: 'ACCOUNT_CREDENTIALS_RESET',
-          message:
-              'Reset credentials for ${updated.displayName} (@${updated.username}).',
-          metadata: {
-            'accountId': updated.id,
-            'username': updated.username,
-            'pinReset': pinRaw.isNotEmpty,
-            'passwordReset': passwordRaw.isNotEmpty,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.accounts,
+        severity: AuditSeverity.warning,
+        action: 'ACCOUNT_CREDENTIALS_RESET',
+        message:
+            'Reset credentials for ${updated.displayName} (@${updated.username}).',
+        metadata: {
+          'accountId': updated.id,
+          'username': updated.username,
+          'pinReset': pinRaw.isNotEmpty,
+          'passwordReset': passwordRaw.isNotEmpty,
+        },
+      );
       if (mounted) Navigator.of(context).pop(updated);
     } catch (e) {
       if (mounted) {

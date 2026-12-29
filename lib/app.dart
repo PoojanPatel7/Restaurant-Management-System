@@ -8,20 +8,23 @@ import 'core/navigation/app_router.dart';
 import 'core/providers/app_providers.dart';
 import 'core/theme/plategrid_theme.dart';
 import 'core/widgets/widgets.dart';
-import 'features/customer_qr/customer_qr.dart';
-import 'features/lan_server/lan_server.dart';
+import 'features/web_menu_backups/web_menu_backups_providers.dart';
 
-/// Root MaterialApp wired to PlateGrid themes, offline QR web bundle,
-/// LAN Host/Client sync bridge, inactivity auto-lock, and `go_router`.
+/// Root MaterialApp wired to PlateGrid themes, local JSON POS storage,
+/// Firebase Cloud Web Menu publishing, inactivity auto-lock, and `go_router`.
 class PlateGridApp extends ConsumerStatefulWidget {
   const PlateGridApp({
     super.key,
     this.idleLockTimeout = const Duration(minutes: 15),
+    this.enableAutoBackupScheduler = true,
   });
 
   /// Inactivity timeout after which an authenticated session auto-locks.
   /// Pass `Duration.zero` to disable automatic inactivity locking.
   final Duration idleLockTimeout;
+
+  /// Whether to run the periodic local JSON auto-backup timer while mounted.
+  final bool enableAutoBackupScheduler;
 
   @override
   ConsumerState<PlateGridApp> createState() => _PlateGridAppState();
@@ -29,24 +32,27 @@ class PlateGridApp extends ConsumerStatefulWidget {
 
 class _PlateGridAppState extends ConsumerState<PlateGridApp> {
   Timer? _idleTimer;
+  WebMenuBackupsController? _backupsController;
 
   @override
   void initState() {
     super.initState();
     GoogleFonts.config.allowRuntimeFetching = false;
-    // Register the offline Customer QR Ordering Web App so GET /order/<tableId>
-    // and GET /order/assets/qr.js work immediately when the LAN server starts.
-    CustomerWebAppBundle.register(ref.read(customerWebAppRegistryProvider));
-    // Bind the default LAN sync delegate so Host/Client sync is always initialized.
-    final repo = ref.read(appDataProvider.notifier);
-    repo.registerLanSyncDelegate(ref.read(lanHostServerProvider));
-    repo.registerLogoutHook(() => ref.read(lanClientServiceProvider).logout());
+    if (widget.enableAutoBackupScheduler) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _backupsController = ref.read(webMenuBackupsControllerProvider.notifier);
+        _backupsController?.ensureAutoBackupScheduled();
+      });
+    }
   }
 
   @override
   void dispose() {
     _idleTimer?.cancel();
     _idleTimer = null;
+    _backupsController?.stopAutoBackupScheduler();
+    _backupsController = null;
     super.dispose();
   }
 
@@ -92,7 +98,7 @@ class _PlateGridAppState extends ConsumerState<PlateGridApp> {
       },
       child: PgThemeRevealHost(
         child: MaterialApp.router(
-          title: 'PlateGrid Local',
+          title: 'Dawatos',
           debugShowCheckedModeBanner: false,
           theme: PlateGridTheme.light(),
           darkTheme: PlateGridTheme.dark(),

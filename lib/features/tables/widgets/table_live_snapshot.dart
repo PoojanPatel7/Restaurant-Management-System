@@ -7,6 +7,7 @@ import '../../../core/utils/formatters.dart';
 /// Semantic visual states for live floor-plan rendering & filtering.
 enum FloorVisualState {
   vacant('Free', 'Free'),
+  preBooked('Pre-Booked', 'Booked'),
   live('Seated', 'Seated'),
   dining('Dining', 'Dining'),
   billing('Billing', 'Billing'),
@@ -20,6 +21,7 @@ enum FloorVisualState {
   Color accentColor(PgDesignTokens tokens) {
     return switch (this) {
       FloorVisualState.vacant => tokens.textMuted,
+      FloorVisualState.preBooked => const Color(0xFFAF52DE),
       FloorVisualState.live => tokens.tableSeatedColor,
       FloorVisualState.dining => tokens.tableDiningColor,
       FloorVisualState.billing => tokens.tableBillingColor,
@@ -104,6 +106,9 @@ class TableLiveSnapshot {
   /// - Seated (`live`, seated guests or QR draft cart awaiting fire)
   FloorVisualState get visualState {
     if (effectiveStatus == TableStatus.free) return FloorVisualState.vacant;
+    if (effectiveStatus == TableStatus.preBooked) {
+      return FloorVisualState.preBooked;
+    }
     if (isRush) return FloorVisualState.rush;
     if (effectiveStatus == TableStatus.billPrinted) {
       return FloorVisualState.billing;
@@ -116,7 +121,10 @@ class TableLiveSnapshot {
 
   /// Effective seated guest count for tableware & occupancy telemetry.
   int get activeGuestCount {
-    if (effectiveStatus == TableStatus.free) return 0;
+    if (effectiveStatus == TableStatus.free ||
+        effectiveStatus == TableStatus.preBooked) {
+      return 0;
+    }
     final raw = session?.guestCount ?? table.capacity;
     return raw.clamp(1, table.capacity > 0 ? table.capacity : 20);
   }
@@ -134,6 +142,14 @@ class TableLiveSnapshot {
 
   /// Compact KOT / kitchen status summary shown on medium/large tables.
   String get kotSummaryText {
+    if (effectiveStatus == TableStatus.preBooked) {
+      final parts = <String>[
+        if (table.preBookedGuestName.trim().isNotEmpty)
+          table.preBookedGuestName.trim(),
+        if (table.preBookedTime.trim().isNotEmpty) table.preBookedTime.trim(),
+      ];
+      return parts.isEmpty ? 'Pre-Booked' : 'Booked · ${parts.join(' · ')}';
+    }
     if (effectiveStatus == TableStatus.billPrinted) {
       return 'Receipt Printed';
     }
@@ -256,6 +272,7 @@ class TableLiveSnapshot {
     );
     final isRush =
         effectiveStatus != TableStatus.free &&
+        effectiveStatus != TableStatus.preBooked &&
         (hasOverdueKot || elapsed >= const Duration(minutes: 45));
 
     return TableLiveSnapshot(

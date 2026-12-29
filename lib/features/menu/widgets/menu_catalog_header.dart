@@ -7,8 +7,8 @@ import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
 
 /// Calm Apple HIG top header for the Menu Catalog:
-/// - Left: Title (`Menu Catalog`) + concise dish availability summary
-/// - Right: Instant search field (`F4`) + primary `Add Item` button
+/// - Left: Title (`Menu Catalog`) + concise dish availability & Live Web status
+/// - Right: Instant search field (`F4`), subtle Live Web Sync button, + `Add Item`
 class MenuCatalogHeader extends StatelessWidget {
   const MenuCatalogHeader({
     super.key,
@@ -20,6 +20,10 @@ class MenuCatalogHeader extends StatelessWidget {
     required this.searchFocusNode,
     required this.onSearchChanged,
     required this.onAddItem,
+    this.liveMenuVersion = 0,
+    this.pendingChangesCount = 0,
+    this.isPushingMenu = false,
+    this.onPushMenu,
   });
 
   final int totalItems;
@@ -30,6 +34,10 @@ class MenuCatalogHeader extends StatelessWidget {
   final FocusNode searchFocusNode;
   final ValueChanged<String> onSearchChanged;
   final FutureOr<void> Function() onAddItem;
+  final int liveMenuVersion;
+  final int pendingChangesCount;
+  final bool isPushingMenu;
+  final FutureOr<void> Function()? onPushMenu;
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +69,18 @@ class MenuCatalogHeader extends StatelessWidget {
                 label: 'Read Only',
                 tone: PgBadgeTone.warning,
                 icon: LucideIcons.lock,
+              )
+            else if (pendingChangesCount > 0)
+              PgBadge(
+                label: '$pendingChangesCount Pending Push',
+                tone: PgBadgeTone.warning,
+                icon: LucideIcons.cloudUpload,
+              )
+            else if (liveMenuVersion > 0)
+              PgBadge(
+                label: 'Live Web v$liveMenuVersion',
+                tone: PgBadgeTone.success,
+                showDot: true,
               ),
           ],
         ),
@@ -84,6 +104,22 @@ class MenuCatalogHeader extends StatelessWidget {
       hintText: 'Search dishes...',
       onChanged: onSearchChanged,
     );
+
+    final syncButton =
+        (canEditMenu && onPushMenu != null && pendingChangesCount == 0 && liveMenuVersion > 0)
+        ? PgButton(
+            key: const Key('menu_header_sync_web_btn'),
+            label: 'Sync Web',
+            icon: LucideIcons.refreshCw,
+            variant: PgButtonVariant.outline,
+            isLoading: isPushingMenu,
+            onPressed: isPushingMenu
+                ? null
+                : () {
+                    onPushMenu!();
+                  },
+          )
+        : null;
 
     final addButton = canEditMenu
         ? PgButton(
@@ -127,7 +163,11 @@ class MenuCatalogHeader extends StatelessWidget {
             children: [
               Expanded(child: titleBlock),
               const SizedBox(width: AppSpacing.md),
-              SizedBox(width: 260, child: searchField),
+              SizedBox(width: 240, child: searchField),
+              if (syncButton != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                syncButton,
+              ],
               if (addButton != null) ...[
                 const SizedBox(width: AppSpacing.sm),
                 addButton,

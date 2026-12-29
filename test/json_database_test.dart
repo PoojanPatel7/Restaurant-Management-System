@@ -30,7 +30,7 @@ void main() {
     }
 
     expect(db.config.currencySymbol, '₹');
-    expect(db.config.lanPort, 8080);
+    expect(db.config.hostedMenuUrl, DefaultCloudMenuConfig.hostedMenuUrl);
     expect(db.accounts.length, 5);
     expect(db.tables.length, 8);
     expect(db.menuCategories.length, 5);
@@ -101,7 +101,7 @@ void main() {
     expect(admin.permissions.canVerifyCustomerSession, isTrue);
     expect(admin.permissions.canCloseSession, isTrue);
     expect(admin.permissions.canAccessReports, isTrue);
-    expect(admin.permissions.canManageLanAndBackups, isTrue);
+    expect(admin.permissions.canManageWebMenuAndBackups, isTrue);
     expect(admin.permissions.canManageAccounts, isTrue);
 
     final kitchen = db.accounts.firstWhere((a) => a.username == 'kitchen');
@@ -251,27 +251,13 @@ void main() {
   });
 
   test('security config defaults, secret redaction, and safe seed log metadata', () {
-    expect(db.config.qrSigningSecret.length, greaterThanOrEqualTo(32));
-    expect(db.config.qrKeyVersion, 1);
-    expect(db.config.enableSubnetLock, isTrue);
-    expect(db.config.requireSignedQrUrls, isTrue);
-    expect(db.config.bindSessionToClientIp, isTrue);
-    expect(db.config.maskHostIpInUi, isTrue);
+    expect(db.config.backupSigningSecret.length, greaterThanOrEqualTo(32));
+    expect(db.config.hostedMenuUrl, DefaultCloudMenuConfig.hostedMenuUrl);
+    expect(db.config.firebaseProjectId, DefaultCloudMenuConfig.firebaseProjectId);
 
-    final nonAdminConfig = db.config.toPublicJson(includeAdminFields: false);
-    expect(nonAdminConfig.containsKey('qrSigningSecret'), isFalse);
-    expect(nonAdminConfig.containsKey('wifiPassword'), isFalse);
-    expect(nonAdminConfig.containsKey('bannedIps'), isFalse);
-
-    final adminConfig = db.config.toPublicJson(includeAdminFields: true);
-    expect(adminConfig.containsKey('qrSigningSecret'), isFalse);
-    expect(adminConfig.containsKey('wifiPassword'), isTrue);
-
-    final publicSync = db.exportPublicSyncState();
-    final encodedSync = jsonEncode(publicSync);
-    expect(encodedSync, isNot(contains(db.config.qrSigningSecret)));
-    expect(encodedSync, isNot(contains('pinHash')));
-    expect(encodedSync, isNot(contains('passwordHash')));
+    final publicConfig = db.config.toPublicJson();
+    expect(publicConfig.containsKey('backupSigningSecret'), isFalse);
+    expect(publicConfig.containsKey('cloudSyncKey'), isFalse);
 
     // Seed audit log must not leak local filesystem paths.
     final seedLog = db.logs.firstWhere((l) => l.action == 'SYSTEM_SEEDED');

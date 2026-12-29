@@ -1,5 +1,5 @@
 name: plategrid_local
-description: "PlateGrid Local – offline-first restaurant management system (POS, KDS, QR ordering, LAN sync)."
+description: "Dawatos – Restaurant POS, KDS, Cloud Hosted QR Menu & Waiter Ordering."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.1.0+2
+version: 1.3.0+4
 
 environment:
   sdk: ^3.12.1
@@ -36,12 +36,6 @@ dependencies:
   cupertino_icons: ^1.0.8
   flutter_riverpod: 2.6.1
   go_router: ^17.5.0
-  shelf: ^1.4.3
-  shelf_router: ^1.1.5
-  shelf_web_socket: ^3.0.0
-  shelf_static: ^1.2.1
-  web_socket_channel: ^3.0.3
-  network_info_plus: ^8.2.2
   http: ^1.7.0
   path_provider: ^2.1.6
   file_picker: ^13.6.3

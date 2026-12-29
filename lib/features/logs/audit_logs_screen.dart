@@ -669,7 +669,7 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen>
                         title: 'No audit logs match these filters',
                         message: _hasActiveFilters
                             ? 'Adjust or clear your filters to see more system events.'
-                            : 'Events recorded across POS, KDS, and LAN actions appear here live.',
+                            : 'Events recorded across POS, KDS, and Live Web Menu actions appear here live.',
                         actionLabel: _hasActiveFilters ? 'Clear Filters' : null,
                         onAction: _hasActiveFilters ? _clearFilters : null,
                       ),
@@ -788,7 +788,7 @@ class _AuditLogsScreenState extends ConsumerState<AuditLogsScreen>
         ),
         const SizedBox(height: 2),
         Text(
-          '${filtered.length} event${filtered.length == 1 ? '' : 's'} · Real-time activity across POS, KDS & LAN',
+          '${filtered.length} event${filtered.length == 1 ? '' : 's'} · Real-time activity across POS, KDS & Web Menu',
           style: AppTextStyles.caption.copyWith(
             fontSize: 13,
             color: tokens.textSecondary,

@@ -150,7 +150,7 @@ class _AuditFeedRowState extends State<_AuditFeedRow> {
         action.startsWith('SESSION_') ||
         widget.log.category == AuditCategory.auth ||
         widget.log.category == AuditCategory.sessions ||
-        widget.log.category == AuditCategory.lanServer) {
+        widget.log.category == AuditCategory.webMenu) {
       return tokens.primary;
     }
     return tokens.info;

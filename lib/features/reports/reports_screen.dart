@@ -111,20 +111,18 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertExpense(result);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.billing,
-          action: existing == null ? 'EXPENSE_ADDED' : 'EXPENSE_UPDATED',
-          message:
-              '${existing == null ? 'Added' : 'Updated'} expense "${result.title}" (${PgFormatters.inr(result.amount, symbol: config.currencySymbol)}).',
-          metadata: {
-            'expenseId': result.id,
-            'category': result.category,
-            'amount': result.amount,
-            'paymentMode': result.paymentMode.wireValue,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.billing,
+        action: existing == null ? 'EXPENSE_ADDED' : 'EXPENSE_UPDATED',
+        message:
+            '${existing == null ? 'Added' : 'Updated'} expense "${result.title}" (${PgFormatters.inr(result.amount, symbol: config.currencySymbol)}).',
+        metadata: {
+          'expenseId': result.id,
+          'category': result.category,
+          'amount': result.amount,
+          'paymentMode': result.paymentMode.wireValue,
+        },
+      );
       if (!mounted) return;
       PgToast.success(
         context,
@@ -151,16 +149,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.deleteExpense(item.id);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.billing,
-          severity: AuditSeverity.warning,
-          action: 'EXPENSE_DELETED',
-          message:
-              'Deleted expense "${item.title}" (${PgFormatters.inr(item.amount, symbol: config.currencySymbol)}).',
-          metadata: {'expenseId': item.id, 'amount': item.amount},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.billing,
+        severity: AuditSeverity.warning,
+        action: 'EXPENSE_DELETED',
+        message:
+            'Deleted expense "${item.title}" (${PgFormatters.inr(item.amount, symbol: config.currencySymbol)}).',
+        metadata: {'expenseId': item.id, 'amount': item.amount},
+      );
       if (!mounted) return;
       PgToast.success(context, 'Expense removed.');
     } catch (e) {

@@ -146,7 +146,7 @@ class _AccountsManagementScreenState
         context,
         title: 'Disable Staff Account?',
         message:
-            '${account.displayName} (@${account.username}) will immediately be unable to sign in on any LAN terminal.',
+            '${account.displayName} (@${account.username}) will immediately be unable to sign in on this terminal.',
         confirmLabel: 'Disable Account',
         isDestructive: true,
       );
@@ -157,21 +157,19 @@ class _AccountsManagementScreenState
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertAccount(updated);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.accounts,
-          severity: nextActive ? AuditSeverity.info : AuditSeverity.warning,
-          action: nextActive ? 'ACCOUNT_ENABLED' : 'ACCOUNT_DISABLED',
-          message: nextActive
-              ? 'Re-enabled staff account ${updated.displayName} (@${updated.username}).'
-              : 'Disabled staff account ${updated.displayName} (@${updated.username}).',
-          metadata: {
-            'accountId': updated.id,
-            'username': updated.username,
-            'isActive': updated.isActive,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.accounts,
+        severity: nextActive ? AuditSeverity.info : AuditSeverity.warning,
+        action: nextActive ? 'ACCOUNT_ENABLED' : 'ACCOUNT_DISABLED',
+        message: nextActive
+            ? 'Re-enabled staff account ${updated.displayName} (@${updated.username}).'
+            : 'Disabled staff account ${updated.displayName} (@${updated.username}).',
+        metadata: {
+          'accountId': updated.id,
+          'username': updated.username,
+          'isActive': updated.isActive,
+        },
+      );
       _showNotice(
         nextActive
             ? '${updated.displayName} is now active.'
@@ -224,20 +222,18 @@ class _AccountsManagementScreenState
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.deleteAccount(account.id);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.accounts,
-          severity: AuditSeverity.warning,
-          action: 'ACCOUNT_DELETED',
-          message:
-              'Deleted staff account ${account.displayName} (@${account.username}).',
-          metadata: {
-            'deletedAccountId': account.id,
-            'username': account.username,
-            'role': account.role.wireValue,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.accounts,
+        severity: AuditSeverity.warning,
+        action: 'ACCOUNT_DELETED',
+        message:
+            'Deleted staff account ${account.displayName} (@${account.username}).',
+        metadata: {
+          'deletedAccountId': account.id,
+          'username': account.username,
+          'role': account.role.wireValue,
+        },
+      );
       _showNotice('Deleted ${account.displayName}.');
     } catch (e) {
       _showNotice('Could not delete account: $e', isError: true);
@@ -609,7 +605,7 @@ List<String> _staffPermissionLabels(UserAccount account) {
   if (p.canVerifyCustomerSession) chips.add('Verify QR');
   if (p.canCloseSession) chips.add('Close Sess');
   if (p.canAccessReports) chips.add('Reports');
-  if (p.canManageLanAndBackups) chips.add('LAN');
+  if (p.canManageWebMenuAndBackups) chips.add('Web Menu');
   if (p.canManageAccounts) chips.add('RBAC');
   return chips;
 }

@@ -295,8 +295,8 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
             'grandTotal': computation.grandTotal,
           },
         );
-      } on LanMutationException {
-        // Best-effort audit log; table state already updated on Host.
+      } on PosActionException {
+        // Best-effort audit log; table state already updated.
       }
 
       final interimBill = BillCalculator.buildBill(
@@ -321,7 +321,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
         config: config,
         isInterim: true,
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         setState(() => _isBusy = false);
         PgToast.error(context, e.message);
@@ -423,9 +423,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     setState(() => _isBusy = true);
     try {
       final notifier = ref.read(appDataProvider.notifier);
-      final isClientMode = notifier.isClientMode;
-      final billNumber =
-          isClientMode ? '' : await notifier.allocateNextBillNumber();
+      final billNumber = await notifier.allocateNextBillNumber();
       final now = DateTime.now().toUtc();
 
       final bill = BillCalculator.buildBill(
@@ -445,55 +443,43 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
 
       final savedBill = await notifier.createBill(bill);
 
-      if (!isClientMode) {
-        await notifier.logEvent(
-          category: AuditCategory.billing,
-          action: 'BILL_CREATED',
-          message:
-              'Settled Table ${table.code} bill ${savedBill.billNumber} '
-              '(${PgFormatters.inr(savedBill.grandTotal)} via ${savedBill.paymentMode.label}).',
-          metadata: {
-            'billId': savedBill.id,
-            'billNumber': savedBill.billNumber,
-            'tableId': table.id,
-            'tableCode': table.code,
-            'sessionId': latestSession.sessionId,
-            'grandTotal': savedBill.grandTotal,
-          },
-        );
-      }
+      await notifier.logEvent(
+        category: AuditCategory.billing,
+        action: 'BILL_CREATED',
+        message:
+            'Settled Table ${table.code} bill ${savedBill.billNumber} '
+            '(${PgFormatters.inr(savedBill.grandTotal)} via ${savedBill.paymentMode.label}).',
+        metadata: {
+          'billId': savedBill.id,
+          'billNumber': savedBill.billNumber,
+          'tableId': table.id,
+          'tableCode': table.code,
+          'sessionId': latestSession.sessionId,
+          'grandTotal': savedBill.grandTotal,
+        },
+      );
 
-      // Invalidate session token before closing in host/offline mode (Host
-      // /close revokes automatically in client mode). Use sessionClosed event
-      // type so TableSession JSON is never emitted on tableUpdated channel.
-      if (!isClientMode) {
-        final revokedSession = latestSession.copyWith(
-          token: 'REVOKED_${SecurityUtils.generateToken(byteLength: 8)}',
-          status: SessionStatus.closed,
-          closedAt: now,
-        );
-        await notifier.upsertSession(
-          revokedSession,
-          wsEventType: WsEventType.sessionClosed,
-        );
-      }
+      final revokedSession = latestSession.copyWith(
+        token: 'REVOKED_${SecurityUtils.generateToken(byteLength: 8)}',
+        status: SessionStatus.closed,
+        closedAt: now,
+      );
+      await notifier.upsertSession(revokedSession);
 
       await notifier.closeSession(latestSession.sessionId);
 
-      if (!isClientMode) {
-        await notifier.logEvent(
-          category: AuditCategory.sessions,
-          action: 'SESSION_CLOSED',
-          message:
-              'Closed session ${latestSession.sessionId} and freed ${table.code} after ${savedBill.billNumber}.',
-          metadata: {
-            'sessionId': latestSession.sessionId,
-            'tableId': table.id,
-            'tableCode': table.code,
-            'billNumber': savedBill.billNumber,
-          },
-        );
-      }
+      await notifier.logEvent(
+        category: AuditCategory.sessions,
+        action: 'SESSION_CLOSED',
+        message:
+            'Closed session ${latestSession.sessionId} and freed ${table.code} after ${savedBill.billNumber}.',
+        metadata: {
+          'sessionId': latestSession.sessionId,
+          'tableId': table.id,
+          'tableCode': table.code,
+          'billNumber': savedBill.billNumber,
+        },
+      );
 
       widget.onSettled?.call();
 
@@ -534,7 +520,7 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
           Navigator.of(context).pop(savedBill);
         }
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         setState(() => _isBusy = false);
         PgToast.error(context, e.message);
