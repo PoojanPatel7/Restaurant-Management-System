@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../../core/branding/branding.dart';
 import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
@@ -67,8 +68,8 @@ class LoginTerminalPanel extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xxl),
       decoration: BoxDecoration(
-        color: tokens.surfaceCard,
-        borderRadius: BorderRadius.circular(22),
+        color: tokens.surfaceCard.withValues(alpha: tokens.isDark ? 0.74 : 0.82),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(
           color: tokens.isDark
               ? tokens.border
@@ -83,70 +84,89 @@ class LoginTerminalPanel extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // 1. Brand identity row
-          Row(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      tokens.primary,
-                      Color.lerp(tokens.primary, Colors.black, 0.16)!,
+          // 1. Brand identity: animated Dawatos emblem + word-mark + tagline
+          DawatosTimeline(
+            builder: (context, time) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      DawatosEmblem(
+                        width: 108,
+                        inverted: tokens.isDark,
+                        time: time,
+                      ),
+                      const SizedBox(width: 16),
+                      DawatosWordmark(
+                        height: 46,
+                        inverted: tokens.isDark,
+                        time: time,
+                      ),
                     ],
                   ),
-                  borderRadius: BorderRadius.circular(14),
                 ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.utensilsCrossed,
-                  size: 24,
-                  color: tokens.onPrimary,
+                const SizedBox(height: AppSpacing.sm + 2),
+                DawatosTagline(
+                  fontSize: 12.0,
+                  time: time,
+                  inverted: tokens.isDark,
+                  maxWidth: 420,
                 ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm + 2,
+            ),
+            decoration: BoxDecoration(
+              color: tokens.primaryTint.withValues(
+                alpha: tokens.isDark ? 0.55 : 0.70,
               ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PlateGrid Local',
-                      style: AppTextStyles.label.copyWith(
-                        color: tokens.primary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      restaurantName,
-                      style: AppTextStyles.h2.copyWith(
-                        color: tokens.textPrimary,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      stationName.trim().isEmpty
-                          ? 'Main Counter • Local Terminal'
-                          : '$stationName • Local Terminal',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: tokens.primary.withValues(alpha: tokens.isDark ? 0.28 : 0.16),
               ),
-            ],
+            ),
+            child: Row(
+              children: [
+                const DawatosAppIcon(size: 36, shadow: false),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        restaurantName,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        stationName.trim().isEmpty
+                            ? 'Main Counter • Local Terminal'
+                            : '$stationName • Local Terminal',
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: AppSpacing.xl),
           Divider(color: tokens.hairlineBorder, height: 1),
@@ -347,7 +367,6 @@ class LoginCompactTerminalHeader extends StatelessWidget {
     required this.totalTablesCount,
     required this.openKotsCount,
     required this.onLanPillTap,
-    required this.onToggleTheme,
   });
 
   final String restaurantName;
@@ -357,7 +376,6 @@ class LoginCompactTerminalHeader extends StatelessWidget {
   final int totalTablesCount;
   final int openKotsCount;
   final VoidCallback onLanPillTap;
-  final VoidCallback onToggleTheme;
 
   @override
   Widget build(BuildContext context) {
@@ -366,79 +384,50 @@ class LoginCompactTerminalHeader extends StatelessWidget {
         ? 'Local JSON'
         : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp);
 
+    final bool dark = tokens.isDark;
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.md + 2,
+      ),
       decoration: BoxDecoration(
-        color: tokens.surfaceLow,
-        borderRadius: BorderRadius.circular(18),
+        color: tokens.surfaceCard.withValues(alpha: dark ? 0.78 : 0.86),
+        borderRadius: BorderRadius.circular(24),
         border: Border.all(color: tokens.hairlineBorder),
+        boxShadow: tokens.cardShadow(
+          elevated: false,
+          reducedMotion: PgMotion.reduced(context),
+        ),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tokens.primary,
-                  borderRadius: AppRadius.controlBorder,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.utensilsCrossed,
-                  size: 19,
-                  color: tokens.onPrimary,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'PlateGrid Local',
-                      style: AppTextStyles.label.copyWith(
-                        color: tokens.primary,
-                        fontSize: 10.5,
-                      ),
-                    ),
-                    Text(
-                      restaurantName,
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Builder(
-                builder: (btnCtx) => PgAsyncIconButton(
-                  key: const Key('login_theme_toggle_btn'),
-                  onPressed: () => PgThemeReveal.trigger(
-                    btnCtx,
-                    onSwitchTheme: onToggleTheme,
-                  ),
-                  debounceCooldown: Duration.zero,
-                  showSuccessFeedback: false,
-                  tooltip: tokens.isDark
-                      ? 'Switch to Light Mode'
-                      : 'Switch to Dark Mode',
-                  icon: Icon(
-                    tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                    size: 18,
-                    color: tokens.isDark ? tokens.secondary : tokens.primary,
-                  ),
-                ),
-              ),
-            ],
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: DawatosLockup(height: 44, inverted: dark, stacked: false),
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppSpacing.sm),
+          DawatosTagline(
+            fontSize: 11,
+            inverted: dark,
+            maxWidth: 320,
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            restaurantName,
+            textAlign: TextAlign.center,
+            style: AppTextStyles.bodyMedium.copyWith(
+              color: tokens.textPrimary,
+              fontWeight: FontWeight.w700,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: AppSpacing.sm + 2),
           Wrap(
+            alignment: WrapAlignment.center,
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -577,28 +566,58 @@ class _LoginShiftClockState extends State<LoginShiftClock> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          _timeFmt.format(_now),
-          style: TextStyle(
-            fontSize: 42,
-            height: 1.05,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -1.0,
-            color: tokens.textPrimary,
-            fontFeatures: AppTextStyles.tabular,
-            shadows: tokens.isDark
-                ? [
-                    Shadow(
-                      color: tokens.primary.withValues(alpha: 0.22),
-                      blurRadius: 18,
-                    ),
-                  ]
-                : null,
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  _timeFmt.format(_now),
+                  style: TextStyle(
+                    fontSize: 40,
+                    height: 1.05,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -1.0,
+                    color: tokens.textPrimary,
+                    fontFeatures: AppTextStyles.tabular,
+                    shadows: tokens.isDark
+                        ? [
+                            Shadow(
+                              color: tokens.primary.withValues(alpha: 0.26),
+                              blurRadius: 18,
+                            ),
+                          ]
+                        : null,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: tokens.secondaryTint,
+                borderRadius: AppRadius.pillBorder,
+                border: Border.all(
+                  color: tokens.secondary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Text(
+                _shiftLabelForHour(_now.hour),
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.secondary,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 6),
         Text(
-          '${_dateFmt.format(_now)} • ${_shiftLabelForHour(_now.hour)}',
+          _dateFmt.format(_now),
           style: AppTextStyles.body.copyWith(
             color: tokens.textSecondary,
             fontSize: 13,

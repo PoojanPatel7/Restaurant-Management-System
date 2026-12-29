@@ -167,12 +167,11 @@ class PgThemeRevealHaloPainter extends CustomPainter {
     }
 
     final Color agave =
-        targetIsDark ? AppColors.darkPrimary : AppColors.lightPrimary;
-    final Color brass = targetIsDark
-        ? const Color(0xFFD6E9FF)
-        : const Color(0xFF9ECCFF);
-    final Color agaveSpecular = Color.lerp(agave, Colors.white, 0.72)!;
-    final Color brassCaustic = Color.lerp(brass, Colors.white, 0.55)!;
+        targetIsDark ? const Color(0xFF4F7CFF) : const Color(0xFF2D4175);
+    final Color brass =
+        targetIsDark ? const Color(0xFFF3AE52) : const Color(0xFFE8963A);
+    final Color agaveSpecular = Color.lerp(agave, Colors.white, 0.64)!;
+    final Color brassCaustic = Color.lerp(brass, Colors.white, 0.45)!;
     final double resolvedMax = maxRadius > 0.0 ? maxRadius : size.longestSide;
 
     final Path crestPath = buildLiquidWavePath(
@@ -680,10 +679,12 @@ class _PgThemeRevealHostState extends State<PgThemeRevealHost>
     _isTransitioning = true;
     ui.Image? captured;
     try {
+      // Cap snapshot pixelRatio at 2.0 so high-DPR phones capture instantaneously
+      // without GPU memory spikes while remaining crisp during the liquid wave.
       final double dpr = (View.maybeOf(context)?.devicePixelRatio ??
               MediaQuery.maybeDevicePixelRatioOf(context) ??
               1.0)
-          .clamp(1.0, 3.0);
+          .clamp(1.0, 2.0);
 
       for (int attempt = 0; attempt < 3 && boundary.debugNeedsPaint; attempt++) {
         WidgetsBinding.instance.ensureVisualUpdate();

@@ -90,11 +90,11 @@ BEGIN
         BLOCK "040904e4"
         BEGIN
             VALUE "CompanyName", "com.plategrid" "\0"
-            VALUE "FileDescription", "plategrid_local" "\0"
+            VALUE "FileDescription", "Dawatos" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "plategrid_local" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 com.plategrid. All rights reserved." "\0"
-            VALUE "OriginalFilename", "plategrid_local.exe" "\0"
+            VALUE "InternalName", "dawatos" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Dawatos. All rights reserved." "\0"
+            VALUE "OriginalFilename", "dawatos.exe" "\0"
             VALUE "ProductName", "plategrid_local" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

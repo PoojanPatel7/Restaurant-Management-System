@@ -1,5 +1,5 @@
-name: plategrid_local
-description: "PlateGrid Local – offline-first restaurant management system (POS, KDS, QR ordering, LAN sync)."
+﻿name: plategrid_local
+description: "Dawatos - smart restaurant management (POS, KDS, QR ordering, LAN sync). Smart Restaurant. Seamless Orders."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -71,6 +71,11 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+
+  assets:
+    - assets/branding/app_icon.png
+    - assets/branding/mark.png
+    - assets/branding/wordmark.png
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in

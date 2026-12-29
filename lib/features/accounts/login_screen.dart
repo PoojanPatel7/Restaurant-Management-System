@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../../core/branding/branding.dart';
 import '../../core/models/models.dart';
 import '../../core/navigation/app_router.dart';
 import '../../core/providers/app_providers.dart';
@@ -544,11 +545,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           .toggle(platformBrightness: platformBrightness);
     }
 
-    if (originContext != null) {
-      PgThemeReveal.trigger(originContext, onSwitchTheme: performToggle);
-    } else {
-      performToggle();
-    }
+    PgThemeReveal.trigger(toggleCtx, onSwitchTheme: performToggle);
   }
 
   void _handleLanPillTap(LanStatus status) {
@@ -718,119 +715,216 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         )
         .length;
     final openKotsCount = kots.where((k) => k.isActiveOnKds).length;
-    final tokens = context.pgTokens;
+    final baseTheme = Theme.of(context);
+    final brandTokens = _brandTokens(context.pgTokens);
+    final brandTheme = baseTheme.copyWith(
+      colorScheme: baseTheme.colorScheme.copyWith(
+        primary: brandTokens.primary,
+        onPrimary: brandTokens.onPrimary,
+        secondary: brandTokens.secondary,
+      ),
+      extensions: <ThemeExtension<dynamic>>[brandTokens],
+    );
 
-    return Scaffold(
-      backgroundColor: tokens.canvas,
-      body: LoginBackdrop(
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isDesktopSplit = constraints.maxWidth >= 960;
+    return Theme(
+      data: brandTheme,
+      child: Builder(
+        builder: (themeCtx) {
+          final tokens = themeCtx.pgTokens;
+          return Scaffold(
+            backgroundColor: tokens.canvas,
+            body: LoginBackdrop(
+              child: SafeArea(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final isDesktopSplit = constraints.maxWidth >= 960;
 
-              if (isDesktopSplit) {
-                return Stack(
-                  children: [
-                    Center(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: AppSpacing.xxl,
-                          vertical: AppSpacing.xl,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1120),
-                          child: PgFadeSlideIn(
-                            child: IntrinsicHeight(
-                              child: Row(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Expanded(
-                                    flex: 46,
-                                    child: LoginTerminalPanel(
-                                      restaurantName: config.name,
-                                      stationName: config.hostDeviceName,
-                                      lanStatus: lanStatus,
-                                      maskHostIp: true,
-                                      activeTablesCount: activeTablesCount,
-                                      totalTablesCount: tables.length,
-                                      openKotsCount: openKotsCount,
-                                      onLanPillTap: () =>
-                                          _handleLanPillTap(lanStatus),
-                                      onConnectHostTap: _openConnectHostDialog,
-                                      onSwitchHostTap: _openConnectHostDialog,
-                                    ),
+                    final themePill = Builder(
+                      builder: (btnCtx) => _ThemeTogglePill(
+                        key: const Key('login_theme_toggle_btn'),
+                        isDark: tokens.isDark,
+                        compact: false,
+                        shortLabel: !isDesktopSplit,
+                        onTap: () => _toggleTheme(originContext: btnCtx),
+                      ),
+                    );
+
+                    final replayIntroPill = _ReplayIntroPill(
+                      compact: !isDesktopSplit,
+                      onTap: () => DawatosIntroGate.replay(themeCtx),
+                    );
+
+                    if (isDesktopSplit) {
+                      return Stack(
+                        children: [
+                          Center(
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.xxl,
+                                vertical: AppSpacing.xl,
+                              ),
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1120,
+                                ),
+                                child: IntrinsicHeight(
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Expanded(
+                                        flex: 46,
+                                        child: PgFadeSlideIn(
+                                          beginOffset: const Offset(-26, 0),
+                                          duration: const Duration(
+                                            milliseconds: 620,
+                                          ),
+                                          child: LoginTerminalPanel(
+                                            restaurantName: config.name,
+                                            stationName: config.hostDeviceName,
+                                            lanStatus: lanStatus,
+                                            maskHostIp: true,
+                                            activeTablesCount:
+                                                activeTablesCount,
+                                            totalTablesCount: tables.length,
+                                            openKotsCount: openKotsCount,
+                                            onLanPillTap: () =>
+                                                _handleLanPillTap(lanStatus),
+                                            onConnectHostTap:
+                                                _openConnectHostDialog,
+                                            onSwitchHostTap:
+                                                _openConnectHostDialog,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 28),
+                                      Expanded(
+                                        flex: 54,
+                                        child: PgFadeSlideIn(
+                                          beginOffset: const Offset(26, 0),
+                                          delay: const Duration(
+                                            milliseconds: 120,
+                                          ),
+                                          duration: const Duration(
+                                            milliseconds: 620,
+                                          ),
+                                          child: _buildAuthConsoleCard(
+                                            themeCtx,
+                                            activeAccounts: activeAccounts,
+                                            lanStatus: lanStatus,
+                                            lockoutRemaining: lockoutRemaining,
+                                            showCompactPairingFooter: false,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 28),
-                                  Expanded(
-                                    flex: 54,
-                                    child: _buildAuthConsoleCard(
-                                      context,
-                                      activeAccounts: activeAccounts,
-                                      lanStatus: lanStatus,
-                                      lockoutRemaining: lockoutRemaining,
-                                      showCompactPairingFooter: false,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: AppSpacing.lg,
-                      right: AppSpacing.xl,
-                      child: Builder(
-                        builder: (btnCtx) => _ThemeTogglePill(
-                          key: const Key('login_theme_toggle_btn'),
-                          isDark: tokens.isDark,
-                          onTap: () => _toggleTheme(originContext: btnCtx),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              }
+                          Positioned(
+                            top: AppSpacing.lg,
+                            right: AppSpacing.xl,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                replayIntroPill,
+                                const SizedBox(width: AppSpacing.sm),
+                                themePill,
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    }
 
-              final pagePad = PgScreenMetrics.pagePaddingFor(
-                constraints.maxWidth,
-              );
-              return SingleChildScrollView(
-                padding: pagePad,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        LoginCompactTerminalHeader(
-                          restaurantName: config.name,
-                          lanStatus: lanStatus,
-                          maskHostIp: true,
-                          activeTablesCount: activeTablesCount,
-                          totalTablesCount: tables.length,
-                          openKotsCount: openKotsCount,
-                          onLanPillTap: () => _handleLanPillTap(lanStatus),
-                          onToggleTheme: _toggleTheme,
+                    final pagePad = PgScreenMetrics.pagePaddingFor(
+                      constraints.maxWidth,
+                    );
+                    return SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        pagePad.left,
+                        AppSpacing.sm,
+                        pagePad.right,
+                        pagePad.bottom,
+                      ),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  replayIntroPill,
+                                  const Spacer(),
+                                  themePill,
+                                ],
+                              ),
+                              const SizedBox(height: AppSpacing.sm),
+                              PgFadeSlideIn(
+                                beginOffset: const Offset(0, -14),
+                                duration: const Duration(milliseconds: 560),
+                                child: LoginCompactTerminalHeader(
+                                  restaurantName: config.name,
+                                  lanStatus: lanStatus,
+                                  maskHostIp: true,
+                                  activeTablesCount: activeTablesCount,
+                                  totalTablesCount: tables.length,
+                                  openKotsCount: openKotsCount,
+                                  onLanPillTap: () =>
+                                      _handleLanPillTap(lanStatus),
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.md),
+                              PgFadeSlideIn(
+                                beginOffset: const Offset(0, 22),
+                                delay: const Duration(milliseconds: 140),
+                                duration: const Duration(milliseconds: 600),
+                                child: _buildAuthConsoleCard(
+                                  themeCtx,
+                                  activeAccounts: activeAccounts,
+                                  lanStatus: lanStatus,
+                                  lockoutRemaining: lockoutRemaining,
+                                  showCompactPairingFooter: true,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildAuthConsoleCard(
-                          context,
-                          activeAccounts: activeAccounts,
-                          lanStatus: lanStatus,
-                          lockoutRemaining: lockoutRemaining,
-                          showCompactPairingFooter: true,
-                        ),
-                      ],
-                    ),
-                  ),
+                      ),
+                    );
+                  },
                 ),
-              );
-            },
-          ),
-        ),
+              ),
+            ),
+          );
+        },
       ),
+    );
+  }
+
+  /// Dawatos brand accents (navy / indigo on light, periwinkle on dark) layered
+  /// over the shared Apple-HIG tokens so the console matches the logo.
+  PgDesignTokens _brandTokens(PgDesignTokens base) {
+    if (base.isDark) {
+      return base.copyWith(
+        primary: const Color(0xFF7C9BEA),
+        onPrimary: const Color(0xFF0B1A36),
+        primaryPressed: const Color(0xFF9DB4F2),
+        primaryTint: const Color(0xFF16264A),
+        secondary: DawatosColors.amberLight,
+        secondaryTint: const Color(0xFF3A2A14),
+      );
+    }
+    return base.copyWith(
+      primary: DawatosColors.indigo,
+      onPrimary: Colors.white,
+      primaryPressed: DawatosColors.navy,
+      primaryTint: const Color(0xFFE9EEFB),
+      secondary: DawatosColors.amber,
+      secondaryTint: const Color(0xFFFFF1DE),
     );
   }
 
@@ -856,8 +950,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xxl),
       decoration: BoxDecoration(
-        color: tokens.surfaceCard,
-        borderRadius: BorderRadius.circular(22),
+        color: tokens.surfaceCard.withValues(alpha: tokens.isDark ? 0.84 : 0.92),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(
           color: tokens.isDark
               ? tokens.border
@@ -872,6 +966,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Brand accent (navy -> indigo -> amber), echoing the logo palette.
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Container(
+              width: 56,
+              height: 4,
+              margin: const EdgeInsets.only(bottom: AppSpacing.md),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(99),
+                gradient: const LinearGradient(
+                  colors: [
+                    DawatosColors.indigo,
+                    DawatosColors.amber,
+                  ],
+                ),
+              ),
+            ),
+          ),
           // Header
           Row(
             children: [
@@ -1138,14 +1250,42 @@ class _ThemeTogglePill extends StatelessWidget {
     super.key,
     required this.isDark,
     required this.onTap,
+    this.compact = false,
+    this.shortLabel = false,
   });
 
   final bool isDark;
   final VoidCallback onTap;
 
+  /// Icon-only variant when desired.
+  final bool compact;
+
+  /// Uses concise `'Light'` / `'Dark'` label on narrow viewports.
+  final bool shortLabel;
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
+    final label = shortLabel
+        ? (isDark ? 'Light' : 'Dark')
+        : (isDark ? 'Light Mode' : 'Dark Mode');
+    final icon = AnimatedSwitcher(
+      duration: PgMotion.duration(context, const Duration(milliseconds: 380)),
+      switchInCurve: Curves.easeOutBack,
+      transitionBuilder: (child, anim) => RotationTransition(
+        turns: Tween<double>(begin: 0.5, end: 1.0).animate(anim),
+        child: ScaleTransition(
+          scale: anim,
+          child: FadeTransition(opacity: anim, child: child),
+        ),
+      ),
+      child: Icon(
+        isDark ? LucideIcons.sun : LucideIcons.moon,
+        key: ValueKey<bool>(isDark),
+        size: compact ? 18 : 15,
+        color: isDark ? tokens.secondary : tokens.primary,
+      ),
+    );
     return Tooltip(
       message: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
       child: PgAsyncInkWell(
@@ -1154,15 +1294,19 @@ class _ThemeTogglePill extends StatelessWidget {
         borderRadius: AppRadius.pillBorder,
         showProgressBar: false,
         child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: 8,
-          ),
+          padding: compact
+              ? const EdgeInsets.all(11)
+              : const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: 8,
+                ),
           decoration: BoxDecoration(
-            color: tokens.surfaceCard,
+            color: tokens.surfaceCard.withValues(alpha: 0.92),
             borderRadius: AppRadius.pillBorder,
             border: Border.all(
-              color: tokens.isDark ? tokens.border : Colors.transparent,
+              color: tokens.isDark
+                  ? tokens.border
+                  : tokens.border.withValues(alpha: 0.6),
             ),
             boxShadow: tokens.cardShadow(
               elevated: false,
@@ -1172,18 +1316,72 @@ class _ThemeTogglePill extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                isDark ? LucideIcons.sun : LucideIcons.moon,
-                size: 15,
-                color: isDark ? tokens.secondary : tokens.primary,
-              ),
+              icon,
+              if (!compact) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: AppTextStyles.caption.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReplayIntroPill extends StatelessWidget {
+  const _ReplayIntroPill({required this.onTap, this.compact = false});
+
+  final VoidCallback onTap;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Tooltip(
+      message: 'Play Dawatos intro animation',
+      child: PgAsyncInkWell(
+        onTap: onTap,
+        debounceCooldown: Duration.zero,
+        borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 10 : AppSpacing.md,
+            vertical: 7,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surfaceCard.withValues(alpha: 0.88),
+            borderRadius: AppRadius.pillBorder,
+            border: Border.all(
+              color: tokens.isDark
+                  ? tokens.border
+                  : tokens.border.withValues(alpha: 0.6),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const DawatosAppIcon(size: 18, shadow: false),
               const SizedBox(width: 6),
               Text(
-                isDark ? 'Light Mode' : 'Dark Mode',
+                compact ? 'Dawatos' : 'Replay Intro',
                 style: AppTextStyles.caption.copyWith(
                   color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+              const SizedBox(width: 4),
+              Icon(
+                LucideIcons.sparkles,
+                size: 12,
+                color: DawatosColors.amber,
               ),
             ],
           ),
