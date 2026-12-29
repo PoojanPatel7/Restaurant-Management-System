@@ -193,12 +193,11 @@ class PgThemeRevealHaloPainter extends CustomPainter {
     }
 
     final Color agave =
-        targetIsDark ? AppColors.darkPrimary : AppColors.lightPrimary;
-    final Color brass = targetIsDark
-        ? const Color(0xFFD6E9FF)
-        : const Color(0xFF9ECCFF);
-    final Color agaveSpecular = Color.lerp(agave, Colors.white, 0.72)!;
-    final Color brassCaustic = Color.lerp(brass, Colors.white, 0.55)!;
+        targetIsDark ? const Color(0xFF4F7CFF) : const Color(0xFF2D4175);
+    final Color brass =
+        targetIsDark ? const Color(0xFFF3AE52) : const Color(0xFFE8963A);
+    final Color agaveSpecular = Color.lerp(agave, Colors.white, 0.64)!;
+    final Color brassCaustic = Color.lerp(brass, Colors.white, 0.45)!;
     final double resolvedMax = maxRadius > 0.0 ? maxRadius : size.longestSide;
 
     // Build the organic liquid path ONCE per frame and reuse via fast matrix transforms.

@@ -248,6 +248,7 @@ class _ArchitecturalTableNodeState extends State<ArchitecturalTableNode> {
       FloorVisualState.live => tokens.onSecondary,
       FloorVisualState.dining => tokens.onPrimary,
       FloorVisualState.billing => tokens.onInfo,
+      FloorVisualState.preBooked => Colors.white,
       FloorVisualState.vacant => tokens.textPrimary,
     };
 

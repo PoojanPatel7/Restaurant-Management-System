@@ -563,4 +563,19 @@ void main() {
       expect(css, contains('#FF9F0A'));
     });
   });
+
+  group('Hosted Customer Web Menu Theme Toggle', () {
+    test('customer_web assets include Light/Dark dual-mode CSS & theme toggle', () {
+      final html = File('customer_web/index.html').readAsStringSync();
+      final css = File('customer_web/styles.css').readAsStringSync();
+      final js = File('customer_web/app.js').readAsStringSync();
+
+      expect(html, contains('data-theme="light"'));
+      expect(html, contains('id="theme-btn"'));
+      expect(css, contains('[data-theme="dark"]'));
+      expect(css, contains('#0071e3'));
+      expect(css, contains('#0a84ff'));
+      expect(js, contains('plategrid_live_theme_v1'));
+    });
+  });
 }

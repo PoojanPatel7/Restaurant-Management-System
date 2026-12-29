@@ -13,6 +13,33 @@ import 'pg_badge.dart';
 import 'pg_motion_widgets.dart';
 import 'pg_theme_reveal.dart';
 
+/// Live Hosted Web Menu sync summary shown in the shell / dashboard when configured.
+class LiveWebMenuStatus {
+  const LiveWebMenuStatus({
+    this.hostedUrl = DefaultCloudMenuConfig.hostedMenuUrl,
+    this.liveVersion = 0,
+    this.pendingChangesCount = 0,
+    this.lastPushedAt,
+  });
+
+  final String hostedUrl;
+  final int liveVersion;
+  final int pendingChangesCount;
+  final DateTime? lastPushedAt;
+
+  bool get hasPending => pendingChangesCount > 0;
+  bool get isPublished => liveVersion > 0 || lastPushedAt != null;
+  bool get isConfigured => hostedUrl.trim().isNotEmpty;
+
+  String get shortHost {
+    final uri = Uri.tryParse(hostedUrl);
+    if (uri != null && uri.host.isNotEmpty) return uri.host;
+    return hostedUrl;
+  }
+
+  String get displayHost => shortHost;
+}
+
 class _ShortcutHandlerEntry {
   _ShortcutHandlerEntry(this.handler);
   final VoidCallback handler;
@@ -366,15 +393,18 @@ class AdaptiveShell extends StatefulWidget {
     required this.currentRoute,
     required this.navItems,
     required this.currentUser,
-    required this.cloudStatus,
+    this.cloudStatus = const CloudSyncStatus(),
+    this.webMenuStatus = const LiveWebMenuStatus(),
     required this.onNavigate,
     required this.onLogout,
     required this.child,
     this.title,
     this.subtitle,
-    this.restaurantName = 'Dawat OS',
+    this.restaurantName = 'Dawatos',
+    this.restaurantLogoBase64,
     this.cloudEndpointOverride,
     this.onCloudPillTap,
+    this.onStatusPillTap,
     this.onLockTerminal,
     this.onDirectBillShortcut,
     this.onSearchShortcut,
@@ -390,14 +420,17 @@ class AdaptiveShell extends StatefulWidget {
   final List<PgNavItem> navItems;
   final UserAccount? currentUser;
   final CloudSyncStatus cloudStatus;
+  final LiveWebMenuStatus webMenuStatus;
   final ValueChanged<String> onNavigate;
   final FutureOr<void> Function() onLogout;
   final Widget child;
   final String? title;
   final String? subtitle;
   final String restaurantName;
+  final String? restaurantLogoBase64;
   final String? cloudEndpointOverride;
   final FutureOr<void> Function()? onCloudPillTap;
+  final FutureOr<void> Function()? onStatusPillTap;
   final FutureOr<void> Function()? onLockTerminal;
   final VoidCallback? onDirectBillShortcut;
   final VoidCallback? onSearchShortcut;

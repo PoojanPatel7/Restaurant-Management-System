@@ -6,7 +6,7 @@ enum AuditCategory {
   sessions('sessions', 'Sessions'),
   menu('menu', 'Menu'),
   accounts('accounts', 'Accounts'),
-  lanServer('lanServer', 'LAN Server'),
+  webMenu('webMenu', 'Web Menu'),
   backups('backups', 'Backups'),
   tables('tables', 'Tables');
 
@@ -16,9 +16,10 @@ enum AuditCategory {
   final String label;
 
   static AuditCategory fromWire(String? value) {
+    if (value == 'lanServer') return AuditCategory.webMenu;
     return AuditCategory.values.firstWhere(
       (e) => e.wireValue == value || e.name == value,
-      orElse: () => AuditCategory.lanServer,
+      orElse: () => AuditCategory.webMenu,
     );
   }
 }
@@ -275,7 +276,6 @@ class BackupSnapshot {
   }
 }
 
-/// Operating mode of this terminal on the local Wi-Fi network.
 /// Operating sync mode for a PlateGrid cloud terminal.
 enum AppMode {
   cloudOnline('cloudOnline', 'Cloud Live'),

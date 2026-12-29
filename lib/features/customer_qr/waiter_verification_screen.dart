@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -8,15 +9,17 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
-import '../cloud_sync/cloud_sync.dart';
+import '../tables/widgets/pre_book_table_dialog.dart';
+import '../waiter_orders/waiter_add_order_sheet.dart';
 import 'customer_qr_service.dart';
 
-/// Waiter & staff verification console for Customer Local Wi-Fi QR draft carts.
+/// Waiter QR Order Scanner & Read-Aloud KOT Confirmation Console.
 ///
-/// Supports camera QR scanning (`mobile_scanner` with graceful desktop
-/// fallback), manual Session ID / USB HID barcode scanner input, live Waiting
-/// Draft Sessions quick-pick list, read-aloud checklist with inline item
-/// editing, KOT #1 dispatch, and draft cancellation.
+/// Guests browse the live hosted web menu, build their cart, call the waiter,
+/// and display their self-contained Order QR (`PGO`). The waiter scans it via
+/// camera or USB 2D scanner (or pastes the order code), reads back every item
+/// aloud with the guest, makes any edits if needed, confirms the table, and
+/// places the order directly to Kitchen KOT.
 class WaiterVerificationScreen extends ConsumerStatefulWidget {
   const WaiterVerificationScreen({
     super.key,
@@ -24,6 +27,7 @@ class WaiterVerificationScreen extends ConsumerStatefulWidget {
     this.initialTableId,
     this.initialQrPayload,
     this.onOpenActiveOrders,
+    this.onOpenKds,
     this.onSessionVerified,
   });
 
@@ -31,6 +35,7 @@ class WaiterVerificationScreen extends ConsumerStatefulWidget {
   final String? initialTableId;
   final String? initialQrPayload;
   final VoidCallback? onOpenActiveOrders;
+  final VoidCallback? onOpenKds;
   final ValueChanged<VerificationResult>? onSessionVerified;
 
   @override
@@ -40,7 +45,6 @@ class WaiterVerificationScreen extends ConsumerStatefulWidget {
 
 class _WaiterVerificationScreenState
     extends ConsumerState<WaiterVerificationScreen> {
-  final PgActionGuard _actionGuard = PgActionGuard();
   final TextEditingController _lookupCtrl = TextEditingController();
   final TextEditingController _noteCtrl = TextEditingController();
   final FocusNode _lookupFocus = FocusNode();
@@ -49,8 +53,17 @@ class _WaiterVerificationScreenState
   bool _cameraOpen = false;
   bool _scanLocked = false;
 
-  String? _selectedSessionId;
-  String? _scannedToken;
+  // Active scanned Live-Web Order QR state
+  ParsedCustomerOrderQr? _scannedOrder;
+  String? _selectedTableId;
+  String _tableFilter = 'all'; // all | free | active | preBooked
+  final Set<int> _unavailableIndices = <int>{};
+  final Set<int> _unrecognizedIndices = <int>{};
+
+  // Optional legacy local draft session state (if any legacy draftQr exists)
+  String? _legacyDraftSessionId;
+  String? _legacyScannedToken;
+
   List<OrderLineItem> _editableItems = <OrderLineItem>[];
   final Set<int> _checkedIndices = <int>{};
 
@@ -58,6 +71,9 @@ class _WaiterVerificationScreenState
   String? _errorMessage;
   VerificationResult? _verifiedResult;
   VoidCallback? _unregisterSearchShortcut;
+
+  bool get _hasLoadedOrder =>
+      _scannedOrder != null || _legacyDraftSessionId != null;
 
   @override
   void initState() {
@@ -71,7 +87,6 @@ class _WaiterVerificationScreenState
   @override
   void dispose() {
     _unregisterSearchShortcut?.call();
-    _actionGuard.dispose();
     _scannerController?.dispose();
     _lookupCtrl.dispose();
     _noteCtrl.dispose();
@@ -79,46 +94,50 @@ class _WaiterVerificationScreenState
     super.dispose();
   }
 
-  String? _resolveAuthToken() {
-    final fromState = ref.read(authTokenProvider);
-    if (fromState != null && fromState.trim().isNotEmpty) {
-      return fromState.trim();
-    }
-    return ref.read(cloudSyncServiceProvider).authToken;
-  }
-
   void _applyInitialSelection() {
     final sessions = ref.read(sessionsProvider);
+    final tables = ref.read(tablesProvider);
+
+    if (widget.initialTableId != null &&
+        widget.initialTableId!.trim().isNotEmpty) {
+      final target = widget.initialTableId!.trim().toLowerCase();
+      final matchedTbl = tables
+          .where(
+            (t) =>
+                t.id.toLowerCase() == target || t.code.toLowerCase() == target,
+          )
+          .firstOrNull;
+      if (matchedTbl != null) {
+        _selectedTableId = matchedTbl.id;
+      }
+    }
+
     if (widget.initialQrPayload != null &&
         widget.initialQrPayload!.trim().isNotEmpty) {
-      _handleLookupInput(widget.initialQrPayload!, fromInit: true);
+      _handleScanOrInput(widget.initialQrPayload!, fromInit: true);
       return;
     }
+
     if (widget.initialSessionId != null &&
         widget.initialSessionId!.trim().isNotEmpty) {
       final match = sessions
           .where((s) => s.sessionId == widget.initialSessionId!.trim())
           .firstOrNull;
-      if (match == null) {
-        _lookupCtrl.text = widget.initialSessionId!.trim();
-        _errorMessage = 'Session "${widget.initialSessionId}" was not found.';
-      } else if (match.status == SessionStatus.closed) {
-        _lookupCtrl.text = match.sessionId;
+      if (match != null && match.status == SessionStatus.draftQr) {
+        _loadLegacyDraftSession(match, fromInit: true);
+      } else if (match != null) {
         _errorMessage =
-            'Session "${match.sessionId}" is already closed and cannot be verified.';
-      } else if (match.status != SessionStatus.draftQr) {
-        _lookupCtrl.text = match.sessionId;
-        _errorMessage =
-            'Session "${match.sessionId}" is already verified and active.';
+            'Session "${match.sessionId}" is already ${match.status.label.toLowerCase()}.';
       } else {
-        _loadSession(match, fromInit: true);
+        _errorMessage = 'Session "${widget.initialSessionId}" was not found.';
       }
       return;
     }
+
     if (widget.initialTableId != null &&
         widget.initialTableId!.trim().isNotEmpty) {
       final target = widget.initialTableId!.trim().toLowerCase();
-      final match = sessions
+      final draft = sessions
           .where(
             (s) =>
                 s.status == SessionStatus.draftQr &&
@@ -126,21 +145,63 @@ class _WaiterVerificationScreenState
                     s.tableCode.toLowerCase() == target),
           )
           .firstOrNull;
-      if (match != null) {
-        _loadSession(match, fromInit: true);
+      if (draft != null) {
+        _loadLegacyDraftSession(draft, fromInit: true);
       }
     }
   }
 
-  void _loadSession(
+  void _loadScannedOrder(ParsedCustomerOrderQr parsed, {bool fromInit = false}) {
+    final tables = ref.read(tablesProvider);
+
+    void apply() {
+      _scannedOrder = parsed;
+      _legacyDraftSessionId = null;
+      _legacyScannedToken = null;
+      _editableItems = parsed.items.map((e) => e.lineItem).toList();
+      _unavailableIndices
+        ..clear()
+        ..addAll([
+          for (var i = 0; i < parsed.items.length; i++)
+            if (parsed.items[i].isUnavailableWarning) i,
+        ]);
+      _unrecognizedIndices
+        ..clear()
+        ..addAll([
+          for (var i = 0; i < parsed.items.length; i++)
+            if (parsed.items[i].isUnrecognizedItem) i,
+        ]);
+      _checkedIndices.clear();
+      _noteCtrl.text = parsed.orderNote;
+      _selectedTableId =
+          parsed.matchedTable?.id ??
+          _selectedTableId ??
+          (tables.isNotEmpty ? tables.first.id : null);
+      _errorMessage = null;
+      _verifiedResult = null;
+      _closeCamera();
+    }
+
+    if (fromInit) {
+      apply();
+    } else {
+      setState(apply);
+    }
+  }
+
+  void _loadLegacyDraftSession(
     TableSession session, {
     String? token,
     bool fromInit = false,
   }) {
     void apply() {
-      _selectedSessionId = session.sessionId;
-      _scannedToken = token;
+      _scannedOrder = null;
+      _legacyDraftSessionId = session.sessionId;
+      _legacyScannedToken = token;
+      _selectedTableId = session.tableId;
       _editableItems = List<OrderLineItem>.from(session.draftItems);
+      _unavailableIndices.clear();
+      _unrecognizedIndices.clear();
       _checkedIndices.clear();
       _noteCtrl.text = session.customerNote;
       _lookupCtrl.text = session.sessionId;
@@ -156,11 +217,10 @@ class _WaiterVerificationScreenState
     }
   }
 
-  void _handleLookupInput(String raw, {bool fromInit = false}) {
-    final parsed = parseCartQrPayload(raw);
-    if (parsed == null) {
-      final msg =
-          'Invalid QR code or Session ID. Scan a PlateGrid customer cart QR or enter an ID like SES-XXXX.';
+  void _handleScanOrInput(String raw, {bool fromInit = false}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      const msg = 'Scan a customer Order QR or paste the order code first.';
       if (fromInit) {
         _errorMessage = msg;
       } else {
@@ -169,37 +229,89 @@ class _WaiterVerificationScreenState
       return;
     }
 
-    final sessions = ref.read(sessionsProvider);
-    final match = sessions
-        .where(
-          (s) => s.sessionId.toLowerCase() == parsed.sessionId.toLowerCase(),
-        )
-        .firstOrNull;
+    final menuItems = ref.read(menuItemsProvider);
+    final tables = ref.read(tablesProvider);
+    final config = ref.read(restaurantConfigProvider);
 
-    if (match == null) {
-      final msg = 'Session "${parsed.sessionId}" not found on this terminal.';
-      if (fromInit) {
-        _errorMessage = msg;
-      } else {
-        setState(() => _errorMessage = msg);
-      }
-      return;
-    }
-
-    if (match.status == SessionStatus.closed) {
-      final msg =
-          'Session "${match.sessionId}" is already closed and cannot be verified.';
-      if (fromInit) {
-        _errorMessage = msg;
-      } else {
-        setState(() => _errorMessage = msg);
+    // 1. Primary path: Self-contained Live Web Order QR (`PGO` v2 / `PLATEGRID_ORDER`)
+    final parsedOrder = parseCustomerOrderQrPayload(
+      trimmed,
+      menuItems: menuItems,
+      tables: tables,
+      defaultGstPercent: config.defaultGstPercent,
+    );
+    if (parsedOrder != null) {
+      _loadScannedOrder(parsedOrder, fromInit: fromInit);
+      if (!fromInit && mounted) {
+        PgToast.success(
+          context,
+          'Loaded ${parsedOrder.orderRef} (${parsedOrder.items.length} dish${parsedOrder.items.length == 1 ? '' : 'es'})',
+          subtitle: parsedOrder.matchedTable != null
+              ? 'Table ${parsedOrder.matchedTable!.code} • Read aloud & confirm'
+              : 'Select serving table, read aloud & confirm',
+          dedupeKey: 'qr_order_loaded',
+        );
       }
       return;
     }
 
-    if (match.status != SessionStatus.draftQr) {
-      final msg =
-          'Session "${match.sessionId}" is already verified and active. Open Waiter POS to add items.';
+    // 2. Unified Scanner Path B: Table QR URL (`https://.../?table=T01`) or Table Code (`T01`)
+    final matchedTable = parseTableQrPayload(trimmed, tables: tables);
+    if (matchedTable != null) {
+      void applyTable() {
+        _scannedOrder = null;
+        _legacyDraftSessionId = null;
+        _legacyScannedToken = null;
+        _editableItems = <OrderLineItem>[];
+        _checkedIndices.clear();
+        _unavailableIndices.clear();
+        _unrecognizedIndices.clear();
+        _selectedTableId = matchedTable.id;
+        _errorMessage = null;
+        _verifiedResult = null;
+        _closeCamera();
+      }
+
+      if (fromInit) {
+        applyTable();
+      } else {
+        setState(applyTable);
+        if (mounted) {
+          PgToast.success(
+            context,
+            'Table ${matchedTable.code} (${matchedTable.zone}) selected',
+            subtitle: matchedTable.isPreBooked
+                ? 'Marked Pre-Booked · Tap Start Order to seat or Release Booking'
+                : 'Tap "Start Order" below to take items right away',
+            dedupeKey: 'qr_table_loaded_${matchedTable.id}',
+          );
+        }
+      }
+      return;
+    }
+
+    // 3. Fallback: Legacy local draft session QR / ID
+    final parsedLegacy = parseCartQrPayload(trimmed);
+    if (parsedLegacy != null) {
+      final sessions = ref.read(sessionsProvider);
+      final match = sessions
+          .where(
+            (s) =>
+                s.sessionId.toLowerCase() ==
+                parsedLegacy.sessionId.toLowerCase(),
+          )
+          .firstOrNull;
+      if (match != null && match.status == SessionStatus.draftQr) {
+        _loadLegacyDraftSession(
+          match,
+          token: parsedLegacy.token,
+          fromInit: fromInit,
+        );
+        return;
+      }
+      final msg = match == null
+          ? 'Session "${parsedLegacy.sessionId}" not found.'
+          : 'Session "${match.sessionId}" is already ${match.status.label.toLowerCase()}.';
       if (fromInit) {
         _errorMessage = msg;
       } else {
@@ -208,59 +320,25 @@ class _WaiterVerificationScreenState
       return;
     }
 
-    // Cross-table spoofing protection: verify QR metadata matches authoritative session table.
-    if (parsed.tableId != null &&
-        parsed.tableId!.toLowerCase() != match.tableId.toLowerCase()) {
-      final msg =
-          'Cross-table mismatch: QR table ID "${parsed.tableId}" does not match session table ${match.tableCode}.';
-      if (fromInit) {
-        _errorMessage = msg;
-      } else {
-        setState(() => _errorMessage = msg);
-      }
-      return;
+    const msg =
+        'Unrecognized QR code. Scan any Table QR (e.g., T01) to start an order, or scan a Customer Order QR from the live web menu to confirm their cart.';
+    if (fromInit) {
+      _errorMessage = msg;
+    } else {
+      setState(() => _errorMessage = msg);
     }
-    if (parsed.tableCode != null &&
-        parsed.tableCode!.toLowerCase() != match.tableCode.toLowerCase()) {
-      final msg =
-          'Cross-table mismatch: QR table "${parsed.tableCode}" does not match session table ${match.tableCode}.';
-      if (fromInit) {
-        _errorMessage = msg;
-      } else {
-        setState(() => _errorMessage = msg);
-      }
-      return;
-    }
-    final expectedInitTable = widget.initialTableId?.trim().toLowerCase();
-    if (expectedInitTable != null &&
-        expectedInitTable.isNotEmpty &&
-        match.tableId.toLowerCase() != expectedInitTable &&
-        match.tableCode.toLowerCase() != expectedInitTable) {
-      final msg =
-          'This QR belongs to Table ${match.tableCode}, not the selected table.';
-      if (fromInit) {
-        _errorMessage = msg;
-      } else {
-        setState(() => _errorMessage = msg);
-      }
-      return;
-    }
+  }
 
-    if (parsed.token != null &&
-        parsed.token!.isNotEmpty &&
-        match.token.isNotEmpty &&
-        !SecurityUtils.constantTimeEquals(match.token, parsed.token!)) {
-      final msg =
-          'QR token mismatch for "${match.sessionId}". Ask customer to regenerate the cart QR.';
-      if (fromInit) {
-        _errorMessage = msg;
-      } else {
-        setState(() => _errorMessage = msg);
-      }
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      PgToast.info(context, 'Clipboard is empty.');
       return;
     }
-
-    _loadSession(match, token: parsed.token, fromInit: fromInit);
+    _lookupCtrl.text = text;
+    _handleScanOrInput(text);
   }
 
   void _toggleCamera() {
@@ -283,9 +361,12 @@ class _WaiterVerificationScreenState
 
   void _resetForNextScan() {
     setState(() {
-      _selectedSessionId = null;
-      _scannedToken = null;
+      _scannedOrder = null;
+      _legacyDraftSessionId = null;
+      _legacyScannedToken = null;
       _editableItems = <OrderLineItem>[];
+      _unavailableIndices.clear();
+      _unrecognizedIndices.clear();
       _checkedIndices.clear();
       _noteCtrl.clear();
       _lookupCtrl.clear();
@@ -300,8 +381,7 @@ class _WaiterVerificationScreenState
       final item = _editableItems[index];
       final nextQty = item.qty + delta;
       if (nextQty <= 0) {
-        _editableItems.removeAt(index);
-        _reindexChecksAfterRemoval(index);
+        _removeItemAtLocked(index);
       } else {
         _editableItems[index] = item.copyWith(qty: nextQty);
       }
@@ -309,22 +389,26 @@ class _WaiterVerificationScreenState
   }
 
   void _removeItemAt(int index) {
-    setState(() {
-      _editableItems.removeAt(index);
-      _reindexChecksAfterRemoval(index);
-    });
+    setState(() => _removeItemAtLocked(index));
   }
 
-  void _reindexChecksAfterRemoval(int removedIndex) {
+  void _removeItemAtLocked(int removedIndex) {
+    _editableItems.removeAt(removedIndex);
+    _reindexSetAfterRemoval(_checkedIndices, removedIndex);
+    _reindexSetAfterRemoval(_unavailableIndices, removedIndex);
+    _reindexSetAfterRemoval(_unrecognizedIndices, removedIndex);
+  }
+
+  void _reindexSetAfterRemoval(Set<int> set, int removedIndex) {
     final next = <int>{};
-    for (final i in _checkedIndices) {
+    for (final i in set) {
       if (i < removedIndex) {
         next.add(i);
       } else if (i > removedIndex) {
         next.add(i - 1);
       }
     }
-    _checkedIndices
+    set
       ..clear()
       ..addAll(next);
   }
@@ -340,6 +424,36 @@ class _WaiterVerificationScreenState
           ..addAll(List<int>.generate(_editableItems.length, (i) => i));
       }
     });
+  }
+
+  Future<void> _startManualOrderOnTable(TableModel table) async {
+    final sessions = ref.read(sessionsProvider);
+    final activeSession = sessions
+        .where(
+          (s) =>
+              s.isOpen &&
+              s.status != SessionStatus.draftQr &&
+              (s.sessionId == table.currentSessionId || s.tableId == table.id),
+        )
+        .firstOrNull;
+
+    final createdKot = await WaiterAddOrderSheet.show(
+      context,
+      table: table,
+      existingSession: activeSession,
+    );
+    if (createdKot != null && mounted) {
+      PgToast.success(
+        context,
+        'Order sent to Kitchen (${createdKot.kotNumber})',
+        subtitle: 'Table ${table.code} • ${createdKot.items.length} item(s)',
+        dedupeKey: 'waiter_direct_kot_${createdKot.id}',
+      );
+    }
+  }
+
+  Future<void> _togglePreBookSelectedTable(TableModel table) async {
+    await runToggleTablePreBookedFlow(context, ref, table: table);
   }
 
   Future<void> _openAddMenuItemSheet() async {
@@ -386,148 +500,15 @@ class _WaiterVerificationScreenState
     return true;
   }
 
-  Future<void> _approvePendingQrOrder(PendingQrOrder order) async {
+  Future<void> _confirmAndPlaceToKot({
+    required List<TableModel> tables,
+    required TableSession? legacyDraftSession,
+  }) async {
     if (_isBusy) return;
-    setState(() {
-      _isBusy = true;
-      _errorMessage = null;
-    });
-    try {
-      await ref.read(appDataProvider.notifier).approvePendingQrOrder(order.id);
-      if (!mounted) return;
-      setState(() => _isBusy = false);
-      PgToast.success(
-        context,
-        'QR order approved & KOT sent for Table ${order.tableCode}',
-        dedupeKey: 'pending_qr_approved_${order.id}',
-      );
-    } on SyncMutationException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isBusy = false;
-        _errorMessage = e.message;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isBusy = false;
-        _errorMessage = e.toString();
-      });
-    }
-  }
-
-  Future<void> _rejectPendingQrOrder(PendingQrOrder order) async {
-    if (_isBusy) return;
-    final confirmed = await PgConfirmDialog.show(
-      context,
-      title: 'Reject Table ${order.tableCode} QR Order?',
-      message:
-          'Decline ${order.items.length} item(s) submitted by guests at Table ${order.tableCode} without sending to the kitchen.',
-      confirmLabel: 'Reject Order',
-      isDestructive: true,
-    );
-    if (!confirmed || !mounted) return;
-    setState(() {
-      _isBusy = true;
-      _errorMessage = null;
-    });
-    try {
-      await ref.read(appDataProvider.notifier).rejectPendingQrOrder(order.id);
-      if (!mounted) return;
-      setState(() => _isBusy = false);
-      PgToast.info(
-        context,
-        'Rejected QR order for Table ${order.tableCode}.',
-      );
-    } on SyncMutationException catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isBusy = false;
-        _errorMessage = e.message;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isBusy = false;
-        _errorMessage = e.toString();
-      });
-    }
-  }
-
-  Future<void> _approveQueueCart(TableSession session) async {
-    if (_isBusy) return;
-    if (session.status != SessionStatus.draftQr) {
-      setState(() {
-        _errorMessage = session.status == SessionStatus.closed
-            ? 'This session was closed and can no longer be verified.'
-            : 'This session has already been verified on another terminal.';
-      });
-      return;
-    }
-    if (session.draftItems.isEmpty) {
-      setState(() {
-        _errorMessage =
-            'Tap Table ${session.tableCode} to add at least one dish before sending KOT.';
-      });
-      return;
-    }
-
-    setState(() {
-      _isBusy = true;
-      _errorMessage = null;
-    });
-
-    try {
-      final result = await verifySessionAndCreateKot(
-        repository: ref.read(appDataProvider.notifier),
-        currentState: ref.read(appDataProvider),
-        sessionId: session.sessionId,
-        items: session.draftItems,
-        customerNote: session.customerNote,
-        suppliedToken: session.token,
-        expectedTableId: session.tableId,
-        actor: ref.read(currentUserProvider),
-        authToken: _resolveAuthToken(),
-      );
-      if (!mounted) return;
-      setState(() {
-        _isBusy = false;
-        if (_selectedSessionId == session.sessionId) {
-          _selectedSessionId = null;
-          _editableItems = <OrderLineItem>[];
-          _checkedIndices.clear();
-          _noteCtrl.clear();
-        }
-      });
-      PgToast.success(
-        context,
-        'QR order approved & KOT sent for Table ${session.tableCode}',
-        dedupeKey: 'qr_approved_${session.sessionId}',
-      );
-      widget.onSessionVerified?.call(result);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _isBusy = false;
-        _errorMessage = e.toString();
-      });
-    }
-  }
-
-  Future<void> _confirmAndStartSession(TableSession session) async {
-    if (_isBusy) return;
-    if (session.status != SessionStatus.draftQr) {
-      setState(() {
-        _errorMessage = session.status == SessionStatus.closed
-            ? 'This session was closed and can no longer be verified.'
-            : 'This session has already been verified on another terminal.';
-      });
-      return;
-    }
     if (_editableItems.isEmpty) {
       setState(() {
         _errorMessage =
-            'Add at least one dish before confirming and starting the session.';
+            'Add at least one dish before placing the order to KOT.';
       });
       return;
     }
@@ -535,7 +516,7 @@ class _WaiterVerificationScreenState
       final remaining = _editableItems.length - _checkedIndices.length;
       setState(() {
         _errorMessage =
-            'Please read aloud and check off all dishes ($remaining remaining) or tap "Check All" before confirming.';
+            'Please read every dish aloud with the guest and tick all items ($remaining remaining), or tap "Check All".';
       });
       return;
     }
@@ -546,17 +527,44 @@ class _WaiterVerificationScreenState
     });
 
     try {
-      final result = await verifySessionAndCreateKot(
-        repository: ref.read(appDataProvider.notifier),
-        currentState: ref.read(appDataProvider),
-        sessionId: session.sessionId,
-        items: _editableItems,
-        customerNote: _noteCtrl.text.trim(),
-        suppliedToken: _scannedToken,
-        expectedTableId: session.tableId,
-        actor: ref.read(currentUserProvider),
-        authToken: _resolveAuthToken(),
-      );
+      final VerificationResult result;
+      if (_scannedOrder != null) {
+        final chosenTable = tables
+            .where((t) => t.id == _selectedTableId)
+            .firstOrNull;
+        if (chosenTable == null) {
+          setState(() {
+            _isBusy = false;
+            _errorMessage = 'Please select a dining table before placing KOT.';
+          });
+          return;
+        }
+        result = await confirmScannedOrderAndCreateKot(
+          repository: ref.read(appDataProvider.notifier),
+          currentState: ref.read(appDataProvider),
+          table: chosenTable,
+          items: _editableItems,
+          orderRef: _scannedOrder!.orderRef,
+          customerNote: _noteCtrl.text.trim(),
+          actor: ref.read(currentUserProvider),
+        );
+      } else if (legacyDraftSession != null) {
+        result = await verifySessionAndCreateKot(
+          repository: ref.read(appDataProvider.notifier),
+          currentState: ref.read(appDataProvider),
+          sessionId: legacyDraftSession.sessionId,
+          items: _editableItems,
+          customerNote: _noteCtrl.text.trim(),
+          suppliedToken: _legacyScannedToken,
+          expectedTableId: legacyDraftSession.tableId,
+          actor: ref.read(currentUserProvider),
+          authToken: ref.read(authTokenProvider),
+        );
+      } else {
+        setState(() => _isBusy = false);
+        return;
+      }
+
       if (!mounted) return;
       setState(() {
         _isBusy = false;
@@ -564,8 +572,10 @@ class _WaiterVerificationScreenState
       });
       PgToast.success(
         context,
-        'QR order approved & KOT sent for Table ${session.tableCode}',
-        dedupeKey: 'qr_approved_${session.sessionId}',
+        'Order placed to Kitchen (${result.kot.kotNumber})',
+        subtitle:
+            'Table ${result.table?.code ?? result.session.tableCode} • ${_editableItems.length} item(s)',
+        dedupeKey: 'kot_placed_${result.kot.id}',
       );
       widget.onSessionVerified?.call(result);
     } catch (e) {
@@ -577,13 +587,12 @@ class _WaiterVerificationScreenState
     }
   }
 
-  Future<void> _rejectDraft(TableSession session) async {
+  Future<void> _rejectLegacyDraft(TableSession session) async {
     final reason = await PgConfirmDialog.showWithReason(
       context,
-      title: 'Reject / Cancel Draft Cart?',
-      message:
-          'This closes session ${session.sessionId} for Table ${session.tableCode}, revokes the customer QR token, and frees the table.',
-      hintText: 'Reason (e.g., Guest left, wrong table scan)',
+      title: 'Cancel Draft Order?',
+      message: 'Close draft ${session.sessionId} for Table ${session.tableCode}?',
+      hintText: 'Reason (e.g., Guest left)',
       confirmLabel: 'Cancel Draft',
       isDestructive: true,
     );
@@ -600,13 +609,9 @@ class _WaiterVerificationScreenState
         sessionId: session.sessionId,
         reason: reason,
         actor: ref.read(currentUserProvider),
-        authToken: _resolveAuthToken(),
       );
       if (!mounted) return;
-      PgToast.info(
-        context,
-        'Draft ${session.sessionId} cancelled and Table ${session.tableCode} freed.',
-      );
+      PgToast.info(context, 'Cancelled draft ${session.sessionId}.');
       setState(() => _isBusy = false);
       _resetForNextScan();
     } catch (e) {
@@ -623,19 +628,20 @@ class _WaiterVerificationScreenState
     final tokens = context.pgTokens;
     final user = ref.watch(currentUserProvider);
     final config = ref.watch(restaurantConfigProvider);
+    final tables = List<TableModel>.from(ref.watch(tablesProvider))
+      ..sort((a, b) => a.code.toLowerCase().compareTo(b.code.toLowerCase()));
     final sessions = ref.watch(sessionsProvider);
-    final pendingQrOrders = ref.watch(pendingQrOrdersProvider);
-    final waitingDrafts = sessions
+
+    final waitingLegacyDrafts = sessions
         .where((s) => s.status == SessionStatus.draftQr)
         .toList()
       ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-    final totalWaitingCount = waitingDrafts.length + pendingQrOrders.length;
 
-    final selectedSession = _selectedSessionId == null
+    final legacyDraftSession = _legacyDraftSessionId == null
         ? null
         : sessions
-            .where((s) => s.sessionId == _selectedSessionId)
-            .firstOrNull;
+              .where((s) => s.sessionId == _legacyDraftSessionId)
+              .firstOrNull;
 
     if (!canVerifyCustomerSession(user)) {
       return Scaffold(
@@ -646,9 +652,9 @@ class _WaiterVerificationScreenState
             child: const PgCard(
               child: PgEmptyState(
                 icon: LucideIcons.shieldAlert,
-                title: 'Verification Permission Required',
+                title: 'Permission Required',
                 message:
-                    'Your current role does not have permission to verify customer QR carts (requires canVerifyCustomerSession). Ask an Admin or Manager for access.',
+                    'Your role does not have permission to scan & confirm customer QR orders (requires Verify Customer Session permission).',
               ),
             ),
           ),
@@ -665,12 +671,11 @@ class _WaiterVerificationScreenState
             builder: (context, constraints) {
               final width = constraints.maxWidth;
               final tier = PgBreakpoints.tierOfWidth(width);
-              final isSplit = width >= 760;
+              final isSplit = width >= PgBreakpoints.tabletMin;
               final isCompactPhone = PgBreakpoints.isCompactPhoneWidth(width);
-              final hasChecklistFocus =
-                  _verifiedResult != null || selectedSession != null;
-              final showChecklistOnly = !isSplit && hasChecklistFocus;
-              final lookupWidth = (width * 0.34).clamp(300.0, 410.0);
+              final showChecklistOnly =
+                  !isSplit && (_verifiedResult != null || _hasLoadedOrder);
+              final lookupWidth = (width * 0.34).clamp(320.0, 420.0);
               final paneGap = tier == PgScreenTier.tablet
                   ? AppSpacing.lg
                   : AppSpacing.xl;
@@ -679,7 +684,6 @@ class _WaiterVerificationScreenState
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _buildHeader(
-                    waitingCount: totalWaitingCount,
                     showBackToLookup: showChecklistOnly,
                     isCompact: isCompactPhone,
                   ),
@@ -691,54 +695,55 @@ class _WaiterVerificationScreenState
                     const SizedBox(height: AppSpacing.md),
                   ],
                   Expanded(
-                    child: isSplit && hasChecklistFocus
+                    child: isSplit
                         ? Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               SizedBox(
                                 width: lookupWidth,
                                 child: SingleChildScrollView(
-                                  child: _buildLookupPane(
-                                    waitingDrafts,
-                                    pendingQrOrders: pendingQrOrders,
-                                    currencySymbol: config.currencySymbol,
-                                    queueColumns: 1,
+                                  child: _buildScannerPane(
+                                    waitingLegacyDrafts: waitingLegacyDrafts,
                                   ),
                                 ),
                               ),
                               SizedBox(width: paneGap),
                               Expanded(
-                                child: _buildWorkspacePane(
-                                  selectedSession: selectedSession,
+                                child: _buildOrderConfirmationPane(
+                                  tables: tables,
+                                  sessions: sessions,
+                                  legacyDraftSession: legacyDraftSession,
                                   config: config,
                                   isPhone: false,
                                 ),
                               ),
                             ],
                           )
-                        : isSplit
-                            ? SingleChildScrollView(
-                                child: _buildLookupPane(
-                                  waitingDrafts,
-                                  pendingQrOrders: pendingQrOrders,
-                                  currencySymbol: config.currencySymbol,
-                                  queueColumns: 2,
-                                ),
+                        : showChecklistOnly
+                            ? _buildOrderConfirmationPane(
+                                tables: tables,
+                                sessions: sessions,
+                                legacyDraftSession: legacyDraftSession,
+                                config: config,
+                                isPhone: true,
                               )
-                            : showChecklistOnly
-                                ? _buildWorkspacePane(
-                                    selectedSession: selectedSession,
-                                    config: config,
-                                    isPhone: true,
-                                  )
-                                : SingleChildScrollView(
-                                    child: _buildLookupPane(
-                                      waitingDrafts,
-                                      pendingQrOrders: pendingQrOrders,
-                                      currencySymbol: config.currencySymbol,
-                                      queueColumns: 1,
+                            : SingleChildScrollView(
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    _buildScannerPane(
+                                      waitingLegacyDrafts: waitingLegacyDrafts,
                                     ),
-                                  ),
+                                    const SizedBox(height: AppSpacing.md),
+                                    _buildManualTableStartOrderCard(
+                                      tables: tables,
+                                      sessions: sessions,
+                                      isPhone: true,
+                                    ),
+                                  ],
+                                ),
+                              ),
                   ),
                 ],
               );
@@ -750,62 +755,74 @@ class _WaiterVerificationScreenState
   }
 
   Widget _buildHeader({
-    required int waitingCount,
     required bool showBackToLookup,
     required bool isCompact,
   }) {
     final tokens = context.pgTokens;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         if (showBackToLookup) ...[
           PgAsyncIconButton(
-            tooltip: 'Back to Waiting Carts',
-            showSuccessFeedback: false,
-            constraints: const BoxConstraints(
-              minWidth: AppSpacing.minTouchTarget,
-              minHeight: AppSpacing.minTouchTarget,
-            ),
+            tooltip: 'Back to Scanner',
             onPressed: _resetForNextScan,
-            icon: Icon(
-              LucideIcons.arrowLeft,
-              color: tokens.textPrimary,
-            ),
+            icon: const Icon(LucideIcons.arrowLeft, size: 18),
           ),
           const SizedBox(width: AppSpacing.xs),
         ],
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: tokens.primaryTint,
+            borderRadius: AppRadius.controlBorder,
+          ),
+          alignment: Alignment.center,
+          child: Icon(
+            LucideIcons.scanLine,
+            size: 20,
+            color: tokens.primary,
+          ),
+        ),
+        const SizedBox(width: AppSpacing.md),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Verify Customer QR Cart',
-                style: (isCompact ? AppTextStyles.h2 : AppTextStyles.h1)
-                    .copyWith(color: tokens.textPrimary),
+                'Scan & Start Order',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.display.copyWith(
+                  fontSize: isCompact ? 18 : 24,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.5,
+                  color: tokens.textPrimary,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
-                'Scan table QR, read aloud each dish, edit if needed, and fire KOT #1.',
+                'All-in-one QR scanner: scan Table QR to start order, scan guest Cart QR to confirm KOT, or pick a table.',
+                maxLines: isCompact ? 2 : 1,
+                overflow: TextOverflow.ellipsis,
                 style: AppTextStyles.caption.copyWith(
+                  fontSize: 12.5,
                   color: tokens.textSecondary,
                 ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        PgBadge(
-          label: '$waitingCount Waiting',
-          tone: waitingCount > 0 ? PgBadgeTone.warning : PgBadgeTone.neutral,
-          showDot: waitingCount > 0,
-          pulseDot: waitingCount > 0,
-          monospace: true,
-        ),
-        const SizedBox(width: AppSpacing.xs + 2),
-        const PgThemeToggleButton(),
+        if (widget.onOpenKds != null) ...[
+          const SizedBox(width: AppSpacing.sm),
+          PgButton(
+            label: isCompact ? 'KDS' : 'Open KDS',
+            icon: LucideIcons.chefHat,
+            variant: PgButtonVariant.outline,
+            compact: true,
+            onPressed: widget.onOpenKds,
+          ),
+        ],
       ],
     );
   }
@@ -814,76 +831,56 @@ class _WaiterVerificationScreenState
     final tokens = context.pgTokens;
     return Container(
       padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
       ),
       decoration: BoxDecoration(
-        color: tokens.danger.withValues(alpha: 0.14),
+        color: tokens.danger.withValues(alpha: 0.12),
         borderRadius: AppRadius.controlBorder,
         border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
       ),
       child: Row(
         children: [
-          Icon(
-            LucideIcons.circleAlert,
-            size: 18,
-            color: tokens.danger,
-          ),
-          const SizedBox(width: AppSpacing.md),
+          Icon(LucideIcons.alertCircle, size: 17, color: tokens.danger),
+          const SizedBox(width: AppSpacing.sm),
           Expanded(
             child: Text(
               message,
-              style: AppTextStyles.bodyMedium.copyWith(
+              style: AppTextStyles.caption.copyWith(
                 color: tokens.danger,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ),
-          PgAsyncIconButton(
+          IconButton(
             tooltip: 'Dismiss',
-            showSuccessFeedback: false,
-            constraints: const BoxConstraints(
-              minWidth: AppSpacing.minTouchTarget,
-              minHeight: AppSpacing.minTouchTarget,
-            ),
             onPressed: () => setState(() => _errorMessage = null),
-            icon: Icon(
-              LucideIcons.x,
-              size: 18,
-              color: tokens.danger,
-            ),
+            icon: Icon(LucideIcons.x, size: 16, color: tokens.danger),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildLookupPane(
-    List<TableSession> waitingDrafts, {
-    List<PendingQrOrder> pendingQrOrders = const [],
-    required String currencySymbol,
-    required int queueColumns,
+  Widget _buildScannerPane({
+    required List<TableSession> waitingLegacyDrafts,
   }) {
     final tokens = context.pgTokens;
-    final colors = context.pgColors;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Scanner + Manual Entry Card
         PgCard(
+          padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(
                 children: [
-                  Icon(
-                    LucideIcons.qrCode,
-                    size: 18,
-                    color: tokens.primary,
-                  ),
+                  Icon(LucideIcons.qrCode, size: 18, color: tokens.primary),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
-                      'QR / Session Lookup',
+                      'All-in-One QR Scanner',
                       style: AppTextStyles.h3.copyWith(
                         color: tokens.textPrimary,
                       ),
@@ -891,566 +888,904 @@ class _WaiterVerificationScreenState
                   ),
                 ],
               ),
-              const SizedBox(height: AppSpacing.md),
-              if (_cameraOpen) ...[
-                ClipRRect(
-                  borderRadius: AppRadius.controlBorder,
-                  child: SizedBox(
-                    height: 220,
-                    child: MobileScanner(
-                      controller: _scannerController,
-                      onDetect: (BarcodeCapture capture) {
-                        if (_scanLocked) return;
-                        for (final code in capture.barcodes) {
-                          final raw = code.rawValue;
-                          if (raw != null && raw.trim().isNotEmpty) {
-                            _scanLocked = true;
-                            _handleLookupInput(raw.trim());
-                            return;
-                          }
-                        }
-                      },
-                      errorBuilder: (context, error) {
-                        return Container(
-                          decoration: BoxDecoration(
-                            color: tokens.surfaceLowest,
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(color: tokens.hairlineBorder),
-                          ),
-                          padding: const EdgeInsets.all(AppSpacing.lg),
-                          alignment: Alignment.center,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                LucideIcons.cameraOff,
-                                size: 30,
-                                color: tokens.textSecondary,
-                              ),
-                              const SizedBox(height: AppSpacing.sm),
-                              Text(
-                                'Camera unavailable on this device.',
-                                textAlign: TextAlign.center,
-                                style: AppTextStyles.bodyMedium.copyWith(
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: AppSpacing.xs),
-                              Text(
-                                'Use the USB barcode scanner / Session ID field below or tap a waiting table.',
-                                textAlign: TextAlign.center,
-                                style: AppTextStyles.caption.copyWith(
-                                  color: tokens.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
-                    ),
-                  ),
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                'Scan any Table QR (starts order on that table) OR a guest Cart Order QR (loads items to confirm & send to KOT).',
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textSecondary,
                 ),
-                const SizedBox(height: AppSpacing.md),
-              ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // Camera scanner button + viewport
               PgButton(
-                label: _cameraOpen
-                    ? 'Close Camera Scanner'
-                    : 'Scan QR with Camera',
-                icon: _cameraOpen ? LucideIcons.cameraOff : LucideIcons.scanLine,
+                key: const Key('waiter_toggle_camera_btn'),
+                label: _cameraOpen ? 'Close Camera Scanner' : 'Open Camera Scanner',
+                icon: _cameraOpen ? LucideIcons.cameraOff : LucideIcons.camera,
                 variant: _cameraOpen
                     ? PgButtonVariant.outline
                     : PgButtonVariant.primary,
                 expand: true,
                 onPressed: _toggleCamera,
               ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                controller: _lookupCtrl,
-                focusNode: _lookupFocus,
-                autofocus: false,
-                style: AppTextStyles.mono.copyWith(color: tokens.textPrimary),
-                textInputAction: TextInputAction.search,
-                onSubmitted: _handleLookupInput,
-                decoration: InputDecoration(
-                  labelText: 'Session ID or USB Scanner Input',
-                  hintText: 'SES-XXXX or paste QR JSON',
-                  prefixIcon: Icon(
-                    LucideIcons.keyboard,
-                    size: 18,
-                    color: tokens.textSecondary,
-                  ),
-                  suffixIcon: PgAsyncIconButton(
-                    tooltip: 'Load Session',
-                    constraints: const BoxConstraints(
-                      minWidth: AppSpacing.minTouchTarget,
-                      minHeight: AppSpacing.minTouchTarget,
+              if (_cameraOpen) ...[
+                const SizedBox(height: AppSpacing.md),
+                ClipRRect(
+                  borderRadius: AppRadius.controlBorder,
+                  child: AspectRatio(
+                    aspectRatio: 1.25,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        MobileScanner(
+                          controller: _scannerController,
+                          onDetect: (capture) {
+                            if (_scanLocked) return;
+                            final raw = capture.barcodes
+                                .map((b) => b.rawValue)
+                                .whereType<String>()
+                                .where((v) => v.trim().isNotEmpty)
+                                .firstOrNull;
+                            if (raw == null) return;
+                            _scanLocked = true;
+                            _lookupCtrl.text = raw;
+                            _handleScanOrInput(raw);
+                          },
+                          errorBuilder: (context, error) => Container(
+                            color: tokens.surfaceLow,
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            alignment: Alignment.center,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.cameraOff,
+                                  size: 28,
+                                  color: tokens.textMuted,
+                                ),
+                                const SizedBox(height: AppSpacing.sm),
+                                Text(
+                                  'Camera unavailable on this PC.\nUse a USB 2D QR scanner or paste the order code below.',
+                                  textAlign: TextAlign.center,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              width: 170,
+                              height: 170,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                  color: tokens.primary,
+                                  width: 2.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    icon: Icon(
-                      LucideIcons.arrowRight,
-                      color: tokens.primary,
-                    ),
-                    onPressed: () => _handleLookupInput(_lookupCtrl.text),
                   ),
                 ),
+              ],
+              const SizedBox(height: AppSpacing.md),
+
+              // USB HID Scanner / Paste input
+              TextField(
+                key: const Key('waiter_qr_input_field'),
+                controller: _lookupCtrl,
+                focusNode: _lookupFocus,
+                autofocus: true,
+                maxLines: 3,
+                minLines: 1,
+                textInputAction: TextInputAction.done,
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: tokens.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Scan Table QR / Guest Order QR / Table Code',
+                  hintText: 'T01 or https://.../?table=T01 or {"t":"PGO",...}',
+                  prefixIcon: const Icon(LucideIcons.scanLine, size: 17),
+                  suffixIcon: _lookupCtrl.text.isNotEmpty
+                      ? IconButton(
+                          tooltip: 'Clear',
+                          onPressed: () {
+                            _lookupCtrl.clear();
+                            setState(() {});
+                          },
+                          icon: const Icon(LucideIcons.x, size: 16),
+                        )
+                      : null,
+                ),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: _handleScanOrInput,
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Row(
+                children: [
+                  Expanded(
+                    child: PgButton(
+                      key: const Key('waiter_load_order_btn'),
+                      label: 'Load Order',
+                      icon: LucideIcons.arrowRight,
+                      compact: true,
+                      onPressed: () => _handleScanOrInput(_lookupCtrl.text),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  PgButton(
+                    key: const Key('waiter_paste_code_btn'),
+                    label: 'Paste',
+                    icon: LucideIcons.clipboardPaste,
+                    variant: PgButtonVariant.outline,
+                    compact: true,
+                    onPressed: _pasteFromClipboard,
+                  ),
+                ],
               ),
             ],
           ),
         ),
-        const SizedBox(height: AppSpacing.lg),
-        // Waiting Draft Sessions Queue Cards (1 col phone, 2 cols tablet/desktop)
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  LucideIcons.clock,
-                  size: 18,
-                  color: colors.secondary,
+        const SizedBox(height: AppSpacing.md),
+
+        // Waiter Quick Guide Card
+        PgCard(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'WAITER ORDER FLOW',
+                style: AppTextStyles.label.copyWith(
+                  color: tokens.textMuted,
+                  fontSize: 10.5,
+                  letterSpacing: 0.7,
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    'QR Verification Queue',
-                    style: AppTextStyles.h3.copyWith(
-                      color: colors.onSurface,
-                      fontWeight: FontWeight.w700,
-                    ),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              const _GuideStepRow(
+                step: '1',
+                text: 'Guest scans table QR, builds cart on Live Web Menu, and taps Generate Order QR.',
+              ),
+              const SizedBox(height: AppSpacing.xs + 2),
+              const _GuideStepRow(
+                step: '2',
+                text: 'Scan guest Order QR above to load every dish, variant, add-on & note instantly.',
+              ),
+              const SizedBox(height: AppSpacing.xs + 2),
+              const _GuideStepRow(
+                step: '3',
+                text: 'Read each item aloud with the guest, adjust qty if needed, and place straight to KOT.',
+              ),
+            ],
+          ),
+        ),
+
+        if (waitingLegacyDrafts.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          PgCard(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'LOCAL DRAFT CARTS (${waitingLegacyDrafts.length})',
+                  style: AppTextStyles.label.copyWith(
+                    color: tokens.textMuted,
+                    fontSize: 10.5,
                   ),
                 ),
-                PgBadge(
-                  label: '${waitingDrafts.length + pendingQrOrders.length}',
-                  tone: (waitingDrafts.isNotEmpty || pendingQrOrders.isNotEmpty)
-                      ? PgBadgeTone.warning
-                      : PgBadgeTone.neutral,
-                  monospace: true,
-                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final draft in waitingLegacyDrafts)
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                    leading: PgBadge(
+                      label: draft.tableCode,
+                      tone: PgBadgeTone.warning,
+                    ),
+                    title: Text(
+                      draft.sessionId,
+                      style: AppTextStyles.monoSmall.copyWith(
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      '${draft.draftItems.length} item(s)',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    trailing: Icon(
+                      LucideIcons.chevronRight,
+                      size: 16,
+                      color: tokens.textMuted,
+                    ),
+                    onTap: () => _loadLegacyDraftSession(draft),
+                  ),
               ],
             ),
-            const SizedBox(height: AppSpacing.md),
-            if (pendingQrOrders.isNotEmpty) ...[
-              for (var i = 0; i < pendingQrOrders.length; i++) ...[
-                _buildPendingQrOrderCard(
-                  pendingQrOrders[i],
-                  currencySymbol: currencySymbol,
-                ),
-                const SizedBox(height: AppSpacing.md),
-              ],
-            ],
-            if (waitingDrafts.isEmpty && pendingQrOrders.isEmpty)
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.xl),
-                decoration: BoxDecoration(
-                  color: colors.surfaceContainer,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colors.outlineVariant),
-                ),
-                child: const PgEmptyState(
-                  icon: LucideIcons.checkCircle2,
-                  title: 'All QR Orders Verified',
-                  message:
-                      'Incoming high-ticket or verification-gated guest orders will appear here in real time.',
-                ),
-              )
-            else if (waitingDrafts.isNotEmpty)
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final cols = queueColumns >= 2 && constraints.maxWidth >= 660
-                      ? 2
-                      : 1;
-                  if (cols == 1) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < waitingDrafts.length; i++) ...[
-                          _buildQueueCard(
-                            waitingDrafts[i],
-                            currencySymbol: currencySymbol,
-                          ),
-                          if (i < waitingDrafts.length - 1)
-                            const SizedBox(height: AppSpacing.md),
-                        ],
-                      ],
-                    );
-                  }
-                  const spacing = AppSpacing.md;
-                  final cardWidth = (constraints.maxWidth - spacing) / 2;
-                  return Wrap(
-                    spacing: spacing,
-                    runSpacing: spacing,
-                    children: [
-                      for (final s in waitingDrafts)
-                        SizedBox(
-                          width: cardWidth,
-                          child: _buildQueueCard(
-                            s,
-                            currencySymbol: currencySymbol,
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-          ],
-        ),
+          ),
+        ],
       ],
     );
   }
 
-  Widget _buildPendingQrOrderCard(
-    PendingQrOrder order, {
-    required String currencySymbol,
+  Widget _buildOrderConfirmationPane({
+    required List<TableModel> tables,
+    required List<TableSession> sessions,
+    required TableSession? legacyDraftSession,
+    required RestaurantConfig config,
+    required bool isPhone,
   }) {
-    final colors = context.pgColors;
     final tokens = context.pgTokens;
-    final itemCount = order.items.fold<int>(0, (s, i) => s + i.qty);
-    return Container(
-      key: ValueKey('pending_qr_order_card_${order.id}'),
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.secondary, width: 1.4),
-      ),
+
+    // 1. Success State after KOT is placed
+    if (_verifiedResult != null) {
+      final res = _verifiedResult!;
+      final tableLabel = res.table?.code ?? res.session.tableCode;
+      return SingleChildScrollView(
+        child: PgCard(
+          key: const Key('waiter_kot_success_card'),
+          padding: const EdgeInsets.all(AppSpacing.xxl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: tokens.successTint,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  LucideIcons.checkCircle2,
+                  size: 34,
+                  color: tokens.success,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'Order Sent to Kitchen!',
+                style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                res.isAddOnToExistingSession
+                    ? '${res.kot.kotNumber} added to Table $tableLabel active dining session.'
+                    : '${res.kot.kotNumber} placed and Table $tableLabel is now Active.',
+                textAlign: TextAlign.center,
+                style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  PgBadge(
+                    label: res.kot.kotNumber,
+                    tone: PgBadgeTone.success,
+                    monospace: true,
+                  ),
+                  PgBadge(
+                    label: 'Table $tableLabel',
+                    tone: PgBadgeTone.brand,
+                    monospace: true,
+                  ),
+                  PgBadge(
+                    label: '${res.kot.items.length} item(s)',
+                    tone: PgBadgeTone.neutral,
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.center,
+                children: [
+                  PgButton(
+                    key: const Key('waiter_scan_next_btn'),
+                    label: 'Scan Next Order QR',
+                    icon: LucideIcons.scanLine,
+                    onPressed: _resetForNextScan,
+                  ),
+                  if (widget.onOpenKds != null)
+                    PgButton(
+                      label: 'Open Kitchen KDS',
+                      icon: LucideIcons.chefHat,
+                      variant: PgButtonVariant.outline,
+                      onPressed: widget.onOpenKds,
+                    ),
+                  if (widget.onOpenActiveOrders != null)
+                    PgButton(
+                      label: 'Waiter Orders',
+                      icon: LucideIcons.clipboardList,
+                      variant: PgButtonVariant.outline,
+                      onPressed: widget.onOpenActiveOrders,
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    // 2. Empty state when no Cart QR is loaded: show Quick Table Order & Manual Table Selector!
+    if (!_hasLoadedOrder) {
+      return SingleChildScrollView(
+        child: _buildManualTableStartOrderCard(
+          tables: tables,
+          sessions: sessions,
+          isPhone: isPhone,
+        ),
+      );
+    }
+
+    // 3. Active Order Read-Aloud Checklist & Confirmation
+    final selectedTable = tables
+        .where((t) => t.id == _selectedTableId)
+        .firstOrNull;
+    final hasActiveSessionOnTable =
+        selectedTable != null &&
+        sessions.any(
+          (s) =>
+              s.status == SessionStatus.waiterVerified &&
+              (s.sessionId == selectedTable.currentSessionId ||
+                  s.tableId == selectedTable.id),
+        );
+
+    final subtotal = _editableItems.fold<double>(
+      0,
+      (sum, item) => sum + item.lineSubtotal,
+    );
+    final taxTotal = config.gstEnabledByDefault
+        ? _editableItems.fold<double>(0, (sum, item) => sum + item.lineTax)
+        : 0.0;
+    final grandTotal = subtotal + taxTotal;
+    final allChecked =
+        _editableItems.isNotEmpty &&
+        _checkedIndices.length == _editableItems.length;
+
+    return PgCard(
+      padding: EdgeInsets.all(isPhone ? AppSpacing.md : AppSpacing.xl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          // Top Order Meta & Table Selector
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.md,
+            runSpacing: AppSpacing.sm,
             children: [
-              PgBadge(
-                label: 'Table ${order.tableCode}',
-                tone: PgBadgeTone.brand,
-                monospace: true,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _scannedOrder != null
+                            ? 'Order ${_scannedOrder!.orderRef}'
+                            : 'Draft ${legacyDraftSession?.sessionId ?? ''}',
+                        style: AppTextStyles.h2.copyWith(
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      PgBadge(
+                        label: '${_editableItems.length} dish${_editableItems.length == 1 ? '' : 'es'}',
+                        tone: PgBadgeTone.brand,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Read every item aloud with the guest before placing to KOT.',
+                    style: AppTextStyles.caption.copyWith(
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: AppSpacing.xs),
-              PgBadge(
-                label: order.status == 'pending'
-                    ? 'QR Approval Gate'
-                    : order.status.toUpperCase(),
-                tone: PgBadgeTone.warning,
-              ),
-              const Spacer(),
-              Text(
-                PgFormatters.inr(
-                  order.estimatedTotal,
-                  symbol: currencySymbol,
-                  trimZeroDecimals: true,
+              if (_scannedOrder != null)
+                SizedBox(
+                  width: 240,
+                  child: DropdownButtonFormField<String>(
+                    key: const Key('waiter_table_dropdown'),
+                    isExpanded: true,
+                    initialValue: selectedTable?.id,
+                    decoration: InputDecoration(
+                      labelText: 'Serving Table',
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm,
+                      ),
+                      helperText: hasActiveSessionOnTable
+                          ? 'Active session · adds new KOT'
+                          : 'Free table · opens session',
+                    ),
+                    items: tables
+                        .map(
+                          (t) => DropdownMenuItem<String>(
+                            value: t.id,
+                            child: Text(
+                              '${t.code} · ${t.name} (${t.zone})',
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) => setState(() => _selectedTableId = v),
+                  ),
+                )
+              else if (legacyDraftSession != null)
+                PgBadge(
+                  label: 'Table ${legacyDraftSession.tableCode}',
+                  tone: PgBadgeTone.brand,
+                  monospace: true,
                 ),
-                style: AppTextStyles.monoMedium.copyWith(
-                  color: tokens.textPrimary,
+            ],
+          ),
+
+          if (_unavailableIndices.isNotEmpty || _unrecognizedIndices.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: tokens.secondaryTint,
+                borderRadius: AppRadius.controlBorder,
+                border: Border.all(
+                  color: tokens.secondary.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    LucideIcons.alertTriangle,
+                    size: 17,
+                    color: tokens.secondary,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      _unavailableIndices.isNotEmpty
+                          ? '${_unavailableIndices.length} dish(es) in this QR are currently marked Out of Stock in POS. Confirm with the guest or remove them before placing KOT.'
+                          : '${_unrecognizedIndices.length} dish(es) did not match your current menu catalog. Verify prices before placing KOT.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+
+          const SizedBox(height: AppSpacing.md),
+
+          // Read-aloud progress + Add Item + Check All controls
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              Text(
+                'Confirmed ${_checkedIndices.length} of ${_editableItems.length} items',
+                style: AppTextStyles.label.copyWith(
+                  color: allChecked ? tokens.success : tokens.textSecondary,
                   fontWeight: FontWeight.w700,
                 ),
+              ),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  PgButton(
+                    key: const Key('waiter_check_all_btn'),
+                    label: allChecked ? 'Uncheck All' : 'Check All',
+                    icon: allChecked
+                        ? LucideIcons.square
+                        : LucideIcons.checkCheck,
+                    variant: PgButtonVariant.outline,
+                    compact: true,
+                    onPressed: _editableItems.isEmpty ? null : _toggleCheckAll,
+                  ),
+                  PgButton(
+                    key: const Key('waiter_add_dish_btn'),
+                    label: 'Add Item',
+                    icon: LucideIcons.plus,
+                    variant: PgButtonVariant.outline,
+                    compact: true,
+                    onPressed: _openAddMenuItemSheet,
+                  ),
+                ],
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.sm),
-          Text(
-            '$itemCount item${itemCount == 1 ? '' : 's'}: ${order.items.map((i) => '${i.qty}× ${i.name}').join(', ')}',
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
-          ),
-          if (order.customerNote.trim().isNotEmpty) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Note: ${order.customerNote.trim()}',
-              style: AppTextStyles.caption.copyWith(color: tokens.primary),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: PgButton(
-                  key: ValueKey('pending_qr_approve_${order.id}'),
-                  label: 'Approve & Send KOT',
-                  icon: LucideIcons.checkCircle2,
-                  compact: true,
-                  isLoading: _isBusy,
-                  onPressed: () => _approvePendingQrOrder(order),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              PgButton(
-                key: ValueKey('pending_qr_reject_${order.id}'),
-                label: 'Reject',
-                icon: LucideIcons.xCircle,
-                variant: PgButtonVariant.outline,
-                compact: true,
-                onPressed: _isBusy ? null : () => _rejectPendingQrOrder(order),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+          Divider(color: tokens.hairlineBorder),
 
-  Widget _buildQueueCard(
-    TableSession session, {
-    required String currencySymbol,
-  }) {
-    final colors = context.pgColors;
-    final isSelected = session.sessionId == _selectedSessionId;
-    final wait = DateTime.now().toUtc().difference(session.createdAt.toUtc());
-    final waitLabel = wait.inMinutes < 1
-        ? 'Just now'
-        : '${PgFormatters.elapsed(wait)} ago';
-    final cartTotal = PgFormatters.roundMoney(
-      session.draftItems.fold<double>(0, (sum, i) => sum + i.lineTotal),
-    );
-    final actionKey = 'qr_cart_${session.sessionId}';
+          // Scrollable Itemized Read-Aloud Checklist
+          Expanded(
+            child: _editableItems.isEmpty
+                ? const PgEmptyState(
+                    icon: LucideIcons.utensils,
+                    title: 'No Items Left',
+                    message: 'Tap "Add Item" to add a dish or scan another Order QR.',
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
+                    itemCount: _editableItems.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.sm),
+                    itemBuilder: (context, index) {
+                      final item = _editableItems[index];
+                      final checked = _checkedIndices.contains(index);
+                      final isUnavailable = _unavailableIndices.contains(index);
+                      final isUnrecognized = _unrecognizedIndices.contains(index);
 
-    return ListenableBuilder(
-      listenable: _actionGuard,
-      builder: (context, _) {
-        final isLocked = _actionGuard.isLocked;
-        final siblingLocked = isLocked && _actionGuard.activeKey != actionKey;
-
-        return Container(
-          key: ValueKey('qr_queue_card_${session.sessionId}'),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(
-              color: isSelected ? colors.primary : colors.outlineVariant,
-              width: isSelected ? 1.6 : 1,
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 3px Antique Brass top accent strip
-              Container(height: 3, color: colors.secondary),
-              InkWell(
-                onTap: isLocked ? null : () => _loadSession(session),
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.md,
-                    AppSpacing.sm,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm + 4,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.secondaryContainer,
-                              borderRadius: AppRadius.controlBorder,
-                              border: Border.all(
-                                color: colors.secondary.withValues(alpha: 0.45),
-                              ),
-                            ),
-                            child: Text(
-                              'Table ${session.tableCode}',
-                              style: AppTextStyles.bodyMedium.copyWith(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: colors.secondary,
-                                fontFeatures: AppTextStyles.tabular,
-                              ),
+                      return InkWell(
+                        borderRadius: AppRadius.controlBorder,
+                        onTap: () {
+                          setState(() {
+                            if (checked) {
+                              _checkedIndices.remove(index);
+                            } else {
+                              _checkedIndices.add(index);
+                            }
+                          });
+                        },
+                        child: Container(
+                          key: ValueKey('waiter_item_row_$index'),
+                          padding: const EdgeInsets.all(AppSpacing.md),
+                          decoration: BoxDecoration(
+                            color: checked
+                                ? tokens.successTint.withValues(alpha: 0.45)
+                                : tokens.surfaceLow,
+                            borderRadius: AppRadius.controlBorder,
+                            border: Border.all(
+                              color: isUnavailable
+                                  ? tokens.secondary
+                                  : (checked
+                                      ? tokens.success.withValues(alpha: 0.5)
+                                      : tokens.hairlineBorder),
                             ),
                           ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Expanded(
-                            child: Text(
-                              session.sessionId,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: AppTextStyles.monoSmall.copyWith(
-                                color: colors.onSurface,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: AppTextStyles.tabular,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.surfaceContainerLowest,
-                              borderRadius: AppRadius.pillBorder,
-                              border: Border.all(color: colors.outlineVariant),
-                            ),
-                            child: Text(
-                              waitLabel,
-                              style: AppTextStyles.monoSmall.copyWith(
-                                fontSize: 11,
-                                color: colors.secondary,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: AppTextStyles.tabular,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.sm + 2),
-                      for (final item in session.draftItems.take(4))
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: PgVegIndicator(
-                                  dietaryType: item.dietaryType,
-                                  size: 12,
-                                ),
+                              Checkbox(
+                                key: ValueKey('waiter_item_check_$index'),
+                                value: checked,
+                                activeColor: tokens.success,
+                                onChanged: (v) {
+                                  setState(() {
+                                    if (v == true) {
+                                      _checkedIndices.add(index);
+                                    } else {
+                                      _checkedIndices.remove(index);
+                                    }
+                                  });
+                                },
                               ),
-                              const SizedBox(width: AppSpacing.xs + 2),
+                              const SizedBox(width: AppSpacing.xs),
                               Expanded(
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      '${item.qty}× ${item.name}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyles.caption.copyWith(
-                                        fontSize: 13,
-                                        fontWeight: FontWeight.w600,
-                                        color: colors.onSurface,
-                                        fontFeatures: AppTextStyles.tabular,
-                                      ),
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        PgVegIndicator(
+                                          dietaryType: item.dietaryType,
+                                          size: 14,
+                                        ),
+                                        Text(
+                                          item.name,
+                                          style: AppTextStyles.bodyMedium
+                                              .copyWith(
+                                                color: tokens.textPrimary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        if (isUnavailable)
+                                          const PgBadge(
+                                            label: 'Out of Stock',
+                                            tone: PgBadgeTone.warning,
+                                          ),
+                                        if (isUnrecognized)
+                                          const PgBadge(
+                                            label: 'Custom / Unmatched',
+                                            tone: PgBadgeTone.info,
+                                          ),
+                                      ],
                                     ),
+                                    if (item.variantName != null &&
+                                        item.variantName!.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          'Portion: ${item.variantName}',
+                                          style: AppTextStyles.caption.copyWith(
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                    if (item.addOns.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          'Add-ons: ${item.addOns.map((a) => a.name).join(', ')}',
+                                          style: AppTextStyles.caption.copyWith(
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ),
                                     if (item.notes.trim().isNotEmpty)
-                                      Text(
-                                        'Note: ${item.notes.trim()}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: AppTextStyles.caption.copyWith(
-                                          fontSize: 11,
-                                          color: colors.secondary,
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 3),
+                                        child: Text(
+                                          'Note: ${item.notes}',
+                                          style: AppTextStyles.caption.copyWith(
+                                            color: tokens.secondary,
+                                            fontWeight: FontWeight.w600,
+                                          ),
                                         ),
                                       ),
                                   ],
                                 ),
                               ),
                               const SizedBox(width: AppSpacing.sm),
-                              Text(
-                                PgFormatters.inr(
-                                  item.lineTotal,
-                                  symbol: currencySymbol,
-                                  trimZeroDecimals: true,
-                                ),
-                                style: AppTextStyles.monoSmall.copyWith(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: colors.onSurface,
-                                  fontFeatures: AppTextStyles.tabular,
-                                ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    PgFormatters.inr(
+                                      item.lineSubtotal,
+                                      symbol: config.currencySymbol,
+                                    ),
+                                    style: AppTextStyles.monoSmall.copyWith(
+                                      color: tokens.textPrimary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _QtyMiniBtn(
+                                        icon: LucideIcons.minus,
+                                        onTap: () => _updateItemQty(index, -1),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                        ),
+                                        child: Text(
+                                          '${item.qty}',
+                                          style: AppTextStyles.monoSmall
+                                              .copyWith(
+                                                color: tokens.textPrimary,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                      ),
+                                      _QtyMiniBtn(
+                                        icon: LucideIcons.plus,
+                                        onTap: () => _updateItemQty(index, 1),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      IconButton(
+                                        tooltip: 'Remove item',
+                                        constraints: const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        ),
+                                        padding: EdgeInsets.zero,
+                                        onPressed: () => _removeItemAt(index),
+                                        icon: Icon(
+                                          LucideIcons.trash2,
+                                          size: 16,
+                                          color: tokens.danger,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ),
-                      if (session.draftItems.length > 4)
-                        Text(
-                          '+ ${session.draftItems.length - 4} more dishes',
-                          style: AppTextStyles.caption.copyWith(
-                            fontSize: 11.5,
-                            color: colors.onSurfaceVariant,
-                          ),
-                        ),
-                      if (session.customerNote.trim().isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.xs),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.sm,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerLowest,
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(color: colors.outlineVariant),
-                          ),
-                          child: Text(
-                            '"${session.customerNote.trim()}"',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.caption.copyWith(
-                              fontSize: 11.5,
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: AppSpacing.xs + 2),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            '${session.guestCount} guests · Tap to edit',
-                            style: AppTextStyles.caption.copyWith(
-                              fontSize: 11.5,
-                              color: colors.onSurfaceVariant,
-                              fontFeatures: AppTextStyles.tabular,
-                            ),
-                          ),
-                          Text(
-                            PgFormatters.inr(
-                              cartTotal,
-                              symbol: currencySymbol,
-                              trimZeroDecimals: true,
-                            ),
-                            style: AppTextStyles.monoMedium.copyWith(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: colors.primary,
-                              fontFeatures: AppTextStyles.tabular,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
+                      );
+                    },
                   ),
-                ),
-              ),
-              Divider(height: 1, color: colors.outlineVariant),
-              Padding(
-                padding: const EdgeInsets.all(AppSpacing.sm + 2),
-                child: Row(
+          ),
+
+          const SizedBox(height: AppSpacing.sm),
+          TextField(
+            controller: _noteCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Kitchen / KOT Note (Optional)',
+              hintText: 'e.g., Less spicy, serve starters first...',
+              prefixIcon: Icon(LucideIcons.messageSquare, size: 16),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          // Summary + Confirm to KOT Bar
+          Container(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            decoration: BoxDecoration(
+              color: tokens.surfaceLow,
+              borderRadius: AppRadius.controlBorder,
+              border: Border.all(color: tokens.hairlineBorder),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.md,
+              runSpacing: AppSpacing.sm,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      flex: 2,
-                      child: PgButton(
-                        key: ValueKey('qr_reject_${session.sessionId}'),
-                        label: 'Reject',
-                        variant: PgButtonVariant.dangerOutline,
-                        compact: true,
-                        guard: _actionGuard,
-                        actionKey: actionKey,
-                        showSuccessFeedback: false,
-                        onPressedAsync: siblingLocked
-                            ? null
-                            : () => _rejectDraft(session),
+                    Text(
+                      'Estimated Order Total',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textSecondary,
                       ),
                     ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      flex: 3,
-                      child: PgButton(
-                        key: ValueKey('qr_approve_${session.sessionId}'),
-                        label: '✓ Approve & Send KOT',
-                        variant: PgButtonVariant.primary,
-                        compact: true,
-                        guard: _actionGuard,
-                        actionKey: actionKey,
-                        showSuccessFeedback: true,
-                        onPressedAsync: siblingLocked
+                    Text(
+                      PgFormatters.inr(
+                        grandTotal,
+                        symbol: config.currencySymbol,
+                      ),
+                      style: AppTextStyles.h2.copyWith(
+                        color: tokens.textPrimary,
+                        fontFeatures: AppTextStyles.tabular,
+                      ),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  children: [
+                    if (legacyDraftSession != null)
+                      PgButton(
+                        label: 'Reject Draft',
+                        variant: PgButtonVariant.outline,
+                        onPressed: _isBusy
                             ? null
-                            : () => _approveQueueCart(session),
+                            : () => _rejectLegacyDraft(legacyDraftSession),
+                      )
+                    else
+                      PgButton(
+                        label: 'Discard',
+                        variant: PgButtonVariant.outline,
+                        onPressed: _isBusy ? null : _resetForNextScan,
+                      ),
+                    PgButton(
+                      key: const Key('waiter_confirm_kot_btn'),
+                      label: 'Confirm & Place Order to KOT',
+                      icon: LucideIcons.send,
+                      isLoading: _isBusy,
+                      onPressed: _isBusy
+                          ? null
+                          : () => _confirmAndPlaceToKot(
+                              tables: tables,
+                              legacyDraftSession: legacyDraftSession,
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildManualTableStartOrderCard({
+    required List<TableModel> tables,
+    required List<TableSession> sessions,
+    required bool isPhone,
+  }) {
+    final tokens = context.pgTokens;
+    final selectedTable = tables
+        .where((t) => t.id == _selectedTableId)
+        .firstOrNull;
+    final selectedHasActive =
+        selectedTable != null &&
+        (selectedTable.status == TableStatus.activeSession ||
+            selectedTable.status == TableStatus.billPrinted ||
+            sessions.any(
+              (s) =>
+                  s.isOpen &&
+                  s.status != SessionStatus.draftQr &&
+                  (s.sessionId == selectedTable.currentSessionId ||
+                      s.tableId == selectedTable.id),
+            ));
+
+    final filteredTables = tables.where((t) {
+      final isActive =
+          t.status == TableStatus.activeSession ||
+          t.status == TableStatus.billPrinted;
+      return switch (_tableFilter) {
+        'free' => t.status == TableStatus.free,
+        'active' => isActive,
+        'preBooked' => t.isPreBooked,
+        _ => true,
+      };
+    }).toList();
+
+    final freeCount = tables.where((t) => t.status == TableStatus.free).length;
+    final activeCount = tables
+        .where(
+          (t) =>
+              t.status == TableStatus.activeSession ||
+              t.status == TableStatus.billPrinted,
+        )
+        .length;
+    final bookedCount = tables.where((t) => t.isPreBooked).length;
+
+    return PgCard(
+      key: const Key('waiter_manual_table_card'),
+      padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: tokens.primaryTint,
+                  borderRadius: AppRadius.controlBorder,
+                ),
+                alignment: Alignment.center,
+                child: Icon(
+                  LucideIcons.utensilsCrossed,
+                  size: 18,
+                  color: tokens.primary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Select Table & Start Order',
+                      style: AppTextStyles.h3.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Scan a Table QR above or tap any table below to start an order or manage Pre-Bookings.',
+                      style: AppTextStyles.caption.copyWith(
+                        color: tokens.textSecondary,
                       ),
                     ),
                   ],
@@ -1458,759 +1793,217 @@ class _WaiterVerificationScreenState
               ),
             ],
           ),
-        );
-      },
-    );
-  }
+          const SizedBox(height: AppSpacing.md),
 
-  Widget _buildWorkspacePane({
-    required TableSession? selectedSession,
-    required RestaurantConfig config,
-    required bool isPhone,
-  }) {
-    final tokens = context.pgTokens;
-    if (_verifiedResult != null) {
-      return _buildSuccessCard(_verifiedResult!);
-    }
-
-    if (selectedSession == null) {
-      return const PgCard(
-        child: PgEmptyState(
-          icon: LucideIcons.clipboardCheck,
-          title: 'Select or scan a customer draft cart',
-          message:
-              'Tap any waiting table on the left, enter a Session ID, or scan the QR shown on the guest phone to review items.',
-        ),
-      );
-    }
-
-    if (selectedSession.status != SessionStatus.draftQr) {
-      final isClosed = selectedSession.status == SessionStatus.closed;
-      return Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: PgCard(
-            padding: const EdgeInsets.all(AppSpacing.xl),
-            child: PgEmptyState(
-              icon: isClosed
-                  ? LucideIcons.lock
-                  : LucideIcons.checkCircle2,
-              title: isClosed
-                  ? 'Session ${selectedSession.sessionId} Closed'
-                  : 'Session ${selectedSession.sessionId} Already Verified',
-              message: isClosed
-                  ? 'Table ${selectedSession.tableCode} was closed and freed while open on this screen.'
-                  : 'Verified by ${selectedSession.verifiedByWaiterName ?? "staff"} for Table ${selectedSession.tableCode}. Open Waiter POS to add items.',
-              actionLabel: 'Scan Next QR',
-              onAction: _resetForNextScan,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final subtotal = PgFormatters.roundMoney(
-      _editableItems.fold<double>(0, (sum, i) => sum + i.lineSubtotal),
-    );
-    final gstTotal = config.gstEnabledByDefault
-        ? PgFormatters.roundMoney(
-            _editableItems.fold<double>(0, (sum, i) => sum + i.lineTax),
-          )
-        : 0.0;
-    final grandTotal = PgFormatters.roundMoney(subtotal + gstTotal);
-    final allChecked = _editableItems.isNotEmpty &&
-        _checkedIndices.length == _editableItems.length;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Session Metadata Header Card
-                PgCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        alignment: WrapAlignment.spaceBetween,
-                        children: [
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              PgBadge(
-                                label: 'TABLE ${selectedSession.tableCode}',
-                                tone: PgBadgeTone.brand,
-                                monospace: true,
-                              ),
-                              Text(
-                                selectedSession.sessionId,
-                                style: AppTextStyles.monoMedium.copyWith(
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                              if (_scannedToken != null &&
-                                  _scannedToken!.isNotEmpty)
-                                const PgBadge(
-                                  label: 'QR Token Verified',
-                                  tone: PgBadgeTone.success,
-                                  icon: LucideIcons.shieldCheck,
-                                ),
-                            ],
-                          ),
-                          PgButton(
-                            label: 'Add Menu Item',
-                            icon: LucideIcons.plus,
-                            variant: PgButtonVariant.outline,
-                            compact: true,
-                            onPressed: _isBusy
-                                ? null
-                                : () {
-                                    _openAddMenuItemSheet();
-                                  },
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      TextField(
-                        controller: _noteCtrl,
-                        maxLines: 2,
-                        style: AppTextStyles.body.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                        decoration: InputDecoration(
-                          labelText: 'Customer / Kitchen Note',
-                          hintText: 'Any dietary or serving instruction...',
-                          prefixIcon: Icon(
-                            LucideIcons.messageSquare,
-                            size: 18,
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+          // Selected table action bar (highlighted when scanned or tapped)
+          if (selectedTable != null) ...[
+            Container(
+              key: const Key('waiter_selected_table_banner'),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: selectedTable.isPreBooked
+                    ? const Color(0xFFAF52DE).withValues(alpha: 0.10)
+                    : tokens.primaryTint,
+                borderRadius: AppRadius.cardBorder,
+                border: Border.all(
+                  color: selectedTable.isPreBooked
+                      ? const Color(0xFFAF52DE).withValues(alpha: 0.45)
+                      : tokens.primary.withValues(alpha: 0.35),
                 ),
-                const SizedBox(height: AppSpacing.md),
-
-                // Read-Aloud Checklist Card
-                PgCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 Text(
-                                  'Read-Aloud Checklist',
+                                  'Table ${selectedTable.code} · ${selectedTable.name}',
                                   style: AppTextStyles.h3.copyWith(
                                     color: tokens.textPrimary,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${_checkedIndices.length} of ${_editableItems.length} dishes read aloud & confirmed',
-                                  style: AppTextStyles.caption.copyWith(
-                                    color: allChecked
-                                        ? tokens.primary
-                                        : tokens.textSecondary,
-                                  ),
+                                PgBadge(
+                                  label: selectedHasActive
+                                      ? 'Active Order'
+                                      : (selectedTable.isPreBooked
+                                            ? 'Pre-Booked'
+                                            : 'Free'),
+                                  tone: selectedHasActive
+                                      ? PgBadgeTone.brand
+                                      : (selectedTable.isPreBooked
+                                            ? PgBadgeTone.warning
+                                            : PgBadgeTone.success),
                                 ),
                               ],
                             ),
-                          ),
-                          if (_editableItems.isNotEmpty)
-                            PgButton(
-                              label: allChecked ? 'Uncheck All' : 'Check All',
-                              variant: PgButtonVariant.ghost,
-                              compact: true,
-                              onPressed: _toggleCheckAll,
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.sm),
-                      ClipRRect(
-                        borderRadius: AppRadius.pillBorder,
-                        child: LinearProgressIndicator(
-                          minHeight: 6,
-                          value: _editableItems.isEmpty
-                              ? 0
-                              : _checkedIndices.length / _editableItems.length,
-                          backgroundColor: tokens.surfaceHighest,
-                          color: allChecked
-                              ? tokens.primary
-                              : tokens.secondary,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.md),
-                      if (_editableItems.isEmpty)
-                        PgEmptyState(
-                          icon: LucideIcons.utensils,
-                          title: 'No items left in cart',
-                          message:
-                              'Add a menu item or cancel this draft cart to free the table.',
-                          actionLabel: 'Add Menu Item',
-                          onAction: () {
-                            _openAddMenuItemSheet();
-                          },
-                        )
-                      else
-                        ListView.separated(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _editableItems.length,
-                          separatorBuilder: (_, _) =>
-                              const Divider(height: AppSpacing.md),
-                          itemBuilder: (context, idx) {
-                            final item = _editableItems[idx];
-                            final checked = _checkedIndices.contains(idx);
-                            return _buildChecklistRow(
-                              index: idx,
-                              item: item,
-                              checked: checked,
-                              currencySymbol: config.currencySymbol,
-                            );
-                          },
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-
-                // Estimate Summary Card
-                PgCard(
-                  child: Column(
-                    children: [
-                      _summaryRow(
-                        'Estimated Subtotal',
-                        PgFormatters.inr(
-                          subtotal,
-                          symbol: config.currencySymbol,
-                        ),
-                      ),
-                      const SizedBox(height: AppSpacing.xs),
-                      _summaryRow(
-                        config.gstEnabledByDefault
-                            ? 'Estimated GST'
-                            : 'GST (Disabled)',
-                        PgFormatters.inr(
-                          gstTotal,
-                          symbol: config.currencySymbol,
-                        ),
-                      ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: AppSpacing.sm),
-                        child: Divider(),
-                      ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Estimated Total',
-                              style: AppTextStyles.h3.copyWith(
-                                color: tokens.textPrimary,
+                            const SizedBox(height: 2),
+                            Text(
+                              selectedTable.isPreBooked
+                                  ? [
+                                      'Pre-Booked',
+                                      if (selectedTable.preBookedGuestName.isNotEmpty)
+                                        selectedTable.preBookedGuestName,
+                                      if (selectedTable.preBookedTime.isNotEmpty)
+                                        selectedTable.preBookedTime,
+                                      if (selectedTable.preBookedNote.isNotEmpty)
+                                        selectedTable.preBookedNote,
+                                    ].join(' • ')
+                                  : '${selectedTable.zone} • ${selectedTable.capacity} seats',
+                              style: AppTextStyles.caption.copyWith(
+                                color: tokens.textSecondary,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.sm),
-                          Text(
-                            PgFormatters.inr(
-                              grandTotal,
-                              symbol: config.currencySymbol,
-                            ),
-                            style: AppTextStyles.monoMedium.copyWith(
-                              color: tokens.textPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        // Bottom Sticky Action Footer (thumb-zone stacked CTA on phones)
-        Container(
-          padding: isPhone
-              ? const EdgeInsets.only(top: AppSpacing.md)
-              : EdgeInsets.zero,
-          decoration: isPhone
-              ? BoxDecoration(
-                  color: tokens.canvas,
-                  border: Border(top: BorderSide(color: tokens.hairlineBorder)),
-                )
-              : null,
-          child: isPhone
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Verify & Send to Kitchen',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Text(
-                          PgFormatters.inr(
-                            grandTotal,
-                            symbol: config.currencySymbol,
-                          ),
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    PgButton(
-                      label: 'Confirm & Start Table Session',
-                      icon: LucideIcons.checkCircle2,
-                      variant: PgButtonVariant.primary,
-                      expand: true,
-                      guard: _actionGuard,
-                      actionKey: 'qr_cart_${selectedSession.sessionId}',
-                      onPressedAsync: _editableItems.isEmpty
-                          ? null
-                          : () => _confirmAndStartSession(selectedSession),
-                    ),
-                    const SizedBox(height: AppSpacing.sm),
-                    PgButton(
-                      label: 'Reject / Cancel Draft',
-                      icon: LucideIcons.trash2,
-                      variant: PgButtonVariant.dangerOutline,
-                      expand: true,
-                      guard: _actionGuard,
-                      actionKey: 'qr_cart_${selectedSession.sessionId}',
-                      showSuccessFeedback: false,
-                      onPressedAsync:
-                          _isBusy ? null : () => _rejectDraft(selectedSession),
-                    ),
-                  ],
-                )
-              : Wrap(
-                  spacing: AppSpacing.md,
-                  runSpacing: AppSpacing.sm,
-                  alignment: WrapAlignment.end,
-                  children: [
-                    PgButton(
-                      label: 'Reject / Cancel Draft',
-                      icon: LucideIcons.trash2,
-                      variant: PgButtonVariant.dangerOutline,
-                      guard: _actionGuard,
-                      actionKey: 'qr_cart_${selectedSession.sessionId}',
-                      showSuccessFeedback: false,
-                      onPressedAsync:
-                          _isBusy ? null : () => _rejectDraft(selectedSession),
-                    ),
-                    PgButton(
-                      label: 'Confirm & Start Table Session',
-                      icon: LucideIcons.checkCircle2,
-                      variant: PgButtonVariant.primary,
-                      guard: _actionGuard,
-                      actionKey: 'qr_cart_${selectedSession.sessionId}',
-                      onPressedAsync: _editableItems.isEmpty
-                          ? null
-                          : () => _confirmAndStartSession(selectedSession),
-                    ),
-                  ],
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildChecklistRow({
-    required int index,
-    required OrderLineItem item,
-    required bool checked,
-    required String currencySymbol,
-  }) {
-    final tokens = context.pgTokens;
-    final addOnText = item.addOns.map((a) => a.name).join(', ');
-    final checkbox = SizedBox(
-      width: AppSpacing.minTouchTarget,
-      height: AppSpacing.minTouchTarget,
-      child: Checkbox(
-        value: checked,
-        activeColor: tokens.primary,
-        checkColor: tokens.onPrimary,
-        side: BorderSide(
-          color: tokens.textMuted,
-          width: 1.5,
-        ),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(5),
-        ),
-        onChanged: (val) {
-          setState(() {
-            if (val == true) {
-              _checkedIndices.add(index);
-            } else {
-              _checkedIndices.remove(index);
-            }
-          });
-        },
-      ),
-    );
-
-    final details = PgAsyncInkWell(
-      borderRadius: AppRadius.controlBorder,
-      showProgressBar: false,
-      onTap: () {
-        setState(() {
-          if (checked) {
-            _checkedIndices.remove(index);
-          } else {
-            _checkedIndices.add(index);
-          }
-        });
-      },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                PgVegIndicator(dietaryType: item.dietaryType, size: 14),
-                const SizedBox(width: AppSpacing.sm),
-                Flexible(
-                  child: Text(
-                    item.name,
-                    style: AppTextStyles.bodyMedium.copyWith(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            if ((item.variantName ?? '').isNotEmpty || addOnText.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: Text(
-                  [
-                    if ((item.variantName ?? '').isNotEmpty) item.variantName!,
-                    if (addOnText.isNotEmpty) '+$addOnText',
-                  ].join(' · '),
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
-                  ),
-                ),
-              ),
-            if (item.notes.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  'Note: ${item.notes}',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.secondary,
-                  ),
-                ),
-              ),
-            const SizedBox(height: 2),
-            Text(
-              PgFormatters.inr(
-                item.lineSubtotal,
-                symbol: currencySymbol,
-              ),
-              style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    final controls = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _qtyButton(
-          tooltip: 'Decrease quantity',
-          icon: LucideIcons.minus,
-          onTap: () => _updateItemQty(index, -1),
-        ),
-        SizedBox(
-          width: 28,
-          child: Text(
-            '${item.qty}',
-            textAlign: TextAlign.center,
-            style: AppTextStyles.mono.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        _qtyButton(
-          tooltip: 'Increase quantity',
-          icon: LucideIcons.plus,
-          onTap: () => _updateItemQty(index, 1),
-        ),
-        PgAsyncIconButton(
-          tooltip: 'Remove item',
-          showSuccessFeedback: false,
-          constraints: const BoxConstraints(
-            minWidth: AppSpacing.minTouchTarget,
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          icon: Icon(
-            LucideIcons.trash2,
-            size: 18,
-            color: tokens.danger,
-          ),
-          onPressed: () => _removeItemAt(index),
-        ),
-      ],
-    );
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final compact = constraints.maxWidth < 460;
-        return Container(
-          decoration: BoxDecoration(
-            color: checked
-                ? tokens.primaryTint
-                : Colors.transparent,
-            borderRadius: AppRadius.controlBorder,
-            border: checked
-                ? Border.all(color: tokens.primary.withValues(alpha: 0.35))
-                : null,
-          ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.xs,
-            vertical: AppSpacing.xs,
-          ),
-          child: compact
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        checkbox,
-                        const SizedBox(width: AppSpacing.xs),
-                        Expanded(child: details),
-                      ],
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: controls,
-                    ),
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    checkbox,
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(child: details),
-                    controls,
-                  ],
-                ),
-        );
-      },
-    );
-  }
-
-  Widget _qtyButton({
-    required String tooltip,
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
-    final tokens = context.pgTokens;
-    return PgAsyncInkWell(
-      onTap: onTap,
-      borderRadius: AppRadius.controlBorder,
-      showProgressBar: false,
-      child: Tooltip(
-        message: tooltip,
-        child: Container(
-          constraints: const BoxConstraints(
-            minWidth: AppSpacing.minTouchTarget,
-            minHeight: AppSpacing.minTouchTarget,
-          ),
-          decoration: BoxDecoration(
-            color: tokens.surfaceHigh,
-            borderRadius: AppRadius.controlBorder,
-            border: Border.all(color: tokens.hairlineBorder),
-          ),
-          alignment: Alignment.center,
-          child: Icon(icon, size: 16, color: tokens.textPrimary),
-        ),
-      ),
-    );
-  }
-
-  Widget _summaryRow(String label, String value) {
-    final tokens = context.pgTokens;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Expanded(
-          child: Text(
-            label,
-            style: AppTextStyles.body.copyWith(
-              color: tokens.textSecondary,
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        Text(
-          value,
-          style: AppTextStyles.mono.copyWith(
-            color: tokens.textPrimary,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildSuccessCard(VerificationResult result) {
-    final tokens = context.pgTokens;
-    final totalQty = result.kot.items.fold<int>(0, (sum, i) => sum + i.qty);
-    return Center(
-      child: SingleChildScrollView(
-        child: PgFadeSlideIn(
-          beginOffset: const Offset(0, 12),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: PgCard(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 64,
-                    height: 64,
-                    decoration: BoxDecoration(
-                      color: tokens.successTint,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      LucideIcons.checkCircle2,
-                      size: 32,
-                      color: tokens.success,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Text(
-                    'Table Session Verified & Active',
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.h1.copyWith(
-                      color: tokens.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Kitchen ticket dispatched and customer self-order mode is now unlocked.',
-                    textAlign: TextAlign.center,
-                    style: AppTextStyles.body.copyWith(
-                      color: tokens.textSecondary,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(AppSpacing.lg),
-                    decoration: BoxDecoration(
-                      color: tokens.surfaceLowest,
-                      borderRadius: AppRadius.controlBorder,
-                      border: Border.all(color: tokens.hairlineBorder),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          'DISPATCHED TO KITCHEN',
-                          style: AppTextStyles.label.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.xs),
-                        Text(
-                          result.kot.kotNumber,
-                          style: AppTextStyles.monoLarge.copyWith(
-                            color: tokens.primary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Wrap(
-                          spacing: AppSpacing.sm,
-                          runSpacing: AppSpacing.xs,
-                          alignment: WrapAlignment.center,
-                          children: [
-                            PgBadge(
-                              label: 'Table ${result.session.tableCode}',
-                              tone: PgBadgeTone.brand,
-                              monospace: true,
-                            ),
-                            PgBadge(
-                              label: '$totalQty items',
-                              tone: PgBadgeTone.success,
-                              monospace: true,
                             ),
                           ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: AppSpacing.xl),
+                  const SizedBox(height: AppSpacing.md),
                   Wrap(
-                    spacing: AppSpacing.md,
+                    spacing: AppSpacing.sm,
                     runSpacing: AppSpacing.sm,
-                    alignment: WrapAlignment.center,
                     children: [
                       PgButton(
-                        label: 'Scan Next QR',
-                        icon: LucideIcons.scanLine,
-                        onPressed: _resetForNextScan,
+                        key: const Key('waiter_start_table_order_btn'),
+                        label: selectedHasActive
+                            ? 'Add Items to ${selectedTable.code}'
+                            : (selectedTable.isPreBooked
+                                  ? 'Seat & Start Order (${selectedTable.code})'
+                                  : 'Start Order on ${selectedTable.code}'),
+                        icon: LucideIcons.plusCircle,
+                        compact: isPhone,
+                        onPressed: () =>
+                            _startManualOrderOnTable(selectedTable),
                       ),
-                      if (widget.onOpenActiveOrders != null)
+                      if (!selectedHasActive)
                         PgButton(
-                          label: 'Open Active Orders',
-                          icon: LucideIcons.clipboardList,
+                          key: const Key('waiter_toggle_prebook_btn'),
+                          label: selectedTable.isPreBooked
+                              ? 'Release Pre-Booking'
+                              : 'Mark Pre-Booked',
+                          icon: selectedTable.isPreBooked
+                              ? LucideIcons.calendarX2
+                              : LucideIcons.calendarClock,
                           variant: PgButtonVariant.outline,
-                          onPressed: widget.onOpenActiveOrders,
+                          compact: isPhone,
+                          onPressed: () =>
+                              _togglePreBookSelectedTable(selectedTable),
                         ),
                     ],
                   ),
                 ],
               ),
             ),
+            const SizedBox(height: AppSpacing.md),
+          ],
+
+          // Quick status filter pills
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _TableFilterChip(
+                  label: 'All (${tables.length})',
+                  selected: _tableFilter == 'all',
+                  onTap: () => setState(() => _tableFilter = 'all'),
+                ),
+                const SizedBox(width: AppSpacing.xs + 2),
+                _TableFilterChip(
+                  label: 'Free ($freeCount)',
+                  selected: _tableFilter == 'free',
+                  onTap: () => setState(() => _tableFilter = 'free'),
+                ),
+                const SizedBox(width: AppSpacing.xs + 2),
+                _TableFilterChip(
+                  label: 'Active ($activeCount)',
+                  selected: _tableFilter == 'active',
+                  onTap: () => setState(() => _tableFilter = 'active'),
+                ),
+                const SizedBox(width: AppSpacing.xs + 2),
+                _TableFilterChip(
+                  label: 'Pre-Booked ($bookedCount)',
+                  selected: _tableFilter == 'preBooked',
+                  onTap: () => setState(() => _tableFilter = 'preBooked'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+
+          if (filteredTables.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+              child: PgEmptyState(
+                icon: LucideIcons.armchair,
+                title: 'No Tables in Filter',
+                message: 'Switch filter above to view all dining tables.',
+              ),
+            )
+          else
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.sm,
+              children: [
+                for (final t in filteredTables)
+                  _QuickTableTile(
+                    table: t,
+                    isSelected: t.id == _selectedTableId,
+                    isActive:
+                        t.status == TableStatus.activeSession ||
+                        t.status == TableStatus.billPrinted,
+                    onTap: () => setState(() {
+                      _selectedTableId = t.id;
+                      _errorMessage = null;
+                    }),
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TableFilterChip extends StatelessWidget {
+  const _TableFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: AppRadius.pillBorder,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? tokens.primaryTint : tokens.surfaceLow,
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(
+            color: selected ? tokens.primary : tokens.hairlineBorder,
+          ),
+        ),
+        child: Text(
+          label,
+          style: AppTextStyles.caption.copyWith(
+            color: selected ? tokens.primary : tokens.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
       ),
@@ -2218,7 +2011,178 @@ class _WaiterVerificationScreenState
   }
 }
 
-/// Modal bottom sheet allowing waiters to add a menu item before confirming.
+class _QuickTableTile extends StatelessWidget {
+  const _QuickTableTile({
+    required this.table,
+    required this.isSelected,
+    required this.isActive,
+    required this.onTap,
+  });
+
+  final TableModel table;
+  final bool isSelected;
+  final bool isActive;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final Color statusColor;
+    final String statusText;
+    if (isActive) {
+      statusColor = tokens.tableDiningColor;
+      statusText = 'Active';
+    } else if (table.isPreBooked) {
+      statusColor = const Color(0xFFAF52DE);
+      statusText = 'Booked';
+    } else {
+      statusColor = tokens.success;
+      statusText = 'Free';
+    }
+
+    return InkWell(
+      key: ValueKey('waiter_table_tile_${table.code}'),
+      onTap: onTap,
+      borderRadius: AppRadius.controlBorder,
+      child: AnimatedContainer(
+        duration: PgMotion.duration(context, PgMotion.fast),
+        width: 112,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? tokens.primaryTint
+              : statusColor.withValues(alpha: tokens.isDark ? 0.12 : 0.06),
+          borderRadius: AppRadius.controlBorder,
+          border: Border.all(
+            color: isSelected
+                ? tokens.primary
+                : statusColor.withValues(alpha: 0.40),
+            width: isSelected ? 1.8 : 1.0,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Expanded(
+                  child: Text(
+                    table.code,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: tokens.textPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              statusText,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: statusColor,
+              ),
+            ),
+            Text(
+              table.zone,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 10.5,
+                color: tokens.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GuideStepRow extends StatelessWidget {
+  const _GuideStepRow({required this.step, required this.text});
+
+  final String step;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            color: tokens.primaryTint,
+            shape: BoxShape.circle,
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            step,
+            style: AppTextStyles.caption.copyWith(
+              color: tokens.primary,
+              fontWeight: FontWeight.w700,
+              fontSize: 11,
+            ),
+          ),
+        ),
+        const SizedBox(width: AppSpacing.sm),
+        Expanded(
+          child: Text(
+            text,
+            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _QtyMiniBtn extends StatelessWidget {
+  const _QtyMiniBtn({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Container(
+        width: 30,
+        height: 30,
+        decoration: BoxDecoration(
+          color: tokens.surfaceCard,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: tokens.hairlineBorder),
+        ),
+        alignment: Alignment.center,
+        child: Icon(icon, size: 14, color: tokens.textPrimary),
+      ),
+    );
+  }
+}
+
 class _AddMenuItemSheet extends StatefulWidget {
   const _AddMenuItemSheet({
     required this.menuItems,

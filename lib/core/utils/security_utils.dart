@@ -299,6 +299,8 @@ abstract final class SecurityUtils {
         normalized == 'signature' ||
         normalized.contains('token') ||
         normalized.contains('secret') ||
+        normalized.contains('synckey') ||
+        normalized.contains('apikey') ||
         normalized.contains('password') ||
         normalized.contains('passwd') ||
         normalized.contains('pinhash') ||

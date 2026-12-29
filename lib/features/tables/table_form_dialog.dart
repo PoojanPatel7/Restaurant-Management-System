@@ -60,6 +60,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
   late final TextEditingController _zoneCtrl;
   late final TextEditingController _capacityCtrl;
   late final TextEditingController _headlineCtrl;
+  late final TextEditingController _wifiCtrl;
 
   late PgTableShape _selectedShape;
   bool _isSaving = false;
@@ -73,7 +74,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
   void initState() {
     super.initState();
     final table = widget.existing;
-
     _codeCtrl = TextEditingController(text: table?.code ?? '');
     _nameCtrl = TextEditingController(text: table?.name ?? '');
     _zoneCtrl = TextEditingController(text: table?.zone ?? 'Main Hall');
@@ -81,8 +81,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
       text: (table?.capacity ?? 4).toString(),
     );
     _headlineCtrl = TextEditingController(
-      text: table?.qrHeadline ?? 'Scan to Browse & Order',
+      text: table?.qrHeadline ?? 'Scan to Browse Menu',
     );
+    _wifiCtrl = TextEditingController(text: table?.qrWifiNote ?? '');
     _selectedShape =
         table?.effectiveShape ??
         PgTableShape.infer(
@@ -99,6 +100,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     _zoneCtrl.dispose();
     _capacityCtrl.dispose();
     _headlineCtrl.dispose();
+    _wifiCtrl.dispose();
     super.dispose();
   }
 
@@ -168,6 +170,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
               capacity: capacity,
               shape: _selectedShape,
               qrHeadline: headline,
+              qrWifiNote: _wifiCtrl.text.trim(),
               updatedAt: DateTime.now().toUtc(),
             );
 
@@ -491,6 +494,19 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                         decoration: const InputDecoration(
                           labelText: 'QR Tent Headline',
                           hintText: 'Scan to Browse & Order',
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      TextFormField(
+                        controller: _wifiCtrl,
+                        validator: (v) => PgValidators.maxLength(
+                          v,
+                          120,
+                          label: 'Table footer note',
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: 'QR Tent Footer Note (Optional)',
+                          hintText: 'e.g., Freshly cooked to order · Ask your waiter anytime',
                         ),
                       ),
                     ],

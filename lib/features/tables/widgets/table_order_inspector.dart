@@ -54,6 +54,7 @@ class TableOrderInspector extends StatefulWidget {
     this.onRotateTablePin,
     this.onToggleItemServed,
     this.onServeAllReady,
+    this.onTogglePreBooked,
   });
 
   final TableLiveSnapshot? snapshot;
@@ -80,6 +81,7 @@ class TableOrderInspector extends StatefulWidget {
   final VoidCallback? onRotateTablePin;
   final void Function(String kotId, int itemIndex)? onToggleItemServed;
   final VoidCallback? onServeAllReady;
+  final VoidCallback? onTogglePreBooked;
 
   @override
   State<TableOrderInspector> createState() => _TableOrderInspectorState();
@@ -119,7 +121,8 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
     final Widget body;
     if (snap == null) {
       body = _buildCalmEmptyPrompt(tokens);
-    } else if (snap.effectiveStatus == TableStatus.free &&
+    } else if ((snap.effectiveStatus == TableStatus.free ||
+            snap.effectiveStatus == TableStatus.preBooked) &&
         snap.linkedKots.isEmpty) {
       body = _buildVacantState(tokens, snap);
     } else {
@@ -433,8 +436,70 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (snap.table.isPreBooked) ...[
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        margin: const EdgeInsets.only(bottom: 14),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFAF52DE).withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: const Color(0xFFAF52DE).withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                const Icon(
+                                  LucideIcons.calendarClock,
+                                  size: 15,
+                                  color: Color(0xFFAF52DE),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Table Pre-Booked (Live on Web)',
+                                  style: AppTextStyles.label.copyWith(
+                                    color: const Color(0xFFAF52DE),
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            if (snap.table.preBookedGuestName.isNotEmpty ||
+                                snap.table.preBookedTime.isNotEmpty) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                [
+                                  if (snap.table.preBookedGuestName.isNotEmpty)
+                                    snap.table.preBookedGuestName,
+                                  if (snap.table.preBookedTime.isNotEmpty)
+                                    snap.table.preBookedTime,
+                                ].join(' • '),
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                            if (snap.table.preBookedNote.isNotEmpty) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                snap.table.preBookedNote,
+                                style: AppTextStyles.caption.copyWith(
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
                     Text(
-                      'Ready to Seat',
+                      snap.table.isPreBooked
+                          ? 'Seat Reserved Guests'
+                          : 'Ready to Seat',
                       style: AppTextStyles.h3.copyWith(
                         color: tokens.textPrimary,
                         fontWeight: FontWeight.w700,
@@ -513,6 +578,21 @@ class _TableOrderInspectorState extends State<TableOrderInspector> {
                       icon: LucideIcons.utensilsCrossed,
                       onPressed: () => widget.onAddOrder(selectedGuests),
                     ),
+                    if (widget.onTogglePreBooked != null) ...[
+                      const SizedBox(height: 10),
+                      PgButton(
+                        key: ValueKey('floor_prebook_btn_${snap.table.code}'),
+                        label: snap.table.isPreBooked
+                            ? 'Release Pre-Booking'
+                            : 'Mark Table Pre-Booked',
+                        icon: snap.table.isPreBooked
+                            ? LucideIcons.calendarX2
+                            : LucideIcons.calendarClock,
+                        variant: PgButtonVariant.outline,
+                        expand: true,
+                        onPressed: widget.onTogglePreBooked,
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     PgAsyncInkWell(
                       key: const ValueKey('inspector_open_table_btn'),

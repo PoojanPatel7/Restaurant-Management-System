@@ -26,6 +26,9 @@ class SyncMutationException implements Exception {
   String toString() => message;
 }
 
+/// Alias kept for features and tests using [PosActionException].
+typedef PosActionException = SyncMutationException;
+
 /// Pluggable cloud sync delegate implemented by `CloudSyncService`.
 ///
 /// Keeps `lib/core/` free of circular dependencies on `features/cloud_sync/`.
@@ -129,6 +132,11 @@ class PlateGridState {
   int get readyToServeItemCount =>
       readyPickupAlerts.fold<int>(0, (s, a) => s + a.readyItems.length);
 
+  /// Unsynced menu/catalog changes waiting to be pushed to the live hosted web menu.
+  List<String> get pendingMenuChanges => config.pendingMenuChanges;
+
+  bool get hasPendingMenuChanges => config.hasPendingMenuChanges;
+
   PlateGridState copyWith({
     RestaurantConfig? config,
     List<UserAccount>? accounts,
@@ -170,9 +178,7 @@ class PlateGridState {
       reconciliationConflicts:
           reconciliationConflicts ?? this.reconciliationConflicts,
       currentUser: clearCurrentUser ? null : (currentUser ?? this.currentUser),
-      authToken: (clearCurrentUser || clearAuthToken)
-          ? null
-          : (authToken ?? this.authToken),
+      authToken: clearAuthToken ? null : (authToken ?? this.authToken),
       authLockoutUntil: clearAuthLockout
           ? null
           : (authLockoutUntil ?? this.authLockoutUntil),
@@ -197,6 +203,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   static const Duration _authFailureWindow = Duration(minutes: 5);
   static const Duration _baseAuthLockout = Duration(seconds: 60);
   static const Duration _maxAuthLockout = Duration(seconds: 300);
+  static const int _maxPendingMenuChanges = 60;
 
   final JsonDatabase _db;
   final String deviceId;
@@ -330,7 +337,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   String _sanitizeLogInput(String raw) {
-    final stripped = raw.replaceAll(RegExp(r'[\r\n\t\x00-\x1F\x7F]'), ' ').trim();
+    final stripped = raw
+        .replaceAll(RegExp(r'[\r\n\t\x00-\x1F\x7F]'), ' ')
+        .trim();
     return stripped.length > 64 ? stripped.substring(0, 64) : stripped;
   }
 
@@ -358,10 +367,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         action: 'AUTH_LOCKOUT',
         message:
             'Terminal temporarily locked for ${clampedSeconds}s after $_maxFailedAuthAttempts failed $method login attempts.',
-        metadata: {
-          'method': method,
-          'cooldownSeconds': clampedSeconds,
-        },
+        metadata: {'method': method, 'cooldownSeconds': clampedSeconds},
       );
     }
   }
@@ -475,6 +481,44 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     );
   }
 
+  // --- Live Web Menu Pending Change Tracking ---
+
+  /// Appends a pending live-menu change summary and persists it to `config.json`.
+  Future<void> recordPendingMenuChange(String summary) async {
+    final clean = summary.trim();
+    if (clean.isEmpty) return;
+    final current = List<String>.from(state.config.pendingMenuChanges);
+    current.insert(0, clean);
+    if (current.length > _maxPendingMenuChanges) {
+      current.removeRange(_maxPendingMenuChanges, current.length);
+    }
+    final nextConfig = state.config.copyWith(
+      pendingMenuChanges: current,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _db.saveConfig(nextConfig);
+    if (mounted) {
+      state = state.copyWith(config: nextConfig);
+    }
+  }
+
+  /// Marks all pending menu changes as pushed to the live hosted web menu.
+  Future<void> markMenuSynced({
+    required int version,
+    required DateTime pushedAt,
+  }) async {
+    final nextConfig = state.config.copyWith(
+      liveMenuVersion: version,
+      lastMenuPushAt: pushedAt.toUtc(),
+      pendingMenuChanges: const [],
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _db.saveConfig(nextConfig);
+    if (mounted) {
+      state = state.copyWith(config: nextConfig);
+    }
+  }
+
   // --- Auth ---
 
   /// Signs in locally using username + PIN (used in standalone/unpaired tests).
@@ -482,9 +526,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     required String username,
     required String pin,
   }) async {
-    if (isAuthLockedOut) {
-      return null;
-    }
+    if (isAuthLockedOut) return null;
     if (state.authLockoutUntil != null) {
       state = state.copyWith(clearAuthLockout: true);
     }
@@ -522,9 +564,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     required String username,
     required String password,
   }) async {
-    if (isAuthLockedOut) {
-      return null;
-    }
+    if (isAuthLockedOut) return null;
     if (state.authLockoutUntil != null) {
       state = state.copyWith(clearAuthLockout: true);
     }
@@ -563,9 +603,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
   /// Fast floor-staff sign-in by unique PIN across active accounts.
   Future<UserAccount?> loginByPinOnly(String pin) async {
-    if (isAuthLockedOut) {
-      return null;
-    }
+    if (isAuthLockedOut) return null;
     if (state.authLockoutUntil != null) {
       state = state.copyWith(clearAuthLockout: true);
     }
@@ -603,14 +641,10 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   void setCurrentUser(UserAccount? user, {String? authToken}) {
     if (!mounted) return;
     if (user == null || !user.isActive) {
-      state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
+      state = state.copyWith(clearCurrentUser: true);
     } else {
       clearAuthLockout();
-      state = state.copyWith(
-        currentUser: user,
-        authToken: authToken,
-        clearError: true,
-      );
+      state = state.copyWith(currentUser: user, clearError: true);
     }
   }
 
@@ -646,14 +680,41 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     }
     await _invokeLogoutHook();
     if (mounted) {
-      state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
+      state = state.copyWith(clearCurrentUser: true);
     }
   }
 
   // --- Config ---
 
-  Future<void> updateConfig(RestaurantConfig config) async {
-    final stamped = config.copyWith(updatedAt: DateTime.now().toUtc());
+  Future<void> updateConfig(
+    RestaurantConfig config, {
+    bool markMenuPendingIfWebFacingChanged = false,
+  }) async {
+    final prev = state.config;
+    var stamped = config.copyWith(updatedAt: DateTime.now().toUtc());
+    if (markMenuPendingIfWebFacingChanged) {
+      final webFacingChanged =
+          prev.name != stamped.name ||
+          prev.tagline != stamped.tagline ||
+          prev.address != stamped.address ||
+          prev.phone != stamped.phone ||
+          prev.email != stamped.email ||
+          prev.website != stamped.website ||
+          prev.gstin != stamped.gstin ||
+          prev.logoBase64 != stamped.logoBase64 ||
+          prev.currencySymbol != stamped.currencySymbol ||
+          prev.gstEnabledByDefault != stamped.gstEnabledByDefault ||
+          prev.defaultGstPercent != stamped.defaultGstPercent ||
+          prev.hideUnavailableOnWebMenu != stamped.hideUnavailableOnWebMenu;
+      if (webFacingChanged) {
+        final nextPending = List<String>.from(stamped.pendingMenuChanges)
+          ..insert(0, 'Updated restaurant / web menu display settings');
+        if (nextPending.length > _maxPendingMenuChanges) {
+          nextPending.removeRange(_maxPendingMenuChanges, nextPending.length);
+        }
+        stamped = stamped.copyWith(pendingMenuChanges: nextPending);
+      }
+    }
     if (_shouldDelegateToCloud) {
       final resp = await _forwardOrThrow(
         method: 'PUT',
@@ -702,7 +763,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       );
     }
     await _db.saveConfig(stamped);
-    state = state.copyWith(config: stamped);
+    if (mounted) {
+      state = state.copyWith(config: stamped);
+    }
   }
 
   // --- Accounts ---
@@ -789,7 +852,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
   Future<void> deleteAccount(String id) async {
     final existing = state.accounts.where((a) => a.id == id).firstOrNull;
-    if (existing != null && _isLastActiveAdminInList(state.accounts, existing)) {
+    if (existing != null &&
+        _isLastActiveAdminInList(state.accounts, existing)) {
       throw StateError('Cannot delete the last active Admin account.');
     }
 
@@ -825,8 +889,22 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   // --- Menu ---
 
   Future<void> upsertCategory(MenuCategory category) async {
+    final prev = state.menuCategories
+        .where((c) => c.id == category.id)
+        .firstOrNull;
+    final String summary;
+    if (prev == null) {
+      summary = 'Added category "${category.name}"';
+    } else if (prev.isActive != category.isActive) {
+      summary =
+          'Category "${category.name}" ${category.isActive ? "shown" : "hidden"} on menu';
+    } else if (prev.name != category.name) {
+      summary = 'Renamed category "${prev.name}" → "${category.name}"';
+    } else {
+      summary = 'Updated category "${category.name}"';
+    }
     if (_shouldDelegateToCloud) {
-      final exists = state.menuCategories.any((c) => c.id == category.id);
+      final exists = prev != null;
       final resp = await _forwardOrThrow(
         method: exists ? 'PUT' : 'POST',
         path: exists
@@ -847,6 +925,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       if (mounted) {
         state = state.copyWith(menuCategories: next);
       }
+      await recordPendingMenuChange(summary);
       return;
     }
     if (_isPairedOffline) {
@@ -858,9 +937,11 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = _upsertById(state.menuCategories, category, (c) => c.id);
     await _db.saveMenu(categories: next, items: state.menuItems);
     state = state.copyWith(menuCategories: next);
+    await recordPendingMenuChange(summary);
   }
 
   Future<void> deleteCategory(String id) async {
+    final prev = state.menuCategories.where((c) => c.id == id).firstOrNull;
     if (_shouldDelegateToCloud) {
       await _forwardOrThrow(
         method: 'DELETE',
@@ -871,6 +952,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       if (mounted) {
         state = state.copyWith(menuCategories: nextCats);
       }
+      await recordPendingMenuChange(
+        'Deleted category "${prev?.name ?? id}"',
+      );
       return;
     }
     if (_isPairedOffline) {
@@ -882,11 +966,32 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final nextCats = state.menuCategories.where((c) => c.id != id).toList();
     await _db.saveMenu(categories: nextCats, items: state.menuItems);
     state = state.copyWith(menuCategories: nextCats);
+    await recordPendingMenuChange(
+      'Deleted category "${prev?.name ?? id}"',
+    );
   }
 
   Future<void> upsertMenuItem(MenuItem item) async {
+    final prev = state.menuItems.where((i) => i.id == item.id).firstOrNull;
+    final sym = state.config.currencySymbol;
+    final String summary;
+    if (prev == null) {
+      summary =
+          'Added "${item.name}" (${PgFormatters.inr(item.price, symbol: sym, trimZeroDecimals: true)})';
+    } else if (prev.isAvailable != item.isAvailable &&
+        prev.name == item.name &&
+        prev.price == item.price &&
+        prev.categoryId == item.categoryId) {
+      summary =
+          '"${item.name}" marked ${item.isAvailable ? "Available" : "Out of Stock"}';
+    } else if (prev.price != item.price) {
+      summary =
+          'Updated "${item.name}" price (${PgFormatters.inr(prev.price, symbol: sym, trimZeroDecimals: true)} → ${PgFormatters.inr(item.price, symbol: sym, trimZeroDecimals: true)})';
+    } else {
+      summary = 'Updated "${item.name}"';
+    }
     if (_shouldDelegateToCloud) {
-      final exists = state.menuItems.any((i) => i.id == item.id);
+      final exists = prev != null;
       final resp = await _forwardOrThrow(
         method: exists ? 'PUT' : 'POST',
         path: exists
@@ -917,6 +1022,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       if (mounted) {
         state = state.copyWith(menuItems: next);
       }
+      await recordPendingMenuChange(summary);
       return;
     }
     if (_isPairedOffline) {
@@ -928,9 +1034,11 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = _upsertById(state.menuItems, item, (i) => i.id);
     await _db.saveMenu(categories: state.menuCategories, items: next);
     state = state.copyWith(menuItems: next);
+    await recordPendingMenuChange(summary);
   }
 
   Future<void> deleteMenuItem(String id) async {
+    final prev = state.menuItems.where((i) => i.id == id).firstOrNull;
     if (_shouldDelegateToCloud) {
       await _forwardOrThrow(
         method: 'DELETE',
@@ -941,6 +1049,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       if (mounted) {
         state = state.copyWith(menuItems: next);
       }
+      await recordPendingMenuChange(
+        'Removed "${prev?.name ?? id}" from menu',
+      );
       return;
     }
     if (_isPairedOffline) {
@@ -952,14 +1063,35 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = state.menuItems.where((i) => i.id != id).toList();
     await _db.saveMenu(categories: state.menuCategories, items: next);
     state = state.copyWith(menuItems: next);
+    await recordPendingMenuChange(
+      'Removed "${prev?.name ?? id}" from menu',
+    );
   }
 
   // --- Tables & Sessions (Table-Open Gate + 4-Digit Rotating PIN) ---
 
   Future<void> upsertTable(TableModel table) async {
+    final prev = state.tables.where((t) => t.id == table.id).firstOrNull;
     final stamped = table.copyWith(updatedAt: DateTime.now().toUtc());
+    Future<void> recordTablePending() async {
+      if (prev == null ||
+          prev.code != stamped.code ||
+          prev.name != stamped.name ||
+          prev.zone != stamped.zone ||
+          prev.isPreBooked != stamped.isPreBooked) {
+        final summary = prev == null
+            ? 'Added table ${stamped.code} (${stamped.zone})'
+            : (prev.isPreBooked != stamped.isPreBooked
+                  ? (stamped.isPreBooked
+                        ? 'Marked Table ${stamped.code} as Pre-Booked'
+                        : 'Released Pre-Booking on Table ${stamped.code}')
+                  : 'Updated table ${stamped.code} (${stamped.zone})');
+        await recordPendingMenuChange(summary);
+      }
+    }
+
     if (_shouldDelegateToCloud) {
-      final exists = state.tables.any((t) => t.id == stamped.id);
+      final exists = prev != null;
       final resp = await _forwardOrThrow(
         method: exists ? 'PUT' : 'POST',
         path: exists
@@ -987,6 +1119,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       if (mounted) {
         state = state.copyWith(tables: next);
       }
+      await recordTablePending();
       return;
     }
     if (_isPairedOffline) {
@@ -998,9 +1131,72 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = _upsertById(state.tables, stamped, (t) => t.id);
     await _db.saveTables(next);
     state = state.copyWith(tables: next);
+    await recordTablePending();
+  }
+
+  /// Marks or unmarks a dining table as Pre-Booked (Admin, Manager, or Waiter).
+  Future<TableModel> setTablePreBooked({
+    required String tableId,
+    required bool preBooked,
+    String guestName = '',
+    String bookingTime = '',
+    String note = '',
+    UserAccount? actor,
+  }) async {
+    final existing = state.tables.where((t) => t.id == tableId).firstOrNull;
+    if (existing == null) {
+      throw const SyncMutationException('Table not found.');
+    }
+    if (preBooked &&
+        existing.status != TableStatus.free &&
+        existing.status != TableStatus.preBooked) {
+      throw SyncMutationException(
+        'Table ${existing.code} currently has an active dining session and cannot be pre-booked.',
+      );
+    }
+
+    final staff = actor ?? state.currentUser;
+    final now = DateTime.now().toUtc();
+    final updated = preBooked
+        ? existing.copyWith(
+            status: TableStatus.preBooked,
+            clearSessionId: true,
+            preBookedGuestName: guestName.trim(),
+            preBookedTime: bookingTime.trim(),
+            preBookedNote: note.trim(),
+            preBookedBy: staff?.displayName ?? 'Staff',
+            preBookedAt: now,
+            updatedAt: now,
+          )
+        : existing.copyWith(
+            status: existing.status == TableStatus.preBooked
+                ? TableStatus.free
+                : existing.status,
+            clearPreBooking: true,
+            updatedAt: now,
+          );
+
+    await upsertTable(updated);
+    await logEvent(
+      category: AuditCategory.tables,
+      action: preBooked ? 'TABLE_PRE_BOOKED' : 'TABLE_PRE_BOOKING_CLEARED',
+      message: preBooked
+          ? 'Marked Table ${updated.code} as Pre-Booked${updated.preBookedGuestName.isNotEmpty ? ' for ${updated.preBookedGuestName}' : ''}${updated.preBookedTime.isNotEmpty ? ' (${updated.preBookedTime})' : ''}.'
+          : 'Released Pre-Booking for Table ${updated.code}.',
+      metadata: {
+        'tableId': updated.id,
+        'tableCode': updated.code,
+        'preBooked': preBooked,
+        if (updated.preBookedGuestName.isNotEmpty)
+          'guestName': updated.preBookedGuestName,
+        if (updated.preBookedTime.isNotEmpty) 'time': updated.preBookedTime,
+      },
+    );
+    return updated;
   }
 
   Future<void> deleteTable(String id) async {
+    final prev = state.tables.where((t) => t.id == id).firstOrNull;
     if (_shouldDelegateToCloud) {
       await _forwardOrThrow(
         method: 'DELETE',
@@ -1010,6 +1206,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       await _db.saveTables(next);
       if (mounted) {
         state = state.copyWith(tables: next);
+      }
+      if (prev != null) {
+        await recordPendingMenuChange('Removed table ${prev.code}');
       }
       return;
     }
@@ -1022,6 +1221,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = state.tables.where((t) => t.id != id).toList();
     await _db.saveTables(next);
     state = state.copyWith(tables: next);
+    if (prev != null) {
+      await recordPendingMenuChange('Removed table ${prev.code}');
+    }
   }
 
   /// Opens/seats [tableId] and generates a live 4-digit rotating Table PIN.
@@ -1120,6 +1322,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final updatedTable = table.copyWith(
       status: TableStatus.activeSession,
       currentSessionId: session.sessionId,
+      clearPreBooking: true,
       updatedAt: now,
     );
     final nextSessions = [session, ...state.sessions];
@@ -1766,7 +1969,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       throw ArgumentError('A bill must contain at least one active item.');
     }
     if (!bill.grandTotal.isFinite || bill.grandTotal < 0) {
-      throw ArgumentError('Bill grand total must be a valid non-negative amount.');
+      throw ArgumentError(
+        'Bill grand total must be a valid non-negative amount.',
+      );
     }
   }
 
@@ -2867,6 +3072,16 @@ final menuCategoriesProvider = Provider<List<MenuCategory>>(
 
 final menuItemsProvider = Provider<List<MenuItem>>(
   (ref) => ref.watch(appDataProvider.select((s) => s.menuItems)),
+);
+
+final pendingMenuChangesProvider = Provider<List<String>>(
+  (ref) => ref.watch(appDataProvider.select((s) => s.config.pendingMenuChanges)),
+);
+
+final hasPendingMenuChangesProvider = Provider<bool>(
+  (ref) => ref.watch(
+    appDataProvider.select((s) => s.config.hasPendingMenuChanges),
+  ),
 );
 
 final tablesProvider = Provider<List<TableModel>>(

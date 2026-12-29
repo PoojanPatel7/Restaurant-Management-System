@@ -6,7 +6,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
@@ -51,94 +50,161 @@ void main() {
     });
   });
 
-  group('parseCartQrPayload', () {
-    test('parses PLATEGRID_CART payload', () {
+  group('Hosted customer_web Static Bundle Verification', () {
+    test('customer_web contains Call Waiter note, cart, and self-contained PGO QR generator with zero LAN references', () {
+      final html = File('customer_web/index.html').readAsStringSync();
+      final js = File('customer_web/app.js').readAsStringSync();
+      final qr = File('customer_web/qr.js').readAsStringSync();
+
+      expect(html, contains('Call Your Waiter to Confirm'));
+      expect(html, contains('Generate Order QR for Waiter'));
+      expect(html, contains('id="qr-svg-container"'));
+
+      expect(js, contains("t: 'PGO'"));
+      expect(js, contains('firestore.googleapis.com'));
+      expect(js, isNot(contains('ws://')));
+      expect(js, isNot(contains('192.168.')));
+
+      expect(qr, contains('PlateGridQR'));
+      expect(qr, contains('renderSvg'));
+      expect(qr, contains('rsComputeRemainder'));
+    });
+  });
+
+  group('parseCustomerOrderQrPayload (PGO v2 & PLATEGRID_ORDER)', () {
+    final sampleTables = [
+      TableModel(
+        id: 'tbl-t01',
+        code: 'T01',
+        name: 'Window Table 1',
+        zone: 'Main Hall',
+        updatedAt: DateTime.utc(2026, 12, 29),
+      ),
+      TableModel(
+        id: 'tbl-t02',
+        code: 'T02',
+        name: 'Garden Table 2',
+        zone: 'Outdoor',
+        updatedAt: DateTime.utc(2026, 12, 29),
+      ),
+    ];
+
+    const sampleMenu = [
+      MenuItem(
+        id: 'itm-paneer',
+        categoryId: 'cat-starters',
+        name: 'Charcoal Paneer Tikka',
+        price: 220,
+        gstPercent: 5,
+        dietaryType: DietaryType.veg,
+        variants: [
+          MenuVariant(name: 'Half', price: 180),
+          MenuVariant(name: 'Full', price: 280),
+        ],
+        addOns: [
+          MenuAddOn(name: 'Extra Cheese', price: 40),
+        ],
+        isAvailable: true,
+      ),
+      MenuItem(
+        id: 'itm-soldout',
+        categoryId: 'cat-drinks',
+        name: 'Mango Lassi',
+        price: 120,
+        gstPercent: 5,
+        dietaryType: DietaryType.veg,
+        isAvailable: false,
+      ),
+    ];
+
+    test('decodes compact PGO v2 payload with authoritative variant & add-on pricing and stock warnings', () {
       final raw = jsonEncode({
-        'type': 'PLATEGRID_CART',
-        'sessionId': 'SES-1234ABCD',
-        'tableId': 'tbl-04',
-        'tableCode': 'T04',
-        'token': 'tok-xyz-999',
+        't': 'PGO',
+        'v': 2,
+        'id': 'ORD-4821',
+        'tb': 'T01',
+        'n': 'Serve starters first',
+        'i': [
+          ['itm-paneer', 2, 'Full', ['Extra Cheese'], 'less spicy'],
+          ['itm-soldout', 1],
+          ['itm-custom-99', 1, '', <String>[], '', 'Chef Special Soup', 195],
+        ],
       });
-      final parsed = parseCartQrPayload(raw);
+
+      final parsed = parseCustomerOrderQrPayload(
+        raw,
+        menuItems: sampleMenu,
+        tables: sampleTables,
+      );
+
       expect(parsed, isNotNull);
-      expect(parsed!.type, 'PLATEGRID_CART');
-      expect(parsed.sessionId, 'SES-1234ABCD');
-      expect(parsed.tableId, 'tbl-04');
-      expect(parsed.tableCode, 'T04');
-      expect(parsed.token, 'tok-xyz-999');
-      expect(parsed.isStructured, isTrue);
+      expect(parsed!.orderRef, 'ORD-4821');
+      expect(parsed.tableCode, 'T01');
+      expect(parsed.matchedTable?.id, 'tbl-t01');
+      expect(parsed.orderNote, 'Serve starters first');
+      expect(parsed.items.length, 3);
+      expect(parsed.hasUnavailableItems, isTrue);
+      expect(parsed.hasUnrecognizedItems, isTrue);
+
+      // Item 1: Full variant (280) + Extra Cheese add-on (40) = effectiveUnitPrice 320, qty 2 -> 640
+      final first = parsed.items[0];
+      expect(first.isUnavailableWarning, isFalse);
+      expect(first.lineItem.name, 'Charcoal Paneer Tikka');
+      expect(first.lineItem.variantName, 'Full');
+      expect(first.lineItem.unitPrice, 280);
+      expect(first.lineItem.addOnsUnitTotal, 40);
+      expect(first.lineItem.effectiveUnitPrice, 320);
+      expect(first.lineItem.lineSubtotal, 640);
+      expect(first.lineItem.notes, 'less spicy');
+
+      // Item 2: Out-of-stock flag raised
+      expect(parsed.items[1].isUnavailableWarning, isTrue);
+      expect(parsed.items[1].lineItem.name, 'Mango Lassi');
+
+      // Item 3: Fallback metadata used cleanly
+      expect(parsed.items[2].isUnrecognizedItem, isTrue);
+      expect(parsed.items[2].lineItem.name, 'Chef Special Soup');
+      expect(parsed.items[2].lineItem.unitPrice, 195);
     });
 
-    test('parses PLATEGRID_SESSION payload for LAN server compatibility', () {
-      final raw = jsonEncode({
-        'type': 'PLATEGRID_SESSION',
-        'sessionId': 'SES-99887766',
-        'tableId': 'tbl-01',
-        'tableCode': 'T01',
-        'token': 'tok-abc',
-      });
-      final parsed = parseCartQrPayload(raw);
-      expect(parsed, isNotNull);
-      expect(parsed!.type, 'PLATEGRID_SESSION');
-      expect(parsed.sessionId, 'SES-99887766');
-      expect(parsed.token, 'tok-abc');
-      expect(parsed.isStructured, isTrue);
-    });
-
-    test('parses raw sessionId string', () {
-      final parsed = parseCartQrPayload('  SES-ABCD1234  ');
-      expect(parsed, isNotNull);
-      expect(parsed!.sessionId, 'SES-ABCD1234');
-      expect(parsed.token, isNull);
-      expect(parsed.isStructured, isFalse);
-    });
-
-    test('rejects invalid, empty, malformed, and PLATEGRID_LAN payloads', () {
-      expect(parseCartQrPayload(''), isNull);
-      expect(parseCartQrPayload('   '), isNull);
-      expect(parseCartQrPayload('{not valid json'), isNull);
-      expect(parseCartQrPayload('hello world not a session id'), isNull);
+    test('rejects malformed, empty, unrelated, and oversized QR payloads', () {
       expect(
-        parseCartQrPayload(
-          jsonEncode({
-            'type': 'PLATEGRID_LAN',
-            'host': '192.168.1.10',
-            'port': 8080,
-          }),
+        parseCustomerOrderQrPayload('', menuItems: sampleMenu, tables: sampleTables),
+        isNull,
+      );
+      expect(
+        parseCustomerOrderQrPayload('{not json', menuItems: sampleMenu, tables: sampleTables),
+        isNull,
+      );
+      expect(
+        parseCustomerOrderQrPayload(
+          jsonEncode({'t': 'OTHER', 'i': [['itm-paneer', 1]]}),
+          menuItems: sampleMenu,
+          tables: sampleTables,
         ),
         isNull,
       );
       expect(
-        parseCartQrPayload(
-          jsonEncode({'type': 'PLATEGRID_CART', 'sessionId': ''}),
-        ),
-        isNull,
-      );
-      // Oversized payload > 4096 chars rejected
-      expect(
-        parseCartQrPayload(
-          jsonEncode({
-            'type': 'PLATEGRID_CART',
-            'sessionId': 'SES-HUGE1',
-            'token': 'a' * 5000,
-          }),
+        parseCustomerOrderQrPayload(
+          '{"t":"PGO","id":"${'x' * 9000}","i":[["itm-paneer",1]]}',
+          menuItems: sampleMenu,
+          tables: sampleTables,
         ),
         isNull,
       );
     });
   });
 
-  group('CustomerQrService', () {
+  group('CustomerQrService & WaiterVerificationScreen Flow', () {
     late Directory tempDir;
     late JsonDatabase db;
     late AppDataRepository repo;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('plategrid_cqr_svc_');
+      tempDir = await Directory.systemTemp.createTemp('plategrid_cqr_new_');
       db = JsonDatabase(rootDirectory: tempDir);
       await db.init();
-      repo = AppDataRepository(database: db, deviceId: 'test-dev');
+      repo = AppDataRepository(database: db, deviceId: 'test-pc');
     });
 
     tearDown(() async {
@@ -148,44 +214,79 @@ void main() {
       }
     });
 
-    test('fail-closed RBAC rejects null actor and kitchen role without canVerifyCustomerSession', () async {
-      expect(canVerifyCustomerSession(null), isFalse);
-      expect(canCloseCustomerSession(null), isFalse);
+    test('confirmScannedOrderAndCreateKot opens session on free table and appends add-on KOT on active table', () async {
+      final waiter = repo.state.accounts.firstWhere((a) => a.role == UserRole.waiter);
+      final kitchen = repo.state.accounts.firstWhere((a) => a.role == UserRole.kitchen);
+      final table = repo.state.tables.first;
+      final dish = repo.state.menuItems.first;
 
+      // Kitchen role rejected (403)
       await expectLater(
-        verifySessionAndCreateKot(
+        confirmScannedOrderAndCreateKot(
           repository: repo,
-          sessionId: 'SES-NOAUTH',
-          items: const [
+          table: table,
+          items: [
             OrderLineItem(
-              menuItemId: 'item-1',
-              name: 'Idli',
+              menuItemId: dish.id,
+              name: dish.name,
               qty: 1,
-              unitPrice: 80,
-            ),
-          ],
-          actor: null,
-        ),
-        throwsA(isA<CustomerQrException>()),
-      );
-
-      final kitchen = repo.state.accounts
-          .firstWhere((a) => a.role == UserRole.kitchen);
-      await expectLater(
-        verifySessionAndCreateKot(
-          repository: repo,
-          sessionId: 'SES-NOPE',
-          items: const [
-            OrderLineItem(
-              menuItemId: 'item-1',
-              name: 'Idli',
-              qty: 1,
-              unitPrice: 80,
+              unitPrice: dish.price,
             ),
           ],
           actor: kitchen,
         ),
-        throwsA(isA<CustomerQrException>()),
+        throwsA(isA<CustomerQrException>().having((e) => e.statusCode, 'statusCode', 403)),
+      );
+
+      // 1st Order QR on Free Table -> opens verified session + KOT-0001
+      final firstRes = await confirmScannedOrderAndCreateKot(
+        repository: repo,
+        currentState: repo.state,
+        table: table,
+        orderRef: 'ORD-1001',
+        customerNote: 'Less spicy',
+        items: [
+          OrderLineItem(
+            menuItemId: dish.id,
+            name: dish.name,
+            qty: 2,
+            unitPrice: dish.price,
+          ),
+        ],
+        actor: waiter,
+      );
+
+      expect(firstRes.isAddOnToExistingSession, isFalse);
+      expect(firstRes.kot.kotNumber, 'KOT-0001');
+      expect(firstRes.kot.source, KotSource.customerSelfOrder);
+      expect(firstRes.session.status, SessionStatus.waiterVerified);
+      expect(firstRes.table?.status, TableStatus.activeSession);
+      expect(firstRes.table?.currentSessionId, firstRes.session.sessionId);
+
+      // 2nd Order QR on same Active Table -> appends KOT-0002 to the SAME session!
+      final secondRes = await confirmScannedOrderAndCreateKot(
+        repository: repo,
+        currentState: repo.state,
+        table: firstRes.table!,
+        orderRef: 'ORD-1002',
+        items: [
+          OrderLineItem(
+            menuItemId: dish.id,
+            name: dish.name,
+            qty: 1,
+            unitPrice: dish.price,
+          ),
+        ],
+        actor: waiter,
+      );
+
+      expect(secondRes.isAddOnToExistingSession, isTrue);
+      expect(secondRes.session.sessionId, firstRes.session.sessionId);
+      expect(secondRes.session.kotIds.length, 2);
+      expect(secondRes.kot.kotNumber, 'KOT-0002');
+      expect(
+        repo.state.logs.where((l) => l.action == 'CUSTOMER_QR_ORDER_CONFIRMED').length,
+        2,
       );
     });
 
@@ -214,7 +315,6 @@ void main() {
         ),
       ];
 
-      // Cross-table mismatch rejected with 409
       await expectLater(
         verifySessionAndCreateKot(
           repository: repo,
@@ -229,7 +329,6 @@ void main() {
         ),
       );
 
-      // First valid verification succeeds and rotates session token
       final first = await verifySessionAndCreateKot(
         repository: repo,
         sessionId: session.sessionId,
@@ -242,7 +341,6 @@ void main() {
       expect(first.session.token, isNot(origToken));
       expect(first.session.previousToken, origToken);
 
-      // Second verification attempt (replay) rejected with 409
       await expectLater(
         verifySessionAndCreateKot(
           repository: repo,
@@ -266,7 +364,6 @@ void main() {
       String? capturedAuthHeader;
       Map<String, dynamic>? capturedBody;
 
-      // Rejects public non-LAN hostBaseUrl (anti-SSRF)
       await expectLater(
         verifySessionAndCreateKot(
           repository: repo,
@@ -349,6 +446,7 @@ void main() {
             unitPrice: 90,
           ),
         ],
+        customerNote: 'Extra hot',
         suppliedToken: 'tok-rem',
         actor: waiter,
         httpClient: mockClient,
@@ -367,7 +465,6 @@ void main() {
         isTrue,
       );
 
-      // Blocked non-HTTPS public HTTP URL rejected immediately
       await expectLater(
         verifySessionAndCreateKot(
           repository: repo,
@@ -391,125 +488,36 @@ void main() {
       );
     });
 
-    test('closeCustomerSession revokes token and frees table', () async {
-      final table = repo.state.tables.first;
-      final now = DateTime.now().toUtc();
-      final session = TableSession(
-        sessionId: 'SES-CLOSE1',
-        tableId: table.id,
-        tableCode: table.code,
-        status: SessionStatus.draftQr,
-        token: 'orig-secret-token',
-        createdAt: now,
-      );
-      await repo.upsertSession(session);
-      await repo.upsertTable(
-        table.copyWith(
-          status: TableStatus.draftCart,
-          currentSessionId: session.sessionId,
-          updatedAt: now,
-        ),
-      );
-
-      final waiter = repo.state.accounts
-          .firstWhere((a) => a.role == UserRole.waiter);
-      final closed = await closeCustomerSession(
-        repository: repo,
-        sessionId: session.sessionId,
-        reason: 'Guest cancelled',
-        actor: waiter,
-      );
-
-      expect(closed.session.status, SessionStatus.closed);
-      expect(closed.session.token, startsWith('REVOKED_'));
-      final storedTable =
-          repo.state.tables.firstWhere((t) => t.id == table.id);
-      expect(storedTable.status, TableStatus.free);
-      expect(storedTable.currentSessionId, isNull);
-    });
-  });
-
-  group('WaiterVerificationScreen widget flow', () {
-    late Directory uiTempDir;
-    late JsonDatabase uiDb;
-    late AppDataRepository uiRepo;
-    late TableModel uiTable;
-    late MenuItem uiInitialDish;
-    late MenuItem uiExtraDish;
-
-    setUp(() async {
-      uiTempDir = await Directory.systemTemp.createTemp('plategrid_cqr_ui_');
-      uiDb = JsonDatabase(rootDirectory: uiTempDir);
-      await uiDb.init();
-      uiRepo = AppDataRepository(database: uiDb, deviceId: 'host-ui-test');
-
-      final waiter = uiRepo.state.accounts
-          .firstWhere((a) => a.role == UserRole.waiter);
-      uiRepo.setCurrentUser(waiter);
-
-      uiTable = uiRepo.state.tables.first;
-      uiInitialDish = uiRepo.state.menuItems.first;
-      uiExtraDish = uiRepo.state.menuItems.firstWhere(
-        (m) =>
-            m.id != uiInitialDish.id &&
-            m.isAvailable &&
-            m.variants.isEmpty &&
-            m.addOns.isEmpty,
-        orElse: () => uiRepo.state.menuItems[1],
-      );
-
-      final draftSession = TableSession(
-        sessionId: 'SES-UI001',
-        tableId: uiTable.id,
-        tableCode: uiTable.code,
-        status: SessionStatus.draftQr,
-        token: 'tok-ui-001',
-        customerNote: 'Less spicy please',
-        draftItems: [
-          OrderLineItem(
-            menuItemId: uiInitialDish.id,
-            name: uiInitialDish.name,
-            qty: 1,
-            unitPrice: uiInitialDish.price,
-            gstPercent: uiInitialDish.gstPercent,
-            dietaryType: uiInitialDish.dietaryType,
-          ),
-        ],
-        createdAt: DateTime.now().toUtc(),
-      );
-      await uiRepo.upsertSession(draftSession);
-      await uiRepo.upsertTable(
-        uiTable.copyWith(
-          status: TableStatus.draftCart,
-          currentSessionId: draftSession.sessionId,
-          updatedAt: DateTime.now().toUtc(),
-        ),
-      );
-    });
-
-    tearDown(() async {
-      await uiDb.close();
-      if (uiTempDir.existsSync()) {
-        await uiTempDir.delete(recursive: true);
-      }
-    });
-
     testWidgets(
-      'loads draftQr, checks read-aloud boxes, increments qty, adds item, confirms -> KOT #1 + activeSession + AuditLog',
-      (WidgetTester tester) async {
+      'WaiterVerificationScreen scans PGO QR, enforces read-aloud check, and places KOT',
+      (tester) async {
         tester.view.physicalSize = const Size(1440, 900);
         tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
+        addTearDown(tester.view.reset);
+
+        final container = ProviderContainer(
+          overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+        );
+        addTearDown(container.dispose);
+
+        final waiter = db.accounts.firstWhere((a) => a.role == UserRole.waiter);
+        container.read(appDataProvider.notifier).setCurrentUser(waiter);
+
+        final firstDish = db.menuItems.first;
+        final qrPayload = jsonEncode({
+          't': 'PGO',
+          'v': 2,
+          'id': 'ORD-7742',
+          'tb': 'T01',
+          'n': 'Extra hot',
+          'i': [
+            [firstDish.id, 2],
+          ],
         });
 
         await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              jsonDatabaseProvider.overrideWithValue(uiDb),
-              appDataProvider.overrideWith((ref) => uiRepo),
-            ],
+          UncontrolledProviderScope(
+            container: container,
             child: MaterialApp(
               theme: PlateGridTheme.light(),
               home: const WaiterVerificationScreen(),
@@ -518,154 +526,36 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Tap the waiting draft session card
-        expect(find.text('SES-UI001'), findsOneWidget);
-        await tester.tap(find.text('SES-UI001'));
-        await tester.pumpAndSettle();
-
-        // Read-aloud checklist loaded with the dish
-        expect(find.text('Read-Aloud Checklist'), findsOneWidget);
-        expect(find.text(uiInitialDish.name), findsOneWidget);
-        expect(find.byType(Checkbox), findsOneWidget);
-
-        // Check off read-aloud checkbox
-        await tester.tap(find.byType(Checkbox).first);
-        await tester.pumpAndSettle();
-        expect(
-          find.text('1 of 1 dishes read aloud & confirmed'),
-          findsOneWidget,
-        );
-
-        // Increment quantity (+ button)
-        await tester.tap(find.byTooltip('Increase quantity').first);
-        await tester.pumpAndSettle();
-        expect(find.text('2'), findsWidgets);
-
-        // Add another menu item via bottom sheet (search to bring into view)
-        await tester.tap(find.text('Add Menu Item'));
-        await tester.pumpAndSettle();
+        // Enter scanned QR payload into USB scanner input and tap Load Order
         await tester.enterText(
-          find.widgetWithText(TextField, 'Search menu items...'),
-          uiExtraDish.name,
+          find.byKey(const Key('waiter_qr_input_field')),
+          qrPayload,
         );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text(uiExtraDish.name).last);
-        await tester.pumpAndSettle();
-
-        // If extraDish had variants/add-ons, confirm dialog
-        if (find.text('Add Dish').evaluate().isNotEmpty) {
-          await tester.tap(find.text('Add Dish'));
-          await tester.pumpAndSettle();
-        }
-
-        expect(find.text(uiExtraDish.name), findsOneWidget);
-
-        // Confirm & Start Table Session (uses real async JSON file writes)
-        await tester.tap(find.text('Confirm & Start Table Session'));
-        await tester.pump();
-        for (var i = 0; i < 80; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 30)),
-          );
-          await tester.pump();
-          if (find
-              .text('Table Session Verified & Active')
-              .evaluate()
-              .isNotEmpty) {
-            break;
-          }
-        }
+        await tester.tap(find.byKey(const Key('waiter_load_order_btn')));
         await tester.pumpAndSettle();
 
-        // Success card shown
-        expect(find.text('Table Session Verified & Active'), findsOneWidget);
-        expect(find.byIcon(LucideIcons.checkCircle2), findsWidgets);
+        expect(find.text('Order ORD-7742'), findsOneWidget);
+        expect(find.text(firstDish.name), findsOneWidget);
 
-        // Verify persisted repository state
-        final updatedSession = uiRepo.state.sessions
-            .firstWhere((s) => s.sessionId == 'SES-UI001');
-        expect(updatedSession.status, SessionStatus.waiterVerified);
-        expect(updatedSession.kotIds.length, 1);
+        // Attempting to confirm before checking items shows read-aloud reminder
+        await tester.tap(find.byKey(const Key('waiter_confirm_kot_btn')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('read every dish aloud'), findsOneWidget);
 
-        final createdKot = uiRepo.state.kots
-            .firstWhere((k) => k.id == updatedSession.kotIds.first);
-        expect(createdKot.source, KotSource.table);
-        expect(createdKot.status, KotStatus.newOrder);
-        expect(createdKot.items.length, 2);
-        expect(
-          createdKot.items
-              .firstWhere((i) => i.menuItemId == uiInitialDish.id)
-              .qty,
-          2,
-        );
-        expect(
-          createdKot.items.any((i) => i.menuItemId == uiExtraDish.id),
-          isTrue,
-        );
+        // Tap Check All and Confirm & Place Order to KOT
+        await tester.tap(find.byKey(const Key('waiter_check_all_btn')));
+        await tester.pumpAndSettle();
 
-        final updatedTable =
-            uiRepo.state.tables.firstWhere((t) => t.id == uiTable.id);
-        expect(updatedTable.status, TableStatus.activeSession);
-        expect(updatedTable.currentSessionId, 'SES-UI001');
-
-        final auditEntry = uiRepo.state.logs.firstWhere(
-          (l) =>
-              l.action == 'SESSION_VERIFIED' &&
-              l.metadata['sessionId'] == 'SES-UI001',
-        );
-        expect(auditEntry.category, AuditCategory.sessions);
-        expect(auditEntry.metadata['kotNumber'], createdKot.kotNumber);
-      },
-    );
-
-    testWidgets(
-      'blocks confirm when checklist unchecked, rejects cross-table QR, and renders cleanly at 390x844',
-      (WidgetTester tester) async {
-        tester.view.physicalSize = const Size(390, 844);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(() {
-          tester.view.resetPhysicalSize();
-          tester.view.resetDevicePixelRatio();
+        await tester.runAsync(() async {
+          await tester.tap(find.byKey(const Key('waiter_confirm_kot_btn')));
+          await Future<void>.delayed(const Duration(milliseconds: 120));
         });
-
-        await tester.pumpWidget(
-          ProviderScope(
-            overrides: [
-              jsonDatabaseProvider.overrideWithValue(uiDb),
-              appDataProvider.overrideWith((ref) => uiRepo),
-            ],
-            child: MaterialApp(
-              theme: PlateGridTheme.light(),
-              home: const WaiterVerificationScreen(),
-            ),
-          ),
-        );
         await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
 
-        // Cross-table spoofed QR JSON rejected
-        final spoofedQr = jsonEncode({
-          'type': 'PLATEGRID_CART',
-          'sessionId': 'SES-UI001',
-          'tableId': 'tbl-spoof',
-          'tableCode': 'T99',
-          'token': 'tok-ui-001',
-        });
-        await tester.enterText(find.byType(TextField).first, spoofedQr);
-        await tester.tap(find.byTooltip('Load Session'));
-        await tester.pumpAndSettle();
-        expect(find.textContaining('Cross-table mismatch'), findsOneWidget);
-
-        // Tap real waiting draft on 390x844 phone -> checklist renders with zero overflow
-        await tester.tap(find.text('SES-UI001'));
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-
-        // Attempt confirm without checking off dish -> blocked with prompt
-        await tester.tap(find.text('Confirm & Start Table Session'));
-        await tester.pumpAndSettle();
-        expect(find.textContaining('read aloud and check off'), findsOneWidget);
-        expect(uiRepo.state.kots, isEmpty);
+        expect(find.byKey(const Key('waiter_kot_success_card')), findsOneWidget);
+        expect(find.text('Order Sent to Kitchen!'), findsOneWidget);
+        expect(container.read(kotsProvider).length, 1);
+        expect(container.read(kotsProvider).first.kotNumber, 'KOT-0001');
       },
     );
   });

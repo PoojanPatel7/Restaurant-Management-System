@@ -10,6 +10,7 @@ import 'package:printing/printing.dart';
 import '../../core/models/models.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
+import '../web_menu_backups/cloud_menu_sync_service.dart';
 import 'widgets/qr_studio_models.dart';
 
 /// Brand-safe QR foreground swatch option for PlateGrid Table Tent Studio.
@@ -59,7 +60,7 @@ const List<QrBrandSwatch> kQrBrandSwatches = <QrBrandSwatch>[
   ),
 ];
 
-/// Resolves a hex string to one of [kQrBrandSwatches] (falling back to Obsidian).
+/// Resolves a hex string to one of [kQrBrandSwatches] (falling back to Apple Blue).
 QrBrandSwatch resolveQrSwatch(String hex) {
   final normalized = hex.trim().toUpperCase();
   return kQrBrandSwatches.firstWhere(
@@ -74,25 +75,30 @@ class QrTentPrintItem {
     required this.table,
     required this.orderUrl,
     this.headline,
+    this.footerNote,
     this.accentColorHex,
     this.logoBase64,
     this.showCafeName = true,
+    this.showUrlOnTent = true,
     this.displayUrlLabel,
   });
 
   final TableModel table;
   final String orderUrl;
   final String? headline;
+  final String? footerNote;
   final String? accentColorHex;
   final String? logoBase64;
   final bool showCafeName;
+  final bool showUrlOnTent;
   final String? displayUrlLabel;
 
   String get effectiveHeadline {
     final value = (headline ?? table.qrHeadline).trim();
-    return value.isEmpty ? 'Scan to Browse & Order' : value;
+    return value.isEmpty ? 'Scan to Browse Menu' : value;
   }
 
+  String get effectiveFooterNote => (footerNote ?? table.qrWifiNote).trim();
   String get effectiveColorHex =>
       resolveQrSwatch(accentColorHex ?? table.qrAccentColorHex).hex;
 
@@ -106,15 +112,21 @@ class QrTentPrintItem {
   String get effectivePrintedCaption {
     final custom = displayUrlLabel?.trim();
     if (custom != null && custom.isNotEmpty) return custom;
+    if (!showUrlOnTent) {
+      return 'Scan with phone camera | Table ${table.code}';
+    }
     final uri = Uri.tryParse(orderUrl);
-    if (uri != null && uri.query.isNotEmpty) {
+    if (uri != null && uri.query.isNotEmpty && !uri.queryParameters.containsKey('table')) {
       return uri.replace(query: '').toString();
+    }
+    if (uri != null && uri.host.isNotEmpty) {
+      return '${uri.host}/?table=${table.code}';
     }
     return orderUrl;
   }
 }
 
-/// Offline A4 PDF generator and print/share helper for custom PlateGrid QR Table Tents.
+/// Offline A4 PDF generator and print/share helper for Live Web Menu QR Table Tents.
 abstract final class QrPdfService {
   /// Maximum accepted decoded logo image size (2 MB).
   static const int maxLogoBytes = 2 * 1024 * 1024;
@@ -129,6 +141,17 @@ abstract final class QrPdfService {
   /// Returns `true` if [rawUrl] is a valid HTTPS public order URL.
   static bool isAllowedQrUrl(String rawUrl) =>
       PgValidators.isValidCloudBaseUrl(rawUrl);
+
+  /// Builds the live hosted web menu URL for [table].
+  static String buildHostedTableMenuUrl({
+    required String baseUrl,
+    required TableModel table,
+  }) {
+    return CloudMenuSyncService.buildHostedTableUrl(
+      baseUrl: baseUrl,
+      table: table,
+    );
+  }
 
   /// Builds the canonical HMAC-signed HTTPS guest ordering URL:
   /// `https://order.<domain>/r/<slug>/t/<tableCode>?sig=<hmac>`.
@@ -170,8 +193,15 @@ abstract final class QrPdfService {
   static String buildPrintedCaption({
     required TableModel table,
     required String orderUrl,
+    bool? showUrlOnTent,
   }) {
+    if (showUrlOnTent == false) {
+      return 'Scan with phone camera | Table ${table.code}';
+    }
     final uri = Uri.tryParse(orderUrl);
+    if (showUrlOnTent == true && uri != null && uri.host.isNotEmpty) {
+      return '${uri.host}/?table=${table.code}';
+    }
     if (uri != null && uri.query.isNotEmpty) {
       return '${uri.replace(query: '')} • Works on 4G/5G';
     }
@@ -181,8 +211,8 @@ abstract final class QrPdfService {
   /// Validates that [bytes] represent a genuine PNG or JPEG image within [maxLogoBytes].
   static bool isValidPngOrJpeg(Uint8List bytes) {
     if (bytes.length < 8 || bytes.length > maxLogoBytes) return false;
-    // PNG magic: 89 50 4E 47 0D 0A 1A 0A
-    final isPng = bytes[0] == 0x89 &&
+    final isPng =
+        bytes[0] == 0x89 &&
         bytes[1] == 0x50 &&
         bytes[2] == 0x4E &&
         bytes[3] == 0x47 &&
@@ -191,7 +221,6 @@ abstract final class QrPdfService {
         bytes[6] == 0x1A &&
         bytes[7] == 0x0A;
     if (isPng) return true;
-    // JPEG SOI + marker: FF D8 FF
     final isJpeg = bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF;
     return isJpeg;
   }
@@ -217,7 +246,6 @@ abstract final class QrPdfService {
     }
     return base;
   }
-
   /// Decodes a base64 logo image safely and verifies PNG/JPEG magic bytes & size cap.
   static Uint8List? decodeLogoBytes(String? rawBase64) {
     if (rawBase64 == null || rawBase64.trim().isEmpty) return null;
@@ -227,7 +255,6 @@ abstract final class QrPdfService {
       if (payload.startsWith('data:') && commaIdx >= 0) {
         payload = payload.substring(commaIdx + 1);
       }
-      // Reject oversized base64 strings before decoding (~4/3 expansion + padding).
       if (payload.length > ((maxLogoBytes * 4) ~/ 3) + 16) return null;
       final bytes = base64Decode(payload);
       if (!isValidPngOrJpeg(bytes)) return null;
@@ -302,9 +329,9 @@ abstract final class QrPdfService {
       safePerPage = tentsPerPage == 2 ? 2 : 4;
     }
     final doc = pw.Document(
-      title: 'Dawat OS Table QR Sheet (${items.length} tables)',
+      title: 'Dawatos Table QR Sheet (${items.length} tables)',
       author: sanitizePdfText(config.name),
-      creator: 'Dawat OS',
+      creator: 'Dawatos',
     );
 
     final cafeName = sanitizePdfText(config.name);
@@ -339,7 +366,7 @@ abstract final class QrPdfService {
                   mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                   children: [
                     pw.Text(
-                      '$cafeName - TABLE QR SHEET',
+                      '$cafeName - LIVE WEB MENU QR SHEET',
                       style: pw.TextStyle(
                         font: pw.Font.helveticaBold(),
                         fontSize: 9,
@@ -490,6 +517,7 @@ abstract final class QrPdfService {
     final tableCode = sanitizePdfText(item.table.code);
     final tableZone = sanitizePdfText(item.table.zone);
     final headline = sanitizePdfText(item.effectiveHeadline);
+    final footerNote = sanitizePdfText(item.effectiveFooterNote);
     final footerCaption = sanitizePdfText(item.effectivePrintedCaption);
 
     final logoBoxSize = qrSize * 0.24;
@@ -510,7 +538,6 @@ abstract final class QrPdfService {
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 crossAxisAlignment: pw.CrossAxisAlignment.center,
                 children: [
-                  // Header
                   pw.Column(
                     children: [
                       if (item.showCafeName && cafeName.isNotEmpty) ...[
@@ -557,8 +584,6 @@ abstract final class QrPdfService {
                       ),
                     ],
                   ),
-
-                  // QR Code with white quiet zone and optional centered logo
                   pw.Container(
                     padding: pw.EdgeInsets.all(compact ? 8 : 10),
                     decoration: pw.BoxDecoration(
@@ -595,7 +620,6 @@ abstract final class QrPdfService {
                       ],
                     ),
                   ),
-
                   // Cloud scan caption (no Wi-Fi required; works over mobile 4G/5G)
                   pw.Column(
                     children: [
@@ -622,7 +646,9 @@ abstract final class QrPdfService {
                           border: pw.Border.all(color: _pdfBorder, width: 0.8),
                         ),
                         child: pw.Text(
-                          'Instant Cloud Menu · Works on 4G/5G · Ask Waiter for Table PIN',
+                          footerNote.isNotEmpty
+                              ? footerNote
+                              : 'Instant Cloud Menu · Works on 4G/5G · Ask Waiter for Table PIN',
                           textAlign: pw.TextAlign.center,
                           maxLines: 1,
                           style: pw.TextStyle(
@@ -651,7 +677,6 @@ abstract final class QrPdfService {
     return PdfColor.fromInt(argb);
   }
 
-  /// Opens the native print preview dialog for [pdfBytes].
   static Future<bool> printPdf(
     Uint8List pdfBytes, {
     required String jobName,
@@ -662,7 +687,6 @@ abstract final class QrPdfService {
     );
   }
 
-  /// Saves [pdfBytes] via the platform file dialog.
   static Future<Uri?> savePdf(
     Uint8List pdfBytes, {
     required String fileName,
@@ -675,7 +699,6 @@ abstract final class QrPdfService {
     );
   }
 
-  /// Shares [pdfBytes] using the native OS share sheet.
   static Future<bool> sharePdf(
     Uint8List pdfBytes, {
     required String fileName,

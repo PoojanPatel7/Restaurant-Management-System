@@ -18,8 +18,7 @@ abstract final class JsonDatabaseSeed {
     printerPaperSize: PrinterPaperSize.mm80,
     currencySymbol: '₹',
     billFooterNote: 'Thank you for dining with us! Visit again.',
-    hostDeviceName: 'Counter Master PC',
-    enableCustomerSelfOrder: true,
+    terminalName: 'Counter Master PC',
     nextKotSeq: 1,
     nextBillSeq: 1,
     qrSigningSecret: SecurityUtils.generateSecretKey(),
@@ -29,6 +28,12 @@ abstract final class JsonDatabaseSeed {
     highTicketVerifyThreshold: 1500.0,
     hideMenuWhenClosed: false,
     subscriptionStatus: 'active',
+    backupSigningSecret: SecurityUtils.generateSecretKey(),
+    hostedMenuUrl: DefaultCloudMenuConfig.hostedMenuUrl,
+    firebaseProjectId: DefaultCloudMenuConfig.firebaseProjectId,
+    cloudSyncKey: DefaultCloudMenuConfig.cloudSyncKey,
+    hideUnavailableOnWebMenu: false,
+    liveMenuVersion: 0,
     updatedAt: now,
   );
 
@@ -113,6 +118,7 @@ abstract final class JsonDatabaseSeed {
       status: TableStatus.free,
       qrHeadline: 'Scan to Order · $code',
       qrAccentColorHex: '#C2511E',
+      qrWifiNote: '',
       updatedAt: now,
     );
 

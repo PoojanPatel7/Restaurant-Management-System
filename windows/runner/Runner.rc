@@ -89,13 +89,13 @@ BEGIN
     BEGIN
         BLOCK "040904e4"
         BEGIN
-            VALUE "CompanyName", "Dawat OS" "\0"
-            VALUE "FileDescription", "Dawat OS" "\0"
+            VALUE "CompanyName", "com.plategrid" "\0"
+            VALUE "FileDescription", "Dawatos POS" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "DawatOS" "\0"
-            VALUE "LegalCopyright", "Copyright (C) 2026 Dawat OS. All rights reserved." "\0"
-            VALUE "OriginalFilename", "DawatOS.exe" "\0"
-            VALUE "ProductName", "Dawat OS" "\0"
+            VALUE "InternalName", "dawatos" "\0"
+            VALUE "LegalCopyright", "Copyright (C) 2026 Dawatos. All rights reserved." "\0"
+            VALUE "OriginalFilename", "dawatos.exe" "\0"
+            VALUE "ProductName", "Dawatos" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END
     END

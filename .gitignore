@@ -59,3 +59,6 @@ infra/backup/*.meta.json
 /android/app/release
 /android/.kotlin/
 /android/build/
+
+# Firebase CLI local cache
+.firebase/

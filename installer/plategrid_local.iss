@@ -1,17 +1,17 @@
-; Inno Setup Script for Dawat OS (Windows x64)
-; Produces a single shareable offline installer: build\installer\DawatOS-Setup.exe
+; Inno Setup Script for Dawatos (Windows x64)
+; Produces a single shareable offline installer: build\installer\Dawatos-Setup.exe
 ;
 ; Note: Local JSON database files under <AppData>\plategrid_data\ are NEVER
 ; deleted during upgrades or uninstalls so restaurant records stay safe.
 
-#define MyAppName "Dawat OS"
-#define MyAppVersion "1.1.0"
-#define MyAppPublisher "Dawat OS"
-#define MyAppExeName "DawatOS.exe"
+#define MyAppName "Dawatos"
+#define MyAppVersion "1.3.0"
+#define MyAppPublisher "Dawatos"
+#define MyAppExeName "dawatos.exe"
 #define MyReleaseDir "..\build\windows\x64\runner\Release"
 
 [Setup]
-AppId={{8F6E1F2A-6BD9-4CCA-B376-E6C7635ADC72}
+AppId={{3D5B7A1C-9E42-4F8B-A6D1-0C7E2B94F5A3}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
@@ -24,12 +24,14 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\build\installer
-OutputBaseFilename=DawatOS-Setup
+OutputBaseFilename=Dawatos-Setup
 SetupIconFile=..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
+WizardImageFile=wizard_large.bmp
+WizardSmallImageFile=wizard_small.bmp
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"

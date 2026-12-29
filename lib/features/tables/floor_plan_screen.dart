@@ -23,6 +23,7 @@ import 'table_form_dialog.dart';
 import 'widgets/floor_dot_canvas.dart';
 import 'widgets/floor_mobile_tables_view.dart';
 import 'widgets/floor_slim_toolbar.dart';
+import 'widgets/pre_book_table_dialog.dart';
 import 'widgets/table_live_snapshot.dart';
 import 'widgets/table_order_inspector.dart';
 
@@ -281,6 +282,16 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                 onToggleItemServed: (kotId, itemIdx) =>
                     unawaited(_toggleKotItemServed(kotId, itemIdx)),
                 onServeAllReady: () => unawaited(_serveReadyForTable(latestSnap)),
+                onTogglePreBooked: () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(
+                    runToggleTablePreBookedFlow(
+                      context,
+                      ref,
+                      table: latestSnap.table,
+                    ),
+                  );
+                },
               );
             },
           ),
@@ -1038,14 +1049,12 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
             );
           }
         }
-        final token = ref.read(authTokenProvider)?.trim();
         await CustomerQrService.closeCustomerSession(
           repository: repo,
           currentState: currentState,
           sessionId: snapshot.session!.sessionId,
           reason: 'Table ${snapshot.table.code} reset to Free from Floor Plan',
           actor: actor,
-          authToken: token,
         );
       } else {
         await repo.upsertTable(
@@ -1610,6 +1619,15 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
                                     ? null
                                     : () => unawaited(
                                         _serveReadyForTable(selectedSnap),
+                                      ),
+                                onTogglePreBooked: selectedSnap == null
+                                    ? null
+                                    : () => unawaited(
+                                        runToggleTablePreBookedFlow(
+                                          context,
+                                          ref,
+                                          table: selectedSnap.table,
+                                        ),
                                       ),
                               ),
                             ),

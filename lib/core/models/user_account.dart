@@ -31,7 +31,7 @@ class UserPermissions {
     this.canVerifyCustomerSession = false,
     this.canCloseSession = false,
     this.canAccessReports = false,
-    this.canManageLanAndBackups = false,
+    this.canManageWebMenuAndBackups = false,
     this.canManageAccounts = false,
   });
 
@@ -44,8 +44,10 @@ class UserPermissions {
   final bool canVerifyCustomerSession;
   final bool canCloseSession;
   final bool canAccessReports;
-  final bool canManageLanAndBackups;
+  final bool canManageWebMenuAndBackups;
   final bool canManageAccounts;
+
+  bool get canManageLanAndBackups => canManageWebMenuAndBackups;
 
   factory UserPermissions.defaultsForRole(UserRole role) {
     switch (role) {
@@ -60,7 +62,7 @@ class UserPermissions {
           canVerifyCustomerSession: true,
           canCloseSession: true,
           canAccessReports: true,
-          canManageLanAndBackups: true,
+          canManageWebMenuAndBackups: true,
           canManageAccounts: true,
         );
       case UserRole.manager:
@@ -74,7 +76,7 @@ class UserPermissions {
           canVerifyCustomerSession: true,
           canCloseSession: true,
           canAccessReports: true,
-          canManageLanAndBackups: true,
+          canManageWebMenuAndBackups: true,
           canManageAccounts: false,
         );
       case UserRole.cashier:
@@ -88,7 +90,7 @@ class UserPermissions {
           canVerifyCustomerSession: true,
           canCloseSession: true,
           canAccessReports: false,
-          canManageLanAndBackups: false,
+          canManageWebMenuAndBackups: false,
           canManageAccounts: false,
         );
       case UserRole.waiter:
@@ -102,7 +104,7 @@ class UserPermissions {
           canVerifyCustomerSession: true,
           canCloseSession: false,
           canAccessReports: false,
-          canManageLanAndBackups: false,
+          canManageWebMenuAndBackups: false,
           canManageAccounts: false,
         );
       case UserRole.kitchen:
@@ -120,6 +122,7 @@ class UserPermissions {
     bool? canVerifyCustomerSession,
     bool? canCloseSession,
     bool? canAccessReports,
+    bool? canManageWebMenuAndBackups,
     bool? canManageLanAndBackups,
     bool? canManageAccounts,
   }) {
@@ -134,8 +137,10 @@ class UserPermissions {
           canVerifyCustomerSession ?? this.canVerifyCustomerSession,
       canCloseSession: canCloseSession ?? this.canCloseSession,
       canAccessReports: canAccessReports ?? this.canAccessReports,
-      canManageLanAndBackups:
-          canManageLanAndBackups ?? this.canManageLanAndBackups,
+      canManageWebMenuAndBackups:
+          canManageWebMenuAndBackups ??
+          canManageLanAndBackups ??
+          this.canManageWebMenuAndBackups,
       canManageAccounts: canManageAccounts ?? this.canManageAccounts,
     );
   }
@@ -150,7 +155,7 @@ class UserPermissions {
     'canVerifyCustomerSession': canVerifyCustomerSession,
     'canCloseSession': canCloseSession,
     'canAccessReports': canAccessReports,
-    'canManageLanAndBackups': canManageLanAndBackups,
+    'canManageWebMenuAndBackups': canManageWebMenuAndBackups,
     'canManageAccounts': canManageAccounts,
   };
 
@@ -166,7 +171,11 @@ class UserPermissions {
           json['canVerifyCustomerSession'] as bool? ?? false,
       canCloseSession: json['canCloseSession'] as bool? ?? false,
       canAccessReports: json['canAccessReports'] as bool? ?? false,
-      canManageLanAndBackups: json['canManageLanAndBackups'] as bool? ?? false,
+      canManageWebMenuAndBackups:
+          (json['canManageWebMenuAndBackups'] ??
+                  json['canManageLanAndBackups'])
+              as bool? ??
+          false,
       canManageAccounts: json['canManageAccounts'] as bool? ?? false,
     );
   }

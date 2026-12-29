@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Lightweight API 21+ launch screen matching DAWATOS light/dark background -->
+<!-- Dawatos launch splash: pure white (matches the in-app white intro) + emblem -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@color/dawatos_splash_bg" />
+    <item android:drawable="@android:color/white" />
     <item>
         <bitmap
             android:gravity="center"
-            android:src="@mipmap/ic_launcher" />
+            android:src="@drawable/launch_mark" />
     </item>
 </layer-list>

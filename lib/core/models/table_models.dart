@@ -45,6 +45,7 @@ enum PgTableShape {
 /// Floor-plan status for a dining table.
 enum TableStatus {
   free('free', 'Free'),
+  preBooked('preBooked', 'Pre-Booked'),
   draftCart('draftCart', 'Draft Cart Waiting'),
   activeSession('activeSession', 'Active Session'),
   billPrinted('billPrinted', 'Bill Printed');
@@ -55,6 +56,10 @@ enum TableStatus {
   final String label;
 
   static TableStatus fromWire(String? value) {
+    final normalized = (value ?? '').trim().toLowerCase();
+    if (normalized == 'reserved' || normalized == 'prebooked' || normalized == 'pre_booked') {
+      return TableStatus.preBooked;
+    }
     return TableStatus.values.firstWhere(
       (e) => e.wireValue == value || e.name == value,
       orElse: () => TableStatus.free,
@@ -62,7 +67,7 @@ enum TableStatus {
   }
 }
 
-/// Restaurant dining table metadata and QR customization attributes.
+/// Restaurant dining table metadata, pre-booking state, and QR customization attributes.
 class TableModel {
   const TableModel({
     required this.id,
@@ -72,10 +77,16 @@ class TableModel {
     this.capacity = 4,
     this.status = TableStatus.free,
     this.currentSessionId,
+    this.preBookedGuestName = '',
+    this.preBookedTime = '',
+    this.preBookedNote = '',
+    this.preBookedBy = '',
+    this.preBookedAt,
     this.qrHeadline = 'Scan to Order',
     this.qrAccentColorHex = '#C2511E',
     this.qrUrl,
     this.qrSig,
+    this.qrWifiNote = '',
     this.customLogoBase64,
     this.shape,
     this.layoutX,
@@ -91,16 +102,24 @@ class TableModel {
   final int capacity;
   final TableStatus status;
   final String? currentSessionId;
+  final String preBookedGuestName;
+  final String preBookedTime;
+  final String preBookedNote;
+  final String preBookedBy;
+  final DateTime? preBookedAt;
   final String qrHeadline;
   final String qrAccentColorHex;
   final String? qrUrl;
   final String? qrSig;
+  final String qrWifiNote;
   final String? customLogoBase64;
   final PgTableShape? shape;
   final double? layoutX;
   final double? layoutY;
   final double layoutRotationDeg;
   final DateTime updatedAt;
+
+  bool get isPreBooked => status == TableStatus.preBooked;
 
   PgTableShape get effectiveShape =>
       shape ?? PgTableShape.infer(capacity: capacity, name: name, zone: zone);
@@ -116,10 +135,17 @@ class TableModel {
     TableStatus? status,
     String? currentSessionId,
     bool clearSessionId = false,
+    String? preBookedGuestName,
+    String? preBookedTime,
+    String? preBookedNote,
+    String? preBookedBy,
+    DateTime? preBookedAt,
+    bool clearPreBooking = false,
     String? qrHeadline,
     String? qrAccentColorHex,
     String? qrUrl,
     String? qrSig,
+    String? qrWifiNote,
     String? customLogoBase64,
     bool clearCustomLogo = false,
     PgTableShape? shape,
@@ -140,10 +166,22 @@ class TableModel {
       currentSessionId: clearSessionId
           ? null
           : (currentSessionId ?? this.currentSessionId),
+      preBookedGuestName: clearPreBooking
+          ? ''
+          : (preBookedGuestName ?? this.preBookedGuestName),
+      preBookedTime: clearPreBooking
+          ? ''
+          : (preBookedTime ?? this.preBookedTime),
+      preBookedNote: clearPreBooking
+          ? ''
+          : (preBookedNote ?? this.preBookedNote),
+      preBookedBy: clearPreBooking ? '' : (preBookedBy ?? this.preBookedBy),
+      preBookedAt: clearPreBooking ? null : (preBookedAt ?? this.preBookedAt),
       qrHeadline: qrHeadline ?? this.qrHeadline,
       qrAccentColorHex: qrAccentColorHex ?? this.qrAccentColorHex,
       qrUrl: qrUrl ?? this.qrUrl,
       qrSig: qrSig ?? this.qrSig,
+      qrWifiNote: qrWifiNote ?? this.qrWifiNote,
       customLogoBase64: clearCustomLogo
           ? null
           : (customLogoBase64 ?? this.customLogoBase64),
@@ -163,10 +201,16 @@ class TableModel {
     'capacity': capacity,
     'status': status.wireValue,
     'currentSessionId': currentSessionId,
+    if (preBookedGuestName.isNotEmpty) 'preBookedGuestName': preBookedGuestName,
+    if (preBookedTime.isNotEmpty) 'preBookedTime': preBookedTime,
+    if (preBookedNote.isNotEmpty) 'preBookedNote': preBookedNote,
+    if (preBookedBy.isNotEmpty) 'preBookedBy': preBookedBy,
+    if (preBookedAt != null) 'preBookedAt': preBookedAt!.toIso8601String(),
     'qrHeadline': qrHeadline,
     'qrAccentColorHex': qrAccentColorHex,
     if (qrUrl != null) 'qrUrl': qrUrl,
     if (qrSig != null) 'qrSig': qrSig,
+    if (qrWifiNote.isNotEmpty) 'qrWifiNote': qrWifiNote,
     'customLogoBase64': customLogoBase64,
     if (shape != null) 'shape': shape!.wireValue,
     if (layoutX != null) 'layoutX': layoutX,
@@ -184,6 +228,20 @@ class TableModel {
     status: TableStatus.fromWire(json['status']?.toString()),
     currentSessionId:
         (json['currentSessionId'] ?? json['current_session_id'])?.toString(),
+    preBookedGuestName:
+        (json['preBookedGuestName'] ?? json['pre_booked_guest_name'] ?? '')
+            .toString(),
+    preBookedTime:
+        (json['preBookedTime'] ?? json['pre_booked_time'] ?? '').toString(),
+    preBookedNote:
+        (json['preBookedNote'] ?? json['pre_booked_note'] ?? '').toString(),
+    preBookedBy:
+        (json['preBookedBy'] ?? json['pre_booked_by'] ?? '').toString(),
+    preBookedAt: (json['preBookedAt'] ?? json['pre_booked_at']) != null
+        ? DateTime.tryParse(
+            (json['preBookedAt'] ?? json['pre_booked_at']).toString(),
+          )
+        : null,
     qrHeadline:
         (json['qrHeadline'] ?? json['qr_headline'] ?? 'Scan to Order')
             .toString(),
@@ -194,6 +252,8 @@ class TableModel {
             .toString(),
     qrUrl: (json['qrUrl'] ?? json['qr_url'])?.toString(),
     qrSig: (json['qrSig'] ?? json['qr_sig'])?.toString(),
+    qrWifiNote:
+        (json['qrWifiNote'] ?? json['qr_wifi_note'] ?? '').toString(),
     customLogoBase64:
         (json['customLogoBase64'] ?? json['custom_logo_base64'])?.toString(),
     shape: PgTableShape.tryFromWire(json['shape']?.toString()),

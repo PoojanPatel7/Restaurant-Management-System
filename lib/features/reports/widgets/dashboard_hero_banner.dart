@@ -31,21 +31,25 @@ class DashboardHeroBanner extends StatelessWidget {
     super.key,
     required this.config,
     required this.user,
-    required this.cloudStatus,
+    this.cloudStatus = const CloudSyncStatus(),
+    this.liveMenuStatus = const LiveWebMenuStatus(),
     required this.snapshot,
     required this.actions,
     required this.onNavigate,
     required this.isCompact,
     this.onCloudTap,
+    this.onWebMenuTap,
   });
 
   final RestaurantConfig config;
   final UserAccount? user;
   final CloudSyncStatus cloudStatus;
+  final LiveWebMenuStatus liveMenuStatus;
   final DashboardSnapshot snapshot;
   final List<DashboardQuickAction> actions;
   final ValueChanged<String> onNavigate;
   final VoidCallback? onCloudTap;
+  final VoidCallback? onWebMenuTap;
   final bool isCompact;
 
   @override
@@ -60,6 +64,17 @@ class DashboardHeroBanner extends StatelessWidget {
     final statusColor = cloudStatus.isOnline
         ? tokens.lanOnlineColor
         : (cloudStatus.isPaired ? tokens.lanWarningColor : tokens.danger);
+    final hasPending = liveMenuStatus.pendingChangesCount > 0;
+    final webBadgeColor = !liveMenuStatus.isConfigured
+        ? tokens.textMuted
+        : (hasPending ? tokens.secondary : tokens.success);
+    final webBadgeLabel = !liveMenuStatus.isConfigured
+        ? 'Web Menu Setup'
+        : (hasPending
+            ? '${liveMenuStatus.pendingChangesCount} Pending Push · ${liveMenuStatus.displayHost}'
+            : (liveMenuStatus.liveVersion > 0
+                ? 'Live Web v${liveMenuStatus.liveVersion} · ${liveMenuStatus.displayHost}'
+                : 'Live Web · ${liveMenuStatus.displayHost}'));
 
     final userPart = user == null
         ? 'Guest'
@@ -106,11 +121,22 @@ class DashboardHeroBanner extends StatelessWidget {
                   ),
                 ],
               ),
-              _HeroLanBadge(
-                endpoint: endpointLabel,
-                color: statusColor,
-                isOnline: cloudStatus.isOnline,
-                onTap: onCloudTap,
+              Wrap(
+                spacing: AppSpacing.xs + 2,
+                runSpacing: AppSpacing.xs,
+                children: [
+                  if (cloudStatus.isPaired || onCloudTap != null)
+                    _HeroWebMenuBadge(
+                      label: endpointLabel,
+                      color: statusColor,
+                      onTap: onCloudTap,
+                    ),
+                  _HeroWebMenuBadge(
+                    label: webBadgeLabel,
+                    color: webBadgeColor,
+                    onTap: onWebMenuTap,
+                  ),
+                ],
               ),
             ],
           ),
@@ -174,17 +200,15 @@ class DashboardHeroBanner extends StatelessWidget {
   }
 }
 
-class _HeroLanBadge extends StatelessWidget {
-  const _HeroLanBadge({
-    required this.endpoint,
+class _HeroWebMenuBadge extends StatelessWidget {
+  const _HeroWebMenuBadge({
+    required this.label,
     required this.color,
-    required this.isOnline,
     this.onTap,
   });
 
-  final String endpoint;
+  final String label;
   final Color color;
-  final bool isOnline;
   final VoidCallback? onTap;
 
   @override
@@ -193,9 +217,7 @@ class _HeroLanBadge extends StatelessWidget {
     final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: isOnline
-            ? color.withValues(alpha: tokens.isDark ? 0.16 : 0.10)
-            : tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
+        color: color.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
         borderRadius: AppRadius.pillBorder,
       ),
       child: Row(
@@ -207,13 +229,17 @@ class _HeroLanBadge extends StatelessWidget {
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           const SizedBox(width: 7),
-          Text(
-            endpoint,
-            style: AppTextStyles.monoSmall.copyWith(
-              color: tokens.textPrimary,
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              fontFeatures: AppTextStyles.tabular,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.monoSmall.copyWith(
+                color: tokens.textPrimary,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                fontFeatures: AppTextStyles.tabular,
+              ),
             ),
           ),
         ],

@@ -12,9 +12,11 @@ import '../../features/customer_qr/customer_qr.dart';
 import '../../features/kds/kds.dart';
 import '../../features/logs/logs.dart';
 import '../../features/menu/menu.dart';
+import '../../features/profile/profile.dart';
 import '../../features/reports/reports.dart';
 import '../../features/tables/tables.dart';
 import '../../features/waiter_orders/waiter_orders.dart';
+import '../../features/web_menu_backups/web_menu_backups.dart';
 import '../models/models.dart';
 import '../providers/app_providers.dart';
 import '../theme/plategrid_theme.dart';
@@ -24,8 +26,6 @@ export '../widgets/pg_motion_widgets.dart'
     show showPgBottomSheet, showPgModalDialog;
 
 /// Shared-axis `GoRouter` page transition (fade + 12px slide + `0.985 -> 1.0` scale).
-///
-/// Automatically collapses to an instant cut when reduced motion is active.
 class PgSharedAxisPage<T> extends CustomTransitionPage<T> {
   PgSharedAxisPage({
     required super.child,
@@ -57,10 +57,7 @@ class PgSharedAxisPage<T> extends CustomTransitionPage<T> {
              opacity: curved,
              child: Transform.translate(
                offset: offset,
-               child: Transform.scale(
-                 scale: scale,
-                 child: child,
-               ),
+               child: Transform.scale(scale: scale, child: child),
              ),
            );
          },
@@ -97,17 +94,14 @@ class PgSharedAxisPageRoute<T> extends PageRouteBuilder<T> {
              opacity: curved,
              child: Transform.translate(
                offset: offset,
-               child: Transform.scale(
-                 scale: scale,
-                 child: child,
-               ),
+               child: Transform.scale(scale: scale, child: child),
              ),
            );
          },
        );
 }
 
-/// Canonical route constants for every screen in PlateGrid Local.
+/// Canonical route constants for every screen in Dawatos POS.
 abstract final class AppRoutes {
   static const String login = '/login';
   static const String dashboard = '/dashboard';
@@ -123,6 +117,8 @@ abstract final class AppRoutes {
   static const String logs = '/logs';
   static const String cloud = '/cloud';
   static const String lan = '/lan';
+  static const String webMenu = '/web-menu';
+  static const String profile = '/profile';
   static const String reports = '/reports';
 }
 
@@ -168,7 +164,11 @@ bool canAccessRoute(UserAccount? user, String route) {
     AppRoutes.cloud || AppRoutes.lan =>
       user.role == UserRole.admin ||
           user.role == UserRole.manager ||
-          p.canManageLanAndBackups,
+          p.canManageWebMenuAndBackups,
+    AppRoutes.webMenu =>
+      user.role == UserRole.admin || p.canManageWebMenuAndBackups,
+    AppRoutes.profile =>
+      user.role == UserRole.admin || user.role == UserRole.manager,
     _ => false,
   };
 }
@@ -195,12 +195,12 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       label: 'Waiter POS',
       icon: LucideIcons.clipboardList,
       isPrimary: true,
-      badgeCount: state.pendingDraftSessionsCount + state.readyToServeKotCount,
+      badgeCount: state.readyToServeKotCount,
       canAccess: (u) => canAccessRoute(u, AppRoutes.waiter),
     ),
     PgNavItem(
       route: AppRoutes.waiterVerify,
-      label: 'QR Verify',
+      label: 'Scan & Order',
       icon: LucideIcons.scanLine,
       isPrimary: true,
       badgeCount: state.pendingDraftSessionsCount,
@@ -232,6 +232,7 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       route: AppRoutes.menu,
       label: 'Menu',
       icon: LucideIcons.utensils,
+      badgeCount: state.pendingMenuChanges.length,
       canAccess: (u) => canAccessRoute(u, AppRoutes.menu),
     ),
     PgNavItem(
@@ -265,6 +266,19 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       badgeCount: state.cloudStatus.conflictCount,
       canAccess: (u) => canAccessRoute(u, AppRoutes.cloud),
     ),
+    PgNavItem(
+      route: AppRoutes.profile,
+      label: 'Resto Profile',
+      icon: LucideIcons.store,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.profile),
+    ),
+    PgNavItem(
+      route: AppRoutes.webMenu,
+      label: 'Web Menu & Backups',
+      icon: LucideIcons.globe,
+      badgeCount: state.pendingMenuChanges.length,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.webMenu),
+    ),
   ];
 }
 
@@ -278,8 +292,7 @@ String defaultRouteForRole(UserRole role) {
   };
 }
 
-/// Returns the user's preferred permitted home route, preventing redirect loops
-/// if an Admin customized or revoked default permissions for that user.
+/// Returns the user's preferred permitted home route.
 String defaultRouteForUser(UserAccount user) {
   if (!user.isActive) return AppRoutes.login;
   final preferred = defaultRouteForRole(user.role);
@@ -288,6 +301,7 @@ String defaultRouteForUser(UserAccount user) {
     AppRoutes.dashboard,
     AppRoutes.directBill,
     AppRoutes.waiter,
+    AppRoutes.waiterVerify,
     AppRoutes.kds,
     AppRoutes.tables,
     AppRoutes.bills,
@@ -297,6 +311,7 @@ String defaultRouteForUser(UserAccount user) {
     AppRoutes.logs,
     AppRoutes.accounts,
     AppRoutes.cloud,
+    AppRoutes.webMenu,
   ];
   for (final route in fallbackOrder) {
     if (canAccessRoute(user, route)) return route;
@@ -321,16 +336,15 @@ bool _sameUserAuthSignature(UserAccount? a, UserAccount? b) {
       pa.canVerifyCustomerSession == pb.canVerifyCustomerSession &&
       pa.canCloseSession == pb.canCloseSession &&
       pa.canAccessReports == pb.canAccessReports &&
-      pa.canManageLanAndBackups == pb.canManageLanAndBackups &&
+      pa.canManageWebMenuAndBackups == pb.canManageWebMenuAndBackups &&
       pa.canManageAccounts == pb.canManageAccounts;
 }
 
-/// Notifies [GoRouter] to re-evaluate auth & RBAC redirects when user state changes.
 class _AuthRefreshNotifier extends ChangeNotifier {
   void trigger() => notifyListeners();
 }
 
-/// Central `go_router` configuration wired to all 14 live PlateGrid screens.
+/// Central `go_router` configuration wired to all PlateGrid screens.
 final appRouterProvider = Provider<GoRouter>((ref) {
   final refreshNotifier = _AuthRefreshNotifier();
   ref.listen<UserAccount?>(currentUserProvider, (prev, next) {
@@ -470,11 +484,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               final extraMap = extra is Map
                   ? Map<String, dynamic>.from(extra)
                   : const <String, dynamic>{};
-              final sessionId = state.uri.queryParameters['sessionId'] ??
+              final sessionId =
+                  state.uri.queryParameters['sessionId'] ??
                   extraMap['sessionId']?.toString();
-              final tableId = state.uri.queryParameters['tableId'] ??
+              final tableId =
+                  state.uri.queryParameters['tableId'] ??
                   extraMap['tableId']?.toString();
-              final qrPayload = state.uri.queryParameters['qr'] ??
+              final qrPayload =
+                  state.uri.queryParameters['qr'] ??
                   extraMap['qr']?.toString() ??
                   (extra is String ? extra : null);
               return NoTransitionPage(
@@ -484,6 +501,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   initialTableId: tableId,
                   initialQrPayload: qrPayload,
                   onOpenActiveOrders: () => context.go(AppRoutes.waiter),
+                  onOpenKds: () => context.go(AppRoutes.kds),
                 ),
               );
             },
@@ -535,6 +553,20 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (context, state) => NoTransitionPage(
               key: state.pageKey,
               child: const CloudHubScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.webMenu,
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const WebMenuBackupsScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.profile,
+            pageBuilder: (context, state) => NoTransitionPage(
+              key: state.pageKey,
+              child: const RestaurantProfileScreen(),
             ),
           ),
           GoRoute(
@@ -627,6 +659,8 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     final navItems = buildPlateGridNavItems(state);
     final router = GoRouter.of(context);
     final canManageCloud = canAccessRoute(user, AppRoutes.cloud);
+    final canManageWebMenu = canAccessRoute(user, AppRoutes.webMenu);
+    final canEditMenu = canAccessRoute(user, AppRoutes.menu);
     final canDirectBill = canAccessRoute(user, AppRoutes.directBill);
     final readyAlerts = state.readyPickupAlerts;
     final receivesWaiterAlerts =
@@ -635,6 +669,14 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
             canAccessRoute(user, AppRoutes.tables));
     final cloudStatus = state.cloudStatus;
     final endpointLabel = cloudStatus.displayEndpoint;
+    final config = state.config;
+    final pendingCount = config.pendingMenuChanges.length;
+    final webMenuStatus = LiveWebMenuStatus(
+      hostedUrl: config.normalizedHostedMenuUrl,
+      liveVersion: config.liveMenuVersion,
+      pendingChangesCount: pendingCount,
+      lastPushedAt: config.lastMenuPushAt,
+    );
 
     String? shellTitle;
     String? shellSubtitle;
@@ -717,8 +759,10 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
       navItems: navItems,
       currentUser: user,
       cloudStatus: cloudStatus,
-      restaurantName: state.config.name,
       cloudEndpointOverride: endpointLabel,
+      webMenuStatus: webMenuStatus,
+      restaurantName: config.name,
+      restaurantLogoBase64: config.logoBase64,
       trailingActions: [
         if (receivesWaiterAlerts && readyAlerts.isNotEmpty)
           ShellReadyPickupBellButton(
@@ -732,6 +776,9 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
         }
       },
       onCloudPillTap: canManageCloud ? () => router.go(AppRoutes.cloud) : null,
+      onStatusPillTap: canManageWebMenu
+          ? () => router.go(AppRoutes.webMenu)
+          : (canEditMenu ? () => router.go(AppRoutes.menu) : null),
       onLockTerminal: () async {
         await ref.read(appDataProvider.notifier).lockSession();
         if (context.mounted) {

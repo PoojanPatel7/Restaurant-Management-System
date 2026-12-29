@@ -116,7 +116,7 @@ class JsonDatabase {
       AuditLog(
         id: _uuid.v4(),
         timestamp: now,
-        category: AuditCategory.lanServer,
+        category: AuditCategory.webMenu,
         severity: AuditSeverity.info,
         action: 'SYSTEM_SEEDED',
         message:
@@ -226,44 +226,6 @@ class JsonDatabase {
     DbCollections.logs: _logs.map((e) => e.toJson()).toList(),
   };
 
-  Map<String, dynamic> exportPublicSyncState({
-    bool includeAdminFields = false,
-    bool includeSessionTokens = false,
-    bool includeLogs = true,
-    bool includeExpenses = true,
-    bool includeBills = true,
-  }) => {
-    DbCollections.config: _config.toPublicJson(
-      includeAdminFields: includeAdminFields,
-    ),
-    DbCollections.accounts: _accounts.map((e) => e.toPublicJson()).toList(),
-    DbCollections.menu: {
-      'categories': _categories.map((e) => e.toJson()).toList(),
-      'items': _menuItems.map((e) => e.toJson()).toList(),
-    },
-    DbCollections.tables: _tables.map((e) => e.toJson()).toList(),
-    DbCollections.sessions: _sessions
-        .map((e) => e.toPublicJson(includeToken: includeSessionTokens))
-        .toList(),
-    DbCollections.kots: _kots.map((e) => e.toJson()).toList(),
-    DbCollections.bills: includeBills
-        ? _bills.map((e) => e.toJson()).toList()
-        : const <Map<String, dynamic>>[],
-    DbCollections.expenses: includeExpenses
-        ? _expenses.map((e) => e.toJson()).toList()
-        : const <Map<String, dynamic>>[],
-    DbCollections.logs: includeLogs
-        ? _logs
-              .map(
-                (e) => {
-                  ...e.toJson(),
-                  'metadata': SecurityUtils.redactSensitiveMap(e.metadata),
-                },
-              )
-              .toList()
-        : const <Map<String, dynamic>>[],
-  };
-
   Map<String, int> currentCounts() => {
     DbCollections.accounts: _accounts.length,
     'categories': _categories.length,
@@ -358,11 +320,11 @@ class JsonDatabase {
         checksumSha256: checksum,
         schemaVersion: currentSchemaVersion,
       );
-    } else if (_config.qrSigningSecret.trim().isNotEmpty) {
+    } else if (_config.backupSigningSecret.trim().isNotEmpty) {
       hmacKind = 'server';
-      serverKeyId = SecurityUtils.keyFingerprint(_config.qrSigningSecret);
+      serverKeyId = SecurityUtils.keyFingerprint(_config.backupSigningSecret);
       integrityHmac = SecurityUtils.computeBackupHmac(
-        key: _config.qrSigningSecret,
+        key: _config.backupSigningSecret,
         checksumSha256: checksum,
         schemaVersion: currentSchemaVersion,
       );
@@ -561,8 +523,8 @@ class JsonDatabase {
     }
 
     final safety = await saveSnapshot(reason: 'pre_restore_safety');
-    _config = nextConfig.qrSigningSecret.trim().isEmpty
-        ? nextConfig.copyWith(qrSigningSecret: SecurityUtils.generateSecretKey())
+    _config = nextConfig.backupSigningSecret.trim().isEmpty
+        ? nextConfig.copyWith(backupSigningSecret: SecurityUtils.generateSecretKey())
         : nextConfig;
     _accounts = nextAccounts;
     _categories = nextCategories;

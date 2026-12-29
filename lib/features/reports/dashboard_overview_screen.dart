@@ -85,9 +85,14 @@ class _DashboardOverviewScreenState
     final canKds = canAccessRoute(user, AppRoutes.kds);
     final canMenu = canAccessRoute(user, AppRoutes.menu);
     final canQrStudio = canAccessRoute(user, AppRoutes.qrStudio);
-    final canLan = canAccessRoute(user, AppRoutes.lan);
+    final canWebMenu = canAccessRoute(user, AppRoutes.webMenu);
     final canReports = canAccessRoute(user, AppRoutes.reports);
     final canViewLogs = canAccessRoute(user, AppRoutes.logs);
+    final liveMenuStatus = LiveWebMenuStatus(
+      hostedUrl: config.normalizedHostedMenuUrl,
+      pendingChangesCount: config.pendingMenuChanges.length,
+      liveVersion: config.liveMenuVersion,
+    );
 
     final allQuickActions = <DashboardQuickAction>[
       if (canDirectBill)
@@ -116,10 +121,10 @@ class _DashboardOverviewScreenState
         ),
       if (canVerify)
         DashboardQuickAction(
-          label: 'Verify QR',
+          label: 'Scan Order QR',
           subtitle: snapshot.pendingQrDraftsCount > 0
               ? '${snapshot.pendingQrDraftsCount} waiting'
-              : 'All caught up',
+              : 'Confirm guest cart',
           icon: LucideIcons.scanLine,
           color: snapshot.pendingQrDraftsCount > 0
               ? tokens.primary
@@ -141,20 +146,23 @@ class _DashboardOverviewScreenState
       if (canQrStudio)
         DashboardQuickAction(
           label: 'QR Studio',
-          subtitle: 'Table tent prints',
+          subtitle: 'Live web table QRs',
           icon: LucideIcons.qrCode,
           color: tokens.primary,
           route: AppRoutes.qrStudio,
         ),
-      if (canLan)
+      if (canWebMenu)
         DashboardQuickAction(
-          label: 'Cloud & Print',
-          subtitle: state.cloudStatus.isOnline
-              ? 'Connected'
-              : (state.cloudStatus.isPaired ? 'Outbox ready' : 'Setup needed'),
-          icon: LucideIcons.cloud,
-          color: tokens.lanOnlineColor,
-          route: AppRoutes.cloud,
+          label: 'Web Menu & Backup',
+          subtitle: config.hasPendingMenuChanges
+              ? '${config.pendingMenuChanges.length} pending push'
+              : 'Live synced',
+          icon: LucideIcons.globe,
+          color: config.hasPendingMenuChanges
+              ? tokens.secondary
+              : tokens.success,
+          route: AppRoutes.webMenu,
+          needsAttention: config.hasPendingMenuChanges,
         ),
     ];
     final quickActions = allQuickActions.take(4).toList(growable: false);
@@ -242,10 +250,15 @@ class _DashboardOverviewScreenState
                     config: config,
                     user: user,
                     cloudStatus: state.cloudStatus,
+                    liveMenuStatus: liveMenuStatus,
                     snapshot: snapshot,
                     actions: quickActions,
                     onNavigate: _go,
-                    onCloudTap: canLan ? () => _go(AppRoutes.cloud) : null,
+                    onCloudTap: canAccessRoute(user, AppRoutes.cloud)
+                        ? () => _go(AppRoutes.cloud)
+                        : null,
+                    onWebMenuTap:
+                        canWebMenu ? () => _go(AppRoutes.webMenu) : null,
                     isCompact: isCompact,
                   ),
                   if (draftSessions.isNotEmpty || readyKots.isNotEmpty) ...[

@@ -17,8 +17,15 @@ enum PrinterPaperSize {
   }
 }
 
-/// Restaurant profile, GST, LAN server, security, printer, and backup configuration.
-/// Restaurant identity, GST defaults, cloud endpoints, and QR branding settings.
+/// Default live Firebase Hosting & Firestore configuration for Dawatos Web Menu.
+abstract final class DefaultCloudMenuConfig {
+  static const String hostedMenuUrl = 'https://plategrid-live-menu-2026.web.app';
+  static const String firebaseProjectId = 'plategrid-live-menu-2026';
+  static const String cloudSyncKey = 'pg-sync-7f4e9c2a8b1d6e3f5a9c4b2d8e1f6a3c';
+}
+
+/// Restaurant profile, branding logo, GST defaults, cloud endpoints,
+/// Live Hosted Web Menu sync, QR customization, and backup configuration.
 class RestaurantConfig {
   const RestaurantConfig({
     this.restaurantId = '',
@@ -29,6 +36,11 @@ class RestaurantConfig {
     required this.name,
     required this.address,
     required this.phone,
+    this.tagline = '',
+    this.ownerName = '',
+    this.email = '',
+    this.website = '',
+    this.logoBase64,
     this.gstin = '',
     this.gstEnabledByDefault = true,
     this.defaultGstPercent = 5.0,
@@ -37,8 +49,7 @@ class RestaurantConfig {
     this.wifiSsid = '',
     this.currencySymbol = '₹',
     this.billFooterNote = 'Thank you for dining with us!',
-    this.hostDeviceName = 'Counter Master PC',
-    this.enableCustomerSelfOrder = true,
+    this.terminalName = 'Dawatos Counter PC',
     this.nextKotSeq = 1,
     this.nextBillSeq = 1,
     this.qrSigningSecret = '',
@@ -51,6 +62,14 @@ class RestaurantConfig {
     this.highTicketVerifyThreshold = 1500.0,
     this.hideMenuWhenClosed = false,
     this.subscriptionStatus = 'active',
+    this.backupSigningSecret = '',
+    this.hostedMenuUrl = DefaultCloudMenuConfig.hostedMenuUrl,
+    this.firebaseProjectId = DefaultCloudMenuConfig.firebaseProjectId,
+    this.cloudSyncKey = DefaultCloudMenuConfig.cloudSyncKey,
+    this.hideUnavailableOnWebMenu = false,
+    this.liveMenuVersion = 0,
+    this.lastMenuPushAt,
+    this.pendingMenuChanges = const [],
     required this.updatedAt,
   });
 
@@ -62,6 +81,11 @@ class RestaurantConfig {
   final String name;
   final String address;
   final String phone;
+  final String tagline;
+  final String ownerName;
+  final String email;
+  final String website;
+  final String? logoBase64;
   final String gstin;
   final bool gstEnabledByDefault;
   final double defaultGstPercent;
@@ -70,8 +94,7 @@ class RestaurantConfig {
   final String wifiSsid;
   final String currencySymbol;
   final String billFooterNote;
-  final String hostDeviceName;
-  final bool enableCustomerSelfOrder;
+  final String terminalName;
   final int nextKotSeq;
   final int nextBillSeq;
   final String qrSigningSecret;
@@ -84,7 +107,34 @@ class RestaurantConfig {
   final double highTicketVerifyThreshold;
   final bool hideMenuWhenClosed;
   final String subscriptionStatus;
+  final String backupSigningSecret;
+  final String hostedMenuUrl;
+  final String firebaseProjectId;
+  final String cloudSyncKey;
+  final bool hideUnavailableOnWebMenu;
+  final int liveMenuVersion;
+  final DateTime? lastMenuPushAt;
+  final List<String> pendingMenuChanges;
   final DateTime updatedAt;
+
+  String get hostDeviceName => terminalName;
+  bool get enableCustomerSelfOrder => !hideMenuWhenClosed;
+
+  bool get hasLogo => logoBase64 != null && logoBase64!.trim().isNotEmpty;
+
+  bool get hasPendingMenuChanges => pendingMenuChanges.isNotEmpty;
+
+  bool get isWebMenuConfigured =>
+      hostedMenuUrl.trim().isNotEmpty &&
+      firebaseProjectId.trim().isNotEmpty &&
+      cloudSyncKey.trim().isNotEmpty;
+
+  /// Normalized public menu base URL without trailing slash.
+  String get normalizedHostedMenuUrl {
+    final trimmed = hostedMenuUrl.trim();
+    if (trimmed.isEmpty) return DefaultCloudMenuConfig.hostedMenuUrl;
+    return trimmed.replaceAll(RegExp(r'/+$'), '');
+  }
 
   RestaurantConfig copyWith({
     String? restaurantId,
@@ -95,6 +145,12 @@ class RestaurantConfig {
     String? name,
     String? address,
     String? phone,
+    String? tagline,
+    String? ownerName,
+    String? email,
+    String? website,
+    String? logoBase64,
+    bool clearLogoBase64 = false,
     String? gstin,
     bool? gstEnabledByDefault,
     double? defaultGstPercent,
@@ -103,8 +159,7 @@ class RestaurantConfig {
     String? wifiSsid,
     String? currencySymbol,
     String? billFooterNote,
-    String? hostDeviceName,
-    bool? enableCustomerSelfOrder,
+    String? terminalName,
     int? nextKotSeq,
     int? nextBillSeq,
     String? qrSigningSecret,
@@ -117,6 +172,15 @@ class RestaurantConfig {
     double? highTicketVerifyThreshold,
     bool? hideMenuWhenClosed,
     String? subscriptionStatus,
+    String? backupSigningSecret,
+    String? hostedMenuUrl,
+    String? firebaseProjectId,
+    String? cloudSyncKey,
+    bool? hideUnavailableOnWebMenu,
+    int? liveMenuVersion,
+    DateTime? lastMenuPushAt,
+    bool clearLastMenuPushAt = false,
+    List<String>? pendingMenuChanges,
     DateTime? updatedAt,
   }) {
     return RestaurantConfig(
@@ -128,6 +192,11 @@ class RestaurantConfig {
       name: name ?? this.name,
       address: address ?? this.address,
       phone: phone ?? this.phone,
+      tagline: tagline ?? this.tagline,
+      ownerName: ownerName ?? this.ownerName,
+      email: email ?? this.email,
+      website: website ?? this.website,
+      logoBase64: clearLogoBase64 ? null : (logoBase64 ?? this.logoBase64),
       gstin: gstin ?? this.gstin,
       gstEnabledByDefault: gstEnabledByDefault ?? this.gstEnabledByDefault,
       defaultGstPercent: defaultGstPercent ?? this.defaultGstPercent,
@@ -137,9 +206,7 @@ class RestaurantConfig {
       wifiSsid: wifiSsid ?? this.wifiSsid,
       currencySymbol: currencySymbol ?? this.currencySymbol,
       billFooterNote: billFooterNote ?? this.billFooterNote,
-      hostDeviceName: hostDeviceName ?? this.hostDeviceName,
-      enableCustomerSelfOrder:
-          enableCustomerSelfOrder ?? this.enableCustomerSelfOrder,
+      terminalName: terminalName ?? this.terminalName,
       nextKotSeq: nextKotSeq ?? this.nextKotSeq,
       nextBillSeq: nextBillSeq ?? this.nextBillSeq,
       qrSigningSecret: qrSigningSecret ?? this.qrSigningSecret,
@@ -154,13 +221,24 @@ class RestaurantConfig {
           highTicketVerifyThreshold ?? this.highTicketVerifyThreshold,
       hideMenuWhenClosed: hideMenuWhenClosed ?? this.hideMenuWhenClosed,
       subscriptionStatus: subscriptionStatus ?? this.subscriptionStatus,
+      backupSigningSecret: backupSigningSecret ?? this.backupSigningSecret,
+      hostedMenuUrl: hostedMenuUrl ?? this.hostedMenuUrl,
+      firebaseProjectId: firebaseProjectId ?? this.firebaseProjectId,
+      cloudSyncKey: cloudSyncKey ?? this.cloudSyncKey,
+      hideUnavailableOnWebMenu:
+          hideUnavailableOnWebMenu ?? this.hideUnavailableOnWebMenu,
+      liveMenuVersion: liveMenuVersion ?? this.liveMenuVersion,
+      lastMenuPushAt: clearLastMenuPushAt
+          ? null
+          : (lastMenuPushAt ?? this.lastMenuPushAt),
+      pendingMenuChanges: pendingMenuChanges ?? this.pendingMenuChanges,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
-  /// Returns a sanitized projection safe for broadcasts and non-admin views.
+  /// Returns a sanitized projection safe for customer-facing web menus and broadcasts.
   ///
-  /// Always strips [qrSigningSecret], and strips [pairingCode] unless
+  /// Always strips signing/sync secrets, and strips [pairingCode] unless
   /// [includeAdminFields] is `true`.
   Map<String, dynamic> toPublicJson({bool includeAdminFields = false}) => {
     if (restaurantId.isNotEmpty) 'restaurantId': restaurantId,
@@ -169,8 +247,13 @@ class RestaurantConfig {
     if (cloudApiBaseUrl.isNotEmpty) 'cloudApiBaseUrl': cloudApiBaseUrl,
     'publicOrderBaseUrl': publicOrderBaseUrl,
     'name': name,
+    'tagline': tagline,
     'address': address,
     'phone': phone,
+    'email': email,
+    'website': website,
+    if (logoBase64 != null && logoBase64!.trim().isNotEmpty)
+      'logoBase64': logoBase64,
     'gstin': gstin,
     'gstEnabledByDefault': gstEnabledByDefault,
     'defaultGstPercent': defaultGstPercent,
@@ -179,6 +262,7 @@ class RestaurantConfig {
     'wifiSsid': wifiSsid,
     'currencySymbol': currencySymbol,
     'billFooterNote': billFooterNote,
+    'terminalName': terminalName,
     'hostDeviceName': hostDeviceName,
     'enableCustomerSelfOrder': enableCustomerSelfOrder,
     'nextKotSeq': nextKotSeq,
@@ -192,6 +276,8 @@ class RestaurantConfig {
     'highTicketVerifyThreshold': highTicketVerifyThreshold,
     'hideMenuWhenClosed': hideMenuWhenClosed,
     'subscriptionStatus': subscriptionStatus,
+    'hideUnavailableOnWebMenu': hideUnavailableOnWebMenu,
+    'liveMenuVersion': liveMenuVersion,
     'updatedAt': updatedAt.toIso8601String(),
   };
 
@@ -202,8 +288,14 @@ class RestaurantConfig {
     'cloudApiBaseUrl': cloudApiBaseUrl,
     'publicOrderBaseUrl': publicOrderBaseUrl,
     'name': name,
+    'tagline': tagline,
+    'ownerName': ownerName,
     'address': address,
     'phone': phone,
+    'email': email,
+    'website': website,
+    if (logoBase64 != null && logoBase64!.trim().isNotEmpty)
+      'logoBase64': logoBase64,
     'gstin': gstin,
     'gstEnabledByDefault': gstEnabledByDefault,
     'defaultGstPercent': defaultGstPercent,
@@ -212,8 +304,7 @@ class RestaurantConfig {
     'wifiSsid': wifiSsid,
     'currencySymbol': currencySymbol,
     'billFooterNote': billFooterNote,
-    'hostDeviceName': hostDeviceName,
-    'enableCustomerSelfOrder': enableCustomerSelfOrder,
+    'terminalName': terminalName,
     'nextKotSeq': nextKotSeq,
     'nextBillSeq': nextBillSeq,
     'qrSigningSecret': qrSigningSecret,
@@ -226,6 +317,15 @@ class RestaurantConfig {
     'highTicketVerifyThreshold': highTicketVerifyThreshold,
     'hideMenuWhenClosed': hideMenuWhenClosed,
     'subscriptionStatus': subscriptionStatus,
+    'backupSigningSecret': backupSigningSecret,
+    'hostedMenuUrl': hostedMenuUrl,
+    'firebaseProjectId': firebaseProjectId,
+    'cloudSyncKey': cloudSyncKey,
+    'hideUnavailableOnWebMenu': hideUnavailableOnWebMenu,
+    'liveMenuVersion': liveMenuVersion,
+    if (lastMenuPushAt != null)
+      'lastMenuPushAt': lastMenuPushAt!.toIso8601String(),
+    'pendingMenuChanges': pendingMenuChanges,
     'updatedAt': updatedAt.toIso8601String(),
   };
 
@@ -234,6 +334,19 @@ class RestaurantConfig {
         (json['publicOrderBaseUrl'] ?? json['public_order_base_url'] ?? '')
             .toString()
             .trim();
+    final pendingRaw = json['pendingMenuChanges'];
+    final pending = pendingRaw is List
+        ? pendingRaw
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
+        : const <String>[];
+
+    final rawUrl = (json['hostedMenuUrl'] ?? '').toString().trim();
+    final rawProject = (json['firebaseProjectId'] ?? '').toString().trim();
+    final rawKey = (json['cloudSyncKey'] ?? '').toString().trim();
+    final rawLogo = json['logoBase64']?.toString().trim();
+
     return RestaurantConfig(
       restaurantId:
           (json['restaurantId'] ?? json['restaurant_id'] ?? json['id'] ?? '')
@@ -248,9 +361,14 @@ class RestaurantConfig {
       publicOrderBaseUrl: rawPublicBase.isNotEmpty
           ? rawPublicBase
           : 'https://order.plategrid.in',
-      name: (json['name'] ?? 'Dawat OS Bistro & Cafe').toString(),
+      name: (json['name'] ?? 'Dawatos Bistro & Cafe').toString(),
+      tagline: (json['tagline'] ?? '').toString(),
+      ownerName: (json['ownerName'] ?? '').toString(),
       address: (json['address'] ?? '').toString(),
       phone: (json['phone'] ?? '').toString(),
+      email: (json['email'] ?? '').toString(),
+      website: (json['website'] ?? '').toString(),
+      logoBase64: rawLogo != null && rawLogo.isNotEmpty ? rawLogo : null,
       gstin: (json['gstin'] ?? '').toString(),
       gstEnabledByDefault:
           (json['gstEnabledByDefault'] ?? json['gst_enabled_default'])
@@ -278,16 +396,12 @@ class RestaurantConfig {
                   json['bill_footer_note'] ??
                   'Thank you for dining with us!')
               .toString(),
-      hostDeviceName:
-          (json['hostDeviceName'] ??
+      terminalName:
+          (json['terminalName'] ??
+                  json['hostDeviceName'] ??
                   json['host_device_name'] ??
-                  'Counter Master PC')
+                  'Dawatos Counter PC')
               .toString(),
-      enableCustomerSelfOrder:
-          (json['enableCustomerSelfOrder'] ??
-                  json['enable_customer_self_order'])
-              as bool? ??
-          true,
       nextKotSeq:
           ((json['nextKotSeq'] ?? json['next_kot_seq']) as num?)?.toInt() ?? 1,
       nextBillSeq:
@@ -335,6 +449,28 @@ class RestaurantConfig {
                   json['subscription_status'] ??
                   'active')
               .toString(),
+      backupSigningSecret:
+          (json['backupSigningSecret'] ??
+                  json['qrSigningSecret'] ??
+                  json['lanSecuritySecret'] ??
+                  '')
+              .toString(),
+      hostedMenuUrl: rawUrl.isNotEmpty
+          ? rawUrl
+          : DefaultCloudMenuConfig.hostedMenuUrl,
+      firebaseProjectId: rawProject.isNotEmpty
+          ? rawProject
+          : DefaultCloudMenuConfig.firebaseProjectId,
+      cloudSyncKey: rawKey.isNotEmpty
+          ? rawKey
+          : DefaultCloudMenuConfig.cloudSyncKey,
+      hideUnavailableOnWebMenu:
+          json['hideUnavailableOnWebMenu'] as bool? ?? false,
+      liveMenuVersion: (json['liveMenuVersion'] as num?)?.toInt() ?? 0,
+      lastMenuPushAt: json['lastMenuPushAt'] != null
+          ? DateTime.tryParse(json['lastMenuPushAt'].toString())
+          : null,
+      pendingMenuChanges: pending,
       updatedAt:
           DateTime.tryParse(
             (json['updatedAt'] ?? json['updated_at'] ?? '').toString(),
