@@ -10,6 +10,7 @@ import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/widgets/widgets.dart';
+import '../web_menu_backups/web_menu_backups_providers.dart';
 import 'category_manager_dialog.dart';
 import 'menu_item_dialog.dart';
 import 'widgets/menu_bulk_action_bar.dart';
@@ -18,6 +19,7 @@ import 'widgets/menu_catalog_models.dart';
 import 'widgets/menu_category_rail.dart';
 import 'widgets/menu_item_bento_card.dart';
 import 'widgets/menu_item_inspector.dart';
+import 'widgets/menu_live_sync_banner.dart';
 
 /// PlateGrid Local — Dual-Mode 3-Pane Photo-Free Menu Catalog Workbench.
 ///
@@ -122,28 +124,53 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     });
   }
 
+  Future<void> _pushAllChangesToLiveWeb() async {
+    final controller = ref.read(webMenuBackupsControllerProvider.notifier);
+    final result = await controller.pushMenuToLiveWeb();
+    if (!mounted) return;
+    if (result != null) {
+      PgToast.success(
+        context,
+        'Live Web Menu updated (v${result.menuVersion})',
+        subtitle:
+            '${result.availableItemCount}/${result.totalItemCount} dishes live on web hosting',
+        dedupeKey: 'menu_web_push_ok',
+      );
+    } else {
+      final err =
+          ref.read(webMenuBackupsControllerProvider).errorMessage ??
+          'Could not push menu to Live Web. Check internet connection.';
+      PgToast.error(context, err, dedupeKey: 'menu_web_push_err');
+    }
+  }
+
+  Future<void> _toggleHideUnavailableOnWeb(bool hideUnavailable) async {
+    await ref
+        .read(webMenuBackupsControllerProvider.notifier)
+        .updateWebMenuSettings(hideUnavailableOnWebMenu: hideUnavailable);
+  }
+
   Future<void> _toggleStock(MenuItem item, bool nextValue) async {
     if (!_canEditMenu(ref.read(currentUserProvider))) return;
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertMenuItem(item.copyWith(isAvailable: nextValue));
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'MENU_ITEM_AVAILABILITY',
-          message:
-              'Marked "${item.name}" as ${nextValue ? "Available" : "Out of Stock"}.',
-          metadata: {'itemId': item.id, 'isAvailable': nextValue},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'MENU_ITEM_AVAILABILITY',
+        message:
+            'Marked "${item.name}" as ${nextValue ? "Available" : "Out of Stock"}.',
+        metadata: {'itemId': item.id, 'isAvailable': nextValue},
+      );
       if (!mounted) return;
       PgToast.info(
         context,
         '"${item.name}" is now ${nextValue ? "Available" : "Out of Stock"}.',
+        subtitle: 'Push changes to update Live Web Menu',
         dedupeKey: 'menu_avail_${item.id}',
         duration: const Duration(seconds: 2),
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -154,15 +181,13 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertMenuItem(item.copyWith(isBestSeller: nextValue));
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'MENU_ITEM_BESTSELLER',
-          message:
-              '${nextValue ? "Marked" : "Unmarked"} "${item.name}" as Best Seller.',
-          metadata: {'itemId': item.id, 'isBestSeller': nextValue},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'MENU_ITEM_BESTSELLER',
+        message:
+            '${nextValue ? "Marked" : "Unmarked"} "${item.name}" as Best Seller.',
+        metadata: {'itemId': item.id, 'isBestSeller': nextValue},
+      );
       if (!mounted) return;
       PgToast.info(
         context,
@@ -172,7 +197,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         dedupeKey: 'menu_bestseller_${item.id}',
         duration: const Duration(seconds: 2),
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -183,22 +208,20 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final repo = ref.read(appDataProvider.notifier);
     try {
       await repo.upsertMenuItem(updated);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'MENU_ITEM_QUICK_UPDATED',
-          message:
-              'Quick-updated "${updated.name}" (${updated.price}, GST ${updated.gstPercent}%, ${updated.prepTimeMinutes}m).',
-          metadata: {'itemId': updated.id},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'MENU_ITEM_QUICK_UPDATED',
+        message:
+            'Quick-updated "${updated.name}" (${updated.price}, GST ${updated.gstPercent}%, ${updated.prepTimeMinutes}m).',
+        metadata: {'itemId': updated.id},
+      );
       if (!mounted) return;
       PgToast.success(
         context,
         'Saved changes to "${updated.name}".',
         dedupeKey: 'menu_save_${updated.id}',
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -221,14 +244,12 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
 
     try {
       await repo.upsertMenuItem(cloned);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'MENU_ITEM_DUPLICATED',
-          message: 'Duplicated "${item.name}" as "${cloned.name}".',
-          metadata: {'sourceItemId': item.id, 'newItemId': cloned.id},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'MENU_ITEM_DUPLICATED',
+        message: 'Duplicated "${item.name}" as "${cloned.name}".',
+        metadata: {'sourceItemId': item.id, 'newItemId': cloned.id},
+      );
       if (!mounted) return;
       setState(() => _selectedItemId = cloned.id);
       PgToast.success(
@@ -236,7 +257,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         'Duplicated "${item.name}".',
         dedupeKey: 'menu_dup_${item.id}',
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -256,15 +277,13 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
       isDestructive: true,
       onConfirmAsync: () async {
         await repo.deleteMenuItem(item.id);
-        if (!repo.isClientMode) {
-          await repo.logEvent(
-            category: AuditCategory.menu,
-            severity: AuditSeverity.warning,
-            action: 'MENU_ITEM_DELETED',
-            message: 'Deleted menu item "${item.name}".',
-            metadata: {'itemId': item.id},
-          );
-        }
+        await repo.logEvent(
+          category: AuditCategory.menu,
+          severity: AuditSeverity.warning,
+          action: 'MENU_ITEM_DELETED',
+          message: 'Deleted menu item "${item.name}".',
+          metadata: {'itemId': item.id},
+        );
         deleted = true;
       },
     );
@@ -304,15 +323,13 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
           await repo.upsertMenuItem(item.copyWith(isAvailable: nextAvailable));
         }
       }
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'MENU_BULK_AVAILABILITY',
-          message:
-              'Bulk-marked ${targets.length} item(s) as ${nextAvailable ? "Available" : "Out of Stock"}.',
-          metadata: {'count': targets.length, 'isAvailable': nextAvailable},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'MENU_BULK_AVAILABILITY',
+        message:
+            'Bulk-marked ${targets.length} item(s) as ${nextAvailable ? "Available" : "Out of Stock"}.',
+        metadata: {'count': targets.length, 'isAvailable': nextAvailable},
+      );
       if (!mounted) return;
       PgToast.success(
         context,
@@ -322,7 +339,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         _isBulkMode = false;
         _bulkSelectedIds.clear();
       });
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -356,14 +373,12 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
           await repo.upsertMenuItem(item.copyWith(categoryId: targetCatId));
         }
       }
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'MENU_BULK_MOVE_CATEGORY',
-          message: 'Moved ${targets.length} item(s) to "$targetName".',
-          metadata: {'count': targets.length, 'categoryId': targetCatId},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'MENU_BULK_MOVE_CATEGORY',
+        message: 'Moved ${targets.length} item(s) to "$targetName".',
+        metadata: {'count': targets.length, 'categoryId': targetCatId},
+      );
       if (!mounted) return;
       PgToast.success(
         context,
@@ -373,7 +388,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         _isBulkMode = false;
         _bulkSelectedIds.clear();
       });
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -539,6 +554,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final bills = ref.watch(billsProvider);
     final config = ref.watch(restaurantConfigProvider);
     final currentUser = ref.watch(currentUserProvider);
+    final webMenuState = ref.watch(webMenuBackupsControllerProvider);
     final canEditMenu = _canEditMenu(currentUser);
 
     final catById = <String, MenuCategory>{for (final c in categories) c.id: c};
@@ -594,6 +610,23 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
             searchFocusNode: _searchFocus,
             onSearchChanged: (v) => setState(() => _searchQuery = v),
             onAddItem: () => _openAddItemDialog(activeCategoryId),
+            liveMenuVersion: config.liveMenuVersion,
+            pendingChangesCount: config.pendingMenuChanges.length,
+            isPushingMenu: webMenuState.isPushingMenu,
+            onPushMenu: _pushAllChangesToLiveWeb,
+          );
+
+          final liveSyncBanner = MenuLiveSyncBanner(
+            pendingChanges: config.pendingMenuChanges,
+            liveMenuVersion: config.liveMenuVersion,
+            totalItems: allItems.length,
+            availableItems: activeCount,
+            hostedUrl: config.normalizedHostedMenuUrl,
+            hideUnavailableOnWebMenu: config.hideUnavailableOnWebMenu,
+            isPushing: webMenuState.isPushingMenu,
+            canEditMenu: canEditMenu,
+            onPushAllChanges: _pushAllChangesToLiveWeb,
+            onToggleHideUnavailable: _toggleHideUnavailableOnWeb,
           );
 
           final bulkBar = MenuBulkActionBar(
@@ -670,6 +703,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         header,
+                        liveSyncBanner,
                         const SizedBox(height: AppSpacing.sm),
                         MenuCategoryRail(
                           categories: categories,
@@ -751,6 +785,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 header,
+                liveSyncBanner,
                 bulkBar,
                 const SizedBox(height: AppSpacing.md),
                 Expanded(

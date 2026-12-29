@@ -1,12 +1,12 @@
-; Inno Setup Script for PlateGrid Local (Windows x64)
-; Produces a single shareable offline installer: build\installer\PlateGridLocal-Setup.exe
+; Inno Setup Script for Dawatos (Windows x64)
+; Produces a single shareable offline installer: build\installer\Dawatos-Setup.exe
 ;
 ; Note: Local JSON database files under <AppData>\plategrid_data\ are NEVER
 ; deleted during upgrades or uninstalls so restaurant records stay safe.
 
-#define MyAppName "PlateGrid Local"
-#define MyAppVersion "1.1.0"
-#define MyAppPublisher "PlateGrid"
+#define MyAppName "Dawatos"
+#define MyAppVersion "1.3.0"
+#define MyAppPublisher "Dawatos"
 #define MyAppExeName "plategrid_local.exe"
 #define MyReleaseDir "..\build\windows\x64\runner\Release"
 
@@ -24,7 +24,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\build\installer
-OutputBaseFilename=PlateGridLocal-Setup
+OutputBaseFilename=Dawatos-Setup
 SetupIconFile=..\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64

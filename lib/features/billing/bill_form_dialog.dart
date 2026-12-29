@@ -273,9 +273,7 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
         final saved = await repo.updateBill(rebuilt);
         if (mounted) Navigator.of(context).pop(saved);
       } else {
-        final number = repo.isClientMode
-            ? ''
-            : await repo.allocateNextBillNumber();
+        final number = await repo.allocateNextBillNumber();
         final newBill = BillCalculator.buildBill(
           id: _uuid.v4(),
           billNumber: number,
@@ -291,22 +289,20 @@ class _BillFormDialogState extends ConsumerState<BillFormDialog> {
           notes: _notesCtrl.text,
         );
         final saved = await repo.createBill(newBill);
-        if (!repo.isClientMode) {
-          await repo.logEvent(
-            category: AuditCategory.billing,
-            action: 'BILL_CREATED',
-            message:
-                'Manually created bill ${saved.billNumber} (${PgFormatters.inr(saved.grandTotal)}).',
-            metadata: {
-              'billId': saved.id,
-              'billNumber': saved.billNumber,
-              'grandTotal': saved.grandTotal,
-            },
-          );
-        }
+        await repo.logEvent(
+          category: AuditCategory.billing,
+          action: 'BILL_CREATED',
+          message:
+              'Manually created bill ${saved.billNumber} (${PgFormatters.inr(saved.grandTotal)}).',
+          metadata: {
+            'billId': saved.id,
+            'billNumber': saved.billNumber,
+            'grandTotal': saved.grandTotal,
+          },
+        );
         if (mounted) Navigator.of(context).pop(saved);
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         setState(() {
           _isSaving = false;

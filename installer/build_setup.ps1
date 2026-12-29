@@ -11,7 +11,7 @@ try {
     }
 
     # 2. Build Flutter Windows Release binary.
-    Write-Host "==> Building PlateGrid Local (Windows x64 Release)..." -ForegroundColor Cyan
+    Write-Host "==> Building Dawatos (Windows x64 Release)..." -ForegroundColor Cyan
     flutter config --enable-windows-desktop | Out-Null
     flutter build windows --release
     if ($LASTEXITCODE -ne 0) {
@@ -49,13 +49,13 @@ try {
     }
 
     # 5. Compile single shareable installer.
-    Write-Host "==> Compiling PlateGridLocal-Setup.exe with $iscc..." -ForegroundColor Cyan
+    Write-Host "==> Compiling Dawatos-Setup.exe with $iscc..." -ForegroundColor Cyan
     & $iscc (Join-Path $PSScriptRoot "plategrid_local.iss")
     if ($LASTEXITCODE -ne 0) {
         throw "ISCC failed with exit code $LASTEXITCODE"
     }
 
-    $outputExe = Join-Path $repoRoot "build\installer\PlateGridLocal-Setup.exe"
+    $outputExe = Join-Path $repoRoot "build\installer\Dawatos-Setup.exe"
     if (Test-Path $outputExe) {
         $sizeMb = [Math]::Round((Get-Item $outputExe).Length / 1MB, 2)
         Write-Host "==> DONE: $outputExe ($sizeMb MB)" -ForegroundColor Green

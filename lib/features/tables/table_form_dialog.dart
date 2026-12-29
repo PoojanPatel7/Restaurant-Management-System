@@ -74,13 +74,6 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
   void initState() {
     super.initState();
     final table = widget.existing;
-    final config = ref.read(restaurantConfigProvider);
-    final defaultWifi = config.wifiSsid.trim().isEmpty
-        ? ''
-        : (config.wifiPassword.trim().isEmpty
-              ? 'Wi-Fi: ${config.wifiSsid.trim()}'
-              : 'Wi-Fi: ${config.wifiSsid.trim()} · Pass: ${config.wifiPassword.trim()}');
-
     _codeCtrl = TextEditingController(text: table?.code ?? '');
     _nameCtrl = TextEditingController(text: table?.name ?? '');
     _zoneCtrl = TextEditingController(text: table?.zone ?? 'Main Hall');
@@ -88,9 +81,9 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
       text: (table?.capacity ?? 4).toString(),
     );
     _headlineCtrl = TextEditingController(
-      text: table?.qrHeadline ?? 'Scan to Browse & Order',
+      text: table?.qrHeadline ?? 'Scan to Browse Menu',
     );
-    _wifiCtrl = TextEditingController(text: table?.qrWifiNote ?? defaultWifi);
+    _wifiCtrl = TextEditingController(text: table?.qrWifiNote ?? '');
     _selectedShape =
         table?.effectiveShape ??
         PgTableShape.infer(
@@ -186,23 +179,21 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertTable(saved);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.tables,
-          action: _isEditing ? 'TABLE_UPDATED' : 'TABLE_CREATED',
-          message:
-              '${_isEditing ? "Updated" : "Created"} table ${saved.code} (${saved.name}) in ${saved.zone}.',
-          metadata: {
-            'tableId': saved.id,
-            'code': saved.code,
-            'zone': saved.zone,
-            'capacity': saved.capacity,
-            'shape': saved.effectiveShape.wireValue,
-          },
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.tables,
+        action: _isEditing ? 'TABLE_UPDATED' : 'TABLE_CREATED',
+        message:
+            '${_isEditing ? "Updated" : "Created"} table ${saved.code} (${saved.name}) in ${saved.zone}.',
+        metadata: {
+          'tableId': saved.id,
+          'code': saved.code,
+          'zone': saved.zone,
+          'capacity': saved.capacity,
+          'shape': saved.effectiveShape.wireValue,
+        },
+      );
       if (mounted) Navigator.of(context).pop(saved);
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -510,11 +501,11 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
                         validator: (v) => PgValidators.maxLength(
                           v,
                           120,
-                          label: 'Wi-Fi helper note',
+                          label: 'Table footer note',
                         ),
                         decoration: const InputDecoration(
-                          labelText: 'QR Wi-Fi Helper Note',
-                          hintText: 'Wi-Fi: Cafe_LAN · Pass: welcome123',
+                          labelText: 'QR Tent Footer Note (Optional)',
+                          hintText: 'e.g., Freshly cooked to order · Ask your waiter anytime',
                         ),
                       ),
                     ],

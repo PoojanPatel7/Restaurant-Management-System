@@ -8,118 +8,15 @@ import '../models/models.dart';
 import '../storage/json_database.dart';
 import '../utils/utils.dart';
 
-/// Thrown when a LAN Client Mode mutation is rejected by the Host server
-/// (HTTP 401/403/409/429/5xx or unreachable network).
-class LanMutationException implements Exception {
-  const LanMutationException(
-    this.message, {
-    this.statusCode,
-    this.retryAfterSeconds,
-  });
+/// Thrown when a POS workflow or persistence rule rejects an action.
+class PosActionException implements Exception {
+  const PosActionException(this.message, {this.statusCode});
 
   final String message;
   final int? statusCode;
-  final int? retryAfterSeconds;
 
   @override
   String toString() => message;
-}
-
-/// Pluggable bridge implemented by Phase 2 LAN Host & Client services.
-///
-/// Keeps `lib/core/` free of imports from `features/lan/` (zero circular deps).
-abstract class LanSyncDelegate {
-  /// Broadcasts an event to connected WebSocket clients (Host mode).
-  Future<void> broadcastEvent(WsEvent event);
-
-  /// Forwards a mutation to the Host REST server (Client mode).
-  /// Returns `true` when the Host accepted and persisted the mutation.
-  Future<bool> forwardMutation({
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-  });
-}
-
-/// Pure-Dart HTTP response returned by a registered Customer QR Web App builder.
-class CustomerWebResponse {
-  const CustomerWebResponse({
-    required this.body,
-    this.contentType = 'text/html; charset=utf-8',
-    this.statusCode = 200,
-    this.headers = const {},
-  });
-
-  final String body;
-  final String contentType;
-  final int statusCode;
-  final Map<String, String> headers;
-}
-
-/// Signature registered by `features/customer_qr` to render `GET /order/<tableId>`.
-typedef CustomerOrderPageBuilder =
-    FutureOr<String> Function({
-      required TableModel table,
-      required RestaurantConfig config,
-      required List<MenuCategory> categories,
-      required List<MenuItem> items,
-      TableSession? activeSession,
-      String? wsUrl,
-    });
-
-/// Signature for optional extra routes/assets served under `/order/*`.
-typedef CustomerAssetHandler =
-    FutureOr<CustomerWebResponse?> Function(String subPath, Uri requestUri);
-
-/// Registry decoupling `lan_host_server.dart` (Phase 2) from `customer_qr` (Phase 3).
-class CustomerWebAppRegistry {
-  CustomerOrderPageBuilder? _orderPageBuilder;
-  CustomerAssetHandler? _assetHandler;
-
-  bool get hasOrderPageBuilder => _orderPageBuilder != null;
-
-  void registerOrderPageBuilder(CustomerOrderPageBuilder builder) {
-    _orderPageBuilder = builder;
-  }
-
-  void registerAssetHandler(CustomerAssetHandler handler) {
-    _assetHandler = handler;
-  }
-
-  Future<CustomerWebResponse?> buildOrderPage({
-    required TableModel table,
-    required RestaurantConfig config,
-    required List<MenuCategory> categories,
-    required List<MenuItem> items,
-    TableSession? activeSession,
-    String? wsUrl,
-  }) async {
-    final builder = _orderPageBuilder;
-    if (builder == null) return null;
-    final html = await builder(
-      table: table,
-      config: config,
-      categories: categories,
-      items: items,
-      activeSession: activeSession,
-      wsUrl: wsUrl,
-    );
-    return CustomerWebResponse(body: html);
-  }
-
-  Future<CustomerWebResponse?> handleAsset(
-    String subPath,
-    Uri requestUri,
-  ) async {
-    final handler = _assetHandler;
-    if (handler == null) return null;
-    return await handler(subPath, requestUri);
-  }
-
-  void clear() {
-    _orderPageBuilder = null;
-    _assetHandler = null;
-  }
 }
 
 /// Unified reactive state snapshot exposed across the entire PlateGrid app.
@@ -135,11 +32,8 @@ class PlateGridState {
     this.bills = const [],
     this.expenses = const [],
     this.logs = const [],
-    this.connectedDevices = const [],
     this.currentUser,
-    this.authToken,
     this.authLockoutUntil,
-    this.lanStatus = const LanStatus(),
     this.isLoading = false,
     this.lastError,
   });
@@ -154,17 +48,14 @@ class PlateGridState {
   final List<BillModel> bills;
   final List<ExpenseItem> expenses;
   final List<AuditLog> logs;
-  final List<LanDevice> connectedDevices;
   final UserAccount? currentUser;
-  final String? authToken;
   final DateTime? authLockoutUntil;
-  final LanStatus lanStatus;
   final bool isLoading;
   final String? lastError;
 
   bool get isAuthenticated => currentUser != null && currentUser!.isActive;
 
-  /// Count of customer QR draft sessions awaiting waiter verification.
+  /// Count of pending customer draft sessions awaiting waiter verification.
   int get pendingDraftSessionsCount =>
       sessions.where((s) => s.status == SessionStatus.draftQr).length;
 
@@ -192,6 +83,11 @@ class PlateGridState {
   int get readyToServeItemCount =>
       readyPickupAlerts.fold<int>(0, (s, a) => s + a.readyItems.length);
 
+  /// Unsynced menu/catalog changes waiting to be pushed to the live hosted web menu.
+  List<String> get pendingMenuChanges => config.pendingMenuChanges;
+
+  bool get hasPendingMenuChanges => config.hasPendingMenuChanges;
+
   PlateGridState copyWith({
     RestaurantConfig? config,
     List<UserAccount>? accounts,
@@ -203,14 +99,10 @@ class PlateGridState {
     List<BillModel>? bills,
     List<ExpenseItem>? expenses,
     List<AuditLog>? logs,
-    List<LanDevice>? connectedDevices,
     UserAccount? currentUser,
     bool clearCurrentUser = false,
-    String? authToken,
-    bool clearAuthToken = false,
     DateTime? authLockoutUntil,
     bool clearAuthLockout = false,
-    LanStatus? lanStatus,
     bool? isLoading,
     String? lastError,
     bool clearError = false,
@@ -226,29 +118,22 @@ class PlateGridState {
       bills: bills ?? this.bills,
       expenses: expenses ?? this.expenses,
       logs: logs ?? this.logs,
-      connectedDevices: connectedDevices ?? this.connectedDevices,
       currentUser: clearCurrentUser ? null : (currentUser ?? this.currentUser),
-      authToken: (clearCurrentUser || clearAuthToken)
-          ? null
-          : (authToken ?? this.authToken),
       authLockoutUntil: clearAuthLockout
           ? null
           : (authLockoutUntil ?? this.authLockoutUntil),
-      lanStatus: lanStatus ?? this.lanStatus,
       isLoading: isLoading ?? this.isLoading,
       lastError: clearError ? null : (lastError ?? this.lastError),
     );
   }
 }
 
-/// Central repository controller backed by [JsonDatabase] + optional [LanSyncDelegate].
+/// Central repository controller backed by local atomic [JsonDatabase].
 class AppDataRepository extends StateNotifier<PlateGridState> {
   AppDataRepository({
     required JsonDatabase database,
     required this.deviceId,
-    CustomerWebAppRegistry? customerWebRegistry,
   }) : _db = database,
-       _customerWebRegistry = customerWebRegistry ?? CustomerWebAppRegistry(),
        super(_stateFromDb(database));
 
   static const Uuid _uuid = Uuid();
@@ -256,93 +141,14 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   static const Duration _authFailureWindow = Duration(minutes: 5);
   static const Duration _baseAuthLockout = Duration(seconds: 60);
   static const Duration _maxAuthLockout = Duration(seconds: 300);
+  static const int _maxPendingMenuChanges = 60;
 
   final JsonDatabase _db;
   final String deviceId;
-  final CustomerWebAppRegistry _customerWebRegistry;
-  LanSyncDelegate? _lanSyncDelegate;
-  Future<void> Function()? _onRemoteLogout;
   final List<DateTime> _failedAuthTimestamps = <DateTime>[];
   int _lockoutEscalationCount = 0;
 
   JsonDatabase get database => _db;
-  CustomerWebAppRegistry get customerWebRegistry => _customerWebRegistry;
-
-  bool get isClientMode => state.lanStatus.mode == AppMode.client;
-  bool get _isClientMode => isClientMode;
-
-  ({int? statusCode, Map<String, dynamic>? body, String? error})
-  _inspectDelegateMutation(LanSyncDelegate delegate) {
-    try {
-      final dynamic d = delegate;
-      final status = d.lastMutationStatusCode as int?;
-      final body = d.lastMutationResponseBody as Map<String, dynamic>?;
-      final error = d.lastMutationError as String?;
-      return (statusCode: status, body: body, error: error);
-    } catch (_) {
-      return (statusCode: null, body: null, error: null);
-    }
-  }
-
-  Future<Map<String, dynamic>?> _forwardOrThrow({
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-  }) async {
-    final delegate = _lanSyncDelegate;
-    if (delegate == null) {
-      throw const LanMutationException(
-        'LAN Client sync delegate is not connected.',
-      );
-    }
-    final ok = await delegate.forwardMutation(
-      method: method,
-      path: path,
-      body: body,
-    );
-    final info = _inspectDelegateMutation(delegate);
-    if (!ok) {
-      final retryAfter = (info.body?['retryAfterSeconds'] as num?)?.toInt();
-      if (info.statusCode == 429 && retryAfter != null && retryAfter > 0) {
-        applyExternalAuthLockout(Duration(seconds: retryAfter));
-      }
-      final err =
-          info.error ??
-          info.body?['error']?.toString() ??
-          (info.statusCode != null
-              ? 'Host rejected request (HTTP ${info.statusCode}).'
-              : 'Unable to sync change with LAN Host.');
-      if (mounted) {
-        state = state.copyWith(lastError: err);
-      }
-      throw LanMutationException(
-        err,
-        statusCode: info.statusCode,
-        retryAfterSeconds: retryAfter,
-      );
-    }
-    if (mounted && state.lastError != null) {
-      state = state.copyWith(clearError: true);
-    }
-    return info.body;
-  }
-
-  Future<void> _invokeClientLogoutIfNeeded() async {
-    final hook = _onRemoteLogout;
-    if (_isClientMode && hook != null) {
-      try {
-        await hook();
-        return;
-      } catch (_) {}
-    }
-    final delegate = _lanSyncDelegate;
-    if (_isClientMode && delegate != null) {
-      try {
-        final dynamic d = delegate;
-        await (d.logout() as Future<void>);
-      } catch (_) {}
-    }
-  }
 
   /// Remaining brute-force cooldown duration, or `null` when unlocked.
   Duration? get authLockoutRemaining {
@@ -355,23 +161,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
   bool get isAuthLockedOut => authLockoutRemaining != null;
 
-  /// Registers an optional async logout hook (used in Client Mode to revoke Host Bearer token).
-  void registerLogoutHook(Future<void> Function()? hook) {
-    _onRemoteLogout = hook;
-  }
-
-  /// Stores or clears the active LAN Bearer token without logging it.
-  void setAuthToken(String? token) {
-    if (!mounted) return;
-    final clean = token?.trim();
-    if (clean == null || clean.isEmpty) {
-      state = state.copyWith(clearAuthToken: true);
-    } else {
-      state = state.copyWith(authToken: clean);
-    }
-  }
-
-  /// Applies a server-enforced lockout cooldown (e.g. HTTP 429 `Retry-After`).
+  /// Applies a lockout cooldown duration.
   void applyExternalAuthLockout(Duration duration) {
     if (!mounted || duration <= Duration.zero) return;
     final until = DateTime.now().toUtc().add(duration);
@@ -388,7 +178,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   String _sanitizeLogInput(String raw) {
-    final stripped = raw.replaceAll(RegExp(r'[\r\n\t\x00-\x1F\x7F]'), ' ').trim();
+    final stripped = raw
+        .replaceAll(RegExp(r'[\r\n\t\x00-\x1F\x7F]'), ' ')
+        .trim();
     return stripped.length > 64 ? stripped.substring(0, 64) : stripped;
   }
 
@@ -416,10 +208,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         action: 'AUTH_LOCKOUT',
         message:
             'Terminal temporarily locked for ${clampedSeconds}s after $_maxFailedAuthAttempts failed $method login attempts.',
-        metadata: {
-          'method': method,
-          'cooldownSeconds': clampedSeconds,
-        },
+        metadata: {'method': method, 'cooldownSeconds': clampedSeconds},
       );
     }
   }
@@ -436,34 +225,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: db.bills,
       expenses: db.expenses,
       logs: db.logs,
-      lanStatus: LanStatus(
-        mode: AppMode.host,
-        isOnline: false,
-        port: db.config.lanPort,
-        hostAlias: db.config.hostAlias,
-        maskHostIp: db.config.maskHostIpInUi,
-      ),
-    );
-  }
-
-  /// Registers or clears the LAN Host/Client sync delegate.
-  void registerLanSyncDelegate(LanSyncDelegate? delegate) {
-    _lanSyncDelegate = delegate;
-  }
-
-  /// Updates live LAN status telemetry (mode, online flag, IP, port, SSID, clients).
-  void setLanStatus(LanStatus status) {
-    if (!mounted) return;
-    state = state.copyWith(lanStatus: status);
-  }
-
-  /// Updates connected LAN terminal list (and syncs client count badge).
-  void updateConnectedDevices(List<LanDevice> devices) {
-    if (!mounted) return;
-    final nonHostCount = devices.where((d) => !d.isHost).length;
-    state = state.copyWith(
-      connectedDevices: List.unmodifiable(devices),
-      lanStatus: state.lanStatus.copyWith(connectedClientCount: nonHostCount),
     );
   }
 
@@ -492,6 +253,44 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     );
   }
 
+  // --- Live Web Menu Pending Change Tracking ---
+
+  /// Appends a pending live-menu change summary and persists it to `config.json`.
+  Future<void> recordPendingMenuChange(String summary) async {
+    final clean = summary.trim();
+    if (clean.isEmpty) return;
+    final current = List<String>.from(state.config.pendingMenuChanges);
+    current.insert(0, clean);
+    if (current.length > _maxPendingMenuChanges) {
+      current.removeRange(_maxPendingMenuChanges, current.length);
+    }
+    final nextConfig = state.config.copyWith(
+      pendingMenuChanges: current,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _db.saveConfig(nextConfig);
+    if (mounted) {
+      state = state.copyWith(config: nextConfig);
+    }
+  }
+
+  /// Marks all pending menu changes as pushed to the live hosted web menu.
+  Future<void> markMenuSynced({
+    required int version,
+    required DateTime pushedAt,
+  }) async {
+    final nextConfig = state.config.copyWith(
+      liveMenuVersion: version,
+      lastMenuPushAt: pushedAt.toUtc(),
+      pendingMenuChanges: const [],
+      updatedAt: DateTime.now().toUtc(),
+    );
+    await _db.saveConfig(nextConfig);
+    if (mounted) {
+      state = state.copyWith(config: nextConfig);
+    }
+  }
+
   // --- Auth ---
 
   /// Signs in using username + numeric PIN (verified via salted SHA-256).
@@ -499,9 +298,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     required String username,
     required String pin,
   }) async {
-    if (isAuthLockedOut) {
-      return null;
-    }
+    if (isAuthLockedOut) return null;
     if (state.authLockoutUntil != null) {
       state = state.copyWith(clearAuthLockout: true);
     }
@@ -539,9 +336,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     required String username,
     required String password,
   }) async {
-    if (isAuthLockedOut) {
-      return null;
-    }
+    if (isAuthLockedOut) return null;
     if (state.authLockoutUntil != null) {
       state = state.copyWith(clearAuthLockout: true);
     }
@@ -580,9 +375,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
   /// Fast floor-staff sign-in by unique PIN across active accounts.
   Future<UserAccount?> loginByPinOnly(String pin) async {
-    if (isAuthLockedOut) {
-      return null;
-    }
+    if (isAuthLockedOut) return null;
     if (state.authLockoutUntil != null) {
       state = state.copyWith(clearAuthLockout: true);
     }
@@ -616,21 +409,17 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     return match;
   }
 
-  /// Explicitly sets the active user (used by Client Mode after remote Host auth).
-  void setCurrentUser(UserAccount? user, {String? authToken}) {
+  /// Explicitly sets the active user.
+  void setCurrentUser(UserAccount? user) {
     if (user == null || !user.isActive) {
-      state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
+      state = state.copyWith(clearCurrentUser: true);
     } else {
       clearAuthLockout();
-      state = state.copyWith(
-        currentUser: user,
-        authToken: authToken,
-        clearError: true,
-      );
+      state = state.copyWith(currentUser: user, clearError: true);
     }
   }
 
-  /// Locks the terminal immediately, revoking active session state and requiring re-auth.
+  /// Locks the terminal immediately, requiring re-authentication.
   Future<void> lockSession({String reason = 'manual'}) async {
     final previous = state.currentUser;
     if (previous != null) {
@@ -644,15 +433,14 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         metadata: {'reason': reason},
       );
     }
-    await _invokeClientLogoutIfNeeded();
     if (mounted) {
-      state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
+      state = state.copyWith(clearCurrentUser: true);
     }
   }
 
   Future<void> logout() async {
     final previous = state.currentUser;
-    if (previous != null && !_isClientMode) {
+    if (previous != null) {
       await logEvent(
         category: AuditCategory.auth,
         action: 'LOGOUT',
@@ -660,49 +448,46 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         user: previous,
       );
     }
-    await _invokeClientLogoutIfNeeded();
     if (mounted) {
-      state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
+      state = state.copyWith(clearCurrentUser: true);
     }
   }
 
   // --- Config ---
 
-  Future<void> updateConfig(RestaurantConfig config) async {
-    final stamped = config.copyWith(updatedAt: DateTime.now().toUtc());
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'PUT',
-        path: '/api/config',
-        body: stamped.toPublicJson(includeAdminFields: true),
-      );
-      final synced = resp != null
-          ? RestaurantConfig.fromJson({
-              ...stamped.toJson(),
-              ...resp,
-              'qrSigningSecret': stamped.qrSigningSecret,
-            })
-          : stamped;
-      if (mounted) {
-        state = state.copyWith(
-          config: synced,
-          lanStatus: state.lanStatus.copyWith(
-            hostAlias: synced.hostAlias,
-            maskHostIp: synced.maskHostIpInUi,
-          ),
-        );
+  Future<void> updateConfig(
+    RestaurantConfig config, {
+    bool markMenuPendingIfWebFacingChanged = false,
+  }) async {
+    final prev = state.config;
+    var stamped = config.copyWith(updatedAt: DateTime.now().toUtc());
+    if (markMenuPendingIfWebFacingChanged) {
+      final webFacingChanged =
+          prev.name != stamped.name ||
+          prev.tagline != stamped.tagline ||
+          prev.address != stamped.address ||
+          prev.phone != stamped.phone ||
+          prev.email != stamped.email ||
+          prev.website != stamped.website ||
+          prev.gstin != stamped.gstin ||
+          prev.logoBase64 != stamped.logoBase64 ||
+          prev.currencySymbol != stamped.currencySymbol ||
+          prev.gstEnabledByDefault != stamped.gstEnabledByDefault ||
+          prev.defaultGstPercent != stamped.defaultGstPercent ||
+          prev.hideUnavailableOnWebMenu != stamped.hideUnavailableOnWebMenu;
+      if (webFacingChanged) {
+        final nextPending = List<String>.from(stamped.pendingMenuChanges)
+          ..insert(0, 'Updated restaurant / web menu display settings');
+        if (nextPending.length > _maxPendingMenuChanges) {
+          nextPending.removeRange(_maxPendingMenuChanges, nextPending.length);
+        }
+        stamped = stamped.copyWith(pendingMenuChanges: nextPending);
       }
-      return;
     }
     await _db.saveConfig(stamped);
-    state = state.copyWith(
-      config: stamped,
-      lanStatus: state.lanStatus.copyWith(
-        hostAlias: stamped.hostAlias,
-        maskHostIp: stamped.maskHostIpInUi,
-      ),
-    );
-    await _emit(WsEventType.configUpdated, stamped.toPublicJson());
+    if (mounted) {
+      state = state.copyWith(config: stamped);
+    }
   }
 
   // --- Accounts ---
@@ -733,32 +518,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
     final now = DateTime.now().toUtc();
     final updated = account.copyWith(updatedAt: now);
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final payload = <String, dynamic>{
-        ...updated.toPublicJson(),
-        if (plainPin != null && plainPin.trim().isNotEmpty)
-          'pin': plainPin.trim(),
-        if (plainPassword != null && plainPassword.isNotEmpty)
-          'password': plainPassword,
-      };
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/accounts',
-        body: payload,
-      );
-      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
-        final hydrated = UserAccount.fromJson(resp);
-        final isCurrentUser = state.currentUser?.id == hydrated.id;
-        state = state.copyWith(
-          accounts: _upsertById(state.accounts, hydrated, (a) => a.id),
-          currentUser: isCurrentUser && hydrated.isActive
-              ? hydrated
-              : state.currentUser,
-          clearCurrentUser: isCurrentUser && !hydrated.isActive,
-        );
-      }
-      return;
-    }
     final next = _upsertById(state.accounts, updated, (a) => a.id);
     await _db.saveAccounts(next);
     final isCurrentUser = state.currentUser?.id == updated.id;
@@ -769,249 +528,198 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           : state.currentUser,
       clearCurrentUser: isCurrentUser && !updated.isActive,
     );
-    await _emit(WsEventType.accountUpdated, updated.toPublicJson());
   }
 
   Future<void> deleteAccount(String id) async {
     final existing = state.accounts.where((a) => a.id == id).firstOrNull;
-    if (existing != null && _isLastActiveAdminInList(state.accounts, existing)) {
+    if (existing != null &&
+        _isLastActiveAdminInList(state.accounts, existing)) {
       throw StateError('Cannot delete the last active Admin account.');
     }
 
-    if (_isClientMode && _lanSyncDelegate != null) {
-      await _forwardOrThrow(
-        method: 'DELETE',
-        path: '/api/accounts/$id',
-      );
-      if (mounted) {
-        state = state.copyWith(
-          accounts: state.accounts.where((a) => a.id != id).toList(),
-          clearCurrentUser: state.currentUser?.id == id,
-        );
-      }
-      return;
-    }
     final next = state.accounts.where((a) => a.id != id).toList();
     await _db.saveAccounts(next);
     state = state.copyWith(
       accounts: next,
       clearCurrentUser: state.currentUser?.id == id,
     );
-    await _emit(WsEventType.accountUpdated, {'deletedId': id});
   }
 
   // --- Menu ---
 
   Future<void> upsertCategory(MenuCategory category) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/menu/categories',
-        body: category.toJson(),
-      );
-      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? MenuCategory.fromJson(resp)
-          : category;
-      if (mounted) {
-        state = state.copyWith(
-          menuCategories: _upsertById(
-            state.menuCategories,
-            hydrated,
-            (c) => c.id,
-          ),
-        );
-      }
-      return;
-    }
+    final prev = state.menuCategories
+        .where((c) => c.id == category.id)
+        .firstOrNull;
     final next = _upsertById(state.menuCategories, category, (c) => c.id);
     await _db.saveMenu(categories: next, items: state.menuItems);
     state = state.copyWith(menuCategories: next);
-    await _emit(WsEventType.menuUpdated, {'categoryId': category.id});
+
+    final String summary;
+    if (prev == null) {
+      summary = 'Added category "${category.name}"';
+    } else if (prev.isActive != category.isActive) {
+      summary =
+          'Category "${category.name}" ${category.isActive ? "shown" : "hidden"} on menu';
+    } else if (prev.name != category.name) {
+      summary = 'Renamed category "${prev.name}" → "${category.name}"';
+    } else {
+      summary = 'Updated category "${category.name}"';
+    }
+    await recordPendingMenuChange(summary);
   }
 
   Future<void> deleteCategory(String id) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      await _forwardOrThrow(
-        method: 'DELETE',
-        path: '/api/menu/categories/$id',
-      );
-      if (mounted) {
-        state = state.copyWith(
-          menuCategories: state.menuCategories
-              .where((c) => c.id != id)
-              .toList(),
-        );
-      }
-      return;
-    }
+    final prev = state.menuCategories.where((c) => c.id == id).firstOrNull;
     final nextCats = state.menuCategories.where((c) => c.id != id).toList();
     await _db.saveMenu(categories: nextCats, items: state.menuItems);
     state = state.copyWith(menuCategories: nextCats);
-    await _emit(WsEventType.menuUpdated, {'deletedCategoryId': id});
+    await recordPendingMenuChange(
+      'Deleted category "${prev?.name ?? id}"',
+    );
   }
 
   Future<void> upsertMenuItem(MenuItem item) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/menu/items',
-        body: item.toJson(),
-      );
-      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? MenuItem.fromJson(resp)
-          : item;
-      if (mounted) {
-        state = state.copyWith(
-          menuItems: _upsertById(state.menuItems, hydrated, (i) => i.id),
-        );
-      }
-      return;
-    }
+    final prev = state.menuItems.where((i) => i.id == item.id).firstOrNull;
     final next = _upsertById(state.menuItems, item, (i) => i.id);
     await _db.saveMenu(categories: state.menuCategories, items: next);
     state = state.copyWith(menuItems: next);
-    await _emit(WsEventType.menuUpdated, {'itemId': item.id});
+
+    final sym = state.config.currencySymbol;
+    final String summary;
+    if (prev == null) {
+      summary =
+          'Added "${item.name}" (${PgFormatters.inr(item.price, symbol: sym, trimZeroDecimals: true)})';
+    } else if (prev.isAvailable != item.isAvailable &&
+        prev.name == item.name &&
+        prev.price == item.price &&
+        prev.categoryId == item.categoryId) {
+      summary =
+          '"${item.name}" marked ${item.isAvailable ? "Available" : "Out of Stock"}';
+    } else if (prev.price != item.price) {
+      summary =
+          'Updated "${item.name}" price (${PgFormatters.inr(prev.price, symbol: sym, trimZeroDecimals: true)} → ${PgFormatters.inr(item.price, symbol: sym, trimZeroDecimals: true)})';
+    } else {
+      summary = 'Updated "${item.name}"';
+    }
+    await recordPendingMenuChange(summary);
   }
 
   Future<void> deleteMenuItem(String id) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      await _forwardOrThrow(
-        method: 'DELETE',
-        path: '/api/menu/items/$id',
-      );
-      if (mounted) {
-        state = state.copyWith(
-          menuItems: state.menuItems.where((i) => i.id != id).toList(),
-        );
-      }
-      return;
-    }
+    final prev = state.menuItems.where((i) => i.id == id).firstOrNull;
     final next = state.menuItems.where((i) => i.id != id).toList();
     await _db.saveMenu(categories: state.menuCategories, items: next);
     state = state.copyWith(menuItems: next);
-    await _emit(WsEventType.menuUpdated, {'deletedItemId': id});
+    await recordPendingMenuChange(
+      'Removed "${prev?.name ?? id}" from menu',
+    );
   }
 
   // --- Tables ---
 
   Future<void> upsertTable(TableModel table) async {
+    final prev = state.tables.where((t) => t.id == table.id).firstOrNull;
     final stamped = table.copyWith(updatedAt: DateTime.now().toUtc());
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/tables',
-        body: stamped.toJson(),
-      );
-      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? TableModel.fromJson(resp)
-          : stamped;
-      if (mounted) {
-        state = state.copyWith(
-          tables: _upsertById(state.tables, hydrated, (t) => t.id),
-        );
-      }
-      return;
-    }
     final next = _upsertById(state.tables, stamped, (t) => t.id);
     await _db.saveTables(next);
     state = state.copyWith(tables: next);
-    await _emit(WsEventType.tableUpdated, stamped.toJson());
+
+    if (prev == null ||
+        prev.code != stamped.code ||
+        prev.name != stamped.name ||
+        prev.zone != stamped.zone ||
+        prev.isPreBooked != stamped.isPreBooked) {
+      final summary = prev == null
+          ? 'Added table ${stamped.code} (${stamped.zone})'
+          : (prev.isPreBooked != stamped.isPreBooked
+                ? (stamped.isPreBooked
+                      ? 'Marked Table ${stamped.code} as Pre-Booked'
+                      : 'Released Pre-Booking on Table ${stamped.code}')
+                : 'Updated table ${stamped.code} (${stamped.zone})');
+      await recordPendingMenuChange(summary);
+    }
+  }
+
+  /// Marks or unmarks a dining table as Pre-Booked (Admin, Manager, or Waiter).
+  Future<TableModel> setTablePreBooked({
+    required String tableId,
+    required bool preBooked,
+    String guestName = '',
+    String bookingTime = '',
+    String note = '',
+    UserAccount? actor,
+  }) async {
+    final existing = state.tables.where((t) => t.id == tableId).firstOrNull;
+    if (existing == null) {
+      throw const PosActionException('Table not found.');
+    }
+    if (preBooked &&
+        existing.status != TableStatus.free &&
+        existing.status != TableStatus.preBooked) {
+      throw PosActionException(
+        'Table ${existing.code} currently has an active dining session and cannot be pre-booked.',
+      );
+    }
+
+    final staff = actor ?? state.currentUser;
+    final now = DateTime.now().toUtc();
+    final updated = preBooked
+        ? existing.copyWith(
+            status: TableStatus.preBooked,
+            clearSessionId: true,
+            preBookedGuestName: guestName.trim(),
+            preBookedTime: bookingTime.trim(),
+            preBookedNote: note.trim(),
+            preBookedBy: staff?.displayName ?? 'Staff',
+            preBookedAt: now,
+            updatedAt: now,
+          )
+        : existing.copyWith(
+            status: existing.status == TableStatus.preBooked
+                ? TableStatus.free
+                : existing.status,
+            clearPreBooking: true,
+            updatedAt: now,
+          );
+
+    await upsertTable(updated);
+    await logEvent(
+      category: AuditCategory.tables,
+      action: preBooked ? 'TABLE_PRE_BOOKED' : 'TABLE_PRE_BOOKING_CLEARED',
+      message: preBooked
+          ? 'Marked Table ${updated.code} as Pre-Booked${updated.preBookedGuestName.isNotEmpty ? ' for ${updated.preBookedGuestName}' : ''}${updated.preBookedTime.isNotEmpty ? ' (${updated.preBookedTime})' : ''}.'
+          : 'Released Pre-Booking for Table ${updated.code}.',
+      metadata: {
+        'tableId': updated.id,
+        'tableCode': updated.code,
+        'preBooked': preBooked,
+        if (updated.preBookedGuestName.isNotEmpty)
+          'guestName': updated.preBookedGuestName,
+        if (updated.preBookedTime.isNotEmpty) 'time': updated.preBookedTime,
+      },
+    );
+    return updated;
   }
 
   Future<void> deleteTable(String id) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      await _forwardOrThrow(
-        method: 'DELETE',
-        path: '/api/tables/$id',
-      );
-      if (mounted) {
-        state = state.copyWith(
-          tables: state.tables.where((t) => t.id != id).toList(),
-        );
-      }
-      return;
-    }
+    final prev = state.tables.where((t) => t.id == id).firstOrNull;
     final next = state.tables.where((t) => t.id != id).toList();
     await _db.saveTables(next);
     state = state.copyWith(tables: next);
-    await _emit(WsEventType.tableUpdated, {'deletedId': id});
+    if (prev != null) {
+      await recordPendingMenuChange('Removed table ${prev.code}');
+    }
   }
 
   // --- Sessions ---
 
-  Future<void> upsertSession(
-    TableSession session, {
-    String? wsEventType,
-  }) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/sessions',
-        body: session.toPublicJson(),
-      );
-      final hydrated =
-          resp != null && (resp['sessionId'] ?? '').toString().isNotEmpty
-          ? TableSession.fromJson(resp)
-          : session;
-      if (mounted) {
-        state = state.copyWith(
-          sessions: _upsertById(
-            state.sessions,
-            hydrated,
-            (s) => s.sessionId,
-          ),
-        );
-      }
-      return;
-    }
+  Future<void> upsertSession(TableSession session) async {
     final next = _upsertById(state.sessions, session, (s) => s.sessionId);
     await _db.saveSessions(next);
     state = state.copyWith(sessions: next);
-    final eventType = switch (session.status) {
-      SessionStatus.draftQr => wsEventType ?? WsEventType.sessionDraftReady,
-      SessionStatus.waiterVerified =>
-        wsEventType ?? WsEventType.sessionVerified,
-      SessionStatus.closed => wsEventType ?? WsEventType.sessionClosed,
-      SessionStatus.billing => wsEventType ?? WsEventType.tableUpdated,
-    };
-    await _emit(eventType, session.toPublicJson());
   }
 
   Future<void> closeSession(String sessionId) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/sessions/${Uri.encodeComponent(sessionId)}/close',
-      );
-      final closedRaw = resp?['session'];
-      final tableRaw = resp?['table'];
-      if (mounted) {
-        var nextSessions = state.sessions;
-        var nextTables = state.tables;
-        if (closedRaw is Map) {
-          final closed = TableSession.fromJson(
-            Map<String, dynamic>.from(closedRaw),
-          );
-          if (closed.sessionId.isNotEmpty) {
-            nextSessions = _upsertById(
-              nextSessions,
-              closed,
-              (s) => s.sessionId,
-            );
-          }
-        }
-        if (tableRaw is Map) {
-          final freed = TableModel.fromJson(
-            Map<String, dynamic>.from(tableRaw),
-          );
-          if (freed.id.isNotEmpty) {
-            nextTables = _upsertById(nextTables, freed, (t) => t.id);
-          }
-        }
-        state = state.copyWith(sessions: nextSessions, tables: nextTables);
-      }
-      return;
-    }
     final existing = state.sessions
         .where((s) => s.sessionId == sessionId)
         .firstOrNull;
@@ -1042,21 +750,11 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       await _db.saveTables(nextTables);
     });
     state = state.copyWith(sessions: nextSessions, tables: nextTables);
-    await _emit(WsEventType.sessionClosed, closed.toPublicJson());
-    final freedTable = nextTables
-        .where((t) => t.id == existing.tableId)
-        .firstOrNull;
-    if (freedTable != null) {
-      await _emit(WsEventType.tableUpdated, freedTable.toJson());
-    }
   }
 
   // --- KOTs ---
 
-  Future<String> allocateNextKotNumber() async {
-    if (_isClientMode) return '';
-    return _db.allocateNextKotNumber();
-  }
+  Future<String> allocateNextKotNumber() => _db.allocateNextKotNumber();
 
   Future<KotOrder> createKot(KotOrder kot) async {
     final validationErr = KotWorkflow.validateNewKot(
@@ -1068,34 +766,12 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       if (validationErr.statusCode == 400) {
         throw ArgumentError(validationErr.message);
       }
-      throw LanMutationException(
+      throw PosActionException(
         validationErr.message,
         statusCode: validationErr.statusCode,
       );
     }
     final now = DateTime.now().toUtc();
-
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final outbound = kot.copyWith(
-        kotNumber: '',
-        createdAt: now,
-        updatedAt: now,
-      );
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/kots',
-        body: outbound.toJson(),
-      );
-      final created = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? KotOrder.fromJson(resp)
-          : outbound;
-      if (mounted) {
-        state = state.copyWith(
-          kots: _upsertById(state.kots, created, (k) => k.id, prepend: true),
-        );
-      }
-      return created;
-    }
 
     final kotNumber = kot.kotNumber.isEmpty
         ? await _db.allocateNextKotNumber()
@@ -1109,30 +785,12 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = [ready, ...state.kots];
     await _db.saveKots(next);
     state = state.copyWith(kots: next, config: _db.config);
-    await _emit(WsEventType.kotCreated, ready.toJson());
     return ready;
   }
 
   Future<void> upsertKot(KotOrder kot) async {
     final now = DateTime.now().toUtc();
     final existing = state.kots.where((k) => k.id == kot.id).firstOrNull;
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final stamped = kot.copyWith(updatedAt: now);
-      final resp = await _forwardOrThrow(
-        method: 'PUT',
-        path: '/api/kots/${Uri.encodeComponent(stamped.id)}',
-        body: stamped.toJson(),
-      );
-      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? KotOrder.fromJson(resp)
-          : stamped;
-      if (mounted) {
-        state = state.copyWith(
-          kots: _upsertById(state.kots, hydrated, (k) => k.id),
-        );
-      }
-      return;
-    }
     final outcome = KotWorkflow.validateAndNormalizeUpsert(
       existing: existing,
       incoming: kot,
@@ -1141,7 +799,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: state.bills,
     );
     if (!outcome.isOk) {
-      throw LanMutationException(
+      throw PosActionException(
         outcome.errorMessage!,
         statusCode: outcome.statusCode,
       );
@@ -1150,23 +808,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = _upsertById(state.kots, normalized, (k) => k.id);
     await _db.saveKots(next);
     state = state.copyWith(kots: next);
-    await _emit(WsEventType.kotUpdated, normalized.toJson());
   }
 
   Future<void> toggleKotItemReady(String kotId, int itemIndex) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/kots/${Uri.encodeComponent(kotId)}/items/$itemIndex/ready',
-      );
-      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
-        final hydrated = KotOrder.fromJson(resp);
-        state = state.copyWith(
-          kots: _upsertById(state.kots, hydrated, (k) => k.id),
-        );
-      }
-      return;
-    }
     final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
     if (existing == null) return;
     final outcome = KotWorkflow.applyToggleItemReady(
@@ -1177,7 +821,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: state.bills,
     );
     if (!outcome.isOk) {
-      throw LanMutationException(
+      throw PosActionException(
         outcome.errorMessage!,
         statusCode: outcome.statusCode,
       );
@@ -1186,19 +830,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   Future<void> toggleKotItemServed(String kotId, int itemIndex) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/kots/${Uri.encodeComponent(kotId)}/items/$itemIndex/serve',
-      );
-      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
-        final hydrated = KotOrder.fromJson(resp);
-        state = state.copyWith(
-          kots: _upsertById(state.kots, hydrated, (k) => k.id),
-        );
-      }
-      return;
-    }
     final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
     if (existing == null) return;
     final outcome = KotWorkflow.applyToggleItemServed(
@@ -1209,7 +840,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: state.bills,
     );
     if (!outcome.isOk) {
-      throw LanMutationException(
+      throw PosActionException(
         outcome.errorMessage!,
         statusCode: outcome.statusCode,
       );
@@ -1218,19 +849,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   Future<void> serveReadyItemsForKot(String kotId) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/kots/${Uri.encodeComponent(kotId)}/serve-ready',
-      );
-      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
-        final hydrated = KotOrder.fromJson(resp);
-        state = state.copyWith(
-          kots: _upsertById(state.kots, hydrated, (k) => k.id),
-        );
-      }
-      return;
-    }
     final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
     if (existing == null) return;
     final outcome = KotWorkflow.applyServeReadyItems(
@@ -1240,7 +858,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: state.bills,
     );
     if (!outcome.isOk) {
-      throw LanMutationException(
+      throw PosActionException(
         outcome.errorMessage!,
         statusCode: outcome.statusCode,
       );
@@ -1249,20 +867,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   Future<void> updateKotStatus(String kotId, KotStatus status) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/kots/${Uri.encodeComponent(kotId)}/status',
-        body: {'status': status.wireValue},
-      );
-      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
-        final hydrated = KotOrder.fromJson(resp);
-        state = state.copyWith(
-          kots: _upsertById(state.kots, hydrated, (k) => k.id),
-        );
-      }
-      return;
-    }
     final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
     if (existing == null) return;
     final outcome = KotWorkflow.applyStatusChange(
@@ -1273,7 +877,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: state.bills,
     );
     if (!outcome.isOk) {
-      throw LanMutationException(
+      throw PosActionException(
         outcome.errorMessage!,
         statusCode: outcome.statusCode,
       );
@@ -1283,10 +887,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
   // --- Bills ---
 
-  Future<String> allocateNextBillNumber() async {
-    if (_isClientMode) return '';
-    return _db.allocateNextBillNumber();
-  }
+  Future<String> allocateNextBillNumber() => _db.allocateNextBillNumber();
 
   void _validateBillPayload(BillModel bill) {
     final activeLines = bill.items.where((i) => !i.isVoided && i.qty > 0);
@@ -1294,30 +895,14 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       throw ArgumentError('A bill must contain at least one active item.');
     }
     if (!bill.grandTotal.isFinite || bill.grandTotal < 0) {
-      throw ArgumentError('Bill grand total must be a valid non-negative amount.');
+      throw ArgumentError(
+        'Bill grand total must be a valid non-negative amount.',
+      );
     }
   }
 
   Future<BillModel> createBill(BillModel bill) async {
     _validateBillPayload(bill);
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final outbound = bill.copyWith(billNumber: '');
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/bills',
-        body: outbound.toJson(),
-      );
-      final created = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? BillModel.fromJson(resp)
-          : outbound;
-      if (mounted) {
-        state = state.copyWith(
-          bills: _upsertById(state.bills, created, (b) => b.id, prepend: true),
-        );
-      }
-      return created;
-    }
-
     final number = bill.billNumber.isEmpty
         ? await _db.allocateNextBillNumber()
         : bill.billNumber;
@@ -1326,35 +911,15 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final next = [ready, ...state.bills];
     await _db.saveBills(next);
     state = state.copyWith(bills: next, config: _db.config);
-    await _emit(WsEventType.billCreated, ready.toJson());
     return ready;
   }
 
   Future<BillModel> updateBill(BillModel bill) async {
     _validateBillPayload(bill);
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'PUT',
-        path: '/api/bills/${Uri.encodeComponent(bill.id)}',
-        body: bill.toJson(),
-      );
-      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? BillModel.fromJson(resp)
-          : bill;
-      if (mounted) {
-        state = state.copyWith(
-          bills: _upsertById(state.bills, hydrated, (b) => b.id),
-        );
-      }
-      return hydrated;
-    }
-
     final next = _upsertById(state.bills, bill, (b) => b.id);
     await _db.saveBills(next);
     if (!mounted) return bill;
     state = state.copyWith(bills: next);
-    await _emit(WsEventType.billUpdated, bill.toJson());
-    if (!mounted) return bill;
     await logEvent(
       category: AuditCategory.billing,
       action: 'BILL_UPDATED',
@@ -1365,27 +930,12 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   Future<void> deleteBill(String billId) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      await _forwardOrThrow(
-        method: 'DELETE',
-        path: '/api/bills/${Uri.encodeComponent(billId)}',
-      );
-      if (mounted) {
-        state = state.copyWith(
-          bills: state.bills.where((b) => b.id != billId).toList(),
-        );
-      }
-      return;
-    }
-
     final existing = state.bills.where((b) => b.id == billId).firstOrNull;
     if (existing == null) return;
     final next = state.bills.where((b) => b.id != billId).toList();
     await _db.saveBills(next);
     if (!mounted) return;
     state = state.copyWith(bills: next);
-    await _emit(WsEventType.billDeleted, {'deletedId': billId});
-    if (!mounted) return;
     await logEvent(
       category: AuditCategory.billing,
       severity: AuditSeverity.critical,
@@ -1396,20 +946,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   Future<void> voidBill(String billId, {required String reason}) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/bills/${Uri.encodeComponent(billId)}/void',
-        body: {'reason': reason},
-      );
-      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
-        final hydrated = BillModel.fromJson(resp);
-        state = state.copyWith(
-          bills: _upsertById(state.bills, hydrated, (b) => b.id),
-        );
-      }
-      return;
-    }
     final existing = state.bills.where((b) => b.id == billId).firstOrNull;
     if (existing == null) return;
     final updated = existing.copyWith(
@@ -1421,8 +957,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     await _db.saveBills(next);
     if (!mounted) return;
     state = state.copyWith(bills: next);
-    await _emit(WsEventType.billCreated, updated.toJson());
-    if (!mounted) return;
     await logEvent(
       category: AuditCategory.billing,
       severity: AuditSeverity.critical,
@@ -1435,67 +969,23 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   // --- Expenses ---
 
   Future<void> upsertExpense(ExpenseItem expense) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/expenses',
-        body: expense.toJson(),
-      );
-      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
-          ? ExpenseItem.fromJson(resp)
-          : expense;
-      if (mounted) {
-        state = state.copyWith(
-          expenses: _upsertById(state.expenses, hydrated, (e) => e.id),
-        );
-      }
-      return;
-    }
     final next = _upsertById(state.expenses, expense, (e) => e.id);
     await _db.saveExpenses(next);
     state = state.copyWith(expenses: next);
-    await _emit(WsEventType.expenseUpdated, expense.toJson());
   }
 
   Future<void> deleteExpense(String id) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      await _forwardOrThrow(
-        method: 'DELETE',
-        path: '/api/expenses/${Uri.encodeComponent(id)}',
-      );
-      if (mounted) {
-        state = state.copyWith(
-          expenses: state.expenses.where((e) => e.id != id).toList(),
-        );
-      }
-      return;
-    }
     final next = state.expenses.where((e) => e.id != id).toList();
     await _db.saveExpenses(next);
     state = state.copyWith(expenses: next);
-    await _emit(WsEventType.expenseUpdated, {'deletedId': id});
   }
 
   // --- Logs ---
 
   Future<void> addLog(AuditLog entry) async {
-    if (_isClientMode && _lanSyncDelegate != null) {
-      final ok = await _lanSyncDelegate!.forwardMutation(
-        method: 'POST',
-        path: '/api/logs',
-        body: entry.toJson(),
-      );
-      if (ok && mounted) {
-        state = state.copyWith(
-          logs: _upsertById(state.logs, entry, (l) => l.id, prepend: true),
-        );
-      }
-      return;
-    }
     await _db.appendLog(entry);
     if (!mounted) return;
     state = state.copyWith(logs: _db.logs);
-    await _emit(WsEventType.logAdded, entry.toJson());
   }
 
   Future<void> logEvent({
@@ -1544,329 +1034,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       actorUserRole: actor?.role.wireValue ?? 'admin',
     );
     await reloadFromDatabase();
-    await _emit(WsEventType.fullReload, _db.exportPublicSyncState());
     return safety;
-  }
-
-  // --- Remote sync application (Client Mode) ---
-
-  /// Applies a full JSON snapshot fetched from `GET /api/sync/state`.
-  Future<void> applyFullSyncState(Map<String, dynamic> payload) async {
-    final configRaw = payload[DbCollections.config];
-    final accountsRaw = payload[DbCollections.accounts];
-    final menuRaw = payload[DbCollections.menu];
-    final tablesRaw = payload[DbCollections.tables];
-    final sessionsRaw = payload[DbCollections.sessions];
-    final kotsRaw = payload[DbCollections.kots];
-    final billsRaw = payload[DbCollections.bills];
-    final expensesRaw = payload[DbCollections.expenses];
-    final logsRaw = payload[DbCollections.logs];
-
-    final existingById = {for (final a in state.accounts) a.id: a};
-
-    final nextConfig = configRaw is Map
-        ? RestaurantConfig.fromJson(Map<String, dynamic>.from(configRaw))
-        : state.config;
-
-    final nextAccounts = accountsRaw is List
-        ? accountsRaw.whereType<Map>().map((m) {
-            final parsed = UserAccount.fromJson(Map<String, dynamic>.from(m));
-            final prev = existingById[parsed.id];
-            if (prev != null && parsed.pinHash.isEmpty) {
-              return parsed.copyWith(
-                pinSalt: prev.pinSalt,
-                pinHash: prev.pinHash,
-                passwordSalt: prev.passwordSalt,
-                passwordHash: prev.passwordHash,
-              );
-            }
-            return parsed;
-          }).toList()
-        : state.accounts;
-
-    List<MenuCategory> nextCats = state.menuCategories;
-    List<MenuItem> nextItems = state.menuItems;
-    if (menuRaw is Map) {
-      final cats = menuRaw['categories'];
-      final items = menuRaw['items'];
-      if (cats is List) {
-        nextCats = cats
-            .whereType<Map>()
-            .map((m) => MenuCategory.fromJson(Map<String, dynamic>.from(m)))
-            .toList();
-      }
-      if (items is List) {
-        nextItems = items
-            .whereType<Map>()
-            .map((m) => MenuItem.fromJson(Map<String, dynamic>.from(m)))
-            .toList();
-      }
-    }
-
-    final nextTables = tablesRaw is List
-        ? tablesRaw
-              .whereType<Map>()
-              .map((m) => TableModel.fromJson(Map<String, dynamic>.from(m)))
-              .toList()
-        : state.tables;
-    final nextSessions = sessionsRaw is List
-        ? sessionsRaw
-              .whereType<Map>()
-              .map((m) => TableSession.fromJson(Map<String, dynamic>.from(m)))
-              .toList()
-        : state.sessions;
-    final nextKots = kotsRaw is List
-        ? kotsRaw
-              .whereType<Map>()
-              .map((m) => KotOrder.fromJson(Map<String, dynamic>.from(m)))
-              .toList()
-        : state.kots;
-    final nextBills = billsRaw is List
-        ? billsRaw
-              .whereType<Map>()
-              .map((m) => BillModel.fromJson(Map<String, dynamic>.from(m)))
-              .toList()
-        : state.bills;
-    final nextExpenses = expensesRaw is List
-        ? expensesRaw
-              .whereType<Map>()
-              .map((m) => ExpenseItem.fromJson(Map<String, dynamic>.from(m)))
-              .toList()
-        : state.expenses;
-    final nextLogs = logsRaw is List
-        ? logsRaw
-              .whereType<Map>()
-              .map((m) => AuditLog.fromJson(Map<String, dynamic>.from(m)))
-              .toList()
-        : state.logs;
-
-    final activeId = state.currentUser?.id;
-    final syncedCurrent = activeId == null
-        ? null
-        : nextAccounts.where((a) => a.id == activeId).firstOrNull;
-    final shouldKeepCurrent =
-        activeId != null && syncedCurrent != null && syncedCurrent.isActive;
-
-    state = state.copyWith(
-      config: nextConfig,
-      accounts: nextAccounts,
-      menuCategories: nextCats,
-      menuItems: nextItems,
-      tables: nextTables,
-      sessions: nextSessions,
-      kots: nextKots,
-      bills: nextBills,
-      expenses: nextExpenses,
-      logs: nextLogs,
-      currentUser: shouldKeepCurrent ? syncedCurrent : state.currentUser,
-      clearCurrentUser: activeId != null && !shouldKeepCurrent,
-      lanStatus: state.lanStatus.copyWith(
-        hostAlias: nextConfig.hostAlias,
-        maskHostIp: nextConfig.maskHostIpInUi,
-        lastSyncAt: DateTime.now().toUtc(),
-      ),
-    );
-  }
-
-  /// Applies an incremental WebSocket broadcast received from the LAN Host.
-  Future<void> applyRemoteWsEvent(WsEvent event) async {
-    switch (event.type) {
-      case WsEventType.fullReload:
-        await applyFullSyncState(event.payload);
-      case WsEventType.kotCreated:
-      case WsEventType.kotUpdated:
-        final kot = KotOrder.fromJson(event.payload);
-        if (kot.id.isNotEmpty) {
-          state = state.copyWith(
-            kots: _upsertById(state.kots, kot, (k) => k.id, prepend: true),
-            lanStatus: state.lanStatus.copyWith(
-              lastSyncAt: DateTime.now().toUtc(),
-            ),
-          );
-        }
-      case WsEventType.sessionDraftReady:
-      case WsEventType.sessionVerified:
-      case WsEventType.sessionClosed:
-        final session = TableSession.fromJson(event.payload);
-        if (session.sessionId.isNotEmpty) {
-          state = state.copyWith(
-            sessions: _upsertById(
-              state.sessions,
-              session,
-              (s) => s.sessionId,
-              prepend: true,
-            ),
-          );
-        }
-      case WsEventType.billCreated:
-      case WsEventType.billUpdated:
-        final bill = BillModel.fromJson(event.payload);
-        if (bill.id.isNotEmpty) {
-          state = state.copyWith(
-            bills: _upsertById(state.bills, bill, (b) => b.id, prepend: true),
-          );
-        }
-      case WsEventType.billDeleted:
-        final deletedId = event.payload['deletedId']?.toString();
-        if (deletedId != null && deletedId.isNotEmpty) {
-          state = state.copyWith(
-            bills: state.bills.where((b) => b.id != deletedId).toList(),
-          );
-        }
-      case WsEventType.tableUpdated:
-        if (event.payload['deletedId'] != null) {
-          final id = event.payload['deletedId'].toString();
-          state = state.copyWith(
-            tables: state.tables.where((t) => t.id != id).toList(),
-          );
-        } else {
-          final table = TableModel.fromJson(event.payload);
-          if (table.id.isNotEmpty) {
-            state = state.copyWith(
-              tables: _upsertById(state.tables, table, (t) => t.id),
-            );
-          }
-        }
-      case WsEventType.menuUpdated:
-        var nextCats = state.menuCategories;
-        var nextItems = state.menuItems;
-        final deletedCatId = event.payload['deletedCategoryId']?.toString();
-        final deletedItemId = event.payload['deletedItemId']?.toString();
-        if (deletedCatId != null && deletedCatId.isNotEmpty) {
-          nextCats = nextCats.where((c) => c.id != deletedCatId).toList();
-        }
-        if (deletedItemId != null && deletedItemId.isNotEmpty) {
-          nextItems = nextItems.where((i) => i.id != deletedItemId).toList();
-        }
-        final catsRaw = event.payload['categories'];
-        if (catsRaw is List) {
-          nextCats = catsRaw
-              .whereType<Map>()
-              .map((m) => MenuCategory.fromJson(Map<String, dynamic>.from(m)))
-              .toList();
-        }
-        final itemsRaw = event.payload['items'];
-        if (itemsRaw is List) {
-          nextItems = itemsRaw
-              .whereType<Map>()
-              .map((m) => MenuItem.fromJson(Map<String, dynamic>.from(m)))
-              .toList();
-        }
-        final catRaw = event.payload['category'];
-        if (catRaw is Map) {
-          final cat = MenuCategory.fromJson(Map<String, dynamic>.from(catRaw));
-          if (cat.id.isNotEmpty) {
-            nextCats = _upsertById(nextCats, cat, (c) => c.id);
-          }
-        }
-        final itemRaw = event.payload['item'];
-        if (itemRaw is Map) {
-          final item = MenuItem.fromJson(Map<String, dynamic>.from(itemRaw));
-          if (item.id.isNotEmpty) {
-            nextItems = _upsertById(nextItems, item, (i) => i.id);
-          }
-        }
-        state = state.copyWith(
-          menuCategories: nextCats,
-          menuItems: nextItems,
-          lanStatus: state.lanStatus.copyWith(
-            lastSyncAt: DateTime.now().toUtc(),
-          ),
-        );
-      case WsEventType.configUpdated:
-        final incoming = RestaurantConfig.fromJson(event.payload);
-        final mergedConfig = incoming.copyWith(
-          qrSigningSecret: incoming.qrSigningSecret.isNotEmpty
-              ? incoming.qrSigningSecret
-              : state.config.qrSigningSecret,
-          wifiPassword: incoming.wifiPassword.isNotEmpty
-              ? incoming.wifiPassword
-              : state.config.wifiPassword,
-        );
-        state = state.copyWith(
-          config: mergedConfig,
-          lanStatus: state.lanStatus.copyWith(
-            hostAlias: mergedConfig.hostAlias,
-            maskHostIp: mergedConfig.maskHostIpInUi,
-          ),
-        );
-      case WsEventType.logAdded:
-        final log = AuditLog.fromJson(event.payload);
-        if (log.id.isNotEmpty) {
-          state = state.copyWith(
-            logs: _upsertById(state.logs, log, (l) => l.id, prepend: true),
-          );
-        }
-      case WsEventType.deviceListUpdated:
-        final devicesRaw = event.payload['devices'];
-        if (devicesRaw is List) {
-          final devices = devicesRaw
-              .whereType<Map>()
-              .map((m) => LanDevice.fromJson(Map<String, dynamic>.from(m)))
-              .toList();
-          updateConnectedDevices(devices);
-        }
-      case WsEventType.expenseUpdated:
-        if (event.payload['deletedId'] != null) {
-          final id = event.payload['deletedId'].toString();
-          state = state.copyWith(
-            expenses: state.expenses.where((e) => e.id != id).toList(),
-          );
-        } else {
-          final exp = ExpenseItem.fromJson(event.payload);
-          if (exp.id.isNotEmpty) {
-            state = state.copyWith(
-              expenses: _upsertById(state.expenses, exp, (e) => e.id),
-            );
-          }
-        }
-      case WsEventType.accountUpdated:
-        if (event.payload['deletedId'] != null) {
-          final id = event.payload['deletedId'].toString();
-          state = state.copyWith(
-            accounts: state.accounts.where((a) => a.id != id).toList(),
-            clearCurrentUser: state.currentUser?.id == id,
-          );
-        } else {
-          final incoming = UserAccount.fromJson(event.payload);
-          final prev = state.accounts
-              .where((a) => a.id == incoming.id)
-              .firstOrNull;
-          final merged = (prev != null && incoming.pinHash.isEmpty)
-              ? incoming.copyWith(
-                  pinSalt: prev.pinSalt,
-                  pinHash: prev.pinHash,
-                  passwordSalt: prev.passwordSalt,
-                  passwordHash: prev.passwordHash,
-                )
-              : incoming;
-          if (merged.id.isNotEmpty) {
-            final isCurrent = state.currentUser?.id == merged.id;
-            state = state.copyWith(
-              accounts: _upsertById(state.accounts, merged, (a) => a.id),
-              currentUser: isCurrent && merged.isActive
-                  ? merged
-                  : state.currentUser,
-              clearCurrentUser: isCurrent && !merged.isActive,
-            );
-          }
-        }
-      default:
-        break;
-    }
-  }
-
-  Future<void> _emit(String type, Map<String, dynamic> payload) async {
-    final delegate = _lanSyncDelegate;
-    if (delegate == null) return;
-    await delegate.broadcastEvent(
-      WsEvent(
-        type: type,
-        payload: payload,
-        timestamp: DateTime.now().toUtc(),
-        originDeviceId: deviceId,
-      ),
-    );
   }
 
   List<T> _upsertById<T>(
@@ -1898,22 +1066,12 @@ final jsonDatabaseProvider = Provider<JsonDatabase>((ref) {
 /// Unique ephemeral ID for this terminal instance.
 final deviceIdProvider = Provider<String>((ref) => 'dev-${const Uuid().v4()}');
 
-/// Shared registry allowing `customer_qr` (Phase 3) to hook into `lan_host_server` (Phase 2).
-final customerWebAppRegistryProvider = Provider<CustomerWebAppRegistry>(
-  (ref) => CustomerWebAppRegistry(),
-);
-
 /// Central repository & reactive state notifier.
 final appDataProvider = StateNotifierProvider<AppDataRepository, PlateGridState>(
   (ref) {
     final db = ref.watch(jsonDatabaseProvider);
     final deviceId = ref.watch(deviceIdProvider);
-    final registry = ref.watch(customerWebAppRegistryProvider);
-    return AppDataRepository(
-      database: db,
-      deviceId: deviceId,
-      customerWebRegistry: registry,
-    );
+    return AppDataRepository(database: db, deviceId: deviceId);
   },
 );
 
@@ -1932,6 +1090,16 @@ final menuCategoriesProvider = Provider<List<MenuCategory>>(
 
 final menuItemsProvider = Provider<List<MenuItem>>(
   (ref) => ref.watch(appDataProvider.select((s) => s.menuItems)),
+);
+
+final pendingMenuChangesProvider = Provider<List<String>>(
+  (ref) => ref.watch(appDataProvider.select((s) => s.config.pendingMenuChanges)),
+);
+
+final hasPendingMenuChangesProvider = Provider<bool>(
+  (ref) => ref.watch(
+    appDataProvider.select((s) => s.config.hasPendingMenuChanges),
+  ),
 );
 
 final tablesProvider = Provider<List<TableModel>>(
@@ -1962,24 +1130,12 @@ final logsProvider = Provider<List<AuditLog>>(
   (ref) => ref.watch(appDataProvider.select((s) => s.logs)),
 );
 
-final connectedDevicesProvider = Provider<List<LanDevice>>(
-  (ref) => ref.watch(appDataProvider.select((s) => s.connectedDevices)),
-);
-
 final currentUserProvider = Provider<UserAccount?>(
   (ref) => ref.watch(appDataProvider.select((s) => s.currentUser)),
 );
 
-final authTokenProvider = Provider<String?>(
-  (ref) => ref.watch(appDataProvider.select((s) => s.authToken)),
-);
-
 final authLockoutUntilProvider = Provider<DateTime?>(
   (ref) => ref.watch(appDataProvider.select((s) => s.authLockoutUntil)),
-);
-
-final lanStatusProvider = Provider<LanStatus>(
-  (ref) => ref.watch(appDataProvider.select((s) => s.lanStatus)),
 );
 
 /// Persisted ThemeMode controller for Light, Dark, and System appearance modes.

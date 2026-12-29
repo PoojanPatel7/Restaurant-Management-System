@@ -94,14 +94,12 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
       );
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertCategory(category);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'CATEGORY_CREATED',
-          message: 'Created menu category "${category.name}".',
-          metadata: {'categoryId': category.id},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'CATEGORY_CREATED',
+        message: 'Created menu category "${category.name}".',
+        metadata: {'categoryId': category.id},
+      );
       _newNameCtrl.clear();
       if (mounted) {
         PgToast.success(
@@ -110,7 +108,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           dedupeKey: 'cat_created_${category.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) setState(() => _newNameError = e.message);
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -160,14 +158,12 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertCategory(category.copyWith(name: name));
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'CATEGORY_UPDATED',
-          message: 'Renamed menu category "${category.name}" to "$name".',
-          metadata: {'categoryId': category.id},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'CATEGORY_UPDATED',
+        message: 'Renamed menu category "${category.name}" to "$name".',
+        metadata: {'categoryId': category.id},
+      );
       if (mounted) {
         setState(() => _editingCategoryId = null);
         PgToast.success(
@@ -176,7 +172,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           dedupeKey: 'cat_renamed_${category.id}',
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) setState(() => _editNameError = e.message);
     } finally {
       if (mounted) setState(() => _isBusy = false);
@@ -189,16 +185,14 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertCategory(category.copyWith(isActive: isActive));
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'CATEGORY_TOGGLED',
-          message:
-              'Set category "${category.name}" ${isActive ? "active" : "hidden"}.',
-          metadata: {'categoryId': category.id, 'isActive': isActive},
-        );
-      }
-    } on LanMutationException catch (e) {
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'CATEGORY_TOGGLED',
+        message:
+            'Set category "${category.name}" ${isActive ? "active" : "hidden"}.',
+        metadata: {'categoryId': category.id, 'isActive': isActive},
+      );
+    } on PosActionException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -226,15 +220,13 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           await repo.upsertCategory(reordered[i].copyWith(sortOrder: desiredOrder));
         }
       }
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          action: 'CATEGORY_REORDERED',
-          message: 'Reordered category "${moved.name}" to position ${toIndex + 1}.',
-          metadata: {'categoryId': moved.id, 'sortOrder': toIndex + 1},
-        );
-      }
-    } on LanMutationException catch (e) {
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        action: 'CATEGORY_REORDERED',
+        message: 'Reordered category "${moved.name}" to position ${toIndex + 1}.',
+        metadata: {'categoryId': moved.id, 'sortOrder': toIndex + 1},
+      );
+    } on PosActionException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -283,21 +275,19 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
           await repo.upsertMenuItem(item.copyWith(categoryId: targetId));
         }
         await repo.deleteCategory(category.id);
-        if (!repo.isClientMode) {
-          await repo.logEvent(
-            category: AuditCategory.menu,
-            severity: AuditSeverity.warning,
-            action: 'CATEGORY_DELETED',
-            message:
-                'Deleted category "${category.name}" and reassigned ${linkedItems.length} item(s) to "${targetCat.name}".',
-            metadata: {
-              'deletedCategoryId': category.id,
-              'reassignedToCategoryId': targetId,
-              'reassignedCount': linkedItems.length,
-            },
-          );
-        }
-      } on LanMutationException catch (e) {
+        await repo.logEvent(
+          category: AuditCategory.menu,
+          severity: AuditSeverity.warning,
+          action: 'CATEGORY_DELETED',
+          message:
+              'Deleted category "${category.name}" and reassigned ${linkedItems.length} item(s) to "${targetCat.name}".',
+          metadata: {
+            'deletedCategoryId': category.id,
+            'reassignedToCategoryId': targetId,
+            'reassignedCount': linkedItems.length,
+          },
+        );
+      } on PosActionException catch (e) {
         if (mounted) {
           PgToast.error(context, e.message);
         }
@@ -320,16 +310,14 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       await repo.deleteCategory(category.id);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.menu,
-          severity: AuditSeverity.warning,
-          action: 'CATEGORY_DELETED',
-          message: 'Deleted empty category "${category.name}".',
-          metadata: {'deletedCategoryId': category.id},
-        );
-      }
-    } on LanMutationException catch (e) {
+      await repo.logEvent(
+        category: AuditCategory.menu,
+        severity: AuditSeverity.warning,
+        action: 'CATEGORY_DELETED',
+        message: 'Deleted empty category "${category.name}".',
+        metadata: {'deletedCategoryId': category.id},
+      );
+    } on PosActionException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }

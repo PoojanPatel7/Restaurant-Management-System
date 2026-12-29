@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:plategrid_local/core/models/system_models.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
@@ -390,7 +389,7 @@ void main() {
                         ),
                       ],
                       currentUser: null,
-                      lanStatus: const LanStatus(),
+                      webMenuStatus: const LiveWebMenuStatus(),
                       onNavigate: (_) {},
                       onLogout: () async {},
                       themeMode: mode,

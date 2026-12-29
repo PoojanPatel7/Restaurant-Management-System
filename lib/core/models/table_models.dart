@@ -45,6 +45,7 @@ enum PgTableShape {
 /// Floor-plan status for a dining table.
 enum TableStatus {
   free('free', 'Free'),
+  preBooked('preBooked', 'Pre-Booked'),
   draftCart('draftCart', 'Draft Cart Waiting'),
   activeSession('activeSession', 'Active Session'),
   billPrinted('billPrinted', 'Bill Printed');
@@ -55,6 +56,10 @@ enum TableStatus {
   final String label;
 
   static TableStatus fromWire(String? value) {
+    final normalized = (value ?? '').trim().toLowerCase();
+    if (normalized == 'reserved' || normalized == 'prebooked' || normalized == 'pre_booked') {
+      return TableStatus.preBooked;
+    }
     return TableStatus.values.firstWhere(
       (e) => e.wireValue == value || e.name == value,
       orElse: () => TableStatus.free,
@@ -62,7 +67,7 @@ enum TableStatus {
   }
 }
 
-/// Restaurant dining table metadata and QR customization attributes.
+/// Restaurant dining table metadata, pre-booking state, and QR customization attributes.
 class TableModel {
   const TableModel({
     required this.id,
@@ -72,6 +77,11 @@ class TableModel {
     this.capacity = 4,
     this.status = TableStatus.free,
     this.currentSessionId,
+    this.preBookedGuestName = '',
+    this.preBookedTime = '',
+    this.preBookedNote = '',
+    this.preBookedBy = '',
+    this.preBookedAt,
     this.qrHeadline = 'Scan to Order',
     this.qrAccentColorHex = '#C2511E',
     this.qrWifiNote = '',
@@ -90,6 +100,11 @@ class TableModel {
   final int capacity;
   final TableStatus status;
   final String? currentSessionId;
+  final String preBookedGuestName;
+  final String preBookedTime;
+  final String preBookedNote;
+  final String preBookedBy;
+  final DateTime? preBookedAt;
   final String qrHeadline;
   final String qrAccentColorHex;
   final String qrWifiNote;
@@ -99,6 +114,8 @@ class TableModel {
   final double? layoutY;
   final double layoutRotationDeg;
   final DateTime updatedAt;
+
+  bool get isPreBooked => status == TableStatus.preBooked;
 
   PgTableShape get effectiveShape =>
       shape ?? PgTableShape.infer(capacity: capacity, name: name, zone: zone);
@@ -114,6 +131,12 @@ class TableModel {
     TableStatus? status,
     String? currentSessionId,
     bool clearSessionId = false,
+    String? preBookedGuestName,
+    String? preBookedTime,
+    String? preBookedNote,
+    String? preBookedBy,
+    DateTime? preBookedAt,
+    bool clearPreBooking = false,
     String? qrHeadline,
     String? qrAccentColorHex,
     String? qrWifiNote,
@@ -137,6 +160,17 @@ class TableModel {
       currentSessionId: clearSessionId
           ? null
           : (currentSessionId ?? this.currentSessionId),
+      preBookedGuestName: clearPreBooking
+          ? ''
+          : (preBookedGuestName ?? this.preBookedGuestName),
+      preBookedTime: clearPreBooking
+          ? ''
+          : (preBookedTime ?? this.preBookedTime),
+      preBookedNote: clearPreBooking
+          ? ''
+          : (preBookedNote ?? this.preBookedNote),
+      preBookedBy: clearPreBooking ? '' : (preBookedBy ?? this.preBookedBy),
+      preBookedAt: clearPreBooking ? null : (preBookedAt ?? this.preBookedAt),
       qrHeadline: qrHeadline ?? this.qrHeadline,
       qrAccentColorHex: qrAccentColorHex ?? this.qrAccentColorHex,
       qrWifiNote: qrWifiNote ?? this.qrWifiNote,
@@ -159,6 +193,11 @@ class TableModel {
     'capacity': capacity,
     'status': status.wireValue,
     'currentSessionId': currentSessionId,
+    if (preBookedGuestName.isNotEmpty) 'preBookedGuestName': preBookedGuestName,
+    if (preBookedTime.isNotEmpty) 'preBookedTime': preBookedTime,
+    if (preBookedNote.isNotEmpty) 'preBookedNote': preBookedNote,
+    if (preBookedBy.isNotEmpty) 'preBookedBy': preBookedBy,
+    if (preBookedAt != null) 'preBookedAt': preBookedAt!.toIso8601String(),
     'qrHeadline': qrHeadline,
     'qrAccentColorHex': qrAccentColorHex,
     'qrWifiNote': qrWifiNote,
@@ -178,6 +217,13 @@ class TableModel {
     capacity: (json['capacity'] as num?)?.toInt() ?? 4,
     status: TableStatus.fromWire(json['status']?.toString()),
     currentSessionId: json['currentSessionId']?.toString(),
+    preBookedGuestName: (json['preBookedGuestName'] ?? '').toString(),
+    preBookedTime: (json['preBookedTime'] ?? '').toString(),
+    preBookedNote: (json['preBookedNote'] ?? '').toString(),
+    preBookedBy: (json['preBookedBy'] ?? '').toString(),
+    preBookedAt: json['preBookedAt'] != null
+        ? DateTime.tryParse(json['preBookedAt'].toString())
+        : null,
     qrHeadline: (json['qrHeadline'] ?? 'Scan to Order').toString(),
     qrAccentColorHex: (json['qrAccentColorHex'] ?? '#C2511E').toString(),
     qrWifiNote: (json['qrWifiNote'] ?? '').toString(),

@@ -9,7 +9,6 @@ import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
-import 'package:plategrid_local/core/utils/utils.dart';
 import 'package:plategrid_local/features/menu/menu.dart';
 import 'package:plategrid_local/features/tables/tables.dart';
 
@@ -453,17 +452,6 @@ void main() {
         final container = _createSignedInContainer(db);
         addTearDown(container.dispose);
 
-        container
-            .read(appDataProvider.notifier)
-            .setLanStatus(
-              const LanStatus(
-                mode: AppMode.host,
-                isOnline: true,
-                hostIp: '192.168.1.42',
-                port: 8080,
-              ),
-            );
-
         await tester.pumpWidget(
           _wrapScreen(container, const QrStudioScreen(initialTableId: 'tbl-t01')),
         );
@@ -473,37 +461,20 @@ void main() {
         final table1 = container
             .read(tablesProvider)
             .firstWhere((t) => t.id == 'tbl-t01');
-        final expectedSignedUrl = QrPdfService.buildSignedOrderUrl(
-          host: '192.168.1.42',
-          port: 8080,
+        final expectedHostedUrl = QrPdfService.buildHostedTableMenuUrl(
+          baseUrl: config.normalizedHostedMenuUrl,
           table: table1,
-          config: config,
         );
-        expect(expectedSignedUrl, startsWith('http://192.168.1.42:8080/order/T01?sig='));
-        final parsedUri = Uri.parse(expectedSignedUrl);
         expect(
-          SecurityUtils.verifyTableQr(
-            secret: config.qrSigningSecret,
-            tableId: table1.id,
-            keyVersion: config.qrKeyVersion,
-            signature: parsedUri.queryParameters['sig'] ?? '',
-          ),
-          isTrue,
+          expectedHostedUrl,
+          '${DefaultCloudMenuConfig.hostedMenuUrl}/?table=T01',
         );
 
-        // Signed QR badge shown and raw IP is masked on customer-facing tent preview
-        expect(find.text('Signed QR · v${config.qrKeyVersion}'), findsOneWidget);
-        expect(find.textContaining('Table T01'), findsWidgets);
-        expect(find.text(expectedSignedUrl), findsNothing);
+        // Live Web badge and encoded URL shown on QR Studio
+        expect(find.textContaining('Live Web'), findsWidgets);
+        expect(find.text(expectedHostedUrl), findsOneWidget);
 
-        // Reveal URL button exposes the exact signed target for Admin/Manager
-        final revealBtn = find.text('Reveal URL');
-        await tester.ensureVisible(revealBtn);
-        await tester.tap(revealBtn);
-        await tester.pumpAndSettle();
-        expect(find.text(expectedSignedUrl), findsOneWidget);
-
-        // Select Agave Teal swatch (#008771)
+        // Select Classic Teal swatch (#008771)
         final tealSwatch = find.byKey(const ValueKey<String>('qr-swatch-#008771'));
         await tester.ensureVisible(tealSwatch);
         await tester.tap(tealSwatch);
@@ -543,18 +514,13 @@ void main() {
     );
 
     test(
-      'QrPdfService validates logos, blocks public hosts, masks IP on tents, supports .local alias, and builds %PDF-',
+      'QrPdfService validates logos, generates hosted web URLs, and builds %PDF-',
       () async {
         final config = RestaurantConfig(
           name: 'PlateGrid Bistro & Cafe',
           address: 'Indiranagar, Bengaluru',
           phone: '+91 80 4123 5678',
-          wifiSsid: 'PlateGrid_LAN',
-          wifiPassword: 'guest',
-          qrSigningSecret: SecurityUtils.generateSecretKey(),
-          qrKeyVersion: 2,
-          requireSignedQrUrls: true,
-          maskHostIpInUi: true,
+          hostedMenuUrl: 'https://plategrid-live-menu-2026.web.app',
           updatedAt: DateTime.utc(2026, 12, 19),
         );
 
@@ -564,8 +530,8 @@ void main() {
           name: 'Table 01',
           zone: 'Main Hall',
           qrHeadline: 'Scan & Order · Fresh Coffee ₹95',
-          qrAccentColorHex: '#C2511E',
-          qrWifiNote: 'Wi-Fi: PlateGrid_LAN | Pass: guest',
+          qrAccentColorHex: '#0071E3',
+          qrWifiNote: 'Call waiter to confirm your order',
           customLogoBase64: _sample1x1PngBase64,
           updatedAt: DateTime.utc(2026, 12, 19),
         );
@@ -574,51 +540,21 @@ void main() {
           id: 'tbl-t03',
           code: 'T03',
           name: 'Table 03',
-          qrAccentColorHex: '#0F766E',
+          qrAccentColorHex: '#008771',
           clearCustomLogo: true,
         );
 
-        // Host allowlist blocks public domains & cloud metadata IPs
-        expect(QrPdfService.isAllowedQrHost('192.168.1.42'), isTrue);
-        expect(QrPdfService.isAllowedQrHost('plategrid.local'), isTrue);
-        expect(QrPdfService.isAllowedQrHost('evil.example.com'), isFalse);
-        expect(QrPdfService.isAllowedQrHost('8.8.8.8'), isFalse);
-        expect(QrPdfService.isAllowedQrHost('169.254.169.254'), isFalse);
-
-        // Signed URL & IP-masked printed tent caption
-        final signedUrl1 = QrPdfService.buildSignedOrderUrl(
-          host: '192.168.1.42',
-          port: 8080,
+        final hostedUrl1 = QrPdfService.buildHostedTableMenuUrl(
+          baseUrl: config.normalizedHostedMenuUrl,
           table: t1,
-          config: config,
         );
-        expect(signedUrl1, startsWith('http://192.168.1.42:8080/order/T01?sig='));
-        final maskedCaption = QrPdfService.buildPrintedCaption(
+        expect(hostedUrl1, 'https://plategrid-live-menu-2026.web.app/?table=T01');
+        final printedCaption = QrPdfService.buildPrintedCaption(
           table: t1,
-          orderUrl: signedUrl1,
-          config: config,
-          maskRawIp: true,
+          orderUrl: hostedUrl1,
+          showUrlOnTent: true,
         );
-        expect(maskedCaption, isNot(contains('192.168.1.42')));
-        expect(maskedCaption, isNot(contains('sig=')));
-        expect(maskedCaption, contains('PlateGrid_LAN'));
-
-        // Configured .local host alias used in QR and clean alias printed without ?sig=
-        final aliasConfig = config.copyWith(hostAlias: 'plategrid.local');
-        final aliasUrl = QrPdfService.buildSignedOrderUrl(
-          host: '192.168.1.42',
-          port: 8080,
-          table: t1,
-          config: aliasConfig,
-        );
-        expect(aliasUrl, startsWith('http://plategrid.local:8080/order/T01?sig='));
-        final aliasCaption = QrPdfService.buildPrintedCaption(
-          table: t1,
-          orderUrl: aliasUrl,
-          config: aliasConfig,
-          maskRawIp: true,
-        );
-        expect(aliasCaption, 'http://plategrid.local:8080/order/T01');
+        expect(printedCaption, 'plategrid-live-menu-2026.web.app/?table=T01');
 
         // Logo magic-byte validation: valid PNG accepted, spoofed HTML/text rejected
         expect(
@@ -631,29 +567,22 @@ void main() {
         final items = [
           QrTentPrintItem(
             table: t1,
-            orderUrl: signedUrl1,
-            maskUrlOnTent: true,
-            displayUrlLabel: maskedCaption,
+            orderUrl: hostedUrl1,
+            displayUrlLabel: printedCaption,
           ),
           QrTentPrintItem(
             table: t2,
-            orderUrl: QrPdfService.buildSignedOrderUrl(
-              host: '192.168.1.42',
-              port: 8080,
+            orderUrl: QrPdfService.buildHostedTableMenuUrl(
+              baseUrl: config.normalizedHostedMenuUrl,
               table: t2,
-              config: config,
             ),
-            maskUrlOnTent: true,
           ),
           QrTentPrintItem(
             table: t3,
-            orderUrl: QrPdfService.buildSignedOrderUrl(
-              host: '192.168.1.42',
-              port: 8080,
+            orderUrl: QrPdfService.buildHostedTableMenuUrl(
+              baseUrl: config.normalizedHostedMenuUrl,
               table: t3,
-              config: config,
             ),
-            maskUrlOnTent: true,
           ),
         ];
 

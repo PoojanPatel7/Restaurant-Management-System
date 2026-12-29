@@ -12,9 +12,11 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import '../web_menu_backups/cloud_menu_sync_service.dart';
 import 'qr_pdf_service.dart';
 
-/// Custom Table QR Tent Studio with live preview, brand swatches, logo embedding, and A4 PDF export.
+/// Live Web Menu Table QR Tent Studio with real-time preview, brand swatches,
+/// center logo embedding, and offline A4 PDF print/save/share export.
 class QrStudioScreen extends ConsumerStatefulWidget {
   const QrStudioScreen({super.key, this.initialTableId});
 
@@ -27,48 +29,35 @@ class QrStudioScreen extends ConsumerStatefulWidget {
 class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
   static const int _maxLogoBytes = 2 * 1024 * 1024;
 
-  final TextEditingController _hostIpCtrl = TextEditingController();
-  final TextEditingController _portCtrl = TextEditingController();
+  final TextEditingController _baseUrlCtrl = TextEditingController();
   final TextEditingController _headlineCtrl = TextEditingController();
-  final TextEditingController _wifiCtrl = TextEditingController();
+  final TextEditingController _footerNoteCtrl = TextEditingController();
 
   String? _activeTableId;
-  String _selectedColorHex = '#C2511E';
+  String _selectedColorHex = '#0071E3';
   String? _logoBase64;
   bool _showCafeName = true;
-  bool _maskIpOnPrintedTent = true;
-  bool _revealRawUrl = false;
+  bool _showUrlOnTent = true;
   int _tentsPerPage = 4;
   final Set<String> _selectedExportIds = <String>{};
-  bool _initializedEndpoint = false;
+  bool _initializedBaseUrl = false;
   bool _isBusy = false;
 
   @override
   void dispose() {
-    _hostIpCtrl.dispose();
-    _portCtrl.dispose();
+    _baseUrlCtrl.dispose();
     _headlineCtrl.dispose();
-    _wifiCtrl.dispose();
+    _footerNoteCtrl.dispose();
     super.dispose();
   }
 
   void _ensureInitialized(
     List<TableModel> tables,
-    LanStatus lanStatus,
     RestaurantConfig config,
   ) {
-    if (!_initializedEndpoint) {
-      _initializedEndpoint = true;
-      _maskIpOnPrintedTent = config.maskHostIpInUi;
-      final alias = config.hostAlias.trim();
-      _hostIpCtrl.text =
-          alias.isNotEmpty && PgValidators.isValidLocalHostname(alias)
-          ? alias
-          : (lanStatus.hostIp.trim().isNotEmpty
-                ? lanStatus.hostIp.trim()
-                : '127.0.0.1');
-      _portCtrl.text = (lanStatus.port > 0 ? lanStatus.port : config.lanPort)
-          .toString();
+    if (!_initializedBaseUrl) {
+      _initializedBaseUrl = true;
+      _baseUrlCtrl.text = config.normalizedHostedMenuUrl;
     }
 
     if (tables.isEmpty) {
@@ -77,7 +66,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       return;
     }
 
-    // Prune any deleted table IDs so selection badge counts stay accurate.
     final validIds = tables.map((t) => t.id).toSet();
     _selectedExportIds.removeWhere((id) => !validIds.contains(id));
 
@@ -86,67 +74,52 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ? tables.where((t) => t.id == widget.initialTableId).firstOrNull
           : null;
       final first = preferred ?? tables.first;
-      _loadTableIntoDraft(first, config);
+      _loadTableIntoDraft(first);
       if (_selectedExportIds.isEmpty) {
         _selectedExportIds.addAll(tables.map((t) => t.id));
       }
     }
   }
 
-  void _loadTableIntoDraft(TableModel table, RestaurantConfig config) {
+  void _loadTableIntoDraft(TableModel table) {
     _activeTableId = table.id;
     _selectedColorHex = resolveQrSwatch(table.qrAccentColorHex).hex;
     _logoBase64 = table.customLogoBase64;
     _headlineCtrl.text = table.qrHeadline.trim().isEmpty
-        ? 'Scan to Browse & Order'
+        ? 'Scan to Browse Menu'
         : table.qrHeadline;
-    _wifiCtrl.text = table.qrWifiNote.trim().isNotEmpty
-        ? table.qrWifiNote
-        : QrPdfService.defaultWifiNote(config);
+    _footerNoteCtrl.text = table.qrWifiNote.trim();
   }
 
-  void _selectTable(TableModel table, RestaurantConfig config) {
-    setState(() => _loadTableIntoDraft(table, config));
+  void _selectTable(TableModel table) {
+    setState(() => _loadTableIntoDraft(table));
   }
 
-  void _useDetectedEndpoint(LanStatus lanStatus, RestaurantConfig config) {
-    setState(() {
-      final alias = config.hostAlias.trim();
-      _hostIpCtrl.text =
-          alias.isNotEmpty && PgValidators.isValidLocalHostname(alias)
-          ? alias
-          : (lanStatus.hostIp.trim().isNotEmpty
-                ? lanStatus.hostIp.trim()
-                : '127.0.0.1');
-      _portCtrl.text = (lanStatus.port > 0 ? lanStatus.port : config.lanPort)
-          .toString();
-    });
-  }
-
-  int _parsedPort(RestaurantConfig config) {
-    final p = int.tryParse(_portCtrl.text.trim());
-    return (p != null && p > 0 && p <= 65535) ? p : config.lanPort;
+  String _effectiveBaseUrl(RestaurantConfig config) {
+    final typed = _baseUrlCtrl.text.trim();
+    if (typed.isEmpty) return config.normalizedHostedMenuUrl;
+    return typed.replaceAll(RegExp(r'/+$'), '');
   }
 
   String _urlForTable(TableModel table, RestaurantConfig config) {
-    return QrPdfService.buildSignedOrderUrl(
-      host: _hostIpCtrl.text.trim(),
-      port: _parsedPort(config),
+    return QrPdfService.buildHostedTableMenuUrl(
+      baseUrl: _effectiveBaseUrl(config),
       table: table,
-      config: config,
     );
   }
 
-  String _maskedDisplayUrl(String orderUrl) {
-    final uri = Uri.tryParse(orderUrl);
-    if (uri == null) return 'Protected Local URL';
-    final host = uri.host;
-    final maskedHost = PgValidators.isValidLocalHostname(host)
-        ? host
-        : SecurityUtils.maskIpAddress(host);
-    final portPart = uri.hasPort ? ':${uri.port}' : '';
-    final sigSuffix = uri.queryParameters.containsKey('sig') ? '?sig=••••••••' : '';
-    return '${uri.scheme}://$maskedHost$portPart${uri.path}$sigSuffix';
+  Future<void> _saveHostedUrlToConfig(RestaurantConfig config) async {
+    final err = CloudMenuSyncService.validateHostedUrl(_baseUrlCtrl.text);
+    if (err != null) {
+      PgToast.error(context, err);
+      return;
+    }
+    final clean = _baseUrlCtrl.text.trim().replaceAll(RegExp(r'/+$'), '');
+    await ref
+        .read(appDataProvider.notifier)
+        .updateConfig(config.copyWith(hostedMenuUrl: clean));
+    if (!mounted) return;
+    PgToast.success(context, 'Saved Live Web Menu URL.');
   }
 
   Future<void> _pickLogo() async {
@@ -176,12 +149,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         return;
       }
       setState(() => _logoBase64 = base64Encode(bytes));
-      if (mounted && bytes.length > 512 * 1024) {
-        PgToast.info(
-          context,
-          'Large logo loaded. Smaller PNGs (<512 KB) sync faster over LAN.',
-        );
-      }
     } catch (e) {
       if (!mounted) return;
       PgToast.error(context, 'Could not load logo: $e');
@@ -193,31 +160,29 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     try {
       final updated = table.copyWith(
         qrHeadline: _headlineCtrl.text.trim().isEmpty
-            ? 'Scan to Browse & Order'
+            ? 'Scan to Browse Menu'
             : _headlineCtrl.text.trim(),
         qrAccentColorHex: _selectedColorHex,
-        qrWifiNote: _wifiCtrl.text.trim(),
+        qrWifiNote: _footerNoteCtrl.text.trim(),
         customLogoBase64: _logoBase64,
         clearCustomLogo: _logoBase64 == null || _logoBase64!.trim().isEmpty,
         updatedAt: DateTime.now().toUtc(),
       );
       final repo = ref.read(appDataProvider.notifier);
       await repo.upsertTable(updated);
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.tables,
-          action: 'TABLE_QR_STYLE_SAVED',
-          message: 'Updated QR tent styling for table ${table.code}.',
-          metadata: {'tableId': table.id, 'colorHex': _selectedColorHex},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.tables,
+        action: 'TABLE_QR_STYLE_SAVED',
+        message: 'Updated QR tent styling for table ${table.code}.',
+        metadata: {'tableId': table.id, 'colorHex': _selectedColorHex},
+      );
       if (!mounted) return;
       PgToast.success(
         context,
         'Saved QR style to ${table.code}.',
         dedupeKey: 'qr_style_${table.id}',
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     } finally {
@@ -230,7 +195,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       context,
       title: 'Apply Style to All Tables?',
       message:
-          'Copy the current QR color, logo, headline, and Wi-Fi note to all ${tables.length} tables?',
+          'Copy the current QR color, logo, headline, and footer note to all ${tables.length} tables?',
       confirmLabel: 'Apply to All',
     );
     if (!confirmed || !mounted) return;
@@ -239,9 +204,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     try {
       final repo = ref.read(appDataProvider.notifier);
       final headline = _headlineCtrl.text.trim().isEmpty
-          ? 'Scan to Browse & Order'
+          ? 'Scan to Browse Menu'
           : _headlineCtrl.text.trim();
-      final wifiNote = _wifiCtrl.text.trim();
+      final footerNote = _footerNoteCtrl.text.trim();
       final clearLogo = _logoBase64 == null || _logoBase64!.trim().isEmpty;
       final now = DateTime.now().toUtc();
 
@@ -250,27 +215,25 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           t.copyWith(
             qrHeadline: headline,
             qrAccentColorHex: _selectedColorHex,
-            qrWifiNote: wifiNote,
+            qrWifiNote: footerNote,
             customLogoBase64: _logoBase64,
             clearCustomLogo: clearLogo,
             updatedAt: now,
           ),
         );
       }
-      if (!repo.isClientMode) {
-        await repo.logEvent(
-          category: AuditCategory.tables,
-          action: 'TABLE_QR_STYLE_APPLIED_ALL',
-          message: 'Applied QR tent styling to all ${tables.length} tables.',
-          metadata: {'count': tables.length, 'colorHex': _selectedColorHex},
-        );
-      }
+      await repo.logEvent(
+        category: AuditCategory.tables,
+        action: 'TABLE_QR_STYLE_APPLIED_ALL',
+        message: 'Applied QR tent styling to all ${tables.length} tables.',
+        metadata: {'count': tables.length, 'colorHex': _selectedColorHex},
+      );
       if (!mounted) return;
       PgToast.success(
         context,
         'Applied QR style to all ${tables.length} tables.',
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     } finally {
@@ -287,16 +250,15 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
       table: activeTable,
       orderUrl: url,
       headline: _headlineCtrl.text.trim(),
-      wifiNote: _wifiCtrl.text.trim(),
+      footerNote: _footerNoteCtrl.text.trim(),
       accentColorHex: _selectedColorHex,
-      logoBase64: _logoBase64,
+      logoBase64: _logoBase64 ?? config.logoBase64,
       showCafeName: _showCafeName,
-      maskUrlOnTent: _maskIpOnPrintedTent,
+      showUrlOnTent: _showUrlOnTent,
       displayUrlLabel: QrPdfService.buildPrintedCaption(
         table: activeTable,
         orderUrl: url,
-        config: config,
-        maskRawIp: _maskIpOnPrintedTent,
+        showUrlOnTent: _showUrlOnTent,
       ),
     );
   }
@@ -317,18 +279,15 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         table: t,
         orderUrl: url,
         headline: t.qrHeadline,
-        wifiNote: t.qrWifiNote.trim().isNotEmpty
-            ? t.qrWifiNote
-            : QrPdfService.defaultWifiNote(config),
+        footerNote: t.qrWifiNote,
         accentColorHex: t.qrAccentColorHex,
-        logoBase64: t.customLogoBase64,
+        logoBase64: t.customLogoBase64 ?? config.logoBase64,
         showCafeName: _showCafeName,
-        maskUrlOnTent: _maskIpOnPrintedTent,
+        showUrlOnTent: _showUrlOnTent,
         displayUrlLabel: QrPdfService.buildPrintedCaption(
           table: t,
           orderUrl: url,
-          config: config,
-          maskRawIp: _maskIpOnPrintedTent,
+          showUrlOnTent: _showUrlOnTent,
         ),
       );
     }).toList();
@@ -346,7 +305,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         config: config,
       );
       final fileName =
-          'plategrid_qr_${table.code.toLowerCase()}_${PgFormatters.fileTimestamp(DateTime.now())}.pdf';
+          'dawatos_qr_${table.code.toLowerCase()}_${PgFormatters.fileTimestamp(DateTime.now())}.pdf';
       await _dispatchPdf(bytes, fileName: fileName, mode: mode);
     } catch (e) {
       if (mounted) {
@@ -372,7 +331,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         tentsPerPage: _tentsPerPage,
       );
       final fileName =
-          'plategrid_qr_sheet_${items.length}tables_${PgFormatters.fileTimestamp(DateTime.now())}.pdf';
+          'dawatos_qr_sheet_${items.length}tables_${PgFormatters.fileTimestamp(DateTime.now())}.pdf';
       await _dispatchPdf(bytes, fileName: fileName, mode: mode);
     } catch (e) {
       if (mounted) {
@@ -409,7 +368,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     if (!mounted) return;
     PgToast.success(
       context,
-      'Table ordering URL copied to clipboard.',
+      'Live Web Menu URL copied to clipboard.',
       dedupeKey: 'clipboard_copy',
     );
   }
@@ -418,7 +377,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
   Widget build(BuildContext context) {
     final tables = List<TableModel>.from(ref.watch(tablesProvider))
       ..sort((a, b) => a.code.toLowerCase().compareTo(b.code.toLowerCase()));
-    final lanStatus = ref.watch(lanStatusProvider);
     final config = ref.watch(restaurantConfigProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isAdmin = currentUser?.role == UserRole.admin;
@@ -431,9 +389,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         currentUser.isActive &&
         (isAdmin ||
             currentUser.role == UserRole.manager ||
-            currentUser.permissions.canManageLanAndBackups);
+            currentUser.permissions.canManageWebMenuAndBackups);
 
-    _ensureInitialized(tables, lanStatus, config);
+    _ensureInitialized(tables, config);
 
     final tokens = context.pgTokens;
 
@@ -442,7 +400,8 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
         color: tokens.canvas,
         child: const PgEmptyState(
           title: 'No tables configured',
-          message: 'Add dining tables in Floor Plan to generate custom QR tents.',
+          message:
+              'Add dining tables in Floor Plan to generate Live Web Menu QR tents.',
           icon: LucideIcons.qrCode,
         ),
       );
@@ -454,7 +413,9 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     );
     final orderUrl = _urlForTable(activeTable, config);
     final activeSwatch = resolveQrSwatch(_selectedColorHex);
-    final logoBytes = QrPdfService.decodeLogoBytes(_logoBase64);
+    final logoBytes = QrPdfService.decodeLogoBytes(
+      _logoBase64 ?? config.logoBase64,
+    );
     final allSelected =
         tables.isNotEmpty && tables.every((t) => _selectedExportIds.contains(t.id));
 
@@ -468,7 +429,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           final selectorPanel = _buildTableSelector(
             tables: tables,
             activeTable: activeTable,
-            config: config,
             allSelected: allSelected,
             vertical: isDesktop,
           );
@@ -476,7 +436,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           final controlsPanel = _buildControlsPanel(
             tables: tables,
             activeTable: activeTable,
-            lanStatus: lanStatus,
             config: config,
             canManageTables: canManageTables,
             isAdminOrManager: isAdminOrManager,
@@ -489,7 +448,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             orderUrl: orderUrl,
             swatch: activeSwatch,
             logoBytes: logoBytes,
-            isAdminOrManager: isAdminOrManager,
           );
 
           return SingleChildScrollView(
@@ -500,7 +458,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _buildHeader(lanStatus, config, tables.length, isAdminOrManager),
+                    _buildHeader(config, tables.length),
                     const SizedBox(height: AppSpacing.lg),
                     if (isDesktop)
                       Row(
@@ -530,21 +488,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     );
   }
 
-  Widget _buildHeader(
-    LanStatus lanStatus,
-    RestaurantConfig config,
-    int tableCount,
-    bool isAdminOrManager,
-  ) {
+  Widget _buildHeader(RestaurantConfig config, int tableCount) {
     final tokens = context.pgTokens;
-    final endpointText = lanStatus
-        .copyWith(
-          hostAlias: config.hostAlias.trim().isNotEmpty
-              ? config.hostAlias.trim()
-              : lanStatus.hostAlias,
-          maskHostIp: config.maskHostIpInUi,
-        )
-        .displayEndpoint(isAdminOrManager: isAdminOrManager);
+    final uri = Uri.tryParse(_effectiveBaseUrl(config));
+    final hostLabel =
+        uri != null && uri.host.isNotEmpty ? uri.host : config.normalizedHostedMenuUrl;
+
     return Wrap(
       alignment: WrapAlignment.spaceBetween,
       crossAxisAlignment: WrapCrossAlignment.center,
@@ -555,7 +504,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Custom Table QR Studio',
+              'Table QR Studio',
               style: AppTextStyles.display.copyWith(
                 fontSize: 24,
                 fontWeight: FontWeight.w700,
@@ -565,7 +514,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             ),
             const SizedBox(height: 2),
             Text(
-              'Design and print offline A4 table tents with your brand color and logo.',
+              'Print table QR tents pointing to your live hosted web menu — works on any guest smartphone without Wi-Fi.',
               style: AppTextStyles.caption.copyWith(
                 fontSize: 13,
                 color: tokens.textSecondary,
@@ -578,22 +527,12 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           runSpacing: AppSpacing.xs,
           children: [
             PgBadge(
-              label: lanStatus.isOnline
-                  ? 'LAN Live · $endpointText'
-                  : 'LAN Offline · Local Mode',
-              tone: lanStatus.isOnline
-                  ? PgBadgeTone.success
-                  : PgBadgeTone.warning,
+              label: 'Live Web · $hostLabel',
+              icon: LucideIcons.globe,
+              tone: PgBadgeTone.success,
               showDot: true,
               monospace: true,
             ),
-            if (config.requireSignedQrUrls)
-              PgBadge(
-                label: 'Signed QR · v${config.qrKeyVersion}',
-                icon: LucideIcons.shieldCheck,
-                tone: PgBadgeTone.brand,
-                monospace: true,
-              ),
             PgBadge(
               label: '${_selectedExportIds.length}/$tableCount selected',
               tone: PgBadgeTone.neutral,
@@ -608,7 +547,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
   Widget _buildTableSelector({
     required List<TableModel> tables,
     required TableModel activeTable,
-    required RestaurantConfig config,
     required bool allSelected,
     required bool vertical,
   }) {
@@ -671,7 +609,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 child: PgAsyncInkWell(
                   borderRadius: AppRadius.pillBorder,
                   showProgressBar: false,
-                  onTap: () => _selectTable(table, config),
+                  onTap: () => _selectTable(table),
                   child: Container(
                     constraints: const BoxConstraints(minHeight: 38),
                     padding: const EdgeInsets.fromLTRB(4, 2, 12, 2),
@@ -753,7 +691,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
             PgAsyncInkWell(
               borderRadius: BorderRadius.circular(10),
               showProgressBar: false,
-              onTap: () => _selectTable(table, config),
+              onTap: () => _selectTable(table),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
                 decoration: BoxDecoration(
@@ -826,19 +764,17 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
   Widget _buildControlsPanel({
     required List<TableModel> tables,
     required TableModel activeTable,
-    required LanStatus lanStatus,
     required RestaurantConfig config,
     required bool canManageTables,
     required bool isAdminOrManager,
   }) {
     final tokens = context.pgTokens;
-    final logoBytes = QrPdfService.decodeLogoBytes(_logoBase64);
-    final hostError = _hostIpCtrl.text.trim().isEmpty
+    final logoBytes = QrPdfService.decodeLogoBytes(
+      _logoBase64 ?? config.logoBase64,
+    );
+    final urlError = _baseUrlCtrl.text.trim().isEmpty
         ? null
-        : PgValidators.lanHost(_hostIpCtrl.text.trim());
-    final hasAlias =
-        config.hostAlias.trim().isNotEmpty &&
-        PgValidators.isValidLocalHostname(config.hostAlias.trim());
+        : CloudMenuSyncService.validateHostedUrl(_baseUrlCtrl.text);
 
     return PgCard(
       padding: const EdgeInsets.all(AppSpacing.xl),
@@ -863,10 +799,10 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
 
-          // Host IP & Port override (Admin/Manager only, strictly private LAN / .local validated)
+          // Live Hosted Web URL
           if (isAdminOrManager) ...[
             Text(
-              'NETWORK & SERVER',
+              'LIVE WEB HOSTING URL',
               style: AppTextStyles.label.copyWith(
                 fontSize: 10.5,
                 fontWeight: FontWeight.w600,
@@ -874,75 +810,34 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                 color: tokens.textMuted,
               ),
             ),
-            const SizedBox(height: AppSpacing.xs),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    hasAlias
-                        ? 'Host Alias Active (${config.hostAlias.trim()})'
-                        : 'Server Address in QR (LAN / .local)',
-                    style: AppTextStyles.caption.copyWith(
-                      color: tokens.textSecondary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                InkWell(
-                  borderRadius: BorderRadius.circular(7),
-                  onTap: () => _useDetectedEndpoint(lanStatus, config),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 5,
-                    ),
-                    child: Text(
-                      'Use Detected',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.primary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
+            const SizedBox(height: AppSpacing.xs + 2),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  flex: 3,
                   child: TextField(
-                    controller: _hostIpCtrl,
-                    enabled: !hasAlias,
-                    style: AppTextStyles.mono,
+                    key: const Key('qr_studio_hosted_url_field'),
+                    controller: _baseUrlCtrl,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      color: tokens.textPrimary,
+                    ),
                     onChanged: (_) => setState(() {}),
                     decoration: InputDecoration(
-                      labelText: hasAlias
-                          ? 'Configured Host Alias'
-                          : 'Host LAN IP or .local',
-                      hintText: '192.168.1.10 or plategrid.local',
-                      errorText: hostError,
+                      labelText: 'Hosted Customer Menu URL',
+                      hintText: DefaultCloudMenuConfig.hostedMenuUrl,
+                      errorText: urlError,
+                      prefixIcon: const Icon(LucideIcons.globe, size: 16),
                     ),
                   ),
                 ),
                 const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: _portCtrl,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    style: AppTextStyles.mono,
-                    onChanged: (_) => setState(() {}),
-                    decoration: const InputDecoration(
-                      labelText: 'Port',
-                      hintText: '8080',
-                    ),
-                  ),
+                PgButton(
+                  label: 'Save',
+                  variant: PgButtonVariant.outline,
+                  compact: true,
+                  onPressed: urlError == null
+                      ? () => _saveHostedUrlToConfig(config)
+                      : null,
                 ),
               ],
             ),
@@ -1039,7 +934,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.lg),
 
-          // Custom Cafe Logo Upload (borderless Apple inset box)
+          // Custom Cafe Logo Upload
           Text(
             'Center Logo (Error Correction H)',
             style: AppTextStyles.caption.copyWith(
@@ -1109,8 +1004,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                               color: tokens.textMuted,
                               fontSize: 11.5,
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
@@ -1157,43 +1050,26 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.sm),
 
-          // Tent Headline
           TextField(
             controller: _headlineCtrl,
             onChanged: (_) => setState(() {}),
             decoration: const InputDecoration(
               labelText: 'Table Tent Headline',
-              hintText: 'Scan to Browse & Order',
+              hintText: 'Scan to Browse Menu',
             ),
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // Wi-Fi Helper Text
           TextField(
-            controller: _wifiCtrl,
+            controller: _footerNoteCtrl,
             onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: 'Wi-Fi Helper Text',
-              hintText: 'Wi-Fi: Cafe_LAN · Pass: welcome123',
-              suffixIcon: PgAsyncIconButton(
-                tooltip: 'Auto-fill from Settings',
-                showSuccessFeedback: false,
-                constraints: const BoxConstraints(
-                  minWidth: AppSpacing.minTouchTarget,
-                  minHeight: AppSpacing.minTouchTarget,
-                ),
-                icon: const Icon(LucideIcons.wifi, size: 17),
-                onPressed: () {
-                  setState(
-                    () => _wifiCtrl.text = QrPdfService.defaultWifiNote(config),
-                  );
-                },
-              ),
+            decoration: const InputDecoration(
+              labelText: 'Footer Helper Note (Optional)',
+              hintText: 'Build your cart & call waiter to confirm',
             ),
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // Grouped Apple Settings toggles
           Container(
             decoration: BoxDecoration(
               color: tokens.isDark
@@ -1211,7 +1087,7 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                     ),
                     activeThumbColor: tokens.switchActive,
                     title: Text(
-                      'Show Cafe Name',
+                      'Show Restaurant Name',
                       style: AppTextStyles.bodyMedium.copyWith(
                         fontWeight: FontWeight.w500,
                         color: tokens.textPrimary,
@@ -1237,20 +1113,20 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                     ),
                     activeThumbColor: tokens.switchActive,
                     title: Text(
-                      'Hide Raw IP on Printed Tent',
+                      'Show Web Link on Printed Tent',
                       style: AppTextStyles.bodyMedium.copyWith(
                         fontWeight: FontWeight.w500,
                         color: tokens.textPrimary,
                       ),
                     ),
                     subtitle: Text(
-                      'Prints a clean Wi-Fi scan prompt instead of internal LAN IP.',
+                      'Displays your clean hosted domain under the QR code.',
                       style: AppTextStyles.caption.copyWith(
                         color: tokens.textMuted,
                       ),
                     ),
-                    value: _maskIpOnPrintedTent,
-                    onChanged: (v) => setState(() => _maskIpOnPrintedTent = v),
+                    value: _showUrlOnTent,
+                    onChanged: (v) => setState(() => _showUrlOnTent = v),
                   ),
                 ],
               ),
@@ -1258,7 +1134,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.md),
 
-          // Tents per A4 page (Apple segmented control)
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1332,7 +1207,6 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
           ),
           const SizedBox(height: AppSpacing.xl),
 
-          // Persistence buttons
           Wrap(
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
@@ -1380,23 +1254,20 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
     required String orderUrl,
     required QrBrandSwatch swatch,
     required Uint8List? logoBytes,
-    required bool isAdminOrManager,
   }) {
     final tokens = context.pgTokens;
     final headline = _headlineCtrl.text.trim().isEmpty
-        ? 'Scan to Browse & Order'
+        ? 'Scan to Browse Menu'
         : _headlineCtrl.text.trim();
-    final wifiText = _wifiCtrl.text.trim();
+    final footerNote = _footerNoteCtrl.text.trim();
     final exportCount = _selectedExportIds.isEmpty
         ? tables.length
         : tables.where((t) => _selectedExportIds.contains(t.id)).length;
     final tentPreviewItem = _printItemForActive(activeTable, config);
-    final showMaskedTarget = config.maskHostIpInUi && !_revealRawUrl;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Studio Stage housing the Live Printable Table Tent Card
         Container(
           padding: const EdgeInsets.all(AppSpacing.xl),
           decoration: BoxDecoration(
@@ -1425,128 +1296,100 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Container(height: 8, color: swatch.color),
-                  Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xl),
-                    child: Column(
-                      children: [
-                        if (_showCafeName) ...[
-                          Text(
-                            config.name.toUpperCase(),
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.label.copyWith(
-                              color: swatch.color,
-                              letterSpacing: 1.4,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.sm),
-                        ],
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.lg,
-                            vertical: AppSpacing.xs + 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.darkCanvas,
-                            borderRadius: AppRadius.pillBorder,
-                          ),
-                          child: Text(
-                            '${activeTable.code} · ${activeTable.zone}',
-                            style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.darkTextPrimary,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-                        Text(
-                          headline,
-                          textAlign: TextAlign.center,
-                          style: AppTextStyles.h1.copyWith(
-                            color: AppColors.lightTextPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-
-                        // High-contrast QR container with quiet-zone pad & optional center logo
-                        Container(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          decoration: BoxDecoration(
-                            color: AppColors.lightSurfaceCard,
-                            borderRadius: AppRadius.cardBorder,
-                            border: Border.all(color: AppColors.lightBorder),
-                          ),
-                          child: Stack(
-                            alignment: Alignment.center,
-                            children: [
-                              QrImageView(
-                                data: orderUrl,
-                                version: QrVersions.auto,
-                                size: 204,
-                                backgroundColor: AppColors.lightSurfaceCard,
-                                errorCorrectionLevel: QrErrorCorrectLevel.H,
-                                eyeStyle: QrEyeStyle(
-                                  eyeShape: QrEyeShape.square,
-                                  color: swatch.color,
-                                ),
-                                dataModuleStyle: QrDataModuleStyle(
-                                  dataModuleShape: QrDataModuleShape.square,
-                                  color: swatch.color,
-                                ),
+                    Padding(
+                      padding: const EdgeInsets.all(AppSpacing.xl),
+                      child: Column(
+                        children: [
+                          if (_showCafeName) ...[
+                            Text(
+                              config.name.toUpperCase(),
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.label.copyWith(
+                                color: swatch.color,
+                                letterSpacing: 1.4,
+                                fontWeight: FontWeight.w700,
                               ),
-                              if (logoBytes != null)
-                                Container(
-                                  width: 48,
-                                  height: 48,
-                                  padding: const EdgeInsets.all(4),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.lightSurfaceCard,
-                                    borderRadius: AppRadius.controlBorder,
-                                    border: Border.all(
-                                      color: AppColors.lightBorder,
-                                    ),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                          ],
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: AppSpacing.lg,
+                              vertical: AppSpacing.xs + 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.darkCanvas,
+                              borderRadius: AppRadius.pillBorder,
+                            ),
+                            child: Text(
+                              '${activeTable.code} · ${activeTable.zone}',
+                              style: AppTextStyles.monoSmall.copyWith(
+                                color: AppColors.darkTextPrimary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.md),
+                          Text(
+                            headline,
+                            textAlign: TextAlign.center,
+                            style: AppTextStyles.h1.copyWith(
+                              color: AppColors.lightTextPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.lg),
+                          Container(
+                            padding: const EdgeInsets.all(AppSpacing.md),
+                            decoration: BoxDecoration(
+                              color: AppColors.lightSurfaceCard,
+                              borderRadius: AppRadius.cardBorder,
+                              border: Border.all(color: AppColors.lightBorder),
+                            ),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                QrImageView(
+                                  data: orderUrl,
+                                  version: QrVersions.auto,
+                                  size: 204,
+                                  backgroundColor: AppColors.lightSurfaceCard,
+                                  errorCorrectionLevel: QrErrorCorrectLevel.H,
+                                  eyeStyle: QrEyeStyle(
+                                    eyeShape: QrEyeShape.square,
+                                    color: swatch.color,
                                   ),
-                                  clipBehavior: Clip.antiAlias,
-                                  child: Image.memory(
-                                    logoBytes,
-                                    fit: BoxFit.contain,
-                                    errorBuilder: (_, _, _) => Icon(
-                                      LucideIcons.imageOff,
-                                      size: 20,
-                                      color: tokens.danger,
-                                    ),
+                                  dataModuleStyle: QrDataModuleStyle(
+                                    dataModuleShape: QrDataModuleShape.square,
+                                    color: swatch.color,
                                   ),
                                 ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.md),
-
-                        // Printed Tent Footer Caption (masks raw IP on customer-facing print)
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.md,
-                            vertical: AppSpacing.sm,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.lightSurfaceElevated,
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(color: AppColors.lightBorder),
-                          ),
-                          child: Text(
-                            tentPreviewItem.effectivePrintedCaption,
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.monoSmall.copyWith(
-                              color: AppColors.lightTextSecondary,
+                                if (logoBytes != null)
+                                  Container(
+                                    width: 48,
+                                    height: 48,
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.lightSurfaceCard,
+                                      borderRadius: AppRadius.controlBorder,
+                                      border: Border.all(
+                                        color: AppColors.lightBorder,
+                                      ),
+                                    ),
+                                    clipBehavior: Clip.antiAlias,
+                                    child: Image.memory(
+                                      logoBytes,
+                                      fit: BoxFit.contain,
+                                      errorBuilder: (_, _, _) => Icon(
+                                        LucideIcons.imageOff,
+                                        size: 20,
+                                        color: tokens.danger,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
-                        ),
-
-                        if (wifiText.isNotEmpty) ...[
-                          const SizedBox(height: AppSpacing.sm),
+                          const SizedBox(height: AppSpacing.md),
                           Container(
                             width: double.infinity,
                             padding: const EdgeInsets.symmetric(
@@ -1558,148 +1401,116 @@ class _QrStudioScreenState extends ConsumerState<QrStudioScreen> {
                               borderRadius: AppRadius.controlBorder,
                               border: Border.all(color: AppColors.lightBorder),
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                const Icon(
-                                  LucideIcons.wifi,
-                                  size: 14,
-                                  color: AppColors.lightPrimary,
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Flexible(
-                                  child: Text(
-                                    wifiText,
-                                    textAlign: TextAlign.center,
-                                    style: AppTextStyles.monoSmall.copyWith(
-                                      color: AppColors.lightTextPrimary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              tentPreviewItem.effectivePrintedCaption,
+                              textAlign: TextAlign.center,
+                              style: AppTextStyles.monoSmall.copyWith(
+                                color: AppColors.lightTextSecondary,
+                              ),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (footerNote.isNotEmpty) ...[
+                            const SizedBox(height: AppSpacing.sm),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: AppSpacing.md,
+                                vertical: AppSpacing.sm,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.lightSurfaceElevated,
+                                borderRadius: AppRadius.controlBorder,
+                                border: Border.all(color: AppColors.lightBorder),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    LucideIcons.sparkles,
+                                    size: 14,
+                                    color: AppColors.lightPrimary,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Flexible(
+                                    child: Text(
+                                      footerNote,
+                                      textAlign: TextAlign.center,
+                                      style: AppTextStyles.monoSmall.copyWith(
+                                        color: AppColors.lightTextPrimary,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
           ),
         ),
         const SizedBox(height: AppSpacing.lg),
 
-        // Export Actions Card
         PgCard(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (isAdminOrManager) ...[
-                Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppSpacing.sm,
+              Text(
+                'Encoded Live Web Menu URL',
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textSecondary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.xs,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.isDark
+                      ? tokens.surfaceElevated.withValues(alpha: 0.45)
+                      : tokens.canvas,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Row(
                   children: [
-                    Text(
-                      config.requireSignedQrUrls
-                          ? 'Signed QR Target (Admin/Manager)'
-                          : 'Encoded QR Target (Admin/Manager)',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                        fontWeight: FontWeight.w600,
+                    Expanded(
+                      child: SelectableText(
+                        orderUrl,
+                        style: AppTextStyles.monoSmall.copyWith(
+                          color: tokens.textPrimary,
+                        ),
                       ),
                     ),
-                    if (config.maskHostIpInUi)
-                      PgAsyncInkWell(
-                        borderRadius: AppRadius.controlBorder,
-                        showProgressBar: false,
-                        onTap: () =>
-                            setState(() => _revealRawUrl = !_revealRawUrl),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minHeight: AppSpacing.minTouchTarget,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.sm,
-                              vertical: AppSpacing.xs,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _revealRawUrl
-                                      ? LucideIcons.eyeOff
-                                      : LucideIcons.eye,
-                                  size: 14,
-                                  color: tokens.primary,
-                                ),
-                                const SizedBox(width: AppSpacing.xs + 2),
-                                Text(
-                                  _revealRawUrl ? 'Mask URL' : 'Reveal URL',
-                                  style: AppTextStyles.bodyMedium.copyWith(
-                                    color: tokens.primary,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                    PgAsyncIconButton(
+                      tooltip: 'Copy Live Menu URL',
+                      onPressed: () => _copyUrl(orderUrl),
+                      icon: const Icon(LucideIcons.copy, size: 15),
+                      constraints: const BoxConstraints(
+                        minWidth: AppSpacing.minTouchTarget,
+                        minHeight: AppSpacing.minTouchTarget,
                       ),
+                    ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.xs),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.md,
-                    vertical: AppSpacing.xs,
-                  ),
-                  decoration: BoxDecoration(
-                    color: tokens.isDark
-                        ? tokens.surfaceElevated.withValues(alpha: 0.45)
-                        : tokens.canvas,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          showMaskedTarget
-                              ? _maskedDisplayUrl(orderUrl)
-                              : orderUrl,
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      PgAsyncIconButton(
-                        tooltip: 'Copy Signed URL',
-                        onPressed: () => _copyUrl(orderUrl),
-                        icon: const Icon(LucideIcons.copy, size: 15),
-                        constraints: const BoxConstraints(
-                          minWidth: AppSpacing.minTouchTarget,
-                          minHeight: AppSpacing.minTouchTarget,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                const Divider(),
-                const SizedBox(height: AppSpacing.md),
-              ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const Divider(),
+              const SizedBox(height: AppSpacing.md),
               Text(
-                'Export & Print (Offline A4 PDF)',
+                'Export & Print (A4 PDF)',
                 style: AppTextStyles.h3,
               ),
               const SizedBox(height: AppSpacing.xs),

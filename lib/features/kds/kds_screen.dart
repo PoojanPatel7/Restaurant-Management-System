@@ -142,9 +142,9 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           dedupeKey: 'kds_ready_${latest.id}_$itemIndex',
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
-        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
+        PgToast.error(context, e.message, dedupeKey: 'kds_action_error');
       }
     }
   }
@@ -167,7 +167,7 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     }
     try {
       await action();
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         PgToast.warning(context, e.message, dedupeKey: 'kds_undo_locked');
       }
@@ -222,9 +222,9 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
                 );
               },
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
-        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
+        PgToast.error(context, e.message, dedupeKey: 'kds_action_error');
       }
     }
   }
@@ -310,12 +310,12 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
           },
         );
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         setState(() {
           _exitingKots.remove(kot.id);
         });
-        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
+        PgToast.error(context, e.message, dedupeKey: 'kds_action_error');
       }
     }
   }
@@ -359,9 +359,9 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
         'Recalled $ticketLabel',
         dedupeKey: 'kds_recall_$kotId',
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
-        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
+        PgToast.error(context, e.message, dedupeKey: 'kds_action_error');
       }
     }
   }
@@ -437,12 +437,12 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
             'reason': reason.trim(),
           },
         );
-      } on LanMutationException {
-        // KOT already voided on Host.
+      } on PosActionException {
+        // KOT already voided.
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
-        PgToast.error(context, e.message, dedupeKey: 'kds_lan_error');
+        PgToast.error(context, e.message, dedupeKey: 'kds_action_error');
       }
     }
   }
@@ -601,7 +601,6 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
     final sessions = ref.watch(sessionsProvider);
     final menuItems = ref.watch(menuItemsProvider);
     final menuCategories = ref.watch(menuCategoriesProvider);
-    final lanStatus = ref.watch(lanStatusProvider);
     final currentUser = ref.watch(currentUserProvider);
     final isFullscreen = ref.watch(kdsFullscreenProvider);
 
@@ -783,7 +782,6 @@ class _KdsScreenState extends ConsumerState<KdsScreen> {
               children: [
                 KdsHeaderBar(
                   activeStationLabel: activeStationTab.label,
-                  lanStatus: lanStatus,
                   nowListenable: _nowNotifier,
                   chime: chime,
                   historyCount: historyKots.length,

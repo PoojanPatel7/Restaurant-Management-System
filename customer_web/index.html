@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#F2F2F7" id="theme-color-meta" />
+  <title>Dawatos · Live Menu</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Sticky Header -->
+    <header class="top-header">
+      <div class="header-inner">
+        <div class="brand-block">
+          <div id="brand-mark" class="brand-mark" aria-hidden="true">
+            <img id="restaurant-logo-img" class="brand-logo-img" alt="Restaurant logo" hidden />
+            <svg id="brand-default-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/>
+              <path d="M7 2v20"/>
+              <path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>
+            </svg>
+          </div>
+          <div class="brand-text">
+            <h1 id="restaurant-name" class="restaurant-name">Loading Menu…</h1>
+            <p id="restaurant-meta" class="restaurant-meta">Live Digital Menu · Dawatos</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button id="table-pill-btn" class="table-pill" type="button" title="Select or change table">
+            <span class="table-dot"></span>
+            <span id="table-pill-label">Table</span>
+          </button>
+          <button id="refresh-btn" class="icon-btn" type="button" aria-label="Refresh live menu" title="Refresh live menu">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+              <path d="M21 3v5h-5"/>
+            </svg>
+          </button>
+          <button id="theme-btn" class="icon-btn" type="button" aria-label="Toggle dark mode" title="Toggle theme">
+            <svg id="theme-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" hidden>
+              <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+            </svg>
+            <svg id="theme-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Menu View -->
+    <main id="menu-view" class="main-content">
+      <!-- Live Menu Notice / Offline Banner -->
+      <div id="status-banner" class="status-banner" hidden></div>
+
+      <!-- Sticky Pre-Booked Warning Strip (shown if guest dismissed full overlay to browse) -->
+      <div id="prebooked-inline-banner" class="prebooked-inline-banner" hidden role="alert">
+        <div class="prebooked-inline-text">
+          <strong id="prebooked-inline-title">This table is already pre-booked.</strong>
+          <span id="prebooked-inline-sub">Please ask a waiter for an available table before placing an order.</span>
+        </div>
+        <button id="prebooked-inline-switch-btn" class="btn btn-outline btn-xs" type="button">Change Table</button>
+      </div>
+
+      <!-- How It Works Mini Strip -->
+      <section class="workflow-strip" aria-label="How to order">
+        <div class="workflow-step">
+          <span class="step-num">1</span>
+          <span>Select dishes &amp; build cart</span>
+        </div>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <div class="workflow-step">
+          <span class="step-num">2</span>
+          <span>Call waiter &amp; show Order QR</span>
+        </div>
+        <span class="workflow-arrow" aria-hidden="true">→</span>
+        <div class="workflow-step">
+          <span class="step-num">3</span>
+          <span>Waiter confirms &amp; sends to kitchen</span>
+        </div>
+      </section>
+
+      <!-- Sticky Search & Filters -->
+      <section class="filters-sticky">
+        <div class="search-wrap">
+          <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>
+          </svg>
+          <input id="search-input" type="search" placeholder="Search dishes, ingredients, or categories…" autocomplete="off" />
+          <button id="search-clear-btn" class="search-clear" type="button" aria-label="Clear search" hidden>×</button>
+        </div>
+
+        <div class="diet-row" role="tablist" aria-label="Dietary filter">
+          <button class="filter-chip active" data-diet="all" type="button">All</button>
+          <button class="filter-chip" data-diet="veg" type="button">
+            <span class="diet-dot veg"></span>Veg
+          </button>
+          <button class="filter-chip" data-diet="nonVeg" type="button">
+            <span class="diet-dot nonveg"></span>Non-Veg
+          </button>
+          <button class="filter-chip" data-diet="egg" type="button">
+            <span class="diet-dot egg"></span>Egg
+          </button>
+          <button class="filter-chip" data-diet="bestseller" type="button">
+            ★ Bestsellers
+          </button>
+        </div>
+
+        <div id="category-tabs" class="category-tabs" role="tablist" aria-label="Menu categories"></div>
+      </section>
+
+      <!-- Loading Skeleton -->
+      <section id="loading-state" class="loading-state">
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+        <div class="skeleton-card"></div>
+      </section>
+
+      <!-- Error / Empty State -->
+      <section id="empty-state" class="empty-state" hidden>
+        <div class="empty-icon" aria-hidden="true">🍽️</div>
+        <h2 id="empty-title">No dishes found</h2>
+        <p id="empty-message">Try clearing your search or switching category filters.</p>
+        <button id="empty-action-btn" class="btn btn-primary" type="button">Reset Filters</button>
+      </section>
+
+      <!-- Menu Sections List -->
+      <section id="menu-sections" class="menu-sections" aria-live="polite"></section>
+
+      <footer id="menu-footer" class="menu-footer">
+        <div id="restaurant-contact-footer" class="restaurant-contact-footer" hidden></div>
+        <span id="menu-version-label">Live menu powered by Dawatos</span>
+      </footer>
+    </main>
+
+    <!-- Sticky Bottom Cart Bar (shown on menu view when cart has items) -->
+    <div id="floating-cart-bar" class="floating-cart-bar" hidden>
+      <button id="open-cart-btn" class="floating-cart-btn" type="button">
+        <div class="cart-bar-left">
+          <span id="cart-bar-count" class="cart-count-pill">0 items</span>
+          <span id="cart-bar-total" class="cart-bar-total">₹0</span>
+        </div>
+        <div class="cart-bar-right">
+          <span>View Cart</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m9 18 6-6-6-6"/>
+          </svg>
+        </div>
+      </button>
+    </div>
+
+    <!-- Full-Page Cart View -->
+    <section id="cart-view" class="page-overlay" hidden aria-label="Your Order Cart">
+      <div class="overlay-header">
+        <button id="cart-back-btn" class="back-btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 18-6-6 6-6"/>
+          </svg>
+          <span>Menu</span>
+        </button>
+        <h2 class="overlay-title">Your Cart</h2>
+        <button id="cart-clear-btn" class="text-danger-btn" type="button">Clear</button>
+      </div>
+
+      <div class="overlay-body">
+        <!-- Prominent Call Waiter Note -->
+        <div class="waiter-callout-card" role="note">
+          <div class="waiter-callout-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
+              <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
+            </svg>
+          </div>
+          <div class="waiter-callout-body">
+            <h3>Call Your Waiter to Confirm &amp; Place Your Order</h3>
+            <p>
+              Orders are confirmed personally at your table so nothing is missed.
+              Tap <strong>Generate Order QR</strong> below and show it to your waiter —
+              they will scan it, read back every item with you, and place your order to the kitchen.
+            </p>
+          </div>
+        </div>
+
+        <!-- Table Selector Row -->
+        <div class="card-panel table-selector-card">
+          <div class="row-between">
+            <div>
+              <div class="panel-label">Serving Table</div>
+              <div id="cart-table-display" class="panel-value">Not selected</div>
+            </div>
+            <select id="cart-table-select" class="select-input" aria-label="Select your table">
+              <option value="">Choose Table (Optional)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Cart Items List -->
+        <div class="card-panel">
+          <div class="panel-header-row">
+            <span class="panel-heading">Selected Items</span>
+            <span id="cart-items-subtitle" class="panel-muted">0 items</span>
+          </div>
+          <div id="cart-items-list" class="cart-items-list"></div>
+        </div>
+
+        <!-- Order / Kitchen Note -->
+        <div class="card-panel">
+          <label for="order-note-input" class="panel-heading">Special Instructions for Kitchen (Optional)</label>
+          <textarea id="order-note-input" class="text-input note-textarea" rows="2" maxlength="160" placeholder="e.g., Less spicy, serve starters first, Jain preparation…"></textarea>
+        </div>
+
+        <!-- Bill Estimate -->
+        <div class="card-panel summary-card">
+          <div class="summary-row">
+            <span>Items Subtotal</span>
+            <strong id="summary-subtotal">₹0.00</strong>
+          </div>
+          <div id="summary-gst-row" class="summary-row">
+            <span>Estimated GST</span>
+            <strong id="summary-gst">₹0.00</strong>
+          </div>
+          <div class="summary-divider"></div>
+          <div class="summary-row summary-total">
+            <span>Estimated Total</span>
+            <strong id="summary-total">₹0.00</strong>
+          </div>
+          <p class="summary-disclaimer">Final bill will be confirmed at your table by the waiter.</p>
+        </div>
+      </div>
+
+      <div class="overlay-footer">
+        <button id="generate-qr-btn" class="btn btn-primary btn-lg btn-block" type="button">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/>
+            <rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/>
+            <path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/>
+            <path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/>
+            <path d="M12 21v-1"/>
+          </svg>
+          <span>Generate Order QR for Waiter</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Full-Page Order QR View -->
+    <section id="qr-view" class="page-overlay" hidden aria-label="Order QR Code for Waiter">
+      <div class="overlay-header">
+        <button id="qr-back-btn" class="back-btn" type="button">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m15 18-6-6 6-6"/>
+          </svg>
+          <span>Edit Cart</span>
+        </button>
+        <h2 class="overlay-title">Order QR Ready</h2>
+        <span id="qr-order-ref" class="ref-badge">ORD-0000</span>
+      </div>
+
+      <div class="overlay-body qr-page-body">
+        <div class="waiter-callout-card ready-callout">
+          <div class="waiter-callout-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
+              <path d="m9 11 3 3L22 4"/>
+            </svg>
+          </div>
+          <div class="waiter-callout-body">
+            <h3>Please Call Your Waiter Now</h3>
+            <p>
+              Show this QR code to your waiter. They will scan it, read back every item aloud to confirm with you, and place your order directly to the kitchen.
+            </p>
+          </div>
+        </div>
+
+        <div class="qr-card-shell">
+          <div class="qr-card-top">
+            <span id="qr-table-badge" class="qr-table-badge">Table</span>
+            <span id="qr-item-count-badge" class="qr-meta-pill">0 items</span>
+          </div>
+          <div id="qr-svg-container" class="qr-svg-box" role="img" aria-label="Customer order QR code"></div>
+          <p class="qr-scan-hint">Keep screen bright for quick waiter scanning</p>
+        </div>
+
+        <!-- Read-Along Order Summary -->
+        <div class="card-panel">
+          <div class="panel-header-row">
+            <span class="panel-heading">Your Order Summary (Read-Along)</span>
+            <strong id="qr-total-amount" class="summary-inline-total">₹0.00</strong>
+          </div>
+          <div id="qr-items-summary" class="qr-items-summary"></div>
+          <div id="qr-order-note-box" class="qr-note-box" hidden></div>
+        </div>
+
+        <div class="qr-actions-row">
+          <button id="copy-order-code-btn" class="btn btn-outline btn-block" type="button">Copy Order Code</button>
+          <button id="new-order-btn" class="btn btn-secondary btn-block" type="button">Start New Order</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Dish Customization Modal -->
+    <div id="customize-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="custom-dish-name">
+      <div class="modal-sheet">
+        <div class="modal-header">
+          <div>
+            <div class="custom-title-row">
+              <span id="custom-diet-badge"></span>
+              <h3 id="custom-dish-name">Dish Name</h3>
+            </div>
+            <p id="custom-dish-desc" class="custom-dish-desc"></p>
+          </div>
+          <button id="custom-close-btn" class="icon-btn" type="button" aria-label="Close">×</button>
+        </div>
+
+        <div class="modal-body">
+          <div id="custom-variants-section" class="custom-group" hidden>
+            <div class="custom-group-title">Choose Portion / Variant <span class="req-pill">Required</span></div>
+            <div id="custom-variants-list" class="option-list"></div>
+          </div>
+
+          <div id="custom-addons-section" class="custom-group" hidden>
+            <div class="custom-group-title">Add-Ons &amp; Extras <span class="opt-pill">Optional</span></div>
+            <div id="custom-addons-list" class="option-list"></div>
+          </div>
+
+          <div class="custom-group">
+            <label for="custom-note-input" class="custom-group-title">Item Note <span class="opt-pill">Optional</span></label>
+            <input id="custom-note-input" class="text-input" type="text" maxlength="80" placeholder="e.g., Less spicy, no onion, extra crispy…" />
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <div class="stepper lg-stepper">
+            <button id="custom-qty-minus" type="button" aria-label="Decrease quantity">−</button>
+            <span id="custom-qty-val">1</span>
+            <button id="custom-qty-plus" type="button" aria-label="Increase quantity">+</button>
+          </div>
+          <button id="custom-add-btn" class="btn btn-primary btn-grow" type="button">
+            Add to Cart · <span id="custom-total-price">₹0</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Table Picker Modal -->
+    <div id="table-modal" class="modal-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="table-modal-title">
+      <div class="modal-sheet compact-sheet">
+        <div class="modal-header">
+          <div>
+            <h3 id="table-modal-title">Select Your Table</h3>
+            <p class="custom-dish-desc">Helps your waiter identify your table instantly when scanning your Order QR.</p>
+          </div>
+          <button id="table-modal-close" class="icon-btn" type="button" aria-label="Close">×</button>
+        </div>
+        <div class="modal-body">
+          <div id="table-grid" class="table-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Full-Screen Pre-Booked Table Notice Overlay -->
+    <section id="prebooked-overlay" class="page-overlay prebooked-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="prebooked-title">
+      <div class="overlay-body prebooked-body">
+        <div class="prebooked-card">
+          <div class="prebooked-icon-badge" aria-hidden="true">
+            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="4" rx="2" ry="2"/>
+              <line x1="16" x2="16" y1="2" y2="6"/>
+              <line x1="8" x2="8" y1="2" y2="6"/>
+              <line x1="3" x2="21" y1="10" y2="10"/>
+              <path d="m9 16 2 2 4-4"/>
+            </svg>
+          </div>
+          <span class="prebooked-pill">ALREADY BOOKED</span>
+          <h2 id="prebooked-title" class="prebooked-title">Table Already Pre-Booked</h2>
+          <p id="prebooked-desc" class="prebooked-desc">
+            This table is currently reserved for a pre-booked guest. Please ask a waiter to seat you at an available table.
+          </p>
+          <div id="prebooked-details" class="prebooked-details" hidden></div>
+
+          <div id="prebooked-available-wrap" class="prebooked-available-wrap" hidden>
+            <div class="prebooked-available-label">Available Tables Right Now</div>
+            <div id="prebooked-available-list" class="prebooked-available-list"></div>
+          </div>
+
+          <div class="prebooked-actions">
+            <button id="prebooked-refresh-btn" class="btn btn-primary btn-block" type="button">Check Status Again</button>
+            <button id="prebooked-browse-btn" class="btn btn-outline btn-block" type="button">Browse Menu While Waiting</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script src="/qr.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

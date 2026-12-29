@@ -238,7 +238,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
         'Voided ${bill.billNumber}.',
         dedupeKey: 'bill_void_${bill.id}',
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -282,7 +282,7 @@ class _BillsHistoryScreenState extends ConsumerState<BillsHistoryScreen> {
         'Deleted ${bill.billNumber}.',
         dedupeKey: 'bill_del_${bill.id}',
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }

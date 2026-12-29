@@ -260,9 +260,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
     setState(() => _isGenerating = true);
     try {
       final notifier = ref.read(appDataProvider.notifier);
-      final isClientMode = notifier.isClientMode;
-      final billNumber =
-          isClientMode ? '' : await notifier.allocateNextBillNumber();
+      final billNumber = await notifier.allocateNextBillNumber();
       final now = DateTime.now().toUtc();
 
       final bill = BillCalculator.buildBill(
@@ -299,30 +297,28 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
             ),
           );
           kotNumber = kot.kotNumber;
-        } on LanMutationException catch (e) {
+        } on PosActionException catch (e) {
           kotWarning =
               'Bill ${savedBill.billNumber} saved, but Takeaway KOT failed: ${e.message}';
         }
       }
 
-      if (!isClientMode) {
-        await notifier.logEvent(
-          category: AuditCategory.billing,
-          action: 'BILL_CREATED',
-          message:
-              'Generated ${savedBill.orderType.label} bill ${savedBill.billNumber} '
-              '(${PgFormatters.inr(savedBill.grandTotal)})'
-              '${kotNumber != null ? ' + $kotNumber' : ''}.',
-          metadata: {
-            'billId': savedBill.id,
-            'billNumber': savedBill.billNumber,
-            'orderType': savedBill.orderType.wireValue,
-            'gstEnabled': savedBill.gstEnabled,
-            'grandTotal': savedBill.grandTotal,
-            'kotNumber': ?kotNumber,
-          },
-        );
-      }
+      await notifier.logEvent(
+        category: AuditCategory.billing,
+        action: 'BILL_CREATED',
+        message:
+            'Generated ${savedBill.orderType.label} bill ${savedBill.billNumber} '
+            '(${PgFormatters.inr(savedBill.grandTotal)})'
+            '${kotNumber != null ? ' + $kotNumber' : ''}.',
+        metadata: {
+          'billId': savedBill.id,
+          'billNumber': savedBill.billNumber,
+          'orderType': savedBill.orderType.wireValue,
+          'gstEnabled': savedBill.gstEnabled,
+          'grandTotal': savedBill.grandTotal,
+          'kotNumber': ?kotNumber,
+        },
+      );
 
       if (!mounted) return;
       setState(() => _isGenerating = false);
@@ -372,7 +368,7 @@ class _DirectBillScreenState extends ConsumerState<DirectBillScreen> {
           );
         }),
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         setState(() => _isGenerating = false);
         PgToast.error(context, e.message);

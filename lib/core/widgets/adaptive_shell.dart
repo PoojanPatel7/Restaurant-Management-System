@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,7 +9,6 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../models/models.dart';
 import '../theme/plategrid_theme.dart';
 import 'pg_async_action.dart';
-import 'pg_badge.dart';
 import 'pg_responsive_layout.dart';
 import 'pg_theme_reveal.dart';
 
@@ -81,61 +81,61 @@ class PgNavItem {
   }
 }
 
-/// Persistent LAN health pill displayed inside the shell sidebar / app bar.
-class LanStatusPill extends StatelessWidget {
-  const LanStatusPill({
+/// Live Hosted Web Menu sync summary shown in the shell sidebar / top bar.
+class LiveWebMenuStatus {
+  const LiveWebMenuStatus({
+    this.hostedUrl = DefaultCloudMenuConfig.hostedMenuUrl,
+    this.liveVersion = 0,
+    this.pendingChangesCount = 0,
+    this.lastPushedAt,
+  });
+
+  final String hostedUrl;
+  final int liveVersion;
+  final int pendingChangesCount;
+  final DateTime? lastPushedAt;
+
+  bool get hasPending => pendingChangesCount > 0;
+  bool get isPublished => liveVersion > 0 || lastPushedAt != null;
+  bool get isConfigured => hostedUrl.trim().isNotEmpty;
+
+  String get shortHost {
+    final uri = Uri.tryParse(hostedUrl);
+    if (uri != null && uri.host.isNotEmpty) return uri.host;
+    return hostedUrl;
+  }
+
+  String get displayHost => shortHost;
+}
+
+/// Persistent Live Hosted Web Menu status pill displayed inside the shell.
+class LiveMenuStatusPill extends StatelessWidget {
+  const LiveMenuStatusPill({
     super.key,
     required this.status,
     this.onTap,
     this.compact = false,
-    this.maskHostIp = false,
-    this.endpointOverride,
   });
 
-  final LanStatus status;
+  final LiveWebMenuStatus status;
   final FutureOr<void> Function()? onTap;
   final bool compact;
-  final bool maskHostIp;
-  final String? endpointOverride;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final tone = status.isOnline
-        ? PgBadgeTone.success
-        : (status.mode == AppMode.offline
-              ? PgBadgeTone.warning
-              : PgBadgeTone.danger);
+    final color = status.hasPending
+        ? tokens.secondary
+        : (status.isPublished ? tokens.success : tokens.primary);
 
-    final color = switch (tone) {
-      PgBadgeTone.success => tokens.lanOnlineColor,
-      PgBadgeTone.warning => tokens.lanWarningColor,
-      PgBadgeTone.danger => tokens.lanOfflineColor,
-      _ => tokens.textSecondary,
-    };
+    final title = status.hasPending
+        ? '${status.pendingChangesCount} Unpushed Change${status.pendingChangesCount == 1 ? '' : 's'}'
+        : (status.isPublished ? 'Web Menu Live' : 'Web Menu Ready');
 
-    final title = switch (status.mode) {
-      AppMode.host => status.isOnline ? 'LAN Host Active' : 'Host Offline',
-      AppMode.client => status.isOnline ? 'Client Connected' : 'Sync Lost',
-      AppMode.offline => 'Host Offline',
-    };
-
-    final endpointText = endpointOverride ??
-        (status.mode == AppMode.offline
-            ? 'Local JSON only'
-            : status.displayEndpoint(isAdminOrManager: !maskHostIp));
-
-    final tooltipText = switch (status.mode) {
-      AppMode.host =>
-        status.isOnline
-            ? 'Host Active · $endpointText · ${status.connectedClientCount} terminal(s)'
-            : 'Host Offline · Port ${status.port}',
-      AppMode.client =>
-        status.isOnline
-            ? 'Client Connected · $endpointText'
-            : 'Reconnecting · $endpointText',
-      AppMode.offline => 'Offline · Local JSON only',
-    };
+    final subtitle = status.shortHost;
+    final tooltipText = status.hasPending
+        ? 'Live Web Menu · ${status.pendingChangesCount} pending change(s) to push · $subtitle'
+        : 'Live Hosted Web Menu · $subtitle';
 
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
@@ -156,7 +156,10 @@ class LanStatusPill extends StatelessWidget {
                   borderRadius: AppRadius.pillBorder,
                 ),
                 alignment: Alignment.center,
-                child: _LanPulseDot(color: color, active: status.isOnline),
+                child: _StatusPulseDot(
+                  color: color,
+                  active: status.hasPending || status.isPublished,
+                ),
               ),
             ),
           )
@@ -179,7 +182,10 @@ class LanStatusPill extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _LanPulseDot(color: color, active: status.isOnline),
+                _StatusPulseDot(
+                  color: color,
+                  active: status.hasPending || status.isPublished,
+                ),
                 const SizedBox(width: AppSpacing.sm),
                 Flexible(
                   child: Column(
@@ -194,7 +200,7 @@ class LanStatusPill extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        endpointText,
+                        subtitle,
                         style: AppTextStyles.monoSmall.copyWith(
                           color: tokens.textSecondary,
                           fontSize: 11,
@@ -205,26 +211,6 @@ class LanStatusPill extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (status.mode == AppMode.host && status.isOnline) ...[
-                  const SizedBox(width: AppSpacing.sm),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.16),
-                      borderRadius: AppRadius.pillBorder,
-                    ),
-                    child: Text(
-                      '${status.connectedClientCount}',
-                      style: AppTextStyles.monoSmall.copyWith(
-                        color: tokens.textPrimary,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ),
-                ],
               ],
             ),
           );
@@ -238,24 +224,21 @@ class LanStatusPill extends StatelessWidget {
             child: content,
           );
 
-    return Tooltip(
-      message: tooltipText,
-      child: interactive,
-    );
+    return Tooltip(message: tooltipText, child: interactive);
   }
 }
 
-class _LanPulseDot extends StatefulWidget {
-  const _LanPulseDot({required this.color, required this.active});
+class _StatusPulseDot extends StatefulWidget {
+  const _StatusPulseDot({required this.color, required this.active});
 
   final Color color;
   final bool active;
 
   @override
-  State<_LanPulseDot> createState() => _LanPulseDotState();
+  State<_StatusPulseDot> createState() => _StatusPulseDotState();
 }
 
-class _LanPulseDotState extends State<_LanPulseDot>
+class _StatusPulseDotState extends State<_StatusPulseDot>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   bool _animating = false;
@@ -276,7 +259,7 @@ class _LanPulseDotState extends State<_LanPulseDot>
   }
 
   @override
-  void didUpdateWidget(covariant _LanPulseDot oldWidget) {
+  void didUpdateWidget(covariant _StatusPulseDot oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active != widget.active) _sync();
   }
@@ -305,10 +288,7 @@ class _LanPulseDotState extends State<_LanPulseDot>
       duration: PgMotion.duration(context, PgMotion.fast),
       width: 8,
       height: 8,
-      decoration: BoxDecoration(
-        color: widget.color,
-        shape: BoxShape.circle,
-      ),
+      decoration: BoxDecoration(color: widget.color, shape: BoxShape.circle),
     );
     if (!_animating) return core;
 
@@ -344,24 +324,23 @@ class _LanPulseDotState extends State<_LanPulseDot>
 /// Adaptive POS navigation shell with role-filtered destinations and shortcuts.
 ///
 /// - Phone (`< 600px`): bottom nav (max 5 primary tabs) + drawer for remaining items.
-/// - Tablet (`600–1023px`): collapsible Obsidian `NavigationRail` (`72px`).
-/// - PC/Desktop (`>= 1024px`): persistent `240px` Obsidian sidebar + live LAN pill.
+/// - Tablet (`600–1023px`): collapsible `NavigationRail` (`72px`).
+/// - PC/Desktop (`>= 1024px`): persistent `248px` sidebar + live Web Menu status pill.
 class AdaptiveShell extends StatefulWidget {
   const AdaptiveShell({
     super.key,
     required this.currentRoute,
     required this.navItems,
     required this.currentUser,
-    required this.lanStatus,
     required this.onNavigate,
     required this.onLogout,
     required this.child,
+    this.webMenuStatus = const LiveWebMenuStatus(),
     this.title,
     this.subtitle,
-    this.restaurantName = 'PlateGrid Local',
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
-    this.onLanPillTap,
+    this.restaurantName = 'Dawatos',
+    this.restaurantLogoBase64,
+    this.onStatusPillTap,
     this.onLockTerminal,
     this.onDirectBillShortcut,
     this.onSearchShortcut,
@@ -376,16 +355,15 @@ class AdaptiveShell extends StatefulWidget {
   final String currentRoute;
   final List<PgNavItem> navItems;
   final UserAccount? currentUser;
-  final LanStatus lanStatus;
+  final LiveWebMenuStatus webMenuStatus;
   final ValueChanged<String> onNavigate;
   final FutureOr<void> Function() onLogout;
   final Widget child;
   final String? title;
   final String? subtitle;
   final String restaurantName;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
-  final FutureOr<void> Function()? onLanPillTap;
+  final String? restaurantLogoBase64;
+  final FutureOr<void> Function()? onStatusPillTap;
   final FutureOr<void> Function()? onLockTerminal;
   final VoidCallback? onDirectBillShortcut;
   final VoidCallback? onSearchShortcut;
@@ -503,29 +481,26 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                         key: const ValueKey('desktop_rail_compact'),
                         currentRoute: widget.currentRoute,
                         items: visible,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
+                        webMenuStatus: widget.webMenuStatus,
                         onNavigate: widget.onNavigate,
                         onLogout: widget.onLogout,
                         onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
+                        onStatusPillTap: widget.onStatusPillTap,
                         onExpandToggle: () =>
                             setState(() => _desktopCollapsed = false),
                       )
                     : _ObsidianSidebar(
                         key: const ValueKey('desktop_sidebar_expanded'),
                         restaurantName: widget.restaurantName,
+                        restaurantLogoBase64: widget.restaurantLogoBase64,
                         currentRoute: widget.currentRoute,
                         items: visible,
                         currentUser: widget.currentUser,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
+                        webMenuStatus: widget.webMenuStatus,
                         onNavigate: widget.onNavigate,
                         onLogout: widget.onLogout,
                         onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
+                        onStatusPillTap: widget.onStatusPillTap,
                         onCollapseToggle: () =>
                             setState(() => _desktopCollapsed = true),
                         themeMode: widget.themeMode,
@@ -542,11 +517,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     subtitle: widget.subtitle,
                     showDashboardClock:
                         _matchesShellRoute(widget.currentRoute, '/dashboard'),
-                    lanStatus: widget.lanStatus,
-                    showCompactLanPill: true,
-                    maskHostIp: widget.maskHostIp,
-                    lanEndpointOverride: widget.lanEndpointOverride,
-                    onLanPillTap: widget.onLanPillTap,
+                    webMenuStatus: widget.webMenuStatus,
+                    showCompactStatusPill: true,
+                    onStatusPillTap: widget.onStatusPillTap,
                     onToggleTheme: widget.onToggleTheme,
                     trailingActions: widget.trailingActions,
                   ),
@@ -590,16 +563,15 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     ? _ObsidianSidebar(
                         key: const ValueKey('shell_sidebar_expanded'),
                         restaurantName: widget.restaurantName,
+                        restaurantLogoBase64: widget.restaurantLogoBase64,
                         currentRoute: widget.currentRoute,
                         items: visible,
                         currentUser: widget.currentUser,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
+                        webMenuStatus: widget.webMenuStatus,
                         onNavigate: widget.onNavigate,
                         onLogout: widget.onLogout,
                         onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
+                        onStatusPillTap: widget.onStatusPillTap,
                         onCollapseToggle: () =>
                             setState(() => _railExpanded = false),
                         themeMode: widget.themeMode,
@@ -609,13 +581,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                         key: const ValueKey('shell_rail_compact'),
                         currentRoute: widget.currentRoute,
                         items: visible,
-                        lanStatus: widget.lanStatus,
-                        maskHostIp: widget.maskHostIp,
-                        lanEndpointOverride: widget.lanEndpointOverride,
+                        webMenuStatus: widget.webMenuStatus,
                         onNavigate: widget.onNavigate,
                         onLogout: widget.onLogout,
                         onLockTerminal: widget.onLockTerminal,
-                        onLanPillTap: widget.onLanPillTap,
+                        onStatusPillTap: widget.onStatusPillTap,
                         onExpandToggle: () =>
                             setState(() => _railExpanded = true),
                       ),
@@ -630,11 +600,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     subtitle: widget.subtitle,
                     showDashboardClock:
                         _matchesShellRoute(widget.currentRoute, '/dashboard'),
-                    lanStatus: widget.lanStatus,
-                    showCompactLanPill: true,
-                    maskHostIp: widget.maskHostIp,
-                    lanEndpointOverride: widget.lanEndpointOverride,
-                    onLanPillTap: widget.onLanPillTap,
+                    webMenuStatus: widget.webMenuStatus,
+                    showCompactStatusPill: true,
+                    onStatusPillTap: widget.onStatusPillTap,
                     onToggleTheme: widget.onToggleTheme,
                     trailingActions: widget.trailingActions,
                   ),
@@ -657,14 +625,37 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
     List<PgNavItem> visible,
     String activeTitle,
   ) {
-    final primaries = visible.where((i) => i.isPrimary).take(5).toList();
-    final bottomItems = primaries.length >= 2
-        ? primaries
-        : visible.take(5).toList();
+    final scanQrItem = visible
+        .where((i) => i.route == '/waiter/verify')
+        .firstOrNull;
+    final nonScanVisible = visible
+        .where((i) => i.route != '/waiter/verify')
+        .toList();
+    final nonScanPrimaries = nonScanVisible.where((i) => i.isPrimary).toList();
+    final sidePool = nonScanPrimaries.length >= 2
+        ? nonScanPrimaries
+        : nonScanVisible;
+
+    final List<PgNavItem> bottomItems;
+    if (scanQrItem != null && sidePool.length >= 2) {
+      final maxSide = sidePool.length >= 4 ? 4 : 2;
+      bottomItems = sidePool.take(maxSide).toList();
+    } else {
+      final primaries = visible.where((i) => i.isPrimary).take(5).toList();
+      bottomItems = primaries.length >= 2
+          ? primaries
+          : visible.take(5).toList();
+    }
+
     final activeIndex = bottomItems.indexWhere(
       (i) => _matchesShellRoute(widget.currentRoute, i.route),
     );
     final isPrimaryActive = activeIndex >= 0;
+    final useCenterScanFooter =
+        scanQrItem != null && sidePool.length >= 2 && !widget.fullscreenFocusMode;
+    final isScanRouteActive =
+        scanQrItem != null &&
+        _matchesShellRoute(widget.currentRoute, scanQrItem.route);
 
     final tokens = context.pgTokens;
     return Scaffold(
@@ -697,12 +688,10 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
           Padding(
             padding: const EdgeInsets.only(right: AppSpacing.sm),
             child: Center(
-              child: LanStatusPill(
-                status: widget.lanStatus,
+              child: LiveMenuStatusPill(
+                status: widget.webMenuStatus,
                 compact: true,
-                maskHostIp: widget.maskHostIp,
-                endpointOverride: widget.lanEndpointOverride,
-                onTap: widget.onLanPillTap,
+                onTap: widget.onStatusPillTap,
               ),
             ),
           ),
@@ -713,12 +702,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         child: SafeArea(
           child: _ObsidianSidebar(
             restaurantName: widget.restaurantName,
+            restaurantLogoBase64: widget.restaurantLogoBase64,
             currentRoute: widget.currentRoute,
             items: visible,
             currentUser: widget.currentUser,
-            lanStatus: widget.lanStatus,
-            maskHostIp: widget.maskHostIp,
-            lanEndpointOverride: widget.lanEndpointOverride,
+            webMenuStatus: widget.webMenuStatus,
             onNavigate: (route) {
               Navigator.of(context).pop();
               widget.onNavigate(route);
@@ -733,11 +721,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                     Navigator.of(context).pop();
                     widget.onLockTerminal?.call();
                   },
-            onLanPillTap: widget.onLanPillTap == null
+            onStatusPillTap: widget.onStatusPillTap == null
                 ? null
                 : () {
                     Navigator.of(context).pop();
-                    return widget.onLanPillTap?.call();
+                    return widget.onStatusPillTap?.call();
                   },
             themeMode: widget.themeMode,
             onSelectThemeMode: widget.onSelectThemeMode,
@@ -748,40 +736,53 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
         currentRoute: widget.currentRoute,
         child: widget.child,
       ),
-      bottomNavigationBar: widget.fullscreenFocusMode || bottomItems.length < 2
+      bottomNavigationBar: widget.fullscreenFocusMode
           ? null
-          : DecoratedBox(
-              decoration: BoxDecoration(
-                color: tokens.surfaceLow,
-                border: Border(top: BorderSide(color: tokens.border)),
-              ),
-              child: NavigationBar(
-                animationDuration: PgMotion.duration(context, PgMotion.medium),
-                backgroundColor: Colors.transparent,
-                indicatorColor: Colors.transparent,
-                selectedIndex: isPrimaryActive ? activeIndex : 0,
-                onDestinationSelected: (idx) =>
-                    widget.onNavigate(bottomItems[idx].route),
-                destinations: [
-                  for (final item in bottomItems)
-                    NavigationDestination(
-                      icon: _NavBadgeIcon(
-                        icon: item.icon,
-                        badgeCount: item.badgeCount,
-                        color: tokens.textSecondary,
+          : useCenterScanFooter
+              ? _MobileCenterQrBottomBar(
+                  sideItems: bottomItems,
+                  scanItem: scanQrItem,
+                  currentRoute: widget.currentRoute,
+                  isScanActive: isScanRouteActive,
+                  onNavigate: widget.onNavigate,
+                )
+              : bottomItems.length < 2
+                  ? null
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceLow,
+                        border: Border(top: BorderSide(color: tokens.border)),
                       ),
-                      selectedIcon: _NavBadgeIcon(
-                        icon: item.icon,
-                        badgeCount: item.badgeCount,
-                        color: isPrimaryActive
-                            ? tokens.primary
-                            : tokens.textSecondary,
+                      child: NavigationBar(
+                        animationDuration: PgMotion.duration(
+                          context,
+                          PgMotion.medium,
+                        ),
+                        backgroundColor: Colors.transparent,
+                        indicatorColor: Colors.transparent,
+                        selectedIndex: isPrimaryActive ? activeIndex : 0,
+                        onDestinationSelected: (idx) =>
+                            widget.onNavigate(bottomItems[idx].route),
+                        destinations: [
+                          for (final item in bottomItems)
+                            NavigationDestination(
+                              icon: _NavBadgeIcon(
+                                icon: item.icon,
+                                badgeCount: item.badgeCount,
+                                color: tokens.textSecondary,
+                              ),
+                              selectedIcon: _NavBadgeIcon(
+                                icon: item.icon,
+                                badgeCount: item.badgeCount,
+                                color: isPrimaryActive
+                                    ? tokens.primary
+                                    : tokens.textSecondary,
+                              ),
+                              label: item.label,
+                            ),
+                        ],
                       ),
-                      label: item.label,
                     ),
-                ],
-              ),
-            ),
     );
   }
 }
@@ -789,13 +790,11 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
 class _TopBar extends StatelessWidget {
   const _TopBar({
     required this.title,
-    required this.lanStatus,
-    required this.showCompactLanPill,
+    required this.webMenuStatus,
+    required this.showCompactStatusPill,
     this.subtitle,
     this.showDashboardClock = false,
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
-    this.onLanPillTap,
+    this.onStatusPillTap,
     this.onToggleTheme,
     this.trailingActions = const [],
   });
@@ -803,31 +802,23 @@ class _TopBar extends StatelessWidget {
   final String title;
   final String? subtitle;
   final bool showDashboardClock;
-  final LanStatus lanStatus;
-  final bool showCompactLanPill;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
-  final FutureOr<void> Function()? onLanPillTap;
+  final LiveWebMenuStatus webMenuStatus;
+  final bool showCompactStatusPill;
+  final FutureOr<void> Function()? onStatusPillTap;
   final VoidCallback? onToggleTheme;
   final List<Widget> trailingActions;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final lanColor = lanStatus.isOnline
-        ? tokens.lanOnlineColor
-        : tokens.lanOfflineColor;
-    final lanLabel = switch (lanStatus.mode) {
-      AppMode.host =>
-        lanStatus.isOnline
-            ? 'LAN Host Active • Port ${lanStatus.port}'
-            : 'Host Offline',
-      AppMode.client =>
-        lanStatus.isOnline
-            ? 'Client Connected • Port ${lanStatus.port}'
-            : 'Reconnecting',
-      AppMode.offline => 'Host Offline',
-    };
+    final statusColor = webMenuStatus.hasPending
+        ? tokens.secondary
+        : (webMenuStatus.isPublished ? tokens.success : tokens.primary);
+    final statusLabel = webMenuStatus.hasPending
+        ? 'Live Menu · ${webMenuStatus.pendingChangesCount} Pending'
+        : (webMenuStatus.isPublished
+              ? 'Live Menu · v${webMenuStatus.liveVersion}'
+              : 'Live Web Menu');
 
     final hasSubtitle =
         showDashboardClock || (subtitle != null && subtitle!.trim().isNotEmpty);
@@ -929,15 +920,12 @@ class _TopBar extends StatelessWidget {
               ),
             ),
           ],
-          if (showCompactLanPill) ...[
+          if (showCompactStatusPill) ...[
             const SizedBox(width: AppSpacing.md),
             Tooltip(
-              message: lanEndpointOverride ??
-                  (lanStatus.mode == AppMode.offline
-                      ? 'Host Offline · Local JSON only'
-                      : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp)),
+              message: webMenuStatus.hostedUrl,
               child: PgAsyncInkWell(
-                onTap: onLanPillTap,
+                onTap: onStatusPillTap,
                 borderRadius: AppRadius.pillBorder,
                 showProgressBar: false,
                 child: AnimatedContainer(
@@ -955,10 +943,14 @@ class _TopBar extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _LanPulseDot(color: lanColor, active: lanStatus.isOnline),
+                      _StatusPulseDot(
+                        color: statusColor,
+                        active: webMenuStatus.hasPending ||
+                            webMenuStatus.isPublished,
+                      ),
                       const SizedBox(width: AppSpacing.sm),
                       Text(
-                        lanLabel,
+                        statusLabel,
                         style: AppTextStyles.caption.copyWith(
                           color: tokens.textPrimary,
                           fontWeight: FontWeight.w600,
@@ -1042,32 +1034,30 @@ class _ObsidianSidebar extends StatelessWidget {
   const _ObsidianSidebar({
     super.key,
     required this.restaurantName,
+    this.restaurantLogoBase64,
     required this.currentRoute,
     required this.items,
     required this.currentUser,
-    required this.lanStatus,
+    required this.webMenuStatus,
     required this.onNavigate,
     required this.onLogout,
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
     this.onLockTerminal,
-    this.onLanPillTap,
+    this.onStatusPillTap,
     this.onCollapseToggle,
     this.themeMode,
     this.onSelectThemeMode,
   });
 
   final String restaurantName;
+  final String? restaurantLogoBase64;
   final String currentRoute;
   final List<PgNavItem> items;
   final UserAccount? currentUser;
-  final LanStatus lanStatus;
+  final LiveWebMenuStatus webMenuStatus;
   final ValueChanged<String> onNavigate;
   final FutureOr<void> Function() onLogout;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
   final FutureOr<void> Function()? onLockTerminal;
-  final FutureOr<void> Function()? onLanPillTap;
+  final FutureOr<void> Function()? onStatusPillTap;
   final VoidCallback? onCollapseToggle;
   final ThemeMode? themeMode;
   final ValueChanged<ThemeMode>? onSelectThemeMode;
@@ -1092,19 +1082,9 @@ class _ObsidianSidebar extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: tokens.primary,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      LucideIcons.grid,
-                      size: 17,
-                      color: tokens.onPrimary,
-                    ),
+                  _BrandAvatar(
+                    logoBase64: restaurantLogoBase64,
+                    size: 36,
                   ),
                   const SizedBox(width: AppSpacing.md),
                   Expanded(
@@ -1112,7 +1092,7 @@ class _ObsidianSidebar extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'PlateGrid',
+                          'Dawatos',
                           style: AppTextStyles.h3.copyWith(
                             color: tokens.textPrimary,
                           ),
@@ -1196,11 +1176,9 @@ class _ObsidianSidebar extends StatelessWidget {
               padding: const EdgeInsets.all(AppSpacing.md),
               child: Column(
                 children: [
-                  LanStatusPill(
-                    status: lanStatus,
-                    maskHostIp: maskHostIp,
-                    endpointOverride: lanEndpointOverride,
-                    onTap: onLanPillTap,
+                  LiveMenuStatusPill(
+                    status: webMenuStatus,
+                    onTap: onStatusPillTap,
                   ),
                   if (onSelectThemeMode != null && themeMode != null) ...[
                     const SizedBox(height: AppSpacing.sm),
@@ -1391,26 +1369,22 @@ class _CompactRail extends StatelessWidget {
     super.key,
     required this.currentRoute,
     required this.items,
-    required this.lanStatus,
+    required this.webMenuStatus,
     required this.onNavigate,
     required this.onLogout,
     required this.onExpandToggle,
-    this.maskHostIp = false,
-    this.lanEndpointOverride,
     this.onLockTerminal,
-    this.onLanPillTap,
+    this.onStatusPillTap,
   });
 
   final String currentRoute;
   final List<PgNavItem> items;
-  final LanStatus lanStatus;
+  final LiveWebMenuStatus webMenuStatus;
   final ValueChanged<String> onNavigate;
   final FutureOr<void> Function() onLogout;
   final VoidCallback onExpandToggle;
-  final bool maskHostIp;
-  final String? lanEndpointOverride;
   final FutureOr<void> Function()? onLockTerminal;
-  final FutureOr<void> Function()? onLanPillTap;
+  final FutureOr<void> Function()? onStatusPillTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1504,12 +1478,10 @@ class _CompactRail extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
               child: Column(
                 children: [
-                  LanStatusPill(
-                    status: lanStatus,
+                  LiveMenuStatusPill(
+                    status: webMenuStatus,
                     compact: true,
-                    maskHostIp: maskHostIp,
-                    endpointOverride: lanEndpointOverride,
-                    onTap: onLanPillTap,
+                    onTap: onStatusPillTap,
                   ),
                   if (onLockTerminal != null) ...[
                     const SizedBox(height: AppSpacing.xs),
@@ -1791,6 +1763,7 @@ List<_SidebarSection> _groupSidebarItems(List<PgNavItem> items) {
     '/dashboard',
     '/tables',
     '/waiter',
+    '/waiter/verify',
     '/kds',
     '/direct-bill',
   };
@@ -1801,9 +1774,10 @@ List<_SidebarSection> _groupSidebarItems(List<PgNavItem> items) {
     '/reports',
   };
   const systemRoutes = <String>{
+    '/profile',
     '/accounts',
     '/logs',
-    '/lan',
+    '/web-menu',
   };
 
   final ops = <PgNavItem>[];
@@ -1853,4 +1827,206 @@ class _SearchIntent extends Intent {
 
 class _PrintIntent extends Intent {
   const _PrintIntent();
+}
+
+/// Restaurant custom logo avatar (falls back to Dawatos icon).
+class _BrandAvatar extends StatelessWidget {
+  const _BrandAvatar({required this.logoBase64, required this.size});
+
+  final String? logoBase64;
+  final double size;
+
+  Uint8List? _decodeLogo() {
+    final raw = logoBase64?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final bytes = base64Decode(raw);
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final bytes = _decodeLogo();
+    if (bytes != null) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: tokens.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Image.memory(bytes, fit: BoxFit.cover),
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: tokens.primary,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        LucideIcons.utensilsCrossed,
+        size: size * 0.48,
+        color: tokens.onPrimary,
+      ),
+    );
+  }
+}
+
+/// Mobile bottom footer navigation bar with a prominent centered Scan QR
+/// button placed right in the middle for fast waiter/manager table & order scans.
+class _MobileCenterQrBottomBar extends StatelessWidget {
+  const _MobileCenterQrBottomBar({
+    required this.sideItems,
+    required this.scanItem,
+    required this.currentRoute,
+    required this.isScanActive,
+    required this.onNavigate,
+  });
+
+  final List<PgNavItem> sideItems;
+  final PgNavItem scanItem;
+  final String currentRoute;
+  final bool isScanActive;
+  final ValueChanged<String> onNavigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final half = sideItems.length ~/ 2;
+    final leftItems = sideItems.sublist(0, half);
+    final rightItems = sideItems.sublist(half);
+
+    Widget buildTab(PgNavItem item) {
+      final selected = _matchesShellRoute(currentRoute, item.route);
+      final fg = selected ? tokens.primary : tokens.textSecondary;
+      return Expanded(
+        child: InkWell(
+          onTap: () => onNavigate(item.route),
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _NavBadgeIcon(
+                  icon: item.icon,
+                  badgeCount: item.badgeCount,
+                  color: fg,
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption.copyWith(
+                    fontSize: 10.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: fg,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surfaceLow,
+        border: Border(top: BorderSide(color: tokens.border)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: tokens.isDark ? 0.30 : 0.06),
+            blurRadius: 12,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (final item in leftItems) buildTab(item),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Semantics(
+                  button: true,
+                  label: 'Scan QR & Start Order',
+                  child: InkWell(
+                    key: const Key('mobile_center_scan_qr_btn'),
+                    onTap: () => onNavigate(scanItem.route),
+                    borderRadius: BorderRadius.circular(28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedContainer(
+                          duration: PgMotion.duration(context, PgMotion.fast),
+                          width: 52,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            color: tokens.primary,
+                            borderRadius: BorderRadius.circular(16),
+                            border: isScanActive
+                                ? Border.all(
+                                    color: tokens.onPrimary.withValues(
+                                      alpha: 0.9,
+                                    ),
+                                    width: 2,
+                                  )
+                                : null,
+                            boxShadow: [
+                              BoxShadow(
+                                color: tokens.primary.withValues(
+                                  alpha: isScanActive ? 0.45 : 0.28,
+                                ),
+                                blurRadius: isScanActive ? 14 : 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            LucideIcons.qrCode,
+                            size: 23,
+                            color: tokens.onPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Scan QR',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: isScanActive
+                                ? tokens.primary
+                                : tokens.textPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              for (final item in rightItems) buildTab(item),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

@@ -10,6 +10,7 @@ import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../kds/kds_audio_chime.dart';
+import '../tables/widgets/pre_book_table_dialog.dart';
 import 'waiter_add_order_sheet.dart';
 
 /// Multi-waiter live floor orders workspace (Warm Ivory Light Theme).
@@ -121,7 +122,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
         dedupeKey: 'kot_served_${alert.kot.id}',
         duration: const Duration(seconds: 2),
       );
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (!mounted) return;
       PgToast.error(context, e.message);
     }
@@ -490,6 +491,16 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                                           );
                                                         }
                                                       : null,
+                                                  onTogglePreBooked:
+                                                      activeSession == null
+                                                      ? () => unawaited(
+                                                          runToggleTablePreBookedFlow(
+                                                            context,
+                                                            ref,
+                                                            table: table,
+                                                          ),
+                                                        )
+                                                      : null,
                                                 ),
                                               );
                                             },
@@ -631,7 +642,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                     ),
                   if (canVerifyQr && widget.onOpenVerifyQr != null)
                     PgButton(
-                      label: 'Verify QR',
+                      label: 'Scan & Start Order',
                       icon: LucideIcons.qrCode,
                       variant: PgButtonVariant.secondary,
                       compact: true,
@@ -1149,6 +1160,7 @@ class _WaiterTableCard extends StatelessWidget {
     required this.onVerifyQr,
     required this.onOpenSettlement,
     this.onInspectKots,
+    this.onTogglePreBooked,
   });
 
   final TableModel table;
@@ -1163,6 +1175,7 @@ class _WaiterTableCard extends StatelessWidget {
   final ValueChanged<String?> onVerifyQr;
   final VoidCallback onOpenSettlement;
   final VoidCallback? onInspectKots;
+  final VoidCallback? onTogglePreBooked;
 
   @override
   Widget build(BuildContext context) {
@@ -1175,6 +1188,7 @@ class _WaiterTableCard extends StatelessWidget {
       TableStatus.activeSession => tokens.tableDiningColor,
       TableStatus.billPrinted => tokens.tableBillingColor,
       TableStatus.draftCart => tokens.tableSeatedColor,
+      TableStatus.preBooked => const Color(0xFFAF52DE),
       TableStatus.free =>
         hasActiveSession ? tokens.tableDiningColor : tokens.primary,
     };
@@ -1191,17 +1205,23 @@ class _WaiterTableCard extends StatelessWidget {
                   tone: PgBadgeTone.brand,
                   showDot: true,
                 ))
-        : (hasDraftOnly
+        : (table.status == TableStatus.preBooked
               ? const PgBadge(
-                  label: 'Draft Cart Waiting',
+                  label: 'Pre-Booked',
                   tone: PgBadgeTone.warning,
-                  showDot: true,
+                  icon: LucideIcons.calendarClock,
                 )
-              : const PgBadge(
-                  label: 'Free',
-                  tone: PgBadgeTone.success,
-                  showDot: true,
-                ));
+              : (hasDraftOnly
+                    ? const PgBadge(
+                        label: 'Draft Cart Waiting',
+                        tone: PgBadgeTone.warning,
+                        showDot: true,
+                      )
+                    : const PgBadge(
+                        label: 'Free',
+                        tone: PgBadgeTone.success,
+                        showDot: true,
+                      )));
 
     final newCount =
         sessionKots.where((k) => k.status == KotStatus.newOrder).length;
@@ -1531,20 +1551,51 @@ class _WaiterTableCard extends StatelessWidget {
                   ] else ...[
                     const SizedBox(height: AppSpacing.md),
                     Text(
-                      'Ready for walk-in guests or customer QR scan.',
+                      table.isPreBooked
+                          ? [
+                              'Pre-Booked (Live on Web)',
+                              if (table.preBookedGuestName.isNotEmpty)
+                                table.preBookedGuestName,
+                              if (table.preBookedTime.isNotEmpty)
+                                table.preBookedTime,
+                            ].join(' • ')
+                          : 'Ready for walk-in guests or customer QR scan.',
                       style: AppTextStyles.caption.copyWith(
-                        color: tokens.textMuted,
+                        color: table.isPreBooked
+                            ? const Color(0xFFAF52DE)
+                            : tokens.textMuted,
+                        fontWeight: table.isPreBooked
+                            ? FontWeight.w600
+                            : FontWeight.w400,
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
                     PgButton(
                       key: ValueKey('waiter_start_order_${table.id}'),
-                      label: 'Start Table Order',
+                      label: table.isPreBooked
+                          ? 'Seat & Start Order'
+                          : 'Start Table Order',
                       icon: LucideIcons.plusCircle,
                       variant: PgButtonVariant.secondary,
                       expand: true,
                       onPressed: () => onAddItems(null),
                     ),
+                    if (onTogglePreBooked != null) ...[
+                      const SizedBox(height: AppSpacing.xs + 2),
+                      PgButton(
+                        key: ValueKey('waiter_prebook_${table.id}'),
+                        label: table.isPreBooked
+                            ? 'Release Pre-Booking'
+                            : 'Mark Pre-Booked',
+                        icon: table.isPreBooked
+                            ? LucideIcons.calendarX2
+                            : LucideIcons.calendarClock,
+                        variant: PgButtonVariant.outline,
+                        compact: true,
+                        expand: true,
+                        onPressed: onTogglePreBooked,
+                      ),
+                    ],
                   ],
                 ],
               ),
@@ -1637,10 +1688,10 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
             'reason': trimmed,
           },
         );
-      } on LanMutationException {
-        // Item already voided on Host.
+      } on PosActionException {
+        // Item already voided.
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -1706,10 +1757,10 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
             'reason': trimmed,
           },
         );
-      } on LanMutationException {
-        // KOT already voided on Host.
+      } on PosActionException {
+        // KOT already voided.
       }
-    } on LanMutationException catch (e) {
+    } on PosActionException catch (e) {
       if (mounted) {
         PgToast.error(context, e.message);
       }
@@ -1986,7 +2037,7 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
                                                         kot.id,
                                                         i,
                                                       );
-                                                } on LanMutationException catch (
+                                                } on PosActionException catch (
                                                   e
                                                 ) {
                                                   if (context.mounted) {

@@ -12,7 +12,6 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
-import '../lan_server/lan_server.dart';
 import 'widgets/login_backdrop.dart';
 import 'widgets/login_password_form.dart';
 import 'widgets/login_pin_pad.dart';
@@ -31,22 +30,22 @@ enum _AuthMode { pin, password }
 
 /// Executive split-screen POS authentication & shift-change console.
 ///
-/// Preserves all PlateGrid authentication flows (Quick Staff PIN, PIN auto-match,
-/// Username/Password, LAN Client pairing & REST auth, brute-force lockout timer,
-/// masked LAN endpoints, audit logging, and Light/Dark theme switching).
+/// Supports Quick Staff PIN, PIN auto-match, Username/Password, brute-force
+/// lockout timer, local audit logging, Live Web Menu telemetry, and Light/Dark
+/// theme switching.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({
     super.key,
     this.onLoginSuccess,
-    this.onOpenLanSettings,
+    this.onOpenWebMenuSettings,
   });
 
   /// Optional callback invoked after sign-in succeeds.
   /// Defaults to `context.go(defaultRouteForUser(user))`.
   final ValueChanged<UserAccount>? onLoginSuccess;
 
-  /// Optional callback when tapping the LAN Status / Settings control.
-  final VoidCallback? onOpenLanSettings;
+  /// Optional callback when tapping the Live Web Menu status control.
+  final VoidCallback? onOpenWebMenuSettings;
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -303,47 +302,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final selected = _selectedAccountId == null
         ? null
         : accounts.where((a) => a.id == _selectedAccountId).firstOrNull;
-    final lanStatus = ref.read(lanStatusProvider);
 
     setState(() {
       _isBusy = true;
       _errorMessage = null;
     });
 
-    UserAccount? authed;
-    String? authToken;
-    String? clientNetworkError;
-    if (lanStatus.mode == AppMode.client) {
-      if (!lanStatus.isOnline) {
-        if (!mounted) return;
-        setState(() {
-          _isBusy = false;
-          _errorMessage =
-              'Disconnected from LAN Host. Reconnect on the local network to sign in.';
-        });
-        return;
-      }
-      final result = await ref
-          .read(lanClientServiceProvider)
-          .authenticatePinDetailed(username: selected?.username, pin: _pin);
-      if (result.isRateLimited) {
-        final retrySecs = (result.retryAfterSeconds ?? 60).clamp(1, 3600);
-        ref
-            .read(appDataProvider.notifier)
-            .applyExternalAuthLockout(Duration(seconds: retrySecs));
-      } else if (result.isSuccess) {
-        authed = result.user;
-        authToken = result.token;
-      } else if (result.statusCode == 0) {
-        clientNetworkError =
-            'Unable to reach LAN Host. Check local Wi-Fi connection.';
-      }
-    } else {
-      final repo = ref.read(appDataProvider.notifier);
-      authed = selected != null
-          ? await repo.loginWithPin(username: selected.username, pin: _pin)
-          : await repo.loginByPinOnly(_pin);
-    }
+    final repo = ref.read(appDataProvider.notifier);
+    final authed = selected != null
+        ? await repo.loginWithPin(username: selected.username, pin: _pin)
+        : await repo.loginByPinOnly(_pin);
 
     if (!mounted) return;
 
@@ -358,8 +326,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _pin = '';
         _errorMessage = lockoutSecs != null
             ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
-            : (clientNetworkError ??
-                  'Invalid credentials or account unavailable.');
+            : 'Invalid credentials or account unavailable.';
       });
       if (lockoutSecs != null) {
         PgToast.warning(
@@ -372,19 +339,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         PgToast.error(
           context,
           'Invalid PIN',
-          subtitle: clientNetworkError ?? 'Verify your PIN and staff profile',
+          subtitle: 'Verify your PIN and staff profile',
           dedupeKey: 'auth_error',
         );
       }
       _triggerErrorShake();
       _pinFocusNode.requestFocus();
       return;
-    }
-
-    if (authToken != null && authToken.isNotEmpty) {
-      ref
-          .read(appDataProvider.notifier)
-          .setCurrentUser(authed, authToken: authToken);
     }
 
     await _completeSignInWithFeedback(authed);
@@ -410,46 +371,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     final username = _usernameCtrl.text.trim();
     final password = _passwordCtrl.text;
-    final lanStatus = ref.read(lanStatusProvider);
 
     setState(() {
       _isBusy = true;
       _errorMessage = null;
     });
 
-    UserAccount? authed;
-    String? authToken;
-    String? clientNetworkError;
-    if (lanStatus.mode == AppMode.client) {
-      if (!lanStatus.isOnline) {
-        if (!mounted) return;
-        setState(() {
-          _isBusy = false;
-          _errorMessage =
-              'Disconnected from LAN Host. Reconnect on the local network to sign in.';
-        });
-        return;
-      }
-      final result = await ref
-          .read(lanClientServiceProvider)
-          .authenticatePasswordDetailed(username: username, password: password);
-      if (result.isRateLimited) {
-        final retrySecs = (result.retryAfterSeconds ?? 60).clamp(1, 3600);
-        ref
-            .read(appDataProvider.notifier)
-            .applyExternalAuthLockout(Duration(seconds: retrySecs));
-      } else if (result.isSuccess) {
-        authed = result.user;
-        authToken = result.token;
-      } else if (result.statusCode == 0) {
-        clientNetworkError =
-            'Unable to reach LAN Host. Check local Wi-Fi connection.';
-      }
-    } else {
-      authed = await ref
-          .read(appDataProvider.notifier)
-          .loginWithPassword(username: username, password: password);
-    }
+    final authed = await ref
+        .read(appDataProvider.notifier)
+        .loginWithPassword(username: username, password: password);
 
     if (!mounted) return;
 
@@ -463,8 +393,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _isBusy = false;
         _errorMessage = lockoutSecs != null
             ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
-            : (clientNetworkError ??
-                  'Invalid credentials or account unavailable.');
+            : 'Invalid credentials or account unavailable.';
       });
       if (lockoutSecs != null) {
         PgToast.warning(
@@ -477,18 +406,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         PgToast.error(
           context,
           'Sign-In Failed',
-          subtitle: clientNetworkError ?? 'Invalid username or password',
+          subtitle: 'Invalid username or password',
           dedupeKey: 'auth_error',
         );
       }
       _triggerErrorShake();
       return;
-    }
-
-    if (authToken != null && authToken.isNotEmpty) {
-      ref
-          .read(appDataProvider.notifier)
-          .setCurrentUser(authed, authToken: authToken);
     }
 
     await _completeSignInWithFeedback(authed);
@@ -501,38 +424,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       return;
     }
     context.go(defaultRouteForUser(user));
-  }
-
-  Future<void> _openConnectHostDialog() async {
-    final connected = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const _ConnectHostDialog(),
-    );
-    if (!mounted || connected != true) return;
-    setState(() {
-      _selectedAccountId = null;
-      _pin = '';
-      _errorMessage = null;
-    });
-    PgToast.success(
-      context,
-      'Connected to Counter Host. Select your staff profile or enter your PIN.',
-      dedupeKey: 'lan_host_connected',
-    );
-    if (_authMode == _AuthMode.pin) {
-      _pinFocusNode.requestFocus();
-    }
-  }
-
-  Future<void> _disconnectClientHost() async {
-    await ref.read(lanControllerProvider.notifier).disconnectClient();
-    if (!mounted) return;
-    setState(() {
-      _selectedAccountId = null;
-      _pin = '';
-      _errorMessage = null;
-    });
   }
 
   void _toggleTheme({BuildContext? originContext}) {
@@ -551,28 +442,25 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
-  void _handleLanPillTap(LanStatus status) {
-    if (widget.onOpenLanSettings != null) {
-      widget.onOpenLanSettings!();
+  void _handleStatusTap(RestaurantConfig config) {
+    if (widget.onOpenWebMenuSettings != null) {
+      widget.onOpenWebMenuSettings!();
       return;
     }
     final tokens = context.pgTokens;
-    final isRunningHost = status.mode == AppMode.host && status.isOnline;
-    final isConnectedClient = status.mode == AppMode.client && status.isOnline;
+    final pendingCount = config.pendingMenuChanges.length;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Row(
           children: [
             Icon(
-              status.isOnline ? LucideIcons.wifi : LucideIcons.wifiOff,
+              LucideIcons.globe,
               size: 20,
-              color: status.isOnline
-                  ? tokens.lanOnlineColor
-                  : tokens.lanWarningColor,
+              color: pendingCount > 0 ? tokens.secondary : tokens.success,
             ),
             const SizedBox(width: AppSpacing.sm),
-            const Expanded(child: Text('Local Network Status')),
+            const Expanded(child: Text('Live Hosted Web Menu')),
           ],
         ),
         content: ConstrainedBox(
@@ -581,62 +469,43 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _InfoRow(label: 'Mode', value: status.mode.label),
-              const SizedBox(height: AppSpacing.sm),
               _InfoRow(
-                label: 'State',
-                value: status.isOnline ? 'Online' : 'Offline',
+                label: 'Terminal',
+                value: config.terminalName,
               ),
               const SizedBox(height: AppSpacing.sm),
               _InfoRow(
-                label: 'Endpoint',
-                value: status.mode == AppMode.offline
-                    ? 'Local JSON only'
-                    : status
-                          .copyWith(
-                            hostAlias:
-                                ref.read(restaurantConfigProvider).hostAlias,
-                            maskHostIp: true,
-                          )
-                          .displayEndpoint(isAdminOrManager: false),
+                label: 'Hosted URL',
+                value: config.normalizedHostedMenuUrl.isEmpty
+                    ? 'Not configured'
+                    : config.normalizedHostedMenuUrl,
                 mono: true,
               ),
-              if (!isRunningHost) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  isConnectedClient
-                      ? 'Paired with the Counter PC over local Wi-Fi. Switch hosts or disconnect below.'
-                      : 'Pairing a staff phone or tablet? Scan the Counter PC Connect QR or enter its local LAN IP.',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
-                  ),
+              const SizedBox(height: AppSpacing.sm),
+              _InfoRow(
+                label: 'Menu Version',
+                value: config.liveMenuVersion > 0
+                    ? 'v${config.liveMenuVersion}'
+                    : 'Not pushed yet',
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              _InfoRow(
+                label: 'Pending Changes',
+                value: pendingCount == 0
+                    ? 'All changes synced'
+                    : '$pendingCount waiting to push',
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                'Guests scan any table QR to browse the live hosted web menu and build their cart, then show their Order QR for your waiter to confirm into KOT.',
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textSecondary,
                 ),
-              ],
+              ),
             ],
           ),
         ),
         actions: [
-          if (isConnectedClient)
-            PgButton(
-              label: 'Disconnect',
-              variant: PgButtonVariant.outline,
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                unawaited(_disconnectClientHost());
-              },
-            ),
-          if (!isRunningHost)
-            PgButton(
-              key: const Key('lan_dialog_connect_host_btn'),
-              label: isConnectedClient
-                  ? 'Switch Host'
-                  : 'Connect to Counter Host',
-              icon: LucideIcons.qrCode,
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                unawaited(_openConnectHostDialog());
-              },
-            ),
           PgButton(
             label: 'Close',
             variant: PgButtonVariant.outline,
@@ -647,61 +516,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
   }
 
-  List<UserAccount> _resolveDirectoryStaff(
-    List<UserAccount> localActive,
-    LanStatus lanStatus,
-  ) {
-    if (lanStatus.mode != AppMode.client) return localActive;
-    final dir = ref.read(lanClientServiceProvider).loginStaffDirectory;
-    if (dir.isEmpty) return localActive;
-    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-    return dir
-        .map((m) {
-          final role = UserRole.fromWire(m['role']?.toString());
-          return UserAccount(
-            id: (m['id'] ?? '').toString(),
-            username: (m['username'] ?? '').toString(),
-            displayName: (m['displayName'] ?? m['username'] ?? '').toString(),
-            role: role,
-            pinSalt: '',
-            pinHash: '',
-            passwordSalt: '',
-            passwordHash: '',
-            isActive: true,
-            permissions: UserPermissions.defaultsForRole(role),
-            createdAt: epoch,
-            updatedAt: epoch,
-          );
-        })
-        .where((a) => a.id.isNotEmpty && a.username.isNotEmpty)
-        .toList();
-  }
-
   @override
   Widget build(BuildContext context) {
-    ref.listen<LanStatus>(lanStatusProvider, (prev, next) {
-      if (prev != null && !prev.isOnline && next.isOnline) {
-        PgToast.success(
-          context,
-          'LAN Host Online • Ready for Staff Login',
-          dedupeKey: 'lan_login_status',
-        );
-      }
-    });
-
     final config = ref.watch(restaurantConfigProvider);
-    final rawLanStatus = ref.watch(lanStatusProvider);
-    final lanStatus = rawLanStatus.copyWith(
-      hostAlias: config.hostAlias,
-      maskHostIp: true,
-    );
     final allAccounts = ref.watch(accountsProvider);
     final tables = ref.watch(tablesProvider);
     final kots = ref.watch(kotsProvider);
     final lockoutUntil = ref.watch(authLockoutUntilProvider);
 
-    final localActive = allAccounts.where((a) => a.isActive).toList();
-    final activeAccounts = _resolveDirectoryStaff(localActive, lanStatus);
+    final activeAccounts = allAccounts.where((a) => a.isActive).toList();
     final lockoutRemaining = _remainingLockout(lockoutUntil);
     _syncLockoutTicker(lockoutUntil);
 
@@ -709,6 +532,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         !activeAccounts.any((a) => a.id == _selectedAccountId)) {
       _selectedAccountId = null;
     }
+
+    final liveMenuStatus = LiveWebMenuStatus(
+      hostedUrl: config.normalizedHostedMenuUrl,
+      pendingChangesCount: config.pendingMenuChanges.length,
+      liveVersion: config.liveMenuVersion,
+    );
 
     final activeTablesCount = tables
         .where(
@@ -748,16 +577,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     flex: 46,
                                     child: LoginTerminalPanel(
                                       restaurantName: config.name,
-                                      stationName: config.hostDeviceName,
-                                      lanStatus: lanStatus,
-                                      maskHostIp: true,
+                                      restaurantLogoBase64: config.logoBase64,
+                                      stationName: config.terminalName,
+                                      liveMenuStatus: liveMenuStatus,
                                       activeTablesCount: activeTablesCount,
                                       totalTablesCount: tables.length,
                                       openKotsCount: openKotsCount,
-                                      onLanPillTap: () =>
-                                          _handleLanPillTap(lanStatus),
-                                      onConnectHostTap: _openConnectHostDialog,
-                                      onSwitchHostTap: _openConnectHostDialog,
+                                      onStatusTap: () =>
+                                          _handleStatusTap(config),
                                     ),
                                   ),
                                   const SizedBox(width: 28),
@@ -766,9 +593,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                                     child: _buildAuthConsoleCard(
                                       context,
                                       activeAccounts: activeAccounts,
-                                      lanStatus: lanStatus,
                                       lockoutRemaining: lockoutRemaining,
-                                      showCompactPairingFooter: false,
                                     ),
                                   ),
                                 ],
@@ -806,21 +631,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       children: [
                         LoginCompactTerminalHeader(
                           restaurantName: config.name,
-                          lanStatus: lanStatus,
-                          maskHostIp: true,
+                          restaurantLogoBase64: config.logoBase64,
+                          liveMenuStatus: liveMenuStatus,
                           activeTablesCount: activeTablesCount,
                           totalTablesCount: tables.length,
                           openKotsCount: openKotsCount,
-                          onLanPillTap: () => _handleLanPillTap(lanStatus),
+                          onStatusTap: () => _handleStatusTap(config),
                           onToggleTheme: _toggleTheme,
                         ),
                         const SizedBox(height: AppSpacing.lg),
                         _buildAuthConsoleCard(
                           context,
                           activeAccounts: activeAccounts,
-                          lanStatus: lanStatus,
                           lockoutRemaining: lockoutRemaining,
-                          showCompactPairingFooter: true,
                         ),
                       ],
                     ),
@@ -837,9 +660,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   Widget _buildAuthConsoleCard(
     BuildContext context, {
     required List<UserAccount> activeAccounts,
-    required LanStatus lanStatus,
     required Duration? lockoutRemaining,
-    required bool showCompactPairingFooter,
   }) {
     final tokens = context.pgTokens;
     final selectedUser = _selectedAccountId == null
@@ -848,10 +669,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     final lockoutSecondsLeft = lockoutRemaining == null
         ? 0
         : lockoutRemaining.inSeconds.clamp(1, 3600);
-
-    final isRunningHost = lanStatus.mode == AppMode.host && lanStatus.isOnline;
-    final isConnectedClient =
-        lanStatus.mode == AppMode.client && lanStatus.isOnline;
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xxl),
@@ -1023,30 +840,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                   ),
           ),
 
-          if (showCompactPairingFooter && !isRunningHost) ...[
-            const SizedBox(height: AppSpacing.lg),
-            if (isConnectedClient)
-              LoginConnectedHostBanner(
-                endpoint: lanStatus.displayEndpoint(isAdminOrManager: false),
-                onSwitchHost: _openConnectHostDialog,
-              )
-            else
-              OutlinedButton.icon(
-                key: const Key('login_connect_host_btn'),
-                onPressed: _openConnectHostDialog,
-                icon: const Icon(LucideIcons.link2, size: 15),
-                label: const Text('Connect as LAN Client'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: tokens.textPrimary,
-                  side: BorderSide(color: tokens.hairlineBorder),
-                  minimumSize: const Size(double.infinity, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: AppRadius.controlBorder,
-                  ),
-                ),
-              ),
-          ],
-
           const SizedBox(height: AppSpacing.lg),
           Text(
             'Auto-lock active (15m) • Keyboard 0-9 supported',
@@ -1183,346 +976,6 @@ class _ThemeTogglePill extends StatelessWidget {
                 style: AppTextStyles.caption.copyWith(
                   color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ConnectHostDialog extends ConsumerStatefulWidget {
-  const _ConnectHostDialog();
-
-  @override
-  ConsumerState<_ConnectHostDialog> createState() => _ConnectHostDialogState();
-}
-
-class _ConnectHostDialogState extends ConsumerState<_ConnectHostDialog> {
-  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
-  final TextEditingController _hostCtrl = TextEditingController();
-  final TextEditingController _portCtrl = TextEditingController(text: '8080');
-  bool _isConnecting = false;
-  String? _error;
-
-  @override
-  void dispose() {
-    _hostCtrl.dispose();
-    _portCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _scanHostQr() async {
-    if (_isConnecting) return;
-    final payload = await showDialog<String>(
-      context: context,
-      builder: (_) => const HostQrScannerDialog(),
-    );
-    if (!mounted || payload == null || payload.trim().isEmpty) return;
-
-    setState(() {
-      _isConnecting = true;
-      _error = null;
-    });
-    final ok = await ref
-        .read(lanControllerProvider.notifier)
-        .connectClientFromQr(payload.trim());
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop(true);
-      return;
-    }
-    setState(() {
-      _isConnecting = false;
-      _error =
-          ref.read(lanControllerProvider).errorMessage ??
-          'Could not connect using that QR code. Verify both devices share the same Wi-Fi.';
-    });
-  }
-
-  Future<void> _connectManual() async {
-    if (_isConnecting) return;
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-
-    final host = _hostCtrl.text.trim();
-    final port = int.tryParse(_portCtrl.text.trim()) ?? 8080;
-
-    setState(() {
-      _isConnecting = true;
-      _error = null;
-    });
-    final ok = await ref
-        .read(lanControllerProvider.notifier)
-        .connectClient(host: host, port: port);
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop(true);
-      return;
-    }
-    setState(() {
-      _isConnecting = false;
-      _error =
-          ref.read(lanControllerProvider).errorMessage ??
-          'Unable to reach Counter Host. Verify local Wi-Fi, IP address, and port.';
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final dialogWidth = screenWidth < 500 ? screenWidth - 24 : 460.0;
-
-    return Dialog(
-      insetPadding: EdgeInsets.symmetric(
-        horizontal: screenWidth < 400 ? AppSpacing.md : AppSpacing.lg,
-        vertical: AppSpacing.xl,
-      ),
-      backgroundColor: tokens.surfaceHigh,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.cardBorder,
-        side: BorderSide(color: tokens.hairlineBorder),
-      ),
-      child: SizedBox(
-        width: dialogWidth,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.lg,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceLow,
-                  border: Border(
-                    bottom: BorderSide(color: tokens.hairlineBorder),
-                  ),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(AppRadius.card),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: tokens.primary,
-                        borderRadius: AppRadius.controlBorder,
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        LucideIcons.wifi,
-                        size: 18,
-                        color: tokens.onPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Connect to Counter Host',
-                            style: AppTextStyles.h2.copyWith(
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            'Pair this terminal over local Wi-Fi before sign-in',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PgAsyncIconButton(
-                      tooltip: 'Close',
-                      showSuccessFeedback: false,
-                      constraints: const BoxConstraints(
-                        minWidth: AppSpacing.minTouchTarget,
-                        minHeight: AppSpacing.minTouchTarget,
-                      ),
-                      onPressed: _isConnecting
-                          ? null
-                          : () => Navigator.of(context).pop(false),
-                      icon: Icon(
-                        LucideIcons.x,
-                        size: 18,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Body
-              Flexible(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(AppSpacing.xl),
-                  child: Form(
-                    key: _formKey,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_error != null) ...[
-                          LoginErrorBanner(message: _error!),
-                          const SizedBox(height: AppSpacing.lg),
-                        ],
-                        PgButton(
-                          key: const Key('connect_host_scan_qr_btn'),
-                          label: 'Scan Host Connect QR',
-                          icon: LucideIcons.scanLine,
-                          isLoading: _isConnecting,
-                          expand: true,
-                          onPressed: _scanHostQr,
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          'Ask an Admin or Manager to open LAN & Backups on the Counter PC and show the Staff Connect QR.',
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Divider(color: tokens.hairlineBorder),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.md,
-                              ),
-                              child: Text(
-                                'OR ENTER LOCAL LAN IP',
-                                style: AppTextStyles.label.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: Divider(color: tokens.hairlineBorder),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final hostField = TextFormField(
-                              key: const Key('connect_host_ip_field'),
-                              controller: _hostCtrl,
-                              enabled: !_isConnecting,
-                              autocorrect: false,
-                              style: AppTextStyles.mono.copyWith(
-                                color: tokens.textPrimary,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'LAN IP or .local Alias',
-                                hintText: '192.168.1.10 or plategrid.local',
-                                prefixIcon: Icon(LucideIcons.server, size: 17),
-                              ),
-                              validator: PgValidators.lanHost,
-                            );
-                            final portField = TextFormField(
-                              key: const Key('connect_host_port_field'),
-                              controller: _portCtrl,
-                              enabled: !_isConnecting,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.digitsOnly,
-                                LengthLimitingTextInputFormatter(5),
-                              ],
-                              style: AppTextStyles.mono.copyWith(
-                                color: tokens.textPrimary,
-                              ),
-                              decoration: const InputDecoration(
-                                labelText: 'Port',
-                                hintText: '8080',
-                              ),
-                              validator: PgValidators.port,
-                              onFieldSubmitted: (_) => _connectManual(),
-                            );
-                            if (constraints.maxWidth < 360) {
-                              return Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  hostField,
-                                  const SizedBox(height: AppSpacing.md),
-                                  portField,
-                                ],
-                              );
-                            }
-                            return Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(flex: 3, child: hostField),
-                                const SizedBox(width: AppSpacing.md),
-                                Expanded(flex: 2, child: portField),
-                              ],
-                            );
-                          },
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          'Private LAN IPs (192.168.x.x, 10.x.x.x, 172.16–31.x.x), localhost, or *.local aliases only.',
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textMuted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-              // Footer
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.lg,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceLow,
-                  border: Border(
-                    top: BorderSide(color: tokens.hairlineBorder),
-                  ),
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(AppRadius.card),
-                  ),
-                ),
-                child: Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: AppSpacing.md,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    PgButton(
-                      label: 'Cancel',
-                      variant: PgButtonVariant.outline,
-                      onPressed: _isConnecting
-                          ? null
-                          : () => Navigator.of(context).pop(false),
-                    ),
-                    PgButton(
-                      key: const Key('connect_host_submit_btn'),
-                      label: 'Connect',
-                      variant: PgButtonVariant.secondary,
-                      icon: LucideIcons.plugZap,
-                      isLoading: _isConnecting,
-                      onPressed: _connectManual,
-                    ),
-                  ],
                 ),
               ),
             ],

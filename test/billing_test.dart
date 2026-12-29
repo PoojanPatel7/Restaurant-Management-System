@@ -11,47 +11,6 @@ import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/core/widgets/widgets.dart';
 import 'package:plategrid_local/features/billing/billing.dart';
 
-class _RecordingLanSyncDelegate implements LanSyncDelegate {
-  final List<WsEvent> events = [];
-  final List<({String method, String path, Map<String, dynamic>? body})>
-  mutations = [];
-  bool nextMutationSucceeds = true;
-  int? lastMutationStatusCode;
-  String? lastMutationError;
-  Map<String, dynamic>? lastMutationResponseBody;
-
-  @override
-  Future<void> broadcastEvent(WsEvent event) async {
-    events.add(event);
-  }
-
-  @override
-  Future<bool> forwardMutation({
-    required String method,
-    required String path,
-    Map<String, dynamic>? body,
-  }) async {
-    mutations.add((method: method, path: path, body: body));
-    if (!nextMutationSucceeds) {
-      lastMutationStatusCode = 403;
-      lastMutationError = 'Host denied direct bill (403)';
-      lastMutationResponseBody = null;
-      return false;
-    }
-    lastMutationStatusCode = 201;
-    lastMutationError = null;
-    if (body != null && path == '/api/bills') {
-      lastMutationResponseBody = {
-        ...body,
-        'billNumber': 'PG-HOST-0099',
-      };
-    } else {
-      lastMutationResponseBody = body;
-    }
-    return true;
-  }
-}
-
 void main() {
   group('BillCalculator unit tests', () {
     test('computes mixed GST rates (5%, 12%, 18%) with CGST + SGST split', () {
@@ -472,7 +431,7 @@ void main() {
               'Floor 4, Heritage Courtyard, 128 Mahatma Gandhi Road, Indiranagar, Bengaluru 560038',
           billFooterNote:
               'Thank you for dining with us! Visit again soon for seasonal specials.',
-          wifiPassword: 'SUPER_SECRET_WIFI_PASS',
+          cloudSyncKey: 'SUPER_SECRET_SYNC_KEY',
         );
         final manyItems = List<OrderLineItem>.generate(
           18,
@@ -506,7 +465,7 @@ void main() {
           expect(bytes.length, greaterThan(1000));
           expect(ascii.decode(bytes.take(5).toList()), '%PDF-');
           final rawLatin1 = latin1.decode(bytes, allowInvalid: true);
-          expect(rawLatin1, isNot(contains('SUPER_SECRET_WIFI_PASS')));
+          expect(rawLatin1, isNot(contains('SUPER_SECRET_SYNC_KEY')));
         }
       },
     );
@@ -515,13 +474,11 @@ void main() {
   group('Billing widget tests', () {
     late Directory tempDir;
     late JsonDatabase db;
-    late _RecordingLanSyncDelegate lanDelegate;
 
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('plategrid_billing_');
       db = JsonDatabase(rootDirectory: tempDir);
       await db.init();
-      lanDelegate = _RecordingLanSyncDelegate();
     });
 
     tearDown(() async {
@@ -538,7 +495,6 @@ void main() {
         overrides: [jsonDatabaseProvider.overrideWithValue(db)],
       );
       final repo = container.read(appDataProvider.notifier);
-      repo.registerLanSyncDelegate(lanDelegate);
       final user = await repo.loginWithPin(
         username: loginUsername,
         pin: loginPin,
@@ -676,12 +632,7 @@ void main() {
         // Takeaway KOT created with KotSource.takeawayDirectBill.
         expect(state.kots.length, 1);
         expect(state.kots.first.source, KotSource.takeawayDirectBill);
-
-        // BILL_CREATED broadcast emitted.
-        expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.billCreated),
-          isTrue,
-        );
+        expect(state.logs.any((l) => l.action == 'BILL_CREATED'), isTrue);
       },
     );
 
@@ -900,19 +851,8 @@ void main() {
         );
         expect(freedTable.status, TableStatus.free);
         expect(freedTable.currentSessionId, isNull);
-
-        expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.billCreated),
-          isTrue,
-        );
-        expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.sessionClosed),
-          isTrue,
-        );
-        expect(
-          lanDelegate.events.any((e) => e.type == WsEventType.tableUpdated),
-          isTrue,
-        );
+        expect(state.logs.any((l) => l.action == 'BILL_CREATED'), isTrue);
+        expect(state.logs.any((l) => l.action == 'SESSION_CLOSED'), isTrue);
       },
     );
 
@@ -1115,7 +1055,7 @@ void main() {
     );
 
     testWidgets(
-      'DirectBillScreen & BillsHistoryScreen wire PlateGridShortcutBus and DirectBill preserves cart when Client Mode Host rejects bill',
+      'DirectBillScreen & BillsHistoryScreen wire PlateGridShortcutBus for search & print',
       (tester) async {
         tester.view.physicalSize = const Size(1440, 900);
         tester.view.devicePixelRatio = 1.0;
@@ -1130,7 +1070,7 @@ void main() {
         const testItem = MenuItem(
           id: 'test-client-chai',
           categoryId: 'cat-beverages',
-          name: 'Client Sync Tea',
+          name: 'Shortcut Tea',
           price: 100,
           gstPercent: 5,
           dietaryType: DietaryType.veg,
@@ -1139,18 +1079,6 @@ void main() {
         await tester.runAsync(() async {
           await container.read(appDataProvider.notifier).upsertMenuItem(testItem);
         });
-
-        // Switch repository to Client Mode with failing delegate (Host rejects).
-        final repo = container.read(appDataProvider.notifier);
-        lanDelegate.nextMutationSucceeds = false;
-        repo.setLanStatus(
-          const LanStatus(
-            mode: AppMode.client,
-            isOnline: true,
-            hostIp: '192.168.1.10',
-            port: 8080,
-          ),
-        );
 
         await tester.pumpWidget(
           UncontrolledProviderScope(
@@ -1170,31 +1098,6 @@ void main() {
           find.byType(PgSearchField),
         );
         expect(searchField.focusNode?.hasFocus, isTrue);
-
-        // Add item to cart and trigger Ctrl+P via PlateGridShortcutBus.
-        await tester.tap(find.text('Client Sync Tea').first);
-        await tester.pumpAndSettle();
-        expect(find.text('1 items selected'), findsOneWidget);
-
-        await tester.runAsync(() async {
-          expect(PlateGridShortcutBus.triggerPrint(), isTrue);
-          await Future<void>.delayed(const Duration(milliseconds: 120));
-        });
-        await tester.pumpAndSettle();
-
-        // Host rejected -> cart MUST NOT clear, receipt MUST NOT open, error SnackBar shown, billNumber sent empty!
-        expect(find.text('Receipt Preview'), findsNothing);
-        expect(find.text('1 items selected'), findsOneWidget);
-        expect(find.text('Host denied direct bill (403)'), findsOneWidget);
-        expect(
-          lanDelegate.mutations.any(
-            (m) =>
-                m.method == 'POST' &&
-                m.path == '/api/bills' &&
-                (m.body?['billNumber'] ?? '') == '',
-          ),
-          isTrue,
-        );
 
         // Switch to BillsHistoryScreen -> DirectBill unregistered, BillsHistory registers F4.
         await tester.pumpWidget(

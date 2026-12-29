@@ -1,67 +1,62 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
-import '../../../core/models/models.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
 
 /// Left-hand command & live terminal telemetry panel for desktop/wide-tablet
-/// split-screen login, plus a compact identity/pairing header for phones.
+/// split-screen login, plus a compact identity strip for narrower viewports.
 class LoginTerminalPanel extends StatelessWidget {
   const LoginTerminalPanel({
     super.key,
     required this.restaurantName,
+    this.restaurantLogoBase64,
     required this.stationName,
-    required this.lanStatus,
-    required this.maskHostIp,
+    required this.liveMenuStatus,
     required this.activeTablesCount,
     required this.totalTablesCount,
     required this.openKotsCount,
-    required this.onLanPillTap,
-    required this.onConnectHostTap,
-    required this.onSwitchHostTap,
+    required this.onStatusTap,
   });
 
   final String restaurantName;
+  final String? restaurantLogoBase64;
   final String stationName;
-  final LanStatus lanStatus;
-  final bool maskHostIp;
+  final LiveWebMenuStatus liveMenuStatus;
   final int activeTablesCount;
   final int totalTablesCount;
   final int openKotsCount;
-  final VoidCallback onLanPillTap;
-  final VoidCallback onConnectHostTap;
-  final VoidCallback onSwitchHostTap;
+  final VoidCallback onStatusTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final isHostOnline = lanStatus.mode == AppMode.host && lanStatus.isOnline;
-    final isClientConnected =
-        lanStatus.mode == AppMode.client && lanStatus.isOnline;
-    final endpointText = lanStatus.mode == AppMode.offline
-        ? 'Local JSON Only'
-        : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp);
-
-    final statusColor = lanStatus.isOnline
-        ? tokens.lanOnlineColor
-        : tokens.lanOfflineColor;
+    final hasPending = liveMenuStatus.pendingChangesCount > 0;
+    final statusColor = !liveMenuStatus.isConfigured
+        ? tokens.textMuted
+        : (hasPending ? tokens.secondary : tokens.success);
 
     final String statusHeadline;
     final String statusSublabel;
-    if (isHostOnline) {
-      statusHeadline = 'LAN Host Active • $endpointText';
+    if (!liveMenuStatus.isConfigured) {
+      statusHeadline = 'Local POS Ready • Web Menu Pending Setup';
+      statusSublabel = 'Sign in as Admin to configure your live hosted QR menu';
+    } else if (hasPending) {
+      statusHeadline =
+          'Live Web Menu • ${liveMenuStatus.pendingChangesCount} Unsynced Change${liveMenuStatus.pendingChangesCount == 1 ? '' : 's'}';
       statusSublabel =
-          'Host Server Operating • ${lanStatus.connectedClientCount} Paired Devices';
-    } else if (isClientConnected) {
-      statusHeadline = 'LAN Client Connected • $endpointText';
-      statusSublabel = 'Connected to Counter Host • Synchronized';
+          '${liveMenuStatus.displayHost} • Push updates from Menu Manager';
     } else {
-      statusHeadline = 'Host Offline • Local Standalone Mode';
-      statusSublabel = 'Offline SQLite/JSON Store Ready';
+      statusHeadline = liveMenuStatus.liveVersion > 0
+          ? 'Live Web Menu Synced • v${liveMenuStatus.liveVersion}'
+          : 'Live Web Menu Ready';
+      statusSublabel =
+          '${liveMenuStatus.displayHost} • Guests scan table QR from any phone';
     }
 
     return Container(
@@ -86,26 +81,10 @@ class LoginTerminalPanel extends StatelessWidget {
           // 1. Brand identity row
           Row(
             children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      tokens.primary,
-                      Color.lerp(tokens.primary, Colors.black, 0.16)!,
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.utensilsCrossed,
-                  size: 24,
-                  color: tokens.onPrimary,
-                ),
+              _LoginLogoBadge(
+                logoBase64: restaurantLogoBase64,
+                size: 52,
+                radius: 14,
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -113,7 +92,7 @@ class LoginTerminalPanel extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'PlateGrid Local',
+                      'Dawatos',
                       style: AppTextStyles.label.copyWith(
                         color: tokens.primary,
                         fontSize: 11,
@@ -135,8 +114,8 @@ class LoginTerminalPanel extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       stationName.trim().isEmpty
-                          ? 'Main Counter • Local Terminal'
-                          : '$stationName • Local Terminal',
+                          ? 'Main Counter • Local POS Terminal'
+                          : '$stationName • Local POS Terminal',
                       style: AppTextStyles.caption.copyWith(
                         color: tokens.textSecondary,
                       ),
@@ -156,7 +135,7 @@ class LoginTerminalPanel extends StatelessWidget {
           const LoginShiftClock(),
           const SizedBox(height: AppSpacing.xl),
 
-          // 3. Terminal & LAN telemetry card
+          // 3. Terminal & Live Hosted Web Menu status card
           Container(
             padding: const EdgeInsets.all(AppSpacing.lg),
             decoration: BoxDecoration(
@@ -171,16 +150,14 @@ class LoginTerminalPanel extends StatelessWidget {
                 Row(
                   children: [
                     Icon(
-                      lanStatus.isOnline
-                          ? LucideIcons.wifi
-                          : LucideIcons.wifiOff,
+                      LucideIcons.globe,
                       size: 14,
                       color: statusColor,
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Text(
-                        'Terminal & LAN Status',
+                        'Terminal & Live Web Menu',
                         style: AppTextStyles.caption.copyWith(
                           color: tokens.textSecondary,
                           fontWeight: FontWeight.w600,
@@ -191,7 +168,8 @@ class LoginTerminalPanel extends StatelessWidget {
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     InkWell(
-                      onTap: onLanPillTap,
+                      key: const Key('login_status_inspect_btn'),
+                      onTap: onStatusTap,
                       borderRadius: AppRadius.pillBorder,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(
@@ -263,9 +241,7 @@ class LoginTerminalPanel extends StatelessWidget {
                       color: tokens.primary,
                     ),
                     _TelemetryPill(
-                      label: isClientConnected
-                          ? 'Host Sync Active'
-                          : 'Offline DB Synced',
+                      label: 'Local JSON Ready',
                       color: tokens.info,
                     ),
                   ],
@@ -274,59 +250,32 @@ class LoginTerminalPanel extends StatelessWidget {
             ),
           ),
 
-          if (isClientConnected) ...[
-            const SizedBox(height: AppSpacing.md),
-            LoginConnectedHostBanner(
-              endpoint: endpointText,
-              onSwitchHost: onSwitchHostTap,
-            ),
-          ],
-
           const SizedBox(height: AppSpacing.lg),
 
-          // 4. Bottom mode pill & LAN client pairing footer
+          // 4. Bottom mode badges
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: AppSpacing.sm,
             runSpacing: AppSpacing.sm,
             children: [
-              _TerminalModeBadge(lanStatus: lanStatus),
-              if (!isHostOnline && !isClientConnected)
-                OutlinedButton.icon(
-                  key: const Key('login_connect_host_btn'),
-                  onPressed: onConnectHostTap,
-                  icon: const Icon(LucideIcons.link2, size: 15),
-                  label: const Text('Connect as LAN Client'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: tokens.textPrimary,
-                    side: BorderSide(color: tokens.hairlineBorder),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm + 2,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadius.controlBorder,
-                    ),
+              const _TerminalModeBadge(),
+              OutlinedButton.icon(
+                onPressed: onStatusTap,
+                icon: const Icon(LucideIcons.globe, size: 14),
+                label: const Text('Menu Hosting Info'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: tokens.textSecondary,
+                  side: BorderSide(color: tokens.hairlineBorder),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm + 2,
                   ),
-                )
-              else
-                OutlinedButton.icon(
-                  onPressed: onLanPillTap,
-                  icon: const Icon(LucideIcons.slidersHorizontal, size: 14),
-                  label: const Text('LAN Settings'),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: tokens.textSecondary,
-                    side: BorderSide(color: tokens.hairlineBorder),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.md,
-                      vertical: AppSpacing.sm + 2,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadius.controlBorder,
-                    ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: AppRadius.controlBorder,
                   ),
                 ),
+              ),
             ],
           ),
         ],
@@ -341,30 +290,27 @@ class LoginCompactTerminalHeader extends StatelessWidget {
   const LoginCompactTerminalHeader({
     super.key,
     required this.restaurantName,
-    required this.lanStatus,
-    required this.maskHostIp,
+    this.restaurantLogoBase64,
+    required this.liveMenuStatus,
     required this.activeTablesCount,
     required this.totalTablesCount,
     required this.openKotsCount,
-    required this.onLanPillTap,
+    required this.onStatusTap,
     required this.onToggleTheme,
   });
 
   final String restaurantName;
-  final LanStatus lanStatus;
-  final bool maskHostIp;
+  final String? restaurantLogoBase64;
+  final LiveWebMenuStatus liveMenuStatus;
   final int activeTablesCount;
   final int totalTablesCount;
   final int openKotsCount;
-  final VoidCallback onLanPillTap;
+  final VoidCallback onStatusTap;
   final VoidCallback onToggleTheme;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final endpoint = lanStatus.mode == AppMode.offline
-        ? 'Local JSON'
-        : lanStatus.displayEndpoint(isAdminOrManager: !maskHostIp);
 
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
@@ -378,19 +324,10 @@ class LoginCompactTerminalHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: tokens.primary,
-                  borderRadius: AppRadius.controlBorder,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.utensilsCrossed,
-                  size: 19,
-                  color: tokens.onPrimary,
-                ),
+              _LoginLogoBadge(
+                logoBase64: restaurantLogoBase64,
+                size: 40,
+                radius: 10,
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -398,7 +335,7 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'PlateGrid Local',
+                      'Dawatos',
                       style: AppTextStyles.label.copyWith(
                         color: tokens.primary,
                         fontSize: 10.5,
@@ -443,12 +380,10 @@ class LoginCompactTerminalHeader extends StatelessWidget {
             runSpacing: AppSpacing.sm,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              LanStatusPill(
-                status: lanStatus,
+              LiveMenuStatusPill(
+                status: liveMenuStatus,
                 compact: false,
-                maskHostIp: maskHostIp,
-                endpointOverride: endpoint,
-                onTap: onLanPillTap,
+                onTap: onStatusTap,
               ),
               _TelemetryPill(
                 label: '$activeTablesCount/$totalTablesCount Live',
@@ -459,69 +394,6 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                 color: tokens.primary,
               ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Preserved client-connected status banner with `Switch Host` trigger.
-class LoginConnectedHostBanner extends StatelessWidget {
-  const LoginConnectedHostBanner({
-    super.key,
-    required this.endpoint,
-    required this.onSwitchHost,
-  });
-
-  final String endpoint;
-  final VoidCallback onSwitchHost;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      key: const Key('login_host_connected_banner'),
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm + 2,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.primaryTint,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.primary.withValues(alpha: 0.40)),
-      ),
-      child: Row(
-        children: [
-          Icon(LucideIcons.server, size: 16, color: tokens.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Connected to Counter Host',
-                  style: AppTextStyles.label.copyWith(color: tokens.primary),
-                ),
-                Text(
-                  endpoint,
-                  style: AppTextStyles.monoSmall.copyWith(
-                    color: tokens.textPrimary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          TextButton(
-            key: const Key('login_switch_host_btn'),
-            onPressed: onSwitchHost,
-            child: Text(
-              'Switch Host',
-              style: AppTextStyles.caption.copyWith(
-                color: tokens.textPrimary,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
           ),
         ],
       ),
@@ -637,18 +509,12 @@ class _TelemetryPill extends StatelessWidget {
 }
 
 class _TerminalModeBadge extends StatelessWidget {
-  const _TerminalModeBadge({required this.lanStatus});
-
-  final LanStatus lanStatus;
+  const _TerminalModeBadge();
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final (label, color) = switch (lanStatus.mode) {
-      AppMode.host => ('Host Mode', tokens.primary),
-      AppMode.client => ('Client Mode', tokens.info),
-      AppMode.offline => ('Local Mode', tokens.textSecondary),
-    };
+    final color = tokens.primary;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
@@ -660,21 +526,82 @@ class _TerminalModeBadge extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            lanStatus.mode == AppMode.client
-                ? LucideIcons.smartphone
-                : LucideIcons.monitor,
+            LucideIcons.monitor,
             size: 13,
             color: color,
           ),
           const SizedBox(width: 6),
           Text(
-            label,
+            'Counter POS + Live Web QR',
             style: AppTextStyles.caption.copyWith(
               color: color,
               fontWeight: FontWeight.w700,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _LoginLogoBadge extends StatelessWidget {
+  const _LoginLogoBadge({
+    required this.logoBase64,
+    required this.size,
+    required this.radius,
+  });
+
+  final String? logoBase64;
+  final double size;
+  final double radius;
+
+  Uint8List? _tryDecode() {
+    final raw = logoBase64?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final bytes = base64Decode(raw);
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final bytes = _tryDecode();
+    if (bytes != null) {
+      return Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: tokens.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Image.memory(bytes, fit: BoxFit.cover),
+      );
+    }
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            tokens.primary,
+            Color.lerp(tokens.primary, Colors.black, 0.16)!,
+          ],
+        ),
+        borderRadius: BorderRadius.circular(radius),
+      ),
+      alignment: Alignment.center,
+      child: Icon(
+        LucideIcons.utensilsCrossed,
+        size: size * 0.46,
+        color: tokens.onPrimary,
       ),
     );
   }
