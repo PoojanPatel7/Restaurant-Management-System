@@ -241,7 +241,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
         .fold<int>(0, (m, i) => i.sortOrder > m ? i.sortOrder : m);
 
     final cloned = item.copyWith(
-      id: 'itm-${_uuid.v4().substring(0, 8)}',
+      id: _uuid.v4(),
       name: '${item.name} (Copy)',
       sku: item.sku.isNotEmpty ? '${item.sku}-COPY' : '',
       sortOrder: maxSort + 1,

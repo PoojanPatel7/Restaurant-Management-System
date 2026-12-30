@@ -155,7 +155,7 @@ class _TableFormDialogState extends ConsumerState<TableFormDialog> {
     final saved =
         (existing ??
                 TableModel(
-                  id: 'tbl-${code.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '-')}-${_uuid.v4().substring(0, 4)}',
+                  id: _uuid.v4(),
                   code: code,
                   name: name,
                   zone: zone,

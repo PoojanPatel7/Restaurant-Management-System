@@ -302,7 +302,7 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     final parsedPrep = (int.tryParse(_prepCtrl.text.trim()) ?? 12).clamp(1, 180);
 
     final saved = MenuItem(
-      id: existing?.id ?? 'itm-${_uuid.v4().substring(0, 8)}',
+      id: existing?.id ?? _uuid.v4(),
       categoryId: _categoryId,
       name: _nameCtrl.text.trim(),
       description: _descCtrl.text.trim(),

@@ -87,7 +87,7 @@ class _CategoryManagerDialogState extends ConsumerState<CategoryManagerDialog> {
         (max, c) => c.sortOrder > max ? c.sortOrder : max,
       );
       final category = MenuCategory(
-        id: 'cat-${_uuid.v4().substring(0, 8)}',
+        id: _uuid.v4(),
         name: name,
         sortOrder: maxOrder + 1,
         isActive: true,

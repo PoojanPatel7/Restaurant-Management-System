@@ -199,6 +199,14 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
        super(_stateFromDb(database));
 
   static const Uuid _uuid = Uuid();
+  static final RegExp _uuidRegExp = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  static String? _cloudUuidOrNull(String rawId) {
+    final trimmed = rawId.trim();
+    return _uuidRegExp.hasMatch(trimmed) ? trimmed : null;
+  }
   static const int _maxFailedAuthAttempts = 5;
   static const Duration _authFailureWindow = Duration(minutes: 5);
   static const Duration _baseAuthLockout = Duration(seconds: 60);
@@ -820,8 +828,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final updated = account.copyWith(updatedAt: now);
     if (_shouldDelegateToCloud) {
       final isUpdate = existing != null;
+      final cloudId = _cloudUuidOrNull(updated.id);
       final payload = <String, dynamic>{
-        if (!isUpdate && updated.id.isNotEmpty) 'id': updated.id,
+        if (!isUpdate && cloudId != null) 'id': cloudId,
         'username': updated.username,
         'display_name': updated.displayName,
         'role': updated.role.wireValue,
@@ -927,13 +936,14 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     }
     if (_shouldDelegateToCloud) {
       final exists = prev != null;
+      final cloudId = _cloudUuidOrNull(category.id);
       final resp = await _forwardOrThrow(
         method: exists ? 'PUT' : 'POST',
         path: exists
             ? '/api/v1/menu/categories/${Uri.encodeComponent(category.id)}'
             : '/api/v1/menu/categories',
         body: {
-          if (!exists && category.id.isNotEmpty) 'id': category.id,
+          if (!exists && cloudId != null) 'id': cloudId,
           'name': category.name,
           'sort_order': category.sortOrder,
           'is_active': category.isActive,
@@ -1014,13 +1024,14 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     }
     if (_shouldDelegateToCloud) {
       final exists = prev != null;
+      final cloudId = _cloudUuidOrNull(item.id);
       final resp = await _forwardOrThrow(
         method: exists ? 'PUT' : 'POST',
         path: exists
             ? '/api/v1/menu/items/${Uri.encodeComponent(item.id)}'
             : '/api/v1/menu/items',
         body: {
-          if (!exists && item.id.isNotEmpty) 'id': item.id,
+          if (!exists && cloudId != null) 'id': cloudId,
           'category_id': item.categoryId,
           'name': item.name,
           'description': item.description,
@@ -1114,13 +1125,14 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
     if (_shouldDelegateToCloud) {
       final exists = prev != null;
+      final cloudId = _cloudUuidOrNull(stamped.id);
       final resp = await _forwardOrThrow(
         method: exists ? 'PUT' : 'POST',
         path: exists
             ? '/api/v1/tables/${Uri.encodeComponent(stamped.id)}'
             : '/api/v1/tables',
         body: {
-          if (!exists && stamped.id.isNotEmpty) 'id': stamped.id,
+          if (!exists && cloudId != null) 'id': cloudId,
           'code': stamped.code,
           'name': stamped.name,
           'zone': stamped.zone,
@@ -2416,11 +2428,12 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   Future<void> upsertExpense(ExpenseItem expense) async {
     final idemKey = expense.idempotencyKey ?? _uuid.v4();
     if (_shouldDelegateToCloud) {
+      final cloudId = _cloudUuidOrNull(expense.id);
       final resp = await _forwardOrThrow(
         method: 'POST',
         path: '/api/v1/expenses',
         body: {
-          if (expense.id.isNotEmpty) 'id': expense.id,
+          if (cloudId != null) 'id': cloudId,
           'idempotency_key': idemKey,
           'title': expense.title,
           'category': expense.category,

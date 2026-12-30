@@ -226,7 +226,7 @@ class _AccountFormDialogState extends ConsumerState<AccountFormDialog> {
 
     final now = DateTime.now().toUtc();
     final saved = UserAccount(
-      id: existing?.id ?? 'usr-${_uuid.v4().substring(0, 8)}',
+      id: existing?.id ?? _uuid.v4(),
       username: _usernameCtrl.text.trim(),
       displayName: _nameCtrl.text.trim(),
       role: _role,

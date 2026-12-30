@@ -127,7 +127,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
     final amount = double.tryParse(_amountCtrl.text.trim()) ?? 0;
     final existing = widget.existing;
     final item = ExpenseItem(
-      id: existing?.id ?? 'exp-${_uuid.v4()}',
+      id: existing?.id ?? _uuid.v4(),
       title: _titleCtrl.text.trim(),
       category: _categoryCtrl.text.trim().isEmpty
           ? 'General'
