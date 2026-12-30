@@ -81,6 +81,9 @@ void main() {
       final redecoded = RestaurantConfig.fromJson(config.toJson());
       expect(redecoded.customMenuUrl, 'https://menu.gulmoharbistro.in');
       expect(redecoded.menuUrlMode, 'custom_cloudflare');
+      expect(PrinterPaperSize.mm58.cloudWireValue, 'mm58');
+      expect(PrinterPaperSize.mm80.cloudWireValue, 'mm80');
+      expect(PrinterPaperSize.a4.cloudWireValue, 'a4');
     });
 
     test('OrderLineItem preserves Ahmedabad prepTags across JSON and copyWith', () {

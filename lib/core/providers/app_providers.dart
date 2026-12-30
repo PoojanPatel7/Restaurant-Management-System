@@ -741,14 +741,15 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         body: {
           'name': stamped.name,
           'address': stamped.address,
-          'city': stamped.city,
-          'state_code': stamped.stateCode,
+          if (stamped.city.trim().isNotEmpty) 'city': stamped.city.trim(),
+          if (RegExp(r'^[0-9A-Za-z]{2}$').hasMatch(stamped.stateCode.trim()))
+            'state_code': stamped.stateCode.trim(),
           'phone': stamped.phone,
           'gstin': stamped.gstin,
           'currency_symbol': stamped.currencySymbol,
           'gst_enabled_default': stamped.gstEnabledByDefault,
           'default_gst_percent': stamped.defaultGstPercent,
-          'printer_paper_size': stamped.printerPaperSize.wireValue,
+          'printer_paper_size': stamped.printerPaperSize.cloudWireValue,
           'wifi_ssid': stamped.wifiSsid,
           'bill_footer_note': stamped.billFooterNote,
           'enable_customer_self_order': stamped.enableCustomerSelfOrder,

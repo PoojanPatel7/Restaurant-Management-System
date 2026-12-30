@@ -9,6 +9,9 @@ enum PrinterPaperSize {
   final String wireValue;
   final String label;
 
+  /// Canonical backend/PostgreSQL enum identifier (`mm58`, `mm80`, `a4`).
+  String get cloudWireValue => name;
+
   static PrinterPaperSize fromWire(String? value) {
     return PrinterPaperSize.values.firstWhere(
       (e) => e.wireValue == value || e.name == value,
