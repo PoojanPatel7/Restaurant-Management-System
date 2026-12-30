@@ -23,6 +23,7 @@ from app.db.models import PairedDevice, RefreshToken, Restaurant, User
 from app.db.session import with_public_lookup, with_tenant
 from app.schemas.auth import (
     LogoutRequest,
+    OwnerLoginRequest,
     PairRequest,
     PasswordLoginRequest,
     PinLoginRequest,
@@ -101,6 +102,13 @@ async def pair_terminal(
             device.platform = body.platform.strip() or device.platform
             device.last_seen_at = now
 
+        if rest.onboarding_step == "registered":
+            rest_in_tx = (
+                await db.execute(select(Restaurant).where(Restaurant.id == rest.id))
+            ).scalar_one()
+            rest_in_tx.onboarding_step = "device_paired"
+            rest = rest_in_tx
+
         users_res = await db.execute(
             select(User).where(User.is_active.is_(True)).order_by(User.username.asc())
         )
@@ -121,7 +129,7 @@ async def pair_terminal(
         "slug": rest.slug,
         "name": rest.name,
         "device_id": device_id,
-        "restaurant": serialize_restaurant_public(rest),
+        "restaurant": serialize_restaurant_public(rest, include_admin_fields=True),
         "staff_directory": staff_list,
     }
 
@@ -414,6 +422,166 @@ async def login_with_password(
     if pw_error is not None:
         raise pw_error
     return token_bundle
+
+
+@router.post("/auth/owner-login")
+async def login_owner_direct(
+    body: OwnerLoginRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    client_ip = extract_client_ip(request.headers, request.client.host if request.client else None)
+    email_lower = body.email.strip().lower()
+    throttle_keys = [
+        f"owner_ip:{client_ip}",
+        f"owner_acct:{client_ip}:{email_lower}",
+    ]
+
+    locked = await rate_limiter.check_staff_lockout(throttle_keys)
+    if locked is not None:
+        raise HTTPException(
+            status_code=429,
+            detail=f"Too many failed login attempts. Try again in {locked}s.",
+            headers={"Retry-After": str(locked)},
+        )
+
+    session_maker = get_session_maker(request)
+    async with with_public_lookup(session_maker) as pub_db:
+        rest = (
+            await pub_db.execute(
+                select(Restaurant).where(func.lower(Restaurant.owner_email) == email_lower)
+            )
+        ).scalar_one_or_none()
+
+    if rest is None:
+        new_lock = await rate_limiter.record_staff_failure(
+            throttle_keys,
+            max_failures=settings.staff_auth_max_failures,
+            window_seconds=settings.staff_auth_window_seconds,
+        )
+        if new_lock is not None:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Too many failed login attempts. Locked for {new_lock}s.",
+                headers={"Retry-After": str(new_lock)},
+            )
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+
+    if rest.subscription_status == "suspended":
+        raise HTTPException(status_code=403, detail="Restaurant subscription is suspended.")
+
+    eff_device_id = body.device_id.strip() or f"dev-{uuid.uuid4()}"
+    login_error: HTTPException | None = None
+    result_bundle: dict[str, Any] = {}
+
+    async with with_tenant(session_maker, rest.id) as db:
+        owner = (
+            await db.execute(
+                select(User).where(
+                    User.is_active.is_(True),
+                    User.is_owner.is_(True),
+                    func.lower(User.email) == email_lower,
+                )
+            )
+        ).scalar_one_or_none()
+
+        if owner is None or not verify_secret(body.password, owner.password_hash, settings):
+            await append_audit_log(
+                db,
+                restaurant_id=rest.id,
+                category="auth",
+                severity="warning",
+                action="OWNER_LOGIN_FAILED",
+                message=f"Failed owner login attempt for {email_lower} from {client_ip}.",
+                device_id=eff_device_id,
+                metadata={"ip": client_ip, "email": email_lower},
+            )
+            new_lock = await rate_limiter.record_staff_failure(
+                throttle_keys,
+                max_failures=settings.staff_auth_max_failures,
+                window_seconds=settings.staff_auth_window_seconds,
+            )
+            if new_lock is not None:
+                await append_audit_log(
+                    db,
+                    restaurant_id=rest.id,
+                    category="auth",
+                    severity="critical",
+                    action="AUTH_LOCKOUT_TRIGGERED",
+                    message=f"Brute-force lockout triggered for {client_ip} ({new_lock}s).",
+                    metadata={"ip": client_ip, "retryAfterSeconds": new_lock},
+                )
+                login_error = HTTPException(
+                    status_code=429,
+                    detail=f"Too many failed login attempts. Locked for {new_lock}s.",
+                    headers={"Retry-After": str(new_lock)},
+                )
+            else:
+                login_error = HTTPException(status_code=401, detail="Invalid email or password.")
+        else:
+            dev = (
+                await db.execute(
+                    select(PairedDevice).where(PairedDevice.device_id == eff_device_id)
+                )
+            ).scalar_one_or_none()
+            now = datetime.now(UTC)
+            if dev is None:
+                dev = PairedDevice(
+                    restaurant_id=rest.id,
+                    device_id=eff_device_id,
+                    name=body.device_name.strip() or "POS Terminal",
+                    platform=body.platform.strip() or "unknown",
+                    last_seen_at=now,
+                )
+                db.add(dev)
+            else:
+                if dev.revoked_at is not None:
+                    raise HTTPException(
+                        status_code=403,
+                        detail="This terminal ID was revoked. Contact your administrator.",
+                    )
+                dev.name = body.device_name.strip() or dev.name
+                dev.platform = body.platform.strip() or dev.platform
+                dev.last_seen_at = now
+
+            rest_tx = (
+                await db.execute(select(Restaurant).where(Restaurant.id == rest.id))
+            ).scalar_one()
+            if rest_tx.onboarding_step == "registered":
+                rest_tx.onboarding_step = "device_paired"
+
+            await rate_limiter.clear_staff_failures(throttle_keys)
+            token_bundle = await _issue_session_tokens(
+                db, rest=rest_tx, user=owner, device_id=eff_device_id, settings=settings
+            )
+            users_res = await db.execute(
+                select(User).where(User.is_active.is_(True)).order_by(User.username.asc())
+            )
+            staff_list = [_staff_directory_entry(u) for u in users_res.scalars().all()]
+
+            await append_audit_log(
+                db,
+                restaurant_id=rest.id,
+                category="auth",
+                action="OWNER_LOGIN",
+                message=f"Owner {owner.display_name} signed in and paired {dev.name}.",
+                user_id=str(owner.id),
+                user_name=owner.display_name,
+                user_role=owner.role,
+                device_id=eff_device_id,
+                metadata={"ip": client_ip, "platform": dev.platform},
+            )
+            result_bundle = {
+                **token_bundle,
+                "device_id": eff_device_id,
+                "pairing_code": rest_tx.pairing_code,
+                "restaurant": serialize_restaurant_public(rest_tx, include_admin_fields=True),
+                "staff_directory": staff_list,
+            }
+
+    if login_error is not None:
+        raise login_error
+    return result_bundle
 
 
 @router.post("/auth/refresh")

@@ -239,6 +239,37 @@ async def public_guest_websocket(websocket: WebSocket) -> None:
     guest_session_id: str | None = None
     guest_tv: int | None = None
     table_id_str = ""
+    raw_guest_tok = (
+        websocket.query_params.get("guest_token")
+        or websocket.cookies.get("pg_guest_session")
+        or ""
+    ).strip()
+
+    async def _resolve_guest_auth(raw_tok: str) -> tuple[str | None, int | None]:
+        if not raw_tok:
+            return None, None
+        claims = decode_guest_cookie_token(raw_tok, settings)
+        if not claims or str(claims.get("rid")) != str(rest.id):
+            return None, None
+        try:
+            sid = uuid.UUID(str(claims["sid"]))
+            tv = int(claims["tv"])
+        except (ValueError, TypeError):
+            return None, None
+        async with with_tenant(session_maker, rest.id) as db_chk:
+            sess = (
+                await db_chk.execute(
+                    select(TableSession).where(TableSession.session_id == sid)
+                )
+            ).scalar_one_or_none()
+            if (
+                sess is not None
+                and str(sess.table_id) == table_id_str
+                and sess.status != "closed"
+                and sess.token_version == tv
+            ):
+                return str(sess.session_id), tv
+        return None, None
 
     async with with_tenant(session_maker, rest.id) as db:
         table = (
@@ -253,16 +284,8 @@ async def public_guest_websocket(websocket: WebSocket) -> None:
             return
         table_id_str = str(table.id)
 
-        claims = decode_guest_cookie_token(websocket.cookies.get("pg_guest_session"), settings)
-        if claims and str(claims.get("rid")) == str(rest.id):
-            sid = uuid.UUID(str(claims["sid"]))
-            tv = int(claims["tv"])
-            sess = (
-                await db.execute(select(TableSession).where(TableSession.session_id == sid))
-            ).scalar_one_or_none()
-            if sess is not None and sess.status != "closed" and sess.token_version == tv:
-                guest_session_id = str(sess.session_id)
-                guest_tv = tv
+    if raw_guest_tok:
+        guest_session_id, guest_tv = await _resolve_guest_auth(raw_guest_tok)
 
     guest_client = GuestWsClient(
         conn_id=str(uuid.uuid4()),
@@ -288,13 +311,37 @@ async def public_guest_websocket(websocket: WebSocket) -> None:
             msg_text = await asyncio.wait_for(websocket.receive_text(), timeout=90.0)
             with contextlib.suppress(json.JSONDecodeError):
                 data = json.loads(msg_text)
-                if isinstance(data, dict) and str(data.get("type", "")).upper() in {
-                    "PING",
-                    "HEARTBEAT",
-                }:
+                if not isinstance(data, dict):
+                    continue
+                msg_type = str(data.get("type", "")).upper()
+                if msg_type in {"PING", "HEARTBEAT"}:
                     await websocket.send_json(
                         {"type": "PONG", "timestamp": datetime.now(UTC).isoformat()}
                     )
+                elif msg_type == "AUTH":
+                    frame_tok = str(
+                        data.get("guest_token") or data.get("token") or ""
+                    ).strip()
+                    sid_out, tv_out = await _resolve_guest_auth(frame_tok)
+                    if sid_out is not None and tv_out is not None:
+                        await ws_hub.update_guest_session(
+                            str(rest.id),
+                            guest_client.conn_id,
+                            session_id=sid_out,
+                            token_version=tv_out,
+                        )
+                        await websocket.send_json(
+                            {
+                                "type": "AUTHENTICATED",
+                                "table_id": table_id_str,
+                                "session_id": sid_out,
+                                "timestamp": datetime.now(UTC).isoformat(),
+                            }
+                        )
+                    else:
+                        await websocket.send_json(
+                            {"type": "AUTH_ERROR", "error": "Invalid or expired guest token"}
+                        )
     except (TimeoutError, WebSocketDisconnect):
         pass
     finally:

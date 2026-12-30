@@ -158,3 +158,19 @@ class ConfigUpdateRequest(BaseModel):
         default=None,
         validation_alias=AliasChoices("qr_show_table_badge", "qrShowTableBadge"),
     )
+    custom_menu_url: str | None = Field(
+        default=None,
+        max_length=300,
+        validation_alias=AliasChoices("custom_menu_url", "customMenuUrl"),
+    )
+    menu_url_mode: str | None = Field(
+        default=None,
+        pattern=r"^(platform_default|custom_cloudflare)$",
+        validation_alias=AliasChoices("menu_url_mode", "menuUrlMode"),
+    )
+    city: str | None = Field(default=None, min_length=1, max_length=80)
+    state_code: str | None = Field(
+        default=None,
+        pattern=r"^[0-9A-Za-z]{2}$",
+        validation_alias=AliasChoices("state_code", "stateCode"),
+    )

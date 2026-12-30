@@ -162,7 +162,8 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
 
   String _posLineKey(OrderLineItem item) {
     final addOnNames = item.addOns.map((a) => a.name).toList()..sort();
-    return '${item.menuItemId}::${item.variantName ?? ""}::${addOnNames.join(",")}::${item.notes.trim()}';
+    final prepTags = List<String>.from(item.prepTags)..sort();
+    return '${item.menuItemId}::${item.variantName ?? ""}::${addOnNames.join(",")}::${item.notes.trim()}::${prepTags.join(",")}';
   }
 
   void _addPosLine(OrderLineItem line) {
@@ -209,7 +210,8 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
             e.menuItemId == item.id &&
             e.variantName == null &&
             e.addOns.isEmpty &&
-            e.notes.isEmpty,
+            e.notes.isEmpty &&
+            e.prepTags.isEmpty,
       );
       if (idx < 0) return;
       final current = _posCart[idx];
@@ -218,6 +220,20 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
       } else {
         _posCart[idx] = current.copyWith(qty: current.qty - 1);
       }
+    });
+  }
+
+  void _togglePosPrepTag(int index, String tag) {
+    if (_actionGuard.isLocked || index < 0 || index >= _posCart.length) return;
+    _mutatePosBoth(() {
+      final item = _posCart[index];
+      final next = List<String>.from(item.prepTags);
+      if (next.contains(tag)) {
+        next.remove(tag);
+      } else if (next.length < 6) {
+        next.add(tag);
+      }
+      _posCart[index] = item.copyWith(prepTags: next);
     });
   }
 
@@ -728,6 +744,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                         actionGuard: _actionGuard,
                         onUpdateQty: _updatePosCartQty,
                         onEditItemNote: _editPosItemNote,
+                        onTogglePrepTag: _togglePosPrepTag,
                         onChangeGuestCount: (v) =>
                             _mutatePosBoth(() => _posGuestCount = v),
                         onClearCart: () => _clearPosCart(table),
@@ -985,6 +1002,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                   }),
                   onUpdateQty: _updatePosCartQty,
                   onEditItemNote: _editPosItemNote,
+                  onTogglePrepTag: _togglePosPrepTag,
                   onChangeGuestCount: (v) =>
                       _mutatePosBoth(() => _posGuestCount = v),
                   onClearCart: () => _clearPosCart(posTable),

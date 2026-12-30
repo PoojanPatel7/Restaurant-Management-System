@@ -16,7 +16,12 @@ from app.core.billing_engine import (
     compute_bill,
     resolve_authoritative_items,
 )
-from app.core.deps import GuestPrincipal, get_current_guest, get_session_maker
+from app.core.deps import (
+    GuestPrincipal,
+    extract_guest_token_from_request,
+    get_current_guest,
+    get_session_maker,
+)
 from app.core.rate_limit import extract_client_ip, rate_limiter
 from app.core.security import (
     create_guest_cookie_token,
@@ -137,7 +142,7 @@ async def get_public_table_menu(
         table_state = "free" if active_sess is None else active_sess.status
 
         guest_claims = decode_guest_cookie_token(
-            request.cookies.get("pg_guest_session"), settings
+            extract_guest_token_from_request(request), settings
         )
         joined = False
         kots_out: list[dict[str, Any]] = []
@@ -525,6 +530,7 @@ async def _handle_public_join(
     return {
         "ok": True,
         "joined": True,
+        "guest_token": guest_cookie,
         "session_id": sess_id_out,
         "table_id": tbl_id_out,
         "table_code": tbl_code_out,

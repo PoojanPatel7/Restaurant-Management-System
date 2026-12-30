@@ -64,6 +64,8 @@ async def list_tables(
                 Restaurant.slug,
                 Restaurant.qr_key_version,
                 Restaurant.qr_signing_secret,
+                Restaurant.custom_menu_url,
+                Restaurant.menu_url_mode,
                 RestaurantTable,
             )
             .outerjoin(RestaurantTable, RestaurantTable.restaurant_id == Restaurant.id)
@@ -78,8 +80,10 @@ async def list_tables(
             qr_key_version=qr_ver,
             qr_signing_secret=qr_secret,
             settings=settings,
+            custom_menu_url=custom_url,
+            menu_url_mode=menu_mode,
         )
-        for slug, qr_ver, qr_secret, tbl in rows
+        for slug, qr_ver, qr_secret, custom_url, menu_mode, tbl in rows
         if tbl is not None
     ]
 

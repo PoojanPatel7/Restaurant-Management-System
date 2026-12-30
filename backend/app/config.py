@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +24,9 @@ class Settings(BaseSettings):
     )
     migration_database_url: str | None = None
     app_db_password: str = "plategrid_app_dev_secret"
+    db_pooler_mode: Literal["direct", "transaction"] = "direct"
+    db_pool_size: int = Field(default=10, ge=1, le=50)
+    db_max_overflow: int = Field(default=10, ge=0, le=50)
     redis_url: str | None = None
 
     jwt_secret_key: str = "dev-jwt-secret-key-must-be-at-least-32-bytes-long"
@@ -51,6 +55,7 @@ class Settings(BaseSettings):
 
     # Optional super-admin provisioning secret for tenant creation endpoint
     super_admin_api_key: str = ""
+    platform_admin_api_key: str = ""
 
     @field_validator(
         "jwt_secret_key",

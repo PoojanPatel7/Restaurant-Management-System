@@ -97,3 +97,58 @@ class AccountUpsertRequest(BaseModel):
         default=True, validation_alias=AliasChoices("is_active", "isActive")
     )
     permissions: dict[str, Any] | None = None
+
+
+class PublicRegisterRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    restaurant_name: str = Field(
+        min_length=2,
+        max_length=120,
+        validation_alias=AliasChoices("restaurant_name", "restaurantName"),
+    )
+    owner_name: str = Field(
+        min_length=2,
+        max_length=80,
+        validation_alias=AliasChoices("owner_name", "ownerName"),
+    )
+    email: str = Field(min_length=5, max_length=160)
+    phone: str = Field(min_length=7, max_length=24)
+    password: str = Field(min_length=8, max_length=128)
+    pin: str = Field(pattern=r"^\d{4,6}$")
+    city: str = Field(default="Ahmedabad", min_length=2, max_length=80)
+    state_code: str | None = Field(
+        default=None,
+        pattern=r"^[0-9A-Za-z]{2}$",
+        validation_alias=AliasChoices("state_code", "stateCode"),
+    )
+    gstin: str = Field(default="", max_length=20)
+    device_id: str = Field(
+        default="",
+        max_length=128,
+        validation_alias=AliasChoices("device_id", "deviceId"),
+    )
+    device_name: str = Field(
+        default="Web Owner Dashboard",
+        max_length=120,
+        validation_alias=AliasChoices("device_name", "deviceName"),
+    )
+    platform: str = Field(default="web", max_length=32)
+
+
+class OwnerLoginRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    email: str = Field(min_length=3, max_length=160)
+    password: str = Field(min_length=1, max_length=256)
+    device_id: str = Field(
+        default="",
+        max_length=128,
+        validation_alias=AliasChoices("device_id", "deviceId"),
+    )
+    device_name: str = Field(
+        default="POS Terminal",
+        max_length=120,
+        validation_alias=AliasChoices("device_name", "deviceName", "name"),
+    )
+    platform: str = Field(default="unknown", max_length=32)

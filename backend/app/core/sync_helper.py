@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,14 +27,19 @@ from app.db.models import (
 from app.logging_config import redact_sensitive_map
 
 
-def serialize_restaurant_public(rest: Restaurant) -> dict[str, Any]:
-    return {
+def serialize_restaurant_public(
+    rest: Restaurant, *, include_admin_fields: bool = False
+) -> dict[str, Any]:
+    data: dict[str, Any] = {
         "id": str(rest.id),
         "slug": rest.slug,
         "name": rest.name,
         "address": rest.address,
         "phone": rest.phone,
         "gstin": rest.gstin,
+        "owner_email": rest.owner_email,
+        "city": rest.city,
+        "state_code": rest.state_code,
         "currency_symbol": rest.currency_symbol,
         "gst_enabled_default": rest.gst_enabled_default,
         "default_gst_percent": float(rest.default_gst_percent),
@@ -44,6 +50,10 @@ def serialize_restaurant_public(rest: Restaurant) -> dict[str, Any]:
         "require_waiter_qr_approval": rest.require_waiter_qr_approval,
         "high_ticket_verify_threshold": float(rest.high_ticket_verify_threshold),
         "hide_menu_when_closed": rest.hide_menu_when_closed,
+        "custom_menu_url": rest.custom_menu_url,
+        "menu_url_mode": rest.menu_url_mode,
+        "onboarding_step": rest.onboarding_step,
+        "plan_tier": rest.plan_tier,
         "qr_key_version": rest.qr_key_version,
         "qr_card_theme": rest.qr_card_theme,
         "qr_accent_preset": rest.qr_accent_preset,
@@ -51,6 +61,9 @@ def serialize_restaurant_public(rest: Restaurant) -> dict[str, Any]:
         "subscription_status": rest.subscription_status,
         "updated_at": rest.updated_at.astimezone(UTC).isoformat(),
     }
+    if include_admin_fields:
+        data["pairing_code"] = rest.pairing_code
+    return data
 
 
 def serialize_user_public(user: User) -> dict[str, Any]:
@@ -59,6 +72,8 @@ def serialize_user_public(user: User) -> dict[str, Any]:
         "username": user.username,
         "display_name": user.display_name,
         "role": user.role,
+        "email": user.email,
+        "is_owner": user.is_owner,
         "is_active": user.is_active,
         "permissions": dict(user.permissions or {}),
         "created_at": user.created_at.astimezone(UTC).isoformat(),
@@ -107,6 +122,8 @@ def serialize_table(
         qr_key_version=restaurant.qr_key_version,
         qr_signing_secret=restaurant.qr_signing_secret,
         settings=settings,
+        custom_menu_url=restaurant.custom_menu_url,
+        menu_url_mode=restaurant.menu_url_mode,
     )
 
 
@@ -117,10 +134,19 @@ def serialize_table_fields(
     qr_key_version: int,
     qr_signing_secret: str,
     settings: Settings,
+    custom_menu_url: str | None = None,
+    menu_url_mode: str = "platform_default",
 ) -> dict[str, Any]:
     sig = sign_table_qr(qr_signing_secret, table.id, qr_key_version)
-    base = settings.public_order_base_url.rstrip("/")
-    qr_url = f"{base}/r/{slug}/t/{table.code}?sig={sig}"
+    custom_clean = (custom_menu_url or "").strip().rstrip("/")
+    if menu_url_mode == "custom_cloudflare" and custom_clean:
+        qr_url = (
+            f"{custom_clean}/?r={quote(slug, safe='')}"
+            f"&t={quote(table.code, safe='')}&sig={quote(sig, safe='')}"
+        )
+    else:
+        base = settings.public_order_base_url.rstrip("/")
+        qr_url = f"{base}/r/{slug}/t/{table.code}?sig={sig}"
     return {
         "id": str(table.id),
         "code": table.code,

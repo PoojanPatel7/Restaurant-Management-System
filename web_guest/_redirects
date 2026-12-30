@@ -1,0 +1,2 @@
+/guest-assets/:asset /:asset 200
+/r/:slug/t/:code /index.html 200

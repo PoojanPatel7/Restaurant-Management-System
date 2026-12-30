@@ -170,7 +170,8 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
 
   String _lineKey(OrderLineItem item) {
     final addOnNames = item.addOns.map((a) => a.name).toList()..sort();
-    return '${item.menuItemId}::${item.variantName ?? ""}::${addOnNames.join(",")}::${item.notes.trim()}';
+    final prepTags = List<String>.from(item.prepTags)..sort();
+    return '${item.menuItemId}::${item.variantName ?? ""}::${addOnNames.join(",")}::${item.notes.trim()}::${prepTags.join(",")}';
   }
 
   void _addLineItem(OrderLineItem line) {
@@ -213,7 +214,8 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
             e.menuItemId == item.id &&
             e.variantName == null &&
             e.addOns.isEmpty &&
-            e.notes.isEmpty,
+            e.notes.isEmpty &&
+            e.prepTags.isEmpty,
       );
       if (idx < 0) return;
       final current = _cart[idx];
@@ -222,6 +224,20 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
       } else {
         _cart[idx] = current.copyWith(qty: current.qty - 1);
       }
+    });
+  }
+
+  void _togglePrepTag(int index, String tag) {
+    if (_actionGuard.isLocked || index < 0 || index >= _cart.length) return;
+    _mutateBoth(() {
+      final item = _cart[index];
+      final next = List<String>.from(item.prepTags);
+      if (next.contains(tag)) {
+        next.remove(tag);
+      } else if (next.length < 6) {
+        next.add(tag);
+      }
+      _cart[index] = item.copyWith(prepTags: next);
     });
   }
 
@@ -570,6 +586,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                         actionGuard: _actionGuard,
                         onUpdateQty: _updateCartQty,
                         onEditItemNote: _editCartItemNote,
+                        onTogglePrepTag: _togglePrepTag,
                         onChangeGuestCount: (v) =>
                             _mutateBoth(() => _guestCount = v),
                         onClearCart: _clearCart,
@@ -734,6 +751,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
                       }),
                       onUpdateQty: _updateCartQty,
                       onEditItemNote: _editCartItemNote,
+                      onTogglePrepTag: _togglePrepTag,
                       onChangeGuestCount: (v) =>
                           _mutateBoth(() => _guestCount = v),
                       onClearCart: _clearCart,

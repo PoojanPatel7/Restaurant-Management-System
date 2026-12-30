@@ -17,6 +17,14 @@ const List<String> kWaiterQuickNotePresets = <String>[
 /// Docked or modal-sheet Waiter KOT cart panel featuring [PgQtyStepper] rows,
 /// quick preset kitchen notes (`Less Spicy`, `No Onion`, `Extra Crispy`),
 /// custom notes, guest counter for fresh tables, and anti-double-click
+/// Quick 1-tap dietary / kitchen prep tags tailored for Indian kitchens.
+const List<String> kDietaryPrepTags = <String>[
+  'Jain',
+  'Swaminarayan',
+  'No Onion/Garlic',
+];
+
+/// Split-pane Waiter KOT cart panel displaying the active table header, guest
 /// `SEND TO KITCHEN` action.
 class WaiterKotCartPanel extends StatelessWidget {
   const WaiterKotCartPanel({
@@ -32,6 +40,7 @@ class WaiterKotCartPanel extends StatelessWidget {
     required this.actionGuard,
     required this.onUpdateQty,
     required this.onEditItemNote,
+    this.onTogglePrepTag,
     required this.onChangeGuestCount,
     required this.onClearCart,
     required this.onSendKot,
@@ -51,6 +60,7 @@ class WaiterKotCartPanel extends StatelessWidget {
   final PgActionGuard actionGuard;
   final void Function(int index, int delta) onUpdateQty;
   final Future<void> Function(int index) onEditItemNote;
+  final void Function(int index, String tag)? onTogglePrepTag;
   final ValueChanged<int> onChangeGuestCount;
   final Future<void> Function() onClearCart;
   final Future<void> Function() onSendKot;
@@ -279,6 +289,9 @@ class WaiterKotCartPanel extends StatelessWidget {
                               onDecrement: () => onUpdateQty(i, -1),
                               onIncrement: () => onUpdateQty(i, 1),
                               onTapNote: () => unawaited(onEditItemNote(i)),
+                              onTogglePrepTag: onTogglePrepTag == null
+                                  ? null
+                                  : (tag) => onTogglePrepTag!(i, tag),
                             ),
                             if (i < cart.length - 1)
                               const SizedBox(height: AppSpacing.sm),
@@ -450,6 +463,7 @@ class _WaiterCartRow extends StatelessWidget {
     required this.onDecrement,
     required this.onIncrement,
     required this.onTapNote,
+    this.onTogglePrepTag,
   });
 
   final OrderLineItem item;
@@ -458,6 +472,7 @@ class _WaiterCartRow extends StatelessWidget {
   final VoidCallback onDecrement;
   final VoidCallback onIncrement;
   final VoidCallback onTapNote;
+  final ValueChanged<String>? onTogglePrepTag;
 
   @override
   Widget build(BuildContext context) {
@@ -554,54 +569,119 @@ class _WaiterCartRow extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.xs + 2),
-          PgPressable(
-            enabled: !locked,
-            pressedScale: 0.97,
-            borderRadius: AppRadius.pillBorder,
-            onTap: locked ? null : onTapNote,
-            child: Container(
-              constraints: const BoxConstraints(minHeight: 32),
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm + 2,
-                vertical: 4,
-              ),
-              decoration: BoxDecoration(
-                color: hasNote
-                    ? colors.secondaryContainer
-                    : colors.surfaceContainer,
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              PgPressable(
+                enabled: !locked,
+                pressedScale: 0.97,
                 borderRadius: AppRadius.pillBorder,
-                border: Border.all(
-                  color: hasNote
-                      ? colors.secondary.withValues(alpha: 0.55)
-                      : colors.outlineVariant,
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    LucideIcons.pencil,
-                    size: 11,
-                    color: hasNote ? colors.secondary : colors.onSurfaceVariant,
+                onTap: locked ? null : onTapNote,
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 32),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: 4,
                   ),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      hasNote ? item.notes : '+ Note',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption.copyWith(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
+                  decoration: BoxDecoration(
+                    color: hasNote
+                        ? colors.secondaryContainer
+                        : colors.surfaceContainer,
+                    borderRadius: AppRadius.pillBorder,
+                    border: Border.all(
+                      color: hasNote
+                          ? colors.secondary.withValues(alpha: 0.55)
+                          : colors.outlineVariant,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        LucideIcons.pencil,
+                        size: 11,
                         color: hasNote
                             ? colors.secondary
                             : colors.onSurfaceVariant,
                       ),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          hasNote ? item.notes : '+ Note',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: hasNote
+                                ? colors.secondary
+                                : colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              if (onTogglePrepTag != null || item.prepTags.isNotEmpty)
+                for (final tag in <String>{
+                  ...kDietaryPrepTags,
+                  ...item.prepTags,
+                })
+                  PgPressable(
+                    enabled: !locked && onTogglePrepTag != null,
+                    pressedScale: 0.97,
+                    borderRadius: AppRadius.pillBorder,
+                    onTap: (!locked && onTogglePrepTag != null)
+                        ? () => onTogglePrepTag!(tag)
+                        : null,
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 30),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: item.prepTags.contains(tag)
+                            ? colors.secondaryContainer
+                            : colors.surfaceContainer,
+                        borderRadius: AppRadius.pillBorder,
+                        border: Border.all(
+                          color: item.prepTags.contains(tag)
+                              ? colors.secondary.withValues(alpha: 0.6)
+                              : colors.outlineVariant,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (item.prepTags.contains(tag)) ...[
+                            Icon(
+                              LucideIcons.check,
+                              size: 11,
+                              color: colors.secondary,
+                            ),
+                            const SizedBox(width: 3),
+                          ],
+                          Text(
+                            tag,
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 11,
+                              fontWeight: item.prepTags.contains(tag)
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: item.prepTags.contains(tag)
+                                  ? colors.secondary
+                                  : colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
-                ],
-              ),
-            ),
+            ],
           ),
         ],
       ),

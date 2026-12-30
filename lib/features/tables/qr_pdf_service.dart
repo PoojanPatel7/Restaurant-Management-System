@@ -154,21 +154,28 @@ abstract final class QrPdfService {
   }
 
   /// Builds the canonical HMAC-signed HTTPS guest ordering URL:
-  /// `https://order.<domain>/r/<slug>/t/<tableCode>?sig=<hmac>`.
+  /// - Custom Cloudflare menu (`menuUrlMode == 'custom_cloudflare'`):
+  ///   `https://<custom-domain>/?r=<slug>&t=<tableCode>&sig=<hmac>`
+  /// - Platform default:
+  ///   `https://order.<domain>/r/<slug>/t/<tableCode>?sig=<hmac>`.
   static String buildSignedOrderUrl({
     required TableModel table,
     required RestaurantConfig config,
   }) {
+    final rawCustomUrl = config.customMenuUrl?.trim() ?? '';
+    final normalizedCustom = rawCustomUrl.replaceAll(RegExp(r'/+$'), '');
+    final useCustomCloudflare =
+        config.menuUrlMode == 'custom_cloudflare' &&
+        normalizedCustom.isNotEmpty &&
+        PgValidators.isValidCloudBaseUrl(normalizedCustom);
+
     final serverUrl = table.qrUrl?.trim() ?? '';
     if (serverUrl.isNotEmpty && PgValidators.isValidCloudBaseUrl(serverUrl)) {
-      return serverUrl;
+      if (!useCustomCloudflare || serverUrl.startsWith(normalizedCustom)) {
+        return serverUrl;
+      }
     }
-    final rawBase = config.publicOrderBaseUrl.trim().isNotEmpty
-        ? config.publicOrderBaseUrl.trim()
-        : 'https://order.plategrid.in';
-    final safeBase = PgValidators.isValidCloudBaseUrl(rawBase)
-        ? rawBase.replaceAll(RegExp(r'/+$'), '')
-        : 'https://order.plategrid.in';
+
     final slug = config.slug.trim().isNotEmpty ? config.slug.trim() : 'menu';
     final seg = table.code.trim().isNotEmpty ? table.code.trim() : table.id;
     final cleanSig = (table.qrSig?.trim().isNotEmpty ?? false)
@@ -180,6 +187,30 @@ abstract final class QrPdfService {
                   keyVersion: config.qrKeyVersion,
                 )
               : '');
+
+    if (useCustomCloudflare) {
+      final parsed = Uri.parse(normalizedCustom);
+      final normalizedUri = parsed.path.isEmpty
+          ? parsed.replace(path: '/')
+          : parsed;
+      return normalizedUri
+          .replace(
+            queryParameters: <String, String>{
+              'r': slug,
+              't': seg,
+              if (config.requireSignedQrUrls && cleanSig.isNotEmpty)
+                'sig': cleanSig,
+            },
+          )
+          .toString();
+    }
+
+    final rawBase = config.publicOrderBaseUrl.trim().isNotEmpty
+        ? config.publicOrderBaseUrl.trim()
+        : 'https://order.plategrid.in';
+    final safeBase = PgValidators.isValidCloudBaseUrl(rawBase)
+        ? rawBase.replaceAll(RegExp(r'/+$'), '')
+        : 'https://order.plategrid.in';
     final base =
         '$safeBase/r/${Uri.encodeComponent(slug)}/t/${Uri.encodeComponent(seg)}';
     if (config.requireSignedQrUrls && cleanSig.isNotEmpty) {

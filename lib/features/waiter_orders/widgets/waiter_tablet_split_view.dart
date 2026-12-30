@@ -36,6 +36,7 @@ class WaiterTabletSplitView extends StatelessWidget {
     required this.onResetFilters,
     required this.onUpdateQty,
     required this.onEditItemNote,
+    this.onTogglePrepTag,
     required this.onChangeGuestCount,
     required this.onClearCart,
     required this.onSendKot,
@@ -72,6 +73,7 @@ class WaiterTabletSplitView extends StatelessWidget {
   final VoidCallback onResetFilters;
   final void Function(int index, int delta) onUpdateQty;
   final Future<void> Function(int index) onEditItemNote;
+  final void Function(int index, String tag)? onTogglePrepTag;
   final ValueChanged<int> onChangeGuestCount;
   final Future<void> Function() onClearCart;
   final Future<void> Function() onSendKot;
@@ -378,6 +380,7 @@ class WaiterTabletSplitView extends StatelessWidget {
                       actionGuard: actionGuard,
                       onUpdateQty: onUpdateQty,
                       onEditItemNote: onEditItemNote,
+                      onTogglePrepTag: onTogglePrepTag,
                       onChangeGuestCount: onChangeGuestCount,
                       onClearCart: onClearCart,
                       onSendKot: onSendKot,

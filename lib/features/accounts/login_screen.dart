@@ -29,7 +29,7 @@ export 'widgets/login_staff_selector.dart'
         staffRoleColor,
         staffRoleInkColor;
 
-enum _AuthMode { pin, password }
+enum _AuthMode { pin, password, owner }
 
 /// Executive split-screen POS authentication & shift-change console.
 ///
@@ -64,8 +64,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   static const int _maxPinLength = 6;
 
   final GlobalKey<FormState> _passwordFormKey = GlobalKey<FormState>();
+  final GlobalKey<FormState> _ownerFormKey = GlobalKey<FormState>();
   final TextEditingController _usernameCtrl = TextEditingController();
   final TextEditingController _passwordCtrl = TextEditingController();
+  final TextEditingController _ownerApiUrlCtrl = TextEditingController();
+  final TextEditingController _ownerEmailCtrl = TextEditingController();
+  final TextEditingController _ownerPasswordCtrl = TextEditingController();
   final FocusNode _pinFocusNode = FocusNode(debugLabel: 'login_pin_keypad');
   late final AnimationController _errorShakeCtrl;
 
@@ -73,6 +77,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   String? _selectedAccountId;
   String _pin = '';
   bool _obscurePassword = true;
+  bool _ownerObscurePassword = true;
   bool _isBusy = false;
   bool _isUnlockSuccess = false;
   bool _isPinFocused = true;
@@ -92,11 +97,24 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final cloudStatus = ref.read(cloudStatusProvider);
+      final config = ref.read(restaurantConfigProvider);
+      if (_ownerApiUrlCtrl.text.isEmpty &&
+          cloudStatus.cloudApiBaseUrl.trim().isNotEmpty) {
+        _ownerApiUrlCtrl.text = cloudStatus.cloudApiBaseUrl.trim();
+      } else if (_ownerApiUrlCtrl.text.isEmpty &&
+          config.cloudApiBaseUrl.trim().isNotEmpty) {
+        _ownerApiUrlCtrl.text = config.cloudApiBaseUrl.trim();
+      }
+      if (_ownerEmailCtrl.text.isEmpty &&
+          (config.ownerEmail?.trim().isNotEmpty ?? false)) {
+        _ownerEmailCtrl.text = config.ownerEmail!.trim();
+      }
       final isTopRoute = ModalRoute.of(context)?.isCurrent ?? true;
       if (_authMode == _AuthMode.pin && isTopRoute && !_hasEditableFocus) {
         _pinFocusNode.requestFocus();
       }
-      if (ref.read(cloudStatusProvider).isPaired) {
+      if (cloudStatus.isPaired) {
         unawaited(ref.read(cloudSyncServiceProvider).refreshLoginDirectory());
       }
     });
@@ -111,6 +129,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _errorShakeCtrl.dispose();
     _usernameCtrl.dispose();
     _passwordCtrl.dispose();
+    _ownerApiUrlCtrl.dispose();
+    _ownerEmailCtrl.dispose();
+    _ownerPasswordCtrl.dispose();
     _pinFocusNode.dispose();
     super.dispose();
   }
@@ -558,6 +579,90 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     await _completeSignInWithFeedback(authed);
   }
 
+  Future<void> _submitOwnerLogin() async {
+    if (_isBusy) return;
+    final lockout = _remainingLockout(ref.read(authLockoutUntilProvider));
+    if (lockout != null) {
+      final secs = lockout.inSeconds.clamp(1, 3600);
+      setState(() {
+        _errorMessage = 'Too many failed attempts. Try again in ${secs}s.';
+      });
+      PgToast.warning(
+        context,
+        'Terminal Temporarily Locked',
+        subtitle: 'Try again in ${secs}s',
+        dedupeKey: 'auth_lockout',
+      );
+      return;
+    }
+    if (!(_ownerFormKey.currentState?.validate() ?? false)) return;
+
+    final apiUrl = _ownerApiUrlCtrl.text.trim();
+    final email = _ownerEmailCtrl.text.trim();
+    final password = _ownerPasswordCtrl.text;
+
+    setState(() {
+      _isBusy = true;
+      _errorMessage = null;
+    });
+
+    UserAccount? authed;
+    String? cloudError;
+    try {
+      authed = await ref.read(cloudSyncServiceProvider).ownerLogin(
+            cloudApiBaseUrl: apiUrl,
+            email: email,
+            password: password,
+          );
+    } on SyncMutationException catch (e) {
+      if (e.statusCode == 429) {
+        final retrySecs = (e.retryAfterSeconds ?? 60).clamp(1, 3600);
+        ref
+            .read(appDataProvider.notifier)
+            .applyExternalAuthLockout(Duration(seconds: retrySecs));
+      } else {
+        cloudError = e.message;
+      }
+    } catch (_) {
+      cloudError = 'Unable to reach Cloud Backend. Check internet connection.';
+    }
+
+    if (!mounted) return;
+
+    if (authed == null || !authed.isActive) {
+      if (authed != null && !authed.isActive) {
+        ref.read(appDataProvider.notifier).setCurrentUser(null);
+      }
+      final nextLockout = _remainingLockout(ref.read(authLockoutUntilProvider));
+      final lockoutSecs = nextLockout?.inSeconds.clamp(1, 3600);
+      setState(() {
+        _isBusy = false;
+        _errorMessage = lockoutSecs != null
+            ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
+            : (cloudError ?? 'Invalid owner email or password.');
+      });
+      if (lockoutSecs != null) {
+        PgToast.warning(
+          context,
+          'Terminal Temporarily Locked',
+          subtitle: 'Try again in ${lockoutSecs}s',
+          dedupeKey: 'auth_lockout',
+        );
+      } else {
+        PgToast.error(
+          context,
+          'Owner Sign-In Failed',
+          subtitle: cloudError ?? 'Invalid owner email or password',
+          dedupeKey: 'auth_error',
+        );
+      }
+      _triggerErrorShake();
+      return;
+    }
+
+    await _completeSignInWithFeedback(authed);
+  }
+
   void _finishLogin(UserAccount user) {
     final callback = widget.onLoginSuccess;
     if (callback != null) {
@@ -936,7 +1041,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         : lockoutRemaining.inSeconds.clamp(1, 3600);
 
     final innerWidth = math.max(0.0, cardWidth - AppSpacing.xl * 2);
-    final useInlineHeaderSwitcher = innerWidth >= 520;
+    final useInlineHeaderSwitcher = innerWidth >= 640;
     final useSideBySideNumpad = innerWidth >= 520;
     final staffCols = useSideBySideNumpad
         ? 2
@@ -970,6 +1075,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               onTap: () => _switchMode(_AuthMode.password),
             ),
           ),
+          const SizedBox(width: 2),
+          Expanded(
+            child: _ModeTabButton(
+              key: const Key('login_tab_owner'),
+              label: 'Owner',
+              icon: LucideIcons.shieldCheck,
+              selected: _authMode == _AuthMode.owner,
+              onTap: () => _switchMode(_AuthMode.owner),
+            ),
+          ),
         ],
       ),
     );
@@ -980,12 +1095,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              'Staff Sign In',
-              style: AppTextStyles.h2.copyWith(
-                color: tokens.textPrimary,
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
+            Flexible(
+              child: Text(
+                _authMode == _AuthMode.owner
+                    ? 'Owner Sign In'
+                    : 'Staff Sign In',
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.h2.copyWith(
+                  color: tokens.textPrimary,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             if (_isUnlockSuccess) ...[
@@ -1027,7 +1147,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           child: Text(
             _authMode == _AuthMode.pin
                 ? 'Choose any role profile or type your PIN directly'
-                : 'Sign in with your assigned staff username and password',
+                : _authMode == _AuthMode.password
+                ? 'Sign in with your assigned staff username and password'
+                : 'Sign in with your website Owner email to connect this PC or phone',
             key: ValueKey(_authMode),
             style: AppTextStyles.caption.copyWith(
               color: tokens.textSecondary,
@@ -1145,6 +1267,130 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       ),
     );
 
+    final ownerPane = KeyedSubtree(
+      key: const ValueKey('auth_mode_owner_pane'),
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+            child: Form(
+              key: _ownerFormKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    key: const Key('owner_api_url_field'),
+                    controller: _ownerApiUrlCtrl,
+                    enabled: !_isBusy,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'Cloud API URL',
+                      hintText: 'https://api.yourrestaurant.in',
+                      prefixIcon: Icon(LucideIcons.server),
+                    ),
+                    validator: (value) => PgValidators.cloudUrl(value),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    key: const Key('owner_email_field'),
+                    controller: _ownerEmailCtrl,
+                    enabled: !_isBusy,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Owner Email',
+                      hintText: 'owner@yourrestaurant.in',
+                      prefixIcon: Icon(LucideIcons.mail),
+                    ),
+                    validator: (value) {
+                      final trimmed = (value ?? '').trim();
+                      if (trimmed.isEmpty || !trimmed.contains('@')) {
+                        return 'Enter your registered owner email address';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextFormField(
+                    key: const Key('owner_password_field'),
+                    controller: _ownerPasswordCtrl,
+                    enabled: !_isBusy,
+                    obscureText: _ownerObscurePassword,
+                    onFieldSubmitted: (_) => _submitOwnerLogin(),
+                    decoration: InputDecoration(
+                      labelText: 'Owner Password',
+                      hintText: 'Enter your website account password',
+                      prefixIcon: const Icon(LucideIcons.lock),
+                      suffixIcon: IconButton(
+                        tooltip: _ownerObscurePassword
+                            ? 'Show password'
+                            : 'Hide password',
+                        icon: Icon(
+                          _ownerObscurePassword
+                              ? LucideIcons.eye
+                              : LucideIcons.eyeOff,
+                        ),
+                        onPressed: () => setState(
+                          () => _ownerObscurePassword = !_ownerObscurePassword,
+                        ),
+                      ),
+                    ),
+                    validator: (value) {
+                      if ((value ?? '').isEmpty) {
+                        return 'Enter your password';
+                      }
+                      return null;
+                    },
+                  ),
+                  if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tokens.danger.withValues(
+                          alpha: tokens.isDark ? 0.16 : 0.10,
+                        ),
+                        borderRadius: AppRadius.controlBorder,
+                        border: Border.all(
+                          color: tokens.danger.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: Text(
+                        _errorMessage!,
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.lg),
+                  PgButton(
+                    key: const Key('owner_login_submit_btn'),
+                    label: lockoutSecondsLeft > 0
+                        ? 'Locked (${lockoutSecondsLeft}s)'
+                        : 'Sign In & Pair Device',
+                    icon: LucideIcons.logIn,
+                    variant: PgButtonVariant.primary,
+                    expand: true,
+                    isLoading: _isBusy,
+                    onPressed: (_isBusy || lockoutSecondsLeft > 0)
+                        ? null
+                        : _submitOwnerLogin,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
     return Container(
       padding: const EdgeInsets.all(AppSpacing.xl),
       decoration: BoxDecoration(
@@ -1170,7 +1416,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               children: [
                 Expanded(child: headerText),
                 const SizedBox(width: AppSpacing.md),
-                SizedBox(width: 226, child: segmentedControl),
+                SizedBox(width: 318, child: segmentedControl),
               ],
             )
           else ...[
@@ -1203,7 +1449,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                 ),
               );
             },
-            child: _authMode == _AuthMode.pin ? pinPane : passwordPane,
+            child: _authMode == _AuthMode.pin
+                ? pinPane
+                : _authMode == _AuthMode.password
+                ? passwordPane
+                : ownerPane,
           ),
 
           if (showCompactPairingFooter) ...[

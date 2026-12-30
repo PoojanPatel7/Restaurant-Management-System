@@ -1,44 +1,58 @@
-# PlateGrid Cloud — Production Deployment & Disaster Recovery (`infra/`)
+# PlateGrid / DawatOS Deployment Blueprint
 
-This directory contains production containerization, reverse proxy, Cloudflare WAF guidance, and authenticated encrypted PostgreSQL backup/PITR tooling.
+PlateGrid runs identically on both:
+- **Free Test Stack (₹0/month):** Render Free + Supabase Free (Mumbai) + Cloudflare Pages Free
+- **Paid Production Stack:** AWS Lightsail (Mumbai) / Supabase Pro + Cloudflare Pages + Cloudflare R2
 
-## Directory Contents
+Switching between them requires only `.env` updates and a DNS flip — **zero application code changes**.
 
-- [Dockerfile](Dockerfile) — Multi-stage production API image (`python:3.12-slim`, non-root user `plategrid` `10001:10001`, `/readyz` healthcheck, bundles `backend/` and `web_guest/`).
-- [docker-entrypoint.sh](docker-entrypoint.sh) — Runs `alembic upgrade head` (when `RUN_MIGRATIONS=true`) and launches `uvicorn` with trusted proxy headers.
-- [Dockerfile.postgres](Dockerfile.postgres) — `postgres:16-alpine` extended with `python3`, `py3-cryptography`, `py3-psycopg`, and `aws-cli` so WAL archiving runs client-side AES-256-GCM encryption inside the DB container.
-- [docker-compose.prod.yml](docker-compose.prod.yml) — Production stack (`postgres` with `wal_level=replica` & `archive_timeout=60`, `pgbouncer` transaction pool, `redis` AOF, hardened read-only non-root `api`, `caddy` TLS reverse proxy).
-- [Caddyfile](Caddyfile) — TLS & HSTS reverse proxy for `api.<domain>` and `order.<domain>`.
-- [.env.prod.example](.env.prod.example) — Required production secrets template.
-- [cloudflare_waf_guide.md](cloudflare_waf_guide.md) — Exact Cloudflare SSL, WAF, rate-limiting, cache-bypass, Turnstile, and R2 lifecycle configuration.
-- [backup/pg_backup_dr.py](backup/pg_backup_dr.py) — Cross-platform CLI for AES-256-GCM encrypted `pg_dump`, WAL segment encryption/decryption, isolated restore verification (`FORCE RLS`, triggers, `audit_logs` SHA-256 chain).
-- [backup/backup_encrypted.sh](backup/backup_encrypted.sh), [backup/wal_archive.sh](backup/wal_archive.sh), [backup/wal_restore.sh](backup/wal_restore.sh), [backup/restore_verify.sh](backup/restore_verify.sh) — POSIX shell cron & PostgreSQL PITR hooks.
+---
 
-## Production Boot Commands
+## Option A: Free Test Deployment (₹0/month)
 
-```bash
-cp infra/.env.prod.example infra/.env
-# Edit infra/.env and replace all cryptographic secrets, DB passwords, and R2 credentials
-docker compose --env-file infra/.env -f infra/docker-compose.prod.yml up -d --build
-```
+1. **Create Supabase Free Project (Mumbai — `ap-south-1`):**
+   - Copy the **Transaction Pooler** URI (port `6543`, prefixed with `postgresql+asyncpg://...&ssl=require` -> `postgresql+asyncpg://...?ssl=require`).
+   - Copy the **Session Pooler** URI (port `5432`, prefixed with `postgresql+asyncpg://...?ssl=require`) for `MIGRATION_DATABASE_URL` and CLI migrations (works over IPv4 without Supabase's paid IPv4 add-on).
+   - Run initial migrations locally against your Supabase DB:
+     ```bash
+     cd backend
+     MIGRATION_DATABASE_URL="postgresql+asyncpg://postgres.<ref>:<pass>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres?ssl=require" alembic upgrade head
+     ```
 
-## Cron Schedule (Host VPS or Off-box Runner)
+2. **Deploy FastAPI Backend on Render Free (1-Click Blueprint):**
+   - Connect this repository on Render (`New -> Blueprint`) using root [`render.yaml`](../render.yaml).
+   - Populate secrets using [`infra/.env.free-test.example`](./.env.free-test.example):
+     - `DATABASE_URL` (Supabase port `6543` Transaction Pooler with `DB_POOLER_MODE=transaction`)
+     - `PUBLIC_ORDER_BASE_URL` (your Cloudflare Pages guest menu URL)
+     - `CORS_ALLOWED_ORIGINS` (comma-separated allowed web origins)
+   - Verify health: `GET https://<your-render-service>/readyz` returns `200 {"status":"ready"}`.
 
-```cron
-# Nightly 04:00 IST (22:30 UTC) encrypted custom dump + R2 offsite upload
-30 22 * * * set -a && . /opt/plategrid/infra/.env && set +a && /opt/plategrid/infra/backup/backup_encrypted.sh >> /var/log/plategrid-backup.log 2>&1
+3. **Deploy Guest Menu (`web_guest/`) on Cloudflare Pages Free:**
+   - For the shared platform menu or any restaurant's dedicated menu (`https://<restaurant>-menu.pages.dev`), deploy the `web_guest/` folder directly (`wrangler pages deploy web_guest`).
+   - Set `apiBaseUrl` in [`web_guest/config.json`](../web_guest/config.json) (plus optional `restaurantSlug`, `themeColors`) and update the CSP `connect-src` host in [`web_guest/_headers`](../web_guest/_headers).
+   - Save the resulting `https://...` URL inside the restaurant's POS (`Restaurant Profile -> Hosted Menu URL (Cloudflare)` or `PATCH /api/v1/platform/restaurants/{id}/menu-url`).
 
-# Weekly Sunday 05:00 IST automated isolated restore & hash-chain drill
-30 23 * * 6 set -a && . /opt/plategrid/infra/.env && set +a && /opt/plategrid/infra/backup/restore_verify.sh >> /var/log/plategrid-restore-drill.log 2>&1
-```
+---
 
-## Manual PITR Drill (Point-In-Time Recovery)
+## Option B: Paid Production & 15-Minute Cutover (`ap-south-1` Lightsail / Supabase Pro)
 
-1. Restore latest base backup or snapshot into a clean `$PGDATA_RECOVERY` directory.
-2. Touch `$PGDATA_RECOVERY/recovery.signal` and append to `$PGDATA_RECOVERY/postgresql.auto.conf`:
-   ```ini
-   restore_command = '/opt/plategrid/infra/backup/wal_restore.sh "%f" "%p"'
-   recovery_target_time = '2026-12-26 09:00:00+05:30'
-   recovery_target_action = 'promote'
-   ```
-3. Start PostgreSQL and verify tenant `audit_logs` via `GET /api/v1/logs/verify-chain` or `python3 infra/backup/pg_backup_dr.py restore-verify`.
+1. **Provision Lightsail Mumbai / Docker Compose Stack:**
+   - Copy [`infra/.env.prod-lightsail.example`](./.env.prod-lightsail.example) to `.env` inside `infra/`.
+   - Start PostgreSQL 17 (with `plategrid_app` least-privilege role & R2 WAL archiving), PgBouncer, Redis, FastAPI, and Caddy TLS:
+     ```bash
+     cd infra
+     docker compose -f docker-compose.prod.yml up -d
+     ```
+   - See [`infra/cloudflare_waf_guide.md`](./cloudflare_waf_guide.md) and [`infra/Caddyfile`](./Caddyfile) for Cloudflare DNS/WAF & reverse proxy hardening.
+
+2. **Migrate Data Without Downtime or Lock-In:**
+   - Put existing terminals in brief read-only maintenance (~2 minutes), export `SOURCE_DATABASE_URL` (Supabase Free port `5432`) and `TARGET_DATABASE_URL` (Lightsail Postgres or Supabase Pro), and execute:
+     ```bash
+     chmod +x infra/scripts/migrate_free_to_paid.sh
+     ./infra/scripts/migrate_free_to_paid.sh
+     ```
+   - The script dumps/restores the full schema + RLS policies, verifies row-count parity across all 12 core tables, and validates `audit_logs` cryptographic hash-chain continuity.
+
+3. **Cut Over DNS:**
+   - Point `api.yourdomain.in` A/AAAA record in Cloudflare to your Lightsail static IP (keep SSL mode `Full (strict)`).
+   - Cloudflare Pages (`web_guest`) and Flutter POS terminals continue connecting seamlessly with zero client rebuilds required.

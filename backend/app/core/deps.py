@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.config import Settings, get_settings
 from app.core.rate_limit import rate_limiter
 from app.core.security import decode_access_token, decode_guest_cookie_token
-from app.db.models import PairedDevice, Restaurant, User
+from app.db.models import PairedDevice, Restaurant, TableSession, User
 from app.db.session import with_tenant
 from app.logging_config import restaurant_id_ctx, user_id_ctx
 
@@ -233,12 +233,25 @@ async def get_current_staff_allow_suspended(
     )
 
 
-def get_current_guest(
+def extract_guest_token_from_request(request: Request) -> str | None:
+    """Read guest session JWT from `pg_guest_session` cookie or `Authorization: Bearer` header."""
+    raw_cookie = request.cookies.get("pg_guest_session")
+    if raw_cookie and raw_cookie.strip():
+        return raw_cookie.strip()
+    auth_hdr = request.headers.get("authorization", "")
+    if auth_hdr.lower().startswith("bearer "):
+        tok = auth_hdr[7:].strip()
+        if tok:
+            return tok
+    return None
+
+
+async def get_current_guest(
     request: Request,
     settings: Settings = Depends(get_settings),
 ) -> GuestPrincipal:
-    raw_cookie = request.cookies.get("pg_guest_session")
-    claims = decode_guest_cookie_token(raw_cookie, settings)
+    raw_token = extract_guest_token_from_request(request)
+    claims = decode_guest_cookie_token(raw_token, settings)
     if claims is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -252,8 +265,25 @@ def get_current_guest(
     except (ValueError, TypeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid guest session cookie.",
+            detail="Invalid guest session token.",
         ) from exc
+
+    session_maker = get_session_maker(request)
+    async with with_tenant(session_maker, rid) as db:
+        sess = (
+            await db.execute(
+                select(TableSession).where(
+                    TableSession.session_id == sid,
+                    TableSession.table_id == tid,
+                )
+            )
+        ).scalar_one_or_none()
+        if sess is None or sess.status == "closed" or sess.token_version != tv:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="This table session has ended or guest access was revoked.",
+            )
+
     restaurant_id_ctx.set(str(rid))
     return GuestPrincipal(
         restaurant_id=rid,

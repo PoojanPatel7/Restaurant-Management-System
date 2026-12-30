@@ -1026,6 +1026,46 @@ class _KdsItemRow extends StatelessWidget {
                   ),
                 ),
               ],
+              if (item.prepTags.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: item.prepTags.map((tag) {
+                    final isDietaryStrict =
+                        tag == 'Jain' ||
+                        tag == 'Swaminarayan' ||
+                        tag == 'No Onion/Garlic';
+                    final pillColor = isDietaryStrict
+                        ? colors.secondary
+                        : colors.primary;
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: pillColor.withValues(
+                          alpha: tokens.isDark ? 0.22 : 0.14,
+                        ),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: pillColor.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Text(
+                        tag.toUpperCase(),
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.3,
+                          color: pillColor,
+                        ),
+                      ),
+                    );
+                  }).toList(growable: false),
+                ),
+              ],
               if (item.isVoided && item.voidReason.trim().isNotEmpty) ...[
                 const SizedBox(height: 2),
                 Text(

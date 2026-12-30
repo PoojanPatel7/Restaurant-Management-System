@@ -3,6 +3,13 @@
 
   var UNDO_WINDOW_MS = 7000;
   var THEME_STORAGE_KEY = 'pg_customer_theme';
+  var PREP_TAG_OPTIONS = ['Jain', 'Swaminarayan', 'No Onion/Garlic', 'Less Spicy', 'Extra Spicy'];
+  var APP_CONFIG = {
+    apiBaseUrl: '',
+    restaurantSlug: '',
+    brandName: '',
+    footerNote: 'Powered by PlateGrid Cloud'
+  };
 
   var ICONS = {
     search:
@@ -80,24 +87,63 @@
     );
   }
 
-  function parseTableRoute() {
+  function parseTableRoute(defaultSlug) {
     var m = window.location.pathname.match(/^\/r\/([^/]+)\/t\/([^/]+)\/?$/i);
-    if (!m) return { slug: '', tableCode: '' };
-    return {
-      slug: decodeURIComponent(m[1]).trim().toLowerCase(),
-      tableCode: decodeURIComponent(m[2]).trim()
-    };
+    if (m) {
+      return {
+        mode: 'path',
+        slug: decodeURIComponent(m[1]).trim().toLowerCase(),
+        tableCode: decodeURIComponent(m[2]).trim()
+      };
+    }
+    try {
+      var params = new URLSearchParams(window.location.search || '');
+      var qSlug = (params.get('r') || defaultSlug || '').trim().toLowerCase();
+      var qTable = (params.get('t') || params.get('table') || '').trim();
+      if (qSlug && qTable) {
+        return { mode: 'query', slug: qSlug, tableCode: qTable };
+      }
+    } catch (_) {}
+    return { mode: 'path', slug: '', tableCode: '' };
   }
 
-  function captureAndStripQuerySig() {
+  function sigStorageKey(route) {
+    return 'pg_tbl_sig::' + (route.slug || 'default') + '::' + (route.tableCode || 'tbl').toLowerCase();
+  }
+
+  function guestTokenStorageKey(route) {
+    return 'pg_guest_tok::' + (route.slug || 'default') + '::' + (route.tableCode || 'tbl').toLowerCase();
+  }
+
+  function captureAndStripQuerySig(route) {
     var sig = '';
     try {
       var params = new URLSearchParams(window.location.search || '');
       sig = (params.get('sig') || '').trim();
-      if (params.has('sig') || params.has('token') || params.has('t')) {
+      if (sig && route.slug && route.tableCode) {
+        try {
+          window.sessionStorage.setItem(sigStorageKey(route), sig);
+        } catch (_) {}
+      }
+      if (!sig && route.slug && route.tableCode) {
+        try {
+          sig = (window.sessionStorage.getItem(sigStorageKey(route)) || '').trim();
+        } catch (_) {}
+      }
+      var changed = false;
+      if (params.has('sig')) {
         params.delete('sig');
+        changed = true;
+      }
+      if (params.has('token')) {
         params.delete('token');
+        changed = true;
+      }
+      if (route.mode === 'path' && params.has('t')) {
         params.delete('t');
+        changed = true;
+      }
+      if (changed) {
         var qs = params.toString();
         var cleanUrl =
           window.location.pathname + (qs ? '?' + qs : '') + (window.location.hash || '');
@@ -109,14 +155,59 @@
     return sig;
   }
 
-  var ROUTE = parseTableRoute();
-  var TABLE_SIG = captureAndStripQuerySig();
+  var ROUTE = parseTableRoute('');
+  var TABLE_SIG = captureAndStripQuerySig(ROUTE);
   var CART_STORAGE_KEY =
     'pg_guest_cart::' + (ROUTE.slug || 'default') + '::' + (ROUTE.tableCode || 'tbl').toLowerCase();
+
+  function getApiBaseUrl() {
+    return String(APP_CONFIG.apiBaseUrl || '').trim().replace(/\/+$/, '');
+  }
+
+  function apiUrl(path) {
+    return getApiBaseUrl() + path;
+  }
+
+  function isCrossOriginApi() {
+    var base = getApiBaseUrl();
+    if (!base) return false;
+    try {
+      return new URL(base, window.location.origin).origin !== window.location.origin;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function fetchCredentials() {
+    return isCrossOriginApi() ? 'omit' : 'same-origin';
+  }
+
+  function getGuestToken() {
+    try {
+      return (window.sessionStorage.getItem(guestTokenStorageKey(ROUTE)) || '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function setGuestToken(tok) {
+    if (!tok) return;
+    try {
+      window.sessionStorage.setItem(guestTokenStorageKey(ROUTE), String(tok).trim());
+    } catch (_) {}
+  }
+
+  function clearGuestToken() {
+    try {
+      window.sessionStorage.removeItem(guestTokenStorageKey(ROUTE));
+    } catch (_) {}
+  }
 
   function publicHeaders(extra) {
     var h = extra ? Object.assign({}, extra) : {};
     if (TABLE_SIG) h['X-Table-Sig'] = TABLE_SIG;
+    var gtok = getGuestToken();
+    if (gtok) h['Authorization'] = 'Bearer ' + gtok;
     return h;
   }
 
@@ -286,14 +377,22 @@
     updateHeader();
   }
 
-  function itemCartKey(menuItemId, variantName, addOns, notes) {
+  function setColdStart(active) {
+    var el = document.getElementById('coldStartBanner');
+    if (!el) return;
+    if (active) el.classList.remove('hidden');
+    else el.classList.add('hidden');
+  }
+
+  function itemCartKey(menuItemId, variantName, addOns, notes, prepTags) {
     var ao = (addOns || [])
       .map(function (a) {
         return a.name;
       })
       .sort()
       .join('|');
-    return [menuItemId, variantName || '', ao, (notes || '').trim()].join('::');
+    var pt = (prepTags || []).slice().sort().join(',');
+    return [menuItemId, variantName || '', ao, (notes || '').trim(), pt].join('::');
   }
 
   function computeCartTotals(lines) {
@@ -336,19 +435,26 @@
       render();
       return Promise.resolve(false);
     }
-    var url =
+    var url = apiUrl(
       '/api/v1/public/r/' +
-      encodeURIComponent(ROUTE.slug) +
-      '/t/' +
-      encodeURIComponent(ROUTE.tableCode) +
-      (TABLE_SIG ? '?sig=' + encodeURIComponent(TABLE_SIG) : '');
+        encodeURIComponent(ROUTE.slug) +
+        '/t/' +
+        encodeURIComponent(ROUTE.tableCode) +
+        (TABLE_SIG ? '?sig=' + encodeURIComponent(TABLE_SIG) : '')
+    );
+
+    var coldTimer = setTimeout(function () {
+      if (state.loading) setColdStart(true);
+    }, 3000);
 
     return fetch(url, {
       cache: 'no-store',
-      credentials: 'same-origin',
+      credentials: fetchCredentials(),
       headers: publicHeaders()
     })
       .then(function (res) {
+        clearTimeout(coldTimer);
+        setColdStart(false);
         return res
           .json()
           .catch(function () {
@@ -396,6 +502,8 @@
         return true;
       })
       .catch(function () {
+        clearTimeout(coldTimer);
+        setColdStart(false);
         state.loading = false;
         setOffline('Weak signal — retrying menu load...');
         render();
@@ -407,9 +515,9 @@
     if (!state.joined || !state.sessionId || state.view === 'closed') {
       return Promise.resolve(false);
     }
-    return fetch('/api/v1/public/sessions/' + encodeURIComponent(state.sessionId), {
+    return fetch(apiUrl('/api/v1/public/sessions/' + encodeURIComponent(state.sessionId)), {
       cache: 'no-store',
-      credentials: 'same-origin',
+      credentials: fetchCredentials(),
       headers: publicHeaders()
     })
       .then(function (res) {
@@ -448,6 +556,7 @@
 
   function handleRevokedOrClosed() {
     stopPolling();
+    clearGuestToken();
     if (state.view === 'closed') return;
     fetchTableMenu().then(function (ok) {
       if (!ok) return;
@@ -523,6 +632,7 @@
     state.joined = false;
     state.sessionId = null;
     state.tableState = 'free';
+    clearGuestToken();
     clearCartStorage();
     state.view = 'closed';
     render();
@@ -534,15 +644,16 @@
     state.pinError = '';
     renderModal();
 
-    var url =
+    var url = apiUrl(
       '/api/v1/public/r/' +
-      encodeURIComponent(ROUTE.slug) +
-      '/t/' +
-      encodeURIComponent(ROUTE.tableCode) +
-      '/join';
+        encodeURIComponent(ROUTE.slug) +
+        '/t/' +
+        encodeURIComponent(ROUTE.tableCode) +
+        '/join'
+    );
     fetch(url, {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: fetchCredentials(),
       headers: publicHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         pin: pinCode,
@@ -575,6 +686,7 @@
         var d = result.body;
         state.joined = true;
         state.sessionId = d.session_id || state.sessionId;
+        if (d.guest_token) setGuestToken(d.guest_token);
         state.restaurant.require_waiter_qr_approval = Boolean(d.require_waiter_qr_approval);
         if (d.high_ticket_verify_threshold != null) {
           state.restaurant.high_ticket_verify_threshold = Number(d.high_ticket_verify_threshold);
@@ -627,7 +739,8 @@
           return { name: a.name };
         }),
         qty: c.qty,
-        notes: c.notes || ''
+        notes: c.notes || '',
+        prepTags: Array.isArray(c.prepTags) ? c.prepTags.slice() : []
       };
     });
     state.pendingDispatch = {
@@ -676,9 +789,9 @@
     renderModal();
 
     var dispatch = state.pendingDispatch;
-    fetch('/api/v1/public/sessions/' + encodeURIComponent(state.sessionId) + '/orders', {
+    fetch(apiUrl('/api/v1/public/sessions/' + encodeURIComponent(state.sessionId) + '/orders'), {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: fetchCredentials(),
       headers: publicHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         idempotency_key: dispatch.idempotencyKey,
@@ -835,16 +948,27 @@
       clearTimeout(wsRetryTimer);
       wsRetryTimer = null;
     }
-    var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    var apiBase = getApiBaseUrl();
+    var wsOrigin = '';
+    if (apiBase) {
+      try {
+        var parsedApi = new URL(apiBase, window.location.origin);
+        wsOrigin = (parsedApi.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + parsedApi.host;
+      } catch (_) {}
+    }
+    if (!wsOrigin) {
+      var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      wsOrigin = proto + '//' + window.location.host;
+    }
+    var gtok = getGuestToken();
     var url =
-      proto +
-      '//' +
-      window.location.host +
+      wsOrigin +
       '/ws/public?slug=' +
       encodeURIComponent(ROUTE.slug) +
       '&table_code=' +
       encodeURIComponent(ROUTE.tableCode) +
-      (TABLE_SIG ? '&sig=' + encodeURIComponent(TABLE_SIG) : '');
+      (TABLE_SIG ? '&sig=' + encodeURIComponent(TABLE_SIG) : '') +
+      (gtok ? '&guest_token=' + encodeURIComponent(gtok) : '');
     try {
       ws = new WebSocket(url);
     } catch (_) {
@@ -967,7 +1091,7 @@
       openItemModal(item);
       return;
     }
-    var key = itemCartKey(item.id, null, [], '');
+    var key = itemCartKey(item.id, null, [], '', []);
     var existing = state.cart.find(function (c) {
       return c.key === key;
     });
@@ -988,6 +1112,7 @@
             : state.restaurant.default_gst_percent || 5
         ),
         notes: '',
+        prepTags: [],
         dietaryType: item.dietary_type || 'veg'
       });
     }
@@ -1073,7 +1198,8 @@
       unitPrice: defaultVariant ? Number(defaultVariant.price) : Number(item.price || 0),
       addOns: [],
       qty: 1,
-      notes: ''
+      notes: '',
+      prepTags: []
     };
     renderModal();
   }
@@ -1112,7 +1238,7 @@
     var item = state.modalItem;
     var draft = state.modalDraft;
     if (!item || !draft) return;
-    var key = itemCartKey(item.id, draft.variantName, draft.addOns, draft.notes);
+    var key = itemCartKey(item.id, draft.variantName, draft.addOns, draft.notes, draft.prepTags);
     var existing = state.cart.find(function (c) {
       return c.key === key;
     });
@@ -1133,6 +1259,7 @@
             : state.restaurant.default_gst_percent || 5
         ),
         notes: (draft.notes || '').trim(),
+        prepTags: (draft.prepTags || []).slice(),
         dietaryType: item.dietary_type || 'veg'
       });
     }
@@ -1478,6 +1605,16 @@
           (c.addOns || []).reduce(function (s, a) {
             return s + Number(a.price || 0);
           }, 0);
+        var ptHtml =
+          Array.isArray(c.prepTags) && c.prepTags.length
+            ? '<div class="prep-pill-list">' +
+              c.prepTags
+                .map(function (t) {
+                  return '<span class="prep-pill">' + esc(t) + '</span>';
+                })
+                .join('') +
+              '</div>'
+            : '';
         return (
           '<div class="cart-item">' +
           '<div class="cart-item-info">' +
@@ -1487,6 +1624,7 @@
           esc(c.name) +
           '</strong></div>' +
           (subParts.length ? '<div class="cart-item-sub">' + esc(subParts.join(' · ')) + '</div>' : '') +
+          ptHtml +
           (c.notes ? '<div class="cart-item-note">Note: ' + esc(c.notes) + '</div>' : '') +
           '<div class="mono cart-item-price">' +
           esc(money(lineEff * c.qty)) +
@@ -1725,6 +1863,10 @@
             return a.name;
           })
           .join(', ');
+        var pTags =
+          Array.isArray(it.prepTags) && it.prepTags.length
+            ? ' [' + it.prepTags.join(', ') + ']'
+            : '';
         return (
           '<div class="kot-line">' +
           '<div class="kot-line-left">' +
@@ -1738,6 +1880,7 @@
           esc(it.name) +
           (it.variantName ? ' (' + esc(it.variantName) + ')' : '') +
           (ao ? ' · +' + esc(ao) : '') +
+          esc(pTags) +
           '</span></div>' +
           (it.isServed
             ? '<span class="badge teal">Served</span>'
@@ -1967,6 +2110,23 @@
           '</div>'
         : '';
 
+    var prepTagsHtml =
+      '<div class="option-group"><div class="option-label">Dietary / Prep Preferences</div>' +
+      '<div class="prep-chip-row">' +
+      PREP_TAG_OPTIONS.map(function (tag) {
+        var active = (draft.prepTags || []).indexOf(tag) !== -1;
+        return (
+          '<button type="button" class="prep-chip ' +
+          (active ? 'active' : '') +
+          '" data-draft-tag="' +
+          esc(tag) +
+          '">' +
+          esc(tag) +
+          '</button>'
+        );
+      }).join('') +
+      '</div></div>';
+
     root.innerHTML =
       '<div class="overlay" id="modalOverlay">' +
       '<div class="sheet" role="dialog" aria-modal="true">' +
@@ -1987,6 +2147,7 @@
       '</button></div>' +
       variantsHtml +
       addOnsHtml +
+      prepTagsHtml +
       '<div class="option-group"><div class="option-label">Item Note (Optional)</div>' +
       '<input id="modalNoteInput" class="note-input" type="text" placeholder="e.g., No onion, extra crispy..." value="' +
       esc(draft.notes) +
@@ -2054,6 +2215,16 @@
             return x.name !== name;
           });
         }
+        renderModal();
+      });
+    });
+    root.querySelectorAll('[data-draft-tag]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var tag = btn.getAttribute('data-draft-tag');
+        var tags = draft.prepTags || (draft.prepTags = []);
+        var idx = tags.indexOf(tag);
+        if (idx >= 0) tags.splice(idx, 1);
+        else if (tags.length < 6) tags.push(tag);
         renderModal();
       });
     });
@@ -2169,6 +2340,23 @@
           (c.addOns || []).reduce(function (s, a) {
             return s + Number(a.price || 0);
           }, 0);
+        var revTagsHtml =
+          '<div class="prep-chip-row">' +
+          PREP_TAG_OPTIONS.map(function (tag) {
+            var active = Array.isArray(c.prepTags) && c.prepTags.indexOf(tag) !== -1;
+            return (
+              '<button type="button" class="prep-chip ' +
+              (active ? 'active' : '') +
+              '" data-rev-tag-key="' +
+              esc(c.key) +
+              '" data-tag="' +
+              esc(tag) +
+              '">' +
+              esc(tag) +
+              '</button>'
+            );
+          }).join('') +
+          '</div>';
         return (
           '<div class="cart-item">' +
           '<div class="cart-item-info">' +
@@ -2178,6 +2366,7 @@
           esc(c.name) +
           '</strong></div>' +
           (subParts.length ? '<div class="cart-item-sub">' + esc(subParts.join(' · ')) + '</div>' : '') +
+          revTagsHtml +
           (c.notes ? '<div class="cart-item-note">Note: ' + esc(c.notes) + '</div>' : '') +
           '<div class="mono cart-item-price">' +
           esc(money(lineEff * c.qty)) +
@@ -2294,6 +2483,31 @@
     root.querySelectorAll('[data-rev-key]').forEach(function (el) {
       el.addEventListener('click', function () {
         changeCartKeyQty(el.getAttribute('data-rev-key'), Number(el.getAttribute('data-delta')));
+      });
+    });
+
+    root.querySelectorAll('[data-rev-tag-key]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var cKey = el.getAttribute('data-rev-tag-key');
+        var tag = el.getAttribute('data-tag');
+        var itemObj = state.cart.find(function (c) {
+          return c.key === cKey;
+        });
+        if (!itemObj) return;
+        var tags = Array.isArray(itemObj.prepTags) ? itemObj.prepTags.slice() : [];
+        var idx = tags.indexOf(tag);
+        if (idx >= 0) tags.splice(idx, 1);
+        else if (tags.length < 6) tags.push(tag);
+        itemObj.prepTags = tags;
+        itemObj.key = itemCartKey(
+          itemObj.menuItemId,
+          itemObj.variantName,
+          itemObj.addOns,
+          itemObj.notes,
+          itemObj.prepTags
+        );
+        saveCartToStorage();
+        renderModal();
       });
     });
 
@@ -2550,8 +2764,46 @@
   applyTheme(getCurrentTheme(), false);
 
   // --- Boot Sequence ---
-  loadCartFromStorage();
-  render();
-  fetchTableMenu();
-  connectWs();
+  function loadGuestConfigAndBoot() {
+    fetch('/config.json', { cache: 'no-store' })
+      .then(function (r) {
+        return r.ok ? r.json() : {};
+      })
+      .catch(function () {
+        return {};
+      })
+      .then(function (cfg) {
+        if (cfg && typeof cfg === 'object') {
+          if (typeof cfg.apiBaseUrl === 'string') APP_CONFIG.apiBaseUrl = cfg.apiBaseUrl;
+          if (typeof cfg.restaurantSlug === 'string') {
+            APP_CONFIG.restaurantSlug = cfg.restaurantSlug;
+          }
+          if (typeof cfg.brandName === 'string' && cfg.brandName.trim()) {
+            APP_CONFIG.brandName = cfg.brandName.trim();
+            state.restaurant.name = APP_CONFIG.brandName;
+          }
+          if (typeof cfg.footerNote === 'string' && cfg.footerNote.trim()) {
+            var fn = document.getElementById('footerNote');
+            if (fn) fn.textContent = cfg.footerNote.trim();
+          }
+        }
+        var nextRoute = parseTableRoute(APP_CONFIG.restaurantSlug);
+        if (nextRoute.slug && nextRoute.tableCode) {
+          ROUTE = nextRoute;
+          TABLE_SIG = captureAndStripQuerySig(ROUTE) || TABLE_SIG;
+          CART_STORAGE_KEY =
+            'pg_guest_cart::' +
+            (ROUTE.slug || 'default') +
+            '::' +
+            (ROUTE.tableCode || 'tbl').toLowerCase();
+          state.table.code = ROUTE.tableCode;
+        }
+        loadCartFromStorage();
+        render();
+        fetchTableMenu();
+        connectWs();
+      });
+  }
+
+  loadGuestConfigAndBoot();
 })();

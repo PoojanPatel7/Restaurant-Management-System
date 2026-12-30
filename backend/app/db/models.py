@@ -6,6 +6,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    CHAR,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -20,7 +21,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .base import Base
@@ -75,6 +76,24 @@ class Restaurant(Base):
     subscription_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    owner_email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    owner_phone: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    city: Mapped[str] = mapped_column(Text, nullable=False, server_default="Ahmedabad")
+    state_code: Mapped[str] = mapped_column(CHAR(2), nullable=False, server_default="24")
+    custom_menu_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    menu_url_mode: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="platform_default"
+    )
+    allowed_menu_origins: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")
+    )
+    onboarding_step: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="registered"
+    )
+    plan_tier: Mapped[str] = mapped_column(Text, nullable=False, server_default="trial")
+    grace_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -90,6 +109,24 @@ class Restaurant(Base):
         CheckConstraint(
             "subscription_status IN ('trial', 'active', 'grace', 'suspended')",
             name="ck_restaurants_subscription_status",
+        ),
+        CheckConstraint(
+            "menu_url_mode IN ('platform_default', 'custom_cloudflare')",
+            name="ck_restaurants_menu_url_mode",
+        ),
+        CheckConstraint(
+            "onboarding_step IN ('registered', 'device_paired', 'menu_linked', 'live')",
+            name="ck_restaurants_onboarding_step",
+        ),
+        CheckConstraint(
+            "plan_tier IN ('trial', 'starter', 'pro', 'enterprise')",
+            name="ck_restaurants_plan_tier",
+        ),
+        Index(
+            "uq_restaurants_owner_email_lower",
+            text("lower(owner_email)"),
+            unique=True,
+            postgresql_where=text("owner_email IS NOT NULL"),
         ),
     )
 
@@ -128,6 +165,10 @@ class User(Base):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    email: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_owner: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     token_revoked_after: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -144,6 +185,12 @@ class User(Base):
             name="ck_users_role",
         ),
         UniqueConstraint("restaurant_id", "username", name="uq_users_tenant_username"),
+        Index(
+            "uq_users_owner_email_lower",
+            text("lower(email)"),
+            unique=True,
+            postgresql_where=text("email IS NOT NULL AND is_owner = true"),
+        ),
     )
 
 
@@ -655,4 +702,74 @@ class SyncEvent(Base):
             name="ck_sync_events_audience",
         ),
         Index("idx_sync_events_tenant_seq", "restaurant_id", "event_seq"),
+    )
+
+
+class SignupVerification(Base):
+    __tablename__ = "signup_verifications"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    email: Mapped[str] = mapped_column(Text, nullable=False)
+    phone: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    otp_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    purpose: Mapped[str] = mapped_column(Text, nullable=False, server_default="register")
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    ip_address: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "purpose IN ('register', 'reset_password')",
+            name="ck_signup_verifications_purpose",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_signup_verifications_attempts"),
+        Index("idx_signup_verifications_email_created", text("lower(email)"), "created_at"),
+    )
+
+
+class TenantSubscription(Base):
+    __tablename__ = "tenant_subscriptions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
+    plan_code: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default="active")
+    payment_provider: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="trial"
+    )
+    provider_ref: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    amount_inr: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default=text("0.00")
+    )
+    starts_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    ends_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('active', 'past_due', 'cancelled', 'expired')",
+            name="ck_tenant_subscriptions_status",
+        ),
+        CheckConstraint("amount_inr >= 0", name="ck_tenant_subscriptions_amount_non_neg"),
+        Index("idx_tenant_subscriptions_tenant_created", "restaurant_id", "created_at"),
     )

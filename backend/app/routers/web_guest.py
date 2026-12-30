@@ -23,6 +23,7 @@ _ALLOWED_ASSETS: dict[str, str] = {
     "theme-init.js": "application/javascript; charset=utf-8",
     "app.js": "application/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
+    "config.json": "application/json; charset=utf-8",
 }
 
 
@@ -55,8 +56,7 @@ async def serve_guest_order_page(slug: str, code: str) -> Response:
     )
 
 
-@router.get("/guest-assets/{asset_name}")
-async def serve_guest_asset(asset_name: str) -> Response:
+def _serve_asset(asset_name: str) -> Response:
     media_type = _ALLOWED_ASSETS.get(asset_name)
     if media_type is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
@@ -64,11 +64,41 @@ async def serve_guest_asset(asset_name: str) -> Response:
     asset_path = (guest_dir / asset_name).resolve()
     if asset_path.parent != guest_dir.resolve() or not asset_path.is_file():
         raise HTTPException(status_code=404, detail="Asset not found.")
+    cache_hdr = (
+        "no-store, no-cache, must-revalidate"
+        if asset_name == "config.json"
+        else "public, max-age=300"
+    )
     return FileResponse(
         path=asset_path,
         media_type=media_type,
         headers={
             "Content-Security-Policy": "default-src 'none'",
-            "Cache-Control": "public, max-age=300",
+            "Cache-Control": cache_hdr,
         },
     )
+
+
+@router.get("/guest-assets/{asset_name}")
+async def serve_guest_asset(asset_name: str) -> Response:
+    return _serve_asset(asset_name)
+
+
+@router.get("/theme-init.js")
+async def serve_root_theme_init() -> Response:
+    return _serve_asset("theme-init.js")
+
+
+@router.get("/styles.css")
+async def serve_root_styles() -> Response:
+    return _serve_asset("styles.css")
+
+
+@router.get("/app.js")
+async def serve_root_app_js() -> Response:
+    return _serve_asset("app.js")
+
+
+@router.get("/config.json")
+async def serve_root_config_json() -> Response:
+    return _serve_asset("config.json")

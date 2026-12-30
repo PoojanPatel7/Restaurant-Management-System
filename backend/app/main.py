@@ -7,13 +7,13 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings, get_settings
+from app.core.cors_cache import DynamicCORSMiddleware
 from app.core.rate_limit import rate_limiter
 from app.db.session import create_engine_and_sessionmaker
 from app.logging_config import (
@@ -29,7 +29,9 @@ from app.routers import (
     health,
     kots,
     menu,
+    platform_admin,
     public_qr,
+    registration,
     reports,
     sync,
     tables,
@@ -119,7 +121,12 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        engine, session_maker = create_engine_and_sessionmaker(settings.database_url)
+        engine, session_maker = create_engine_and_sessionmaker(
+            settings.database_url,
+            pooler_mode=settings.db_pooler_mode,
+            pool_size=settings.db_pool_size,
+            max_overflow=settings.db_max_overflow,
+        )
         app.state.engine = engine
         app.state.session_maker = session_maker
 
@@ -155,8 +162,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.dependency_overrides[get_settings] = lambda: settings
 
     app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_origins_list,
+        DynamicCORSMiddleware,
+        fastapi_app=app,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=[
@@ -197,6 +204,8 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(reports.router)
     app.include_router(sync.router)
     app.include_router(public_qr.router)
+    app.include_router(registration.router)
+    app.include_router(platform_admin.router)
     app.include_router(web_guest.router)
     app.include_router(ws_routes.router)
 

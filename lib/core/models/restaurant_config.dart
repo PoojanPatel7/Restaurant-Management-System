@@ -33,6 +33,13 @@ class RestaurantConfig {
     this.pairingCode = '',
     this.cloudApiBaseUrl = '',
     this.publicOrderBaseUrl = 'https://order.plategrid.in',
+    this.customMenuUrl,
+    this.menuUrlMode = 'platform_default',
+    this.city = 'Ahmedabad',
+    this.stateCode = '24',
+    this.ownerEmail,
+    this.onboardingStep = 'registered',
+    this.planTier = 'trial',
     required this.name,
     required this.address,
     required this.phone,
@@ -78,6 +85,13 @@ class RestaurantConfig {
   final String pairingCode;
   final String cloudApiBaseUrl;
   final String publicOrderBaseUrl;
+  final String? customMenuUrl;
+  final String menuUrlMode;
+  final String city;
+  final String stateCode;
+  final String? ownerEmail;
+  final String onboardingStep;
+  final String planTier;
   final String name;
   final String address;
   final String phone;
@@ -142,6 +156,14 @@ class RestaurantConfig {
     String? pairingCode,
     String? cloudApiBaseUrl,
     String? publicOrderBaseUrl,
+    String? customMenuUrl,
+    bool clearCustomMenuUrl = false,
+    String? menuUrlMode,
+    String? city,
+    String? stateCode,
+    String? ownerEmail,
+    String? onboardingStep,
+    String? planTier,
     String? name,
     String? address,
     String? phone,
@@ -189,6 +211,15 @@ class RestaurantConfig {
       pairingCode: pairingCode ?? this.pairingCode,
       cloudApiBaseUrl: cloudApiBaseUrl ?? this.cloudApiBaseUrl,
       publicOrderBaseUrl: publicOrderBaseUrl ?? this.publicOrderBaseUrl,
+      customMenuUrl: clearCustomMenuUrl
+          ? null
+          : (customMenuUrl ?? this.customMenuUrl),
+      menuUrlMode: menuUrlMode ?? this.menuUrlMode,
+      city: city ?? this.city,
+      stateCode: stateCode ?? this.stateCode,
+      ownerEmail: ownerEmail ?? this.ownerEmail,
+      onboardingStep: onboardingStep ?? this.onboardingStep,
+      planTier: planTier ?? this.planTier,
       name: name ?? this.name,
       address: address ?? this.address,
       phone: phone ?? this.phone,
@@ -246,6 +277,13 @@ class RestaurantConfig {
     if (includeAdminFields && pairingCode.isNotEmpty) 'pairingCode': pairingCode,
     if (cloudApiBaseUrl.isNotEmpty) 'cloudApiBaseUrl': cloudApiBaseUrl,
     'publicOrderBaseUrl': publicOrderBaseUrl,
+    if (customMenuUrl != null && customMenuUrl!.trim().isNotEmpty)
+      'customMenuUrl': customMenuUrl,
+    'menuUrlMode': menuUrlMode,
+    'city': city,
+    'stateCode': stateCode,
+    'onboardingStep': onboardingStep,
+    'planTier': planTier,
     'name': name,
     'tagline': tagline,
     'address': address,
@@ -287,6 +325,13 @@ class RestaurantConfig {
     'pairingCode': pairingCode,
     'cloudApiBaseUrl': cloudApiBaseUrl,
     'publicOrderBaseUrl': publicOrderBaseUrl,
+    'customMenuUrl': customMenuUrl,
+    'menuUrlMode': menuUrlMode,
+    'city': city,
+    'stateCode': stateCode,
+    'ownerEmail': ownerEmail,
+    'onboardingStep': onboardingStep,
+    'planTier': planTier,
     'name': name,
     'tagline': tagline,
     'ownerName': ownerName,
@@ -347,6 +392,24 @@ class RestaurantConfig {
     final rawKey = (json['cloudSyncKey'] ?? '').toString().trim();
     final rawLogo = json['logoBase64']?.toString().trim();
 
+    final rawCustomMenu =
+        (json['customMenuUrl'] ?? json['custom_menu_url'])?.toString().trim();
+    final rawMenuMode =
+        (json['menuUrlMode'] ?? json['menu_url_mode'] ?? 'platform_default')
+            .toString()
+            .trim();
+    final rawCity = (json['city'] ?? 'Ahmedabad').toString().trim();
+    final rawStateCode =
+        (json['stateCode'] ?? json['state_code'] ?? '24').toString().trim();
+    final rawOwnerEmail =
+        (json['ownerEmail'] ?? json['owner_email'])?.toString().trim();
+    final rawOnboardingStep =
+        (json['onboardingStep'] ?? json['onboarding_step'] ?? 'registered')
+            .toString()
+            .trim();
+    final rawPlanTier =
+        (json['planTier'] ?? json['plan_tier'] ?? 'trial').toString().trim();
+
     return RestaurantConfig(
       restaurantId:
           (json['restaurantId'] ?? json['restaurant_id'] ?? json['id'] ?? '')
@@ -361,6 +424,19 @@ class RestaurantConfig {
       publicOrderBaseUrl: rawPublicBase.isNotEmpty
           ? rawPublicBase
           : 'https://order.plategrid.in',
+      customMenuUrl: rawCustomMenu != null && rawCustomMenu.isNotEmpty
+          ? rawCustomMenu
+          : null,
+      menuUrlMode: rawMenuMode.isNotEmpty ? rawMenuMode : 'platform_default',
+      city: rawCity.isNotEmpty ? rawCity : 'Ahmedabad',
+      stateCode: rawStateCode.isNotEmpty ? rawStateCode : '24',
+      ownerEmail: rawOwnerEmail != null && rawOwnerEmail.isNotEmpty
+          ? rawOwnerEmail
+          : null,
+      onboardingStep: rawOnboardingStep.isNotEmpty
+          ? rawOnboardingStep
+          : 'registered',
+      planTier: rawPlanTier.isNotEmpty ? rawPlanTier : 'trial',
       name: (json['name'] ?? 'Dawatos Bistro & Cafe').toString(),
       tagline: (json['tagline'] ?? '').toString(),
       ownerName: (json['ownerName'] ?? '').toString(),
@@ -477,5 +553,45 @@ class RestaurantConfig {
           ) ??
           DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
     );
+  }
+
+  /// Merges a snake_case server payload onto [base] without allowing stale
+  /// camelCase keys on [base] to shadow updated server fields.
+  factory RestaurantConfig.mergeServerResponse(
+    RestaurantConfig base,
+    Map<String, dynamic> server,
+  ) {
+    final merged = Map<String, dynamic>.from(base.toJson());
+    const snakeToCamel = <String, String>{
+      'owner_email': 'ownerEmail',
+      'state_code': 'stateCode',
+      'custom_menu_url': 'customMenuUrl',
+      'menu_url_mode': 'menuUrlMode',
+      'onboarding_step': 'onboardingStep',
+      'plan_tier': 'planTier',
+      'public_order_base_url': 'publicOrderBaseUrl',
+      'cloud_api_base_url': 'cloudApiBaseUrl',
+      'currency_symbol': 'currencySymbol',
+      'gst_enabled_default': 'gstEnabledByDefault',
+      'default_gst_percent': 'defaultGstPercent',
+      'printer_paper_size': 'printerPaperSize',
+      'wifi_ssid': 'wifiSsid',
+      'bill_footer_note': 'billFooterNote',
+      'enable_customer_self_order': 'enableCustomerSelfOrder',
+      'require_waiter_qr_approval': 'requireWaiterQrApproval',
+      'high_ticket_verify_threshold': 'highTicketVerifyThreshold',
+      'hide_menu_when_closed': 'hideMenuWhenClosed',
+      'qr_card_theme': 'qrCardTheme',
+      'qr_accent_preset': 'qrAccentPreset',
+      'qr_show_table_badge': 'qrShowTableBadge',
+    };
+    for (final entry in server.entries) {
+      final camel = snakeToCamel[entry.key];
+      if (camel != null) {
+        merged[camel] = entry.value;
+      }
+      merged[entry.key] = entry.value;
+    }
+    return RestaurantConfig.fromJson(merged);
   }
 }

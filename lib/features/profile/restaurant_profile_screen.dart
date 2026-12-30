@@ -4,11 +4,13 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
+import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../tables/qr_pdf_service.dart';
 import '../web_menu_backups/web_menu_backups.dart';
@@ -40,9 +42,15 @@ class _RestaurantProfileScreenState
   final _currencyCtrl = TextEditingController();
   final _footerNoteCtrl = TextEditingController();
   final _terminalNameCtrl = TextEditingController();
+  final _customMenuUrlCtrl = TextEditingController();
 
   bool _hydrated = false;
   bool _gstEnabled = true;
+  bool _useCustomMenuUrl = false;
+  bool _verifyingMenuUrl = false;
+  bool _savingMenuUrl = false;
+  bool _menuUrlCheckOk = false;
+  String? _menuUrlCheckMessage;
   PrinterPaperSize _paperSize = PrinterPaperSize.mm80;
   String? _logoBase64;
   Uint8List? _logoBytes;
@@ -62,6 +70,7 @@ class _RestaurantProfileScreenState
     _currencyCtrl.dispose();
     _footerNoteCtrl.dispose();
     _terminalNameCtrl.dispose();
+    _customMenuUrlCtrl.dispose();
     super.dispose();
   }
 
@@ -82,10 +91,144 @@ class _RestaurantProfileScreenState
     _currencyCtrl.text = config.currencySymbol;
     _footerNoteCtrl.text = config.billFooterNote;
     _terminalNameCtrl.text = config.terminalName;
+    _customMenuUrlCtrl.text = config.customMenuUrl ?? '';
+    _useCustomMenuUrl =
+        config.menuUrlMode == 'custom_cloudflare' &&
+        (config.customMenuUrl?.trim().isNotEmpty ?? false);
     _gstEnabled = config.gstEnabledByDefault;
     _paperSize = config.printerPaperSize;
     _logoBase64 = config.logoBase64;
     _logoBytes = QrPdfService.decodeLogoBytes(config.logoBase64);
+  }
+
+  String? _validateHttpsMenuUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      return 'Enter your Cloudflare menu HTTPS URL first.';
+    }
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.host.trim().isEmpty) {
+      return 'Hosted menu URL must start with https:// and include a valid domain.';
+    }
+    if (uri.hasQuery || uri.hasFragment) {
+      return 'Enter only the base menu URL without query parameters (?...) or fragments (#...).';
+    }
+    final host = uri.host.toLowerCase();
+    if (host == 'localhost' ||
+        host == '127.0.0.1' ||
+        host == '0.0.0.0' ||
+        host == '::1') {
+      return 'Custom hosted menu URL must be a public HTTPS domain.';
+    }
+    if (!PgValidators.isValidCloudBaseUrl(trimmed)) {
+      return 'Invalid menu URL format.';
+    }
+    return null;
+  }
+
+  Future<void> _verifyCustomMenuUrl() async {
+    final raw = _customMenuUrlCtrl.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final err = _validateHttpsMenuUrl(raw);
+    if (err != null) {
+      setState(() {
+        _menuUrlCheckOk = false;
+        _menuUrlCheckMessage = err;
+      });
+      return;
+    }
+    setState(() {
+      _verifyingMenuUrl = true;
+      _menuUrlCheckMessage = null;
+    });
+    try {
+      final uri = Uri.parse(raw);
+      var resp = await http.head(uri).timeout(const Duration(seconds: 6));
+      if (resp.statusCode == 405 || resp.statusCode == 501) {
+        resp = await http.get(uri).timeout(const Duration(seconds: 6));
+      }
+      if (!mounted) return;
+      final ok = resp.statusCode >= 200 && resp.statusCode < 400;
+      setState(() {
+        _verifyingMenuUrl = false;
+        _menuUrlCheckOk = ok;
+        _menuUrlCheckMessage = ok
+            ? 'Verified live HTTPS menu (HTTP ${resp.statusCode}). Ready to save.'
+            : 'Reached server with HTTP ${resp.statusCode}. Verify the Cloudflare Pages URL before saving.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _verifyingMenuUrl = false;
+        _menuUrlCheckOk = false;
+        _menuUrlCheckMessage =
+            'Could not reach that URL right now. If DNS is still propagating you can still save it.';
+      });
+    }
+  }
+
+  Future<void> _saveCustomMenuUrl() async {
+    final raw = _customMenuUrlCtrl.text.trim().replaceAll(RegExp(r'/+$'), '');
+    if (_useCustomMenuUrl) {
+      final err = _validateHttpsMenuUrl(raw);
+      if (err != null) {
+        setState(() {
+          _menuUrlCheckOk = false;
+          _menuUrlCheckMessage = err;
+        });
+        PgToast.error(context, err);
+        return;
+      }
+    }
+
+    setState(() => _savingMenuUrl = true);
+    try {
+      final repo = ref.read(appDataProvider.notifier);
+      final current = ref.read(restaurantConfigProvider);
+      final next = current.copyWith(
+        customMenuUrl: _useCustomMenuUrl ? raw : null,
+        clearCustomMenuUrl: !_useCustomMenuUrl,
+        menuUrlMode: _useCustomMenuUrl ? 'custom_cloudflare' : 'platform_default',
+      );
+      await repo.updateConfig(next, markMenuPendingIfWebFacingChanged: true);
+      await repo.logEvent(
+        category: AuditCategory.webMenu,
+        action: 'RESTAURANT_MENU_URL_UPDATED',
+        message: _useCustomMenuUrl
+            ? 'Updated custom Cloudflare menu URL to $raw.'
+            : 'Switched guest menu URL mode to platform default.',
+        metadata: {
+          'menuUrlMode': next.menuUrlMode,
+          'hasCustomMenuUrl': next.customMenuUrl != null,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _menuUrlCheckOk = true;
+        _menuUrlCheckMessage = _useCustomMenuUrl
+            ? 'Saved. Table QR codes & PDF standees now point to $raw.'
+            : 'Saved. Switched back to default hosted menu URLs.';
+      });
+      PgToast.success(
+        context,
+        _useCustomMenuUrl
+            ? 'Hosted Menu URL saved. QR Studio & PDFs updated.'
+            : 'Reverted to platform default guest menu URL.',
+      );
+    } on SyncMutationException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _menuUrlCheckOk = false;
+        _menuUrlCheckMessage = e.message;
+      });
+      PgToast.error(context, e.message);
+    } catch (e) {
+      if (!mounted) return;
+      PgToast.error(context, 'Failed to update menu URL: $e');
+    } finally {
+      if (mounted) setState(() => _savingMenuUrl = false);
+    }
   }
 
   Future<void> _pickLogo() async {
@@ -611,6 +754,162 @@ class _RestaurantProfileScreenState
                                       setState(() => _gstEnabled = v),
                                 ),
                               ),
+                            ),
+                          ],
+                        ),
+                      ),
+
+                      const SizedBox(height: AppSpacing.lg),
+
+                      // Hosted Menu URL (Cloudflare) Card
+                      PgCard(
+                        padding: EdgeInsets.all(
+                          isCompact ? AppSpacing.lg : AppSpacing.xl,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _SectionHeading(
+                              icon: LucideIcons.globe,
+                              title: 'Hosted Menu URL (Cloudflare)',
+                              subtitle:
+                                  'Point your Table QRs and printed PDFs to your dedicated Cloudflare Pages menu URL.',
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            Container(
+                              decoration: BoxDecoration(
+                                color: tokens.surfaceElevated.withValues(
+                                  alpha: 0.6,
+                                ),
+                                borderRadius: AppRadius.controlBorder,
+                                border: Border.all(
+                                  color: tokens.hairlineBorder,
+                                ),
+                              ),
+                              child: Material(
+                                type: MaterialType.transparency,
+                                child: SwitchListTile.adaptive(
+                                  key: const Key('profile_custom_menu_toggle'),
+                                  value: _useCustomMenuUrl,
+                                  activeThumbColor: tokens.primary,
+                                  title: Text(
+                                    'Use Custom Cloudflare Menu URL',
+                                    style: AppTextStyles.bodyMedium.copyWith(
+                                      color: tokens.textPrimary,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    'When enabled, QR Studio & PDF standees generate signed links to your custom hosted menu.',
+                                    style: AppTextStyles.caption.copyWith(
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                  onChanged: (v) => setState(() {
+                                    _useCustomMenuUrl = v;
+                                    _menuUrlCheckMessage = null;
+                                  }),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.md),
+                            TextFormField(
+                              key: const Key('profile_custom_menu_url_field'),
+                              controller: _customMenuUrlCtrl,
+                              enabled: _useCustomMenuUrl && !_savingMenuUrl,
+                              keyboardType: TextInputType.url,
+                              decoration: InputDecoration(
+                                labelText: 'Custom Menu HTTPS URL',
+                                hintText: 'https://menu.yourrestaurant.in',
+                                prefixIcon: const Icon(LucideIcons.link),
+                                helperText:
+                                    'Paste the HTTPS domain provided by PlateGrid (no query parameters).',
+                              ),
+                              onChanged: (_) {
+                                if (_menuUrlCheckMessage != null) {
+                                  setState(() => _menuUrlCheckMessage = null);
+                                }
+                              },
+                            ),
+                            if (_menuUrlCheckMessage != null) ...[
+                              const SizedBox(height: AppSpacing.sm),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.md,
+                                  vertical: AppSpacing.sm,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _menuUrlCheckOk
+                                      ? tokens.successTint
+                                      : tokens.danger.withValues(
+                                          alpha: tokens.isDark ? 0.16 : 0.10,
+                                        ),
+                                  borderRadius: AppRadius.controlBorder,
+                                  border: Border.all(
+                                    color: _menuUrlCheckOk
+                                        ? tokens.success.withValues(alpha: 0.4)
+                                        : tokens.danger.withValues(alpha: 0.4),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _menuUrlCheckOk
+                                          ? LucideIcons.circleCheck
+                                          : LucideIcons.triangleAlert,
+                                      size: 16,
+                                      color: _menuUrlCheckOk
+                                          ? tokens.success
+                                          : tokens.danger,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        _menuUrlCheckMessage!,
+                                        style: AppTextStyles.caption.copyWith(
+                                          color: _menuUrlCheckOk
+                                              ? tokens.success
+                                              : tokens.danger,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.md),
+                            Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: AppSpacing.sm,
+                              alignment: WrapAlignment.end,
+                              children: [
+                                PgButton(
+                                  key: const Key(
+                                    'profile_verify_menu_url_btn',
+                                  ),
+                                  label: 'Verify URL',
+                                  icon: LucideIcons.shieldCheck,
+                                  variant: PgButtonVariant.secondary,
+                                  isLoading: _verifyingMenuUrl,
+                                  onPressed:
+                                      (!_useCustomMenuUrl ||
+                                          _verifyingMenuUrl ||
+                                          _savingMenuUrl)
+                                      ? null
+                                      : _verifyCustomMenuUrl,
+                                ),
+                                PgButton(
+                                  key: const Key('profile_save_menu_url_btn'),
+                                  label: 'Save Menu URL',
+                                  icon: LucideIcons.save,
+                                  variant: PgButtonVariant.primary,
+                                  isLoading: _savingMenuUrl,
+                                  onPressed: _savingMenuUrl
+                                      ? null
+                                      : _saveCustomMenuUrl,
+                                ),
+                              ],
                             ),
                           ],
                         ),

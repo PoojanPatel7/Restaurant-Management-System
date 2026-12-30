@@ -154,7 +154,9 @@ async def get_bootstrap(
 
         return {
             "latest_event_seq": int(max_seq or 0),
-            "config": serialize_restaurant_public(rest),
+            "config": serialize_restaurant_public(
+                rest, include_admin_fields=(staff.role in {"admin", "manager"})
+            ),
             "accounts": [serialize_user_public(u) for u in users],
             "menu": {
                 "categories": [serialize_category(c) for c in cats],

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -11,6 +12,53 @@ HUNDRED = Decimal("100.00")
 SPLIT_TOLERANCE = Decimal("0.05")
 ALLOWED_DISCOUNT_TYPES = frozenset({"none", "flatInr", "percent"})
 ALLOWED_PAYMENT_MODES = frozenset({"cash", "upi", "card", "split"})
+MAX_PREP_TAGS = 6
+MAX_PREP_TAG_LEN = 32
+_CANONICAL_PREP_TAGS: dict[str, str] = {
+    "jain": "Jain",
+    "swaminarayan": "Swaminarayan",
+    "no onion/garlic": "No Onion/Garlic",
+    "no onion garlic": "No Onion/Garlic",
+    "no onion": "No Onion",
+    "no garlic": "No Garlic",
+    "less spicy": "Less Spicy",
+    "medium spicy": "Medium Spicy",
+    "extra spicy": "Extra Spicy",
+    "kids friendly": "Kids Friendly",
+}
+_PREP_TAG_ALLOWED_RE = re.compile(r"^[A-Za-z0-9 &/+().'-]+$")
+
+
+def sanitize_prep_tags(raw_tags: Any) -> list[str]:
+    """Validate and normalize dietary/preparation tags (e.g. Jain, Swaminarayan)."""
+    if raw_tags is None:
+        return []
+    if not isinstance(raw_tags, list):
+        raise BillingValidationError(400, "Item prepTags must be a list.")
+
+    cleaned: list[str] = []
+    seen_lower: set[str] = set()
+    for raw in raw_tags:
+        if not isinstance(raw, str):
+            raise BillingValidationError(400, "Each prepTag must be a text string.")
+        normalized = " ".join(raw.strip().split())
+        if not normalized:
+            continue
+        if len(normalized) > MAX_PREP_TAG_LEN:
+            normalized = normalized[:MAX_PREP_TAG_LEN].rstrip()
+        if not _PREP_TAG_ALLOWED_RE.match(normalized):
+            raise BillingValidationError(
+                400, f'Invalid characters in prepTag "{normalized}".'
+            )
+        canonical = _CANONICAL_PREP_TAGS.get(normalized.lower(), normalized)
+        key = canonical.lower()
+        if key in seen_lower:
+            continue
+        seen_lower.add(key)
+        cleaned.append(canonical)
+        if len(cleaned) >= MAX_PREP_TAGS:
+            break
+    return cleaned
 
 
 class BillingValidationError(Exception):
@@ -99,6 +147,8 @@ def resolve_authoritative_items(
                 400, "Each item requires a valid menuItemId and qty between 1 and 999."
             )
 
+        prep_tags = sanitize_prep_tags(entry.get("prepTags") or entry.get("prep_tags"))
+
         menu_item = menu_items_by_id.get(menu_item_id)
         if menu_item is None:
             if allow_custom_items and menu_item_id.startswith("custom-"):
@@ -126,6 +176,7 @@ def resolve_authoritative_items(
                         "unitPrice": float(round_money(raw_price)),
                         "gstPercent": float(round_money(raw_gst)),
                         "notes": str(entry.get("notes") or "").strip()[:200],
+                        "prepTags": prep_tags,
                         "isDone": bool(entry.get("isDone", False)),
                         "readyAt": entry.get("readyAt"),
                         "isServed": bool(entry.get("isServed", False)),
@@ -243,6 +294,7 @@ def resolve_authoritative_items(
                 "unitPrice": float(round_money(authoritative_price)),
                 "gstPercent": float(round_money(authoritative_gst)),
                 "notes": notes,
+                "prepTags": prep_tags,
                 "isDone": bool(entry.get("isDone", False)),
                 "readyAt": entry.get("readyAt"),
                 "isServed": bool(entry.get("isServed", False)),

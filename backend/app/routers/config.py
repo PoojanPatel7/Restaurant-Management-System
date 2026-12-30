@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -8,10 +9,13 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select, update
 
+from app.config import Settings, get_settings
 from app.core.audit_chain import append_audit_log
+from app.core.cors_cache import dynamic_cors_cache
 from app.core.deps import StaffPrincipal, get_current_staff, get_session_maker, has_permission
 from app.core.security import generate_secret_key
 from app.core.sync_helper import record_sync_event, serialize_restaurant_public
+from app.core.url_validation import extract_origin, validate_custom_menu_url
 from app.db.models import RefreshToken, Restaurant, User
 from app.db.session import with_tenant
 from app.schemas.catalog import ConfigUpdateRequest
@@ -27,6 +31,21 @@ def _require_config_manager(staff: StaffPrincipal) -> None:
         )
 
 
+def _derive_allowed_origins(custom_origin: str | None, settings: Settings) -> list[str]:
+    origins: list[str] = []
+    if custom_origin:
+        origins.append(custom_origin)
+    pub_url = settings.public_order_base_url.strip()
+    if pub_url:
+        try:
+            pub_origin = extract_origin(pub_url)
+            if pub_origin not in origins:
+                origins.append(pub_origin)
+        except ValueError:
+            logging.getLogger(__name__).debug("Skipping invalid public_order_base_url")
+    return origins
+
+
 @router.get("/config")
 async def get_config(
     request: Request,
@@ -36,7 +55,7 @@ async def get_config(
     async with with_tenant(session_maker, staff.restaurant_id) as db:
         res = await db.execute(select(Restaurant).where(Restaurant.id == staff.restaurant_id))
         rest = res.scalar_one()
-        return serialize_restaurant_public(rest)
+        return serialize_restaurant_public(rest, include_admin_fields=True)
 
 
 @router.put("/config")
@@ -44,11 +63,13 @@ async def update_config(
     body: ConfigUpdateRequest,
     request: Request,
     staff: StaffPrincipal = Depends(get_current_staff),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     _require_config_manager(staff)
     session_maker = get_session_maker(request)
     event_seq: int | None = None
     payload: dict[str, Any] = {}
+    cors_changed = False
 
     async with with_tenant(session_maker, staff.restaurant_id) as db:
         res = await db.execute(
@@ -57,14 +78,52 @@ async def update_config(
         rest = res.scalar_one()
 
         updates = body.model_dump(exclude_none=True)
+        if "custom_menu_url" in updates:
+            raw_custom = str(updates.pop("custom_menu_url") or "").strip()
+            cors_changed = True
+            if raw_custom == "":
+                rest.custom_menu_url = None
+                rest.allowed_menu_origins = _derive_allowed_origins(None, settings)
+                if "menu_url_mode" not in updates:
+                    rest.menu_url_mode = "platform_default"
+            else:
+                try:
+                    normalized_url, custom_origin = validate_custom_menu_url(raw_custom)
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=str(exc)) from exc
+                rest.custom_menu_url = normalized_url
+                rest.allowed_menu_origins = _derive_allowed_origins(custom_origin, settings)
+
+        if "menu_url_mode" in updates:
+            mode = str(updates.pop("menu_url_mode"))
+            if mode == "custom_cloudflare" and not (rest.custom_menu_url or "").strip():
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "Set a valid HTTPS custom_menu_url before enabling "
+                        "custom_cloudflare mode."
+                    ),
+                )
+            rest.menu_url_mode = mode
+            cors_changed = True
+
         for field, value in updates.items():
             if field in {"default_gst_percent", "high_ticket_verify_threshold"}:
                 setattr(rest, field, Decimal(str(value)))
+            elif field == "state_code":
+                setattr(rest, field, str(value).strip().upper())
             else:
                 setattr(rest, field, value)
 
+        if (
+            rest.custom_menu_url
+            and rest.menu_url_mode == "custom_cloudflare"
+            and rest.onboarding_step in {"registered", "device_paired"}
+        ):
+            rest.onboarding_step = "menu_linked"
+
         await db.flush()
-        payload = serialize_restaurant_public(rest)
+        payload = serialize_restaurant_public(rest, include_admin_fields=True)
         await append_audit_log(
             db,
             restaurant_id=staff.restaurant_id,
@@ -83,6 +142,9 @@ async def update_config(
             payload=payload,
         )
         event_seq = ev.event_seq
+
+    if cors_changed:
+        dynamic_cors_cache.invalidate()
 
     await ws_hub.publish_tenant_event(
         restaurant_id=staff.restaurant_id,

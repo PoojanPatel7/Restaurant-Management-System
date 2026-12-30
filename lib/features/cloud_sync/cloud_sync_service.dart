@@ -581,6 +581,151 @@ class CloudSyncService implements SyncDelegate {
     return user;
   }
 
+  /// Authenticates a restaurant owner directly by email + password, auto-pairing
+  /// this PC or mobile device if not already paired.
+  Future<UserAccount> ownerLogin({
+    required String cloudApiBaseUrl,
+    required String email,
+    required String password,
+    String? deviceName,
+  }) async {
+    if (!PgValidators.isValidCloudBaseUrl(cloudApiBaseUrl)) {
+      throw const SyncMutationException(
+        'Cloud API URL must use HTTPS (or localhost for local development).',
+      );
+    }
+    final trimmedEmail = email.trim();
+    if (trimmedEmail.isEmpty || !trimmedEmail.contains('@')) {
+      throw const SyncMutationException('Enter a valid owner email address.');
+    }
+    if (password.isEmpty) {
+      throw const SyncMutationException('Enter your owner password.');
+    }
+
+    final cleanUrl = cloudApiBaseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final effectiveDeviceId = (_pairing?.deviceId.isNotEmpty ?? false)
+        ? _pairing!.deviceId
+        : 'dev-${_uuid.v4()}';
+    final effectiveName =
+        (deviceName ??
+                _pairing?.deviceName ??
+                _repository.snapshot.config.hostDeviceName)
+            .trim();
+
+    final resp = await _http
+        .post(
+          _apiUri(cleanUrl, '/api/v1/auth/owner-login'),
+          headers: const {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'email': trimmedEmail,
+            'password': password,
+            'device_id': effectiveDeviceId,
+            'device_name': effectiveName.isEmpty ? 'POS Terminal' : effectiveName,
+            'platform': _platformLabel(),
+          }),
+        )
+        .timeout(_requestTimeout);
+
+    final decoded = _tryDecodeBody(resp.body);
+    if (resp.statusCode == 429) {
+      final retryAfter = int.tryParse(resp.headers['retry-after'] ?? '') ?? 60;
+      _repository.applyExternalAuthLockout(Duration(seconds: retryAfter));
+      final msg =
+          decoded?['detail']?.toString() ??
+          'Too many failed login attempts. Retry in ${retryAfter}s.';
+      throw SyncMutationException(
+        msg,
+        statusCode: 429,
+        retryAfterSeconds: retryAfter,
+      );
+    }
+    if (resp.statusCode != 200 || decoded == null) {
+      final msg =
+          decoded?['detail']?.toString() ??
+          'Owner login failed (HTTP ${resp.statusCode}).';
+      throw SyncMutationException(msg, statusCode: resp.statusCode);
+    }
+
+    final access = (decoded['access_token'] ?? decoded['token'] ?? '').toString();
+    final refresh = (decoded['refresh_token'] ?? '').toString();
+    final expiresAt = DateTime.tryParse(
+      (decoded['expires_at'] ?? '').toString(),
+    );
+    final userRaw = decoded['user'];
+    if (access.isEmpty || refresh.isEmpty || userRaw is! Map) {
+      throw const SyncMutationException(
+        'Malformed owner login response from server.',
+      );
+    }
+
+    final restMap = decoded['restaurant'] is Map
+        ? Map<String, dynamic>.from(decoded['restaurant'] as Map)
+        : <String, dynamic>{};
+    final rawDir = decoded['staff_directory'];
+    final staffDir = rawDir is List
+        ? rawDir
+              .whereType<Map>()
+              .map(
+                (m) => StaffDirectoryEntry.fromJson(
+                  Map<String, dynamic>.from(m),
+                ),
+              )
+              .toList(growable: false)
+        : const <StaffDirectoryEntry>[];
+
+    final info = TerminalPairingInfo(
+      cloudApiBaseUrl: cleanUrl,
+      restaurantId: (restMap['id'] ?? restMap['restaurant_id'] ?? '').toString(),
+      restaurantSlug: (restMap['slug'] ?? '').toString(),
+      restaurantName: (restMap['name'] ?? '').toString(),
+      deviceId: (decoded['device_id'] ?? effectiveDeviceId).toString(),
+      deviceName: effectiveName.isEmpty ? 'POS Terminal' : effectiveName,
+      autoPrintBills: _pairing?.autoPrintBills ?? false,
+      autoPrintKots: _pairing?.autoPrintKots ?? false,
+      staffDirectory: staffDir,
+    );
+
+    _pairing = info;
+    await _vault.writePairingJson(jsonEncode(info.toJson()));
+
+    final updatedConfig = RestaurantConfig.mergeServerResponse(
+      _repository.snapshot.config,
+      {
+        ...restMap,
+        if (info.restaurantId.isNotEmpty) 'restaurantId': info.restaurantId,
+        if (info.restaurantSlug.isNotEmpty) 'slug': info.restaurantSlug,
+        'cloudApiBaseUrl': cleanUrl,
+        'hostDeviceName': info.deviceName,
+      },
+    );
+    await _db.saveConfig(updatedConfig);
+    _repository.registerSyncDelegate(this);
+
+    final user = UserAccount.fromJson(Map<String, dynamic>.from(userRaw));
+    await _saveAuthSession(
+      accessToken: access,
+      refreshToken: refresh,
+      expiresAt: expiresAt,
+    );
+    _revokedStop = false;
+    _reconnectAttempt = 0;
+
+    await _repository.applyFullSyncState({
+      DbCollections.config: updatedConfig.toJson(),
+    });
+    _repository.setCurrentUser(user, authToken: access);
+    _publishStatus(
+      mode: AppMode.cloudOnline,
+      isOnline: true,
+      clearError: true,
+    );
+
+    await refreshBootstrap();
+    await drainOutbox();
+    await _connectWebSocket();
+    return user;
+  }
+
   Future<void> _saveAuthSession({
     required String accessToken,
     required String refreshToken,

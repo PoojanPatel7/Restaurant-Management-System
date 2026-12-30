@@ -724,12 +724,17 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       }
     }
     if (_shouldDelegateToCloud) {
+      final menuRoutingChanged =
+          stamped.customMenuUrl != state.config.customMenuUrl ||
+          stamped.menuUrlMode != state.config.menuUrlMode;
       final resp = await _forwardOrThrow(
         method: 'PUT',
         path: '/api/v1/config',
         body: {
           'name': stamped.name,
           'address': stamped.address,
+          'city': stamped.city,
+          'state_code': stamped.stateCode,
           'phone': stamped.phone,
           'gstin': stamped.gstin,
           'currency_symbol': stamped.currencySymbol,
@@ -742,6 +747,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           'require_waiter_qr_approval': stamped.requireWaiterQrApproval,
           'high_ticket_verify_threshold': stamped.highTicketVerifyThreshold,
           'hide_menu_when_closed': stamped.hideMenuWhenClosed,
+          'custom_menu_url': stamped.customMenuUrl?.trim() ?? '',
+          'menu_url_mode': stamped.menuUrlMode,
           if (stamped.qrCardTheme != null) 'qr_card_theme': stamped.qrCardTheme,
           if (stamped.qrAccentPreset != null)
             'qr_accent_preset': stamped.qrAccentPreset,
@@ -750,7 +757,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         },
       );
       final synced = resp != null
-          ? RestaurantConfig.fromJson({...stamped.toJson(), ...resp})
+          ? RestaurantConfig.mergeServerResponse(stamped, resp)
           : stamped;
       await _db.saveConfig(synced);
       if (mounted) {
@@ -761,6 +768,13 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
             restaurantName: synced.name,
           ),
         );
+      }
+      if (menuRoutingChanged) {
+        try {
+          await _syncDelegate?.refreshBootstrap();
+        } catch (_) {
+          // Table QR URLs will refresh on next bootstrap/sync cycle.
+        }
       }
       return;
     }

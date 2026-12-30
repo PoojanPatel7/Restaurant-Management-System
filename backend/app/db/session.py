@@ -15,13 +15,28 @@ from sqlalchemy.ext.asyncio import (
 
 def create_engine_and_sessionmaker(
     database_url: str,
+    *,
+    pooler_mode: str = "direct",
+    pool_size: int = 10,
+    max_overflow: int = 10,
 ) -> tuple[AsyncEngine, async_sessionmaker[AsyncSession]]:
+    is_tx_pooler = pooler_mode.strip().lower() == "transaction"
+    effective_pool_size = min(max(1, pool_size), 10) if is_tx_pooler else max(1, pool_size)
+    effective_max_overflow = (
+        min(max(0, max_overflow), 10) if is_tx_pooler else max(0, max_overflow)
+    )
+    connect_args: dict[str, int] = (
+        {"statement_cache_size": 0, "prepared_statement_cache_size": 0}
+        if is_tx_pooler
+        else {}
+    )
     engine = create_async_engine(
         database_url,
         pool_pre_ping=True,
         pool_recycle=300,
-        pool_size=20,
-        max_overflow=20,
+        pool_size=effective_pool_size,
+        max_overflow=effective_max_overflow,
+        connect_args=connect_args,
     )
     maker = async_sessionmaker(engine, expire_on_commit=False, class_=AsyncSession)
     return engine, maker

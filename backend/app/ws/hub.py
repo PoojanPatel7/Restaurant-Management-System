@@ -127,6 +127,20 @@ class WsHub:
         async with self._lock:
             self._guests_by_tenant.setdefault(client.restaurant_id, {})[client.conn_id] = client
 
+    async def update_guest_session(
+        self,
+        restaurant_id: str,
+        conn_id: str,
+        *,
+        session_id: str,
+        token_version: int,
+    ) -> None:
+        async with self._lock:
+            client = self._guests_by_tenant.get(restaurant_id, {}).get(conn_id)
+            if client is not None:
+                client.session_id = session_id
+                client.token_version = token_version
+
     async def unregister_guest(self, restaurant_id: str, conn_id: str) -> None:
         async with self._lock:
             bucket = self._guests_by_tenant.get(restaurant_id)

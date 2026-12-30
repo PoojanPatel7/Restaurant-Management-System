@@ -26,6 +26,7 @@ class OrderLineItem {
     required this.unitPrice,
     this.gstPercent = 5.0,
     this.notes = '',
+    this.prepTags = const [],
     this.isDone = false,
     this.readyAt,
     this.isServed = false,
@@ -43,6 +44,7 @@ class OrderLineItem {
   final double unitPrice;
   final double gstPercent;
   final String notes;
+  final List<String> prepTags;
   final bool isDone;
   final DateTime? readyAt;
   final bool isServed;
@@ -75,6 +77,7 @@ class OrderLineItem {
     double? unitPrice,
     double? gstPercent,
     String? notes,
+    List<String>? prepTags,
     bool? isDone,
     DateTime? readyAt,
     bool clearReadyAt = false,
@@ -94,6 +97,7 @@ class OrderLineItem {
       unitPrice: unitPrice ?? this.unitPrice,
       gstPercent: gstPercent ?? this.gstPercent,
       notes: notes ?? this.notes,
+      prepTags: prepTags ?? this.prepTags,
       isDone: isDone ?? this.isDone,
       readyAt: clearReadyAt ? null : (readyAt ?? this.readyAt),
       isServed: isServed ?? this.isServed,
@@ -113,6 +117,7 @@ class OrderLineItem {
     'unitPrice': unitPrice,
     'gstPercent': gstPercent,
     'notes': notes,
+    'prepTags': prepTags,
     'isDone': isDone,
     if (readyAt != null) 'readyAt': readyAt!.toIso8601String(),
     'isServed': isServed,
@@ -124,6 +129,7 @@ class OrderLineItem {
 
   factory OrderLineItem.fromJson(Map<String, dynamic> json) {
     final addOnsRaw = json['addOns'] ?? json['add_ons'];
+    final prepTagsRaw = json['prepTags'] ?? json['prep_tags'];
     return OrderLineItem(
       menuItemId: (json['menuItemId'] ?? json['menu_item_id'] ?? '').toString(),
       name: (json['name'] ?? '').toString(),
@@ -141,6 +147,12 @@ class OrderLineItem {
           ((json['gstPercent'] ?? json['gst_percent']) as num?)?.toDouble() ??
           5.0,
       notes: (json['notes'] ?? '').toString(),
+      prepTags: prepTagsRaw is List
+          ? prepTagsRaw
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty)
+                .toList(growable: false)
+          : const [],
       isDone: (json['isDone'] ?? json['is_done']) as bool? ?? false,
       readyAt: (json['readyAt'] ?? json['ready_at']) != null
           ? DateTime.tryParse((json['readyAt'] ?? json['ready_at']).toString())
