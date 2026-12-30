@@ -1,0 +1,10 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+# Publishes only the static guest menu; the rest of the repo is not web content.
+[build]
+  publish = "web_guest"
+  command = '''
+if [ -n "$API_BASE_URL" ]; then
+  node -e 'const fs=require("fs"),p="web_guest/config.json",c=JSON.parse(fs.readFileSync(p,"utf8"));c.apiBaseUrl=process.env.API_BASE_URL.replace(/\/+$/,"");fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");'
+fi
+'''
