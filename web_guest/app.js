@@ -5,64 +5,60 @@
   var THEME_STORAGE_KEY = 'pg_customer_theme';
   var PREP_TAG_OPTIONS = ['Jain', 'Swaminarayan', 'No Onion/Garlic', 'Less Spicy', 'Extra Spicy'];
   var BEVERAGE_TAG_OPTIONS = ['Less Sugar', 'No Sugar', 'Less Ice', 'No Ice'];
-  function prepTagMetaForMenuItem(menuItemId) {
-    var menuItem = state.items.find(function (m) {
-      return m.id === menuItemId;
-    });
-    var cat = menuItem
-      ? state.categories.find(function (c) {
-          return c.id === menuItem.category_id;
-        })
-      : null;
-    var isDrink =
-      cat && /beverage|drink|bar|coffee|tea|mocktail|shake|juice/i.test(String(cat.name || ''));
-    return {
-      isBeverage: Boolean(isDrink),
-      label: isDrink ? 'Drink Preferences' : 'Dietary / Prep Preferences',
-      options: isDrink ? BEVERAGE_TAG_OPTIONS : PREP_TAG_OPTIONS
-    };
-  }
+
   var APP_CONFIG = {
     apiBaseUrl: '',
     restaurantSlug: '',
     brandName: '',
-    footerNote: 'Powered by Dawatos Cloud'
+    footerNote: 'Live menu powered by Dawatos'
   };
 
   var ICONS = {
     search:
-      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
+      '<svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
     x:
-      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
     plus:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
     minus:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></svg>',
     trash:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>',
     clock:
       '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',
     bag:
-      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>',
     check:
-      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>',
+      '<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m20 6-11 11-5-5"/></svg>',
+    checkCircle:
+      '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
+    bell:
+      '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
+    qr:
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>',
+    calendarCheck:
+      '<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2" ry="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/><path d="m9 16 2 2 4-4"/></svg>',
     lock:
-      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
     warn:
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m10.29 3.86-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>',
     back:
       '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
     refresh:
-      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 15-6.7L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15 6.7L3 16"/><path d="M8 16H3v5"/></svg>',
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>',
     receipt:
-      '<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
+      '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
     chevron:
-      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>',
     sun:
-      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
     moon:
-      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>'
+      '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>'
   };
+
+  var DEFAULT_BRAND_SVG =
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>';
+  var lastRenderedLogo = '';
 
   function esc(val) {
     return String(val == null ? '' : val)
@@ -103,6 +99,29 @@
       '-' +
       hex.slice(20)
     );
+  }
+
+  function generateOrderRef() {
+    var n = Math.floor(1000 + Math.random() * 9000);
+    return 'ORD-' + n;
+  }
+
+  function prepTagMetaForMenuItem(menuItemId) {
+    var menuItem = state.items.find(function (m) {
+      return m.id === menuItemId;
+    });
+    var cat = menuItem
+      ? state.categories.find(function (c) {
+          return c.id === menuItem.category_id;
+        })
+      : null;
+    var isDrink =
+      cat && /beverage|drink|bar|coffee|tea|mocktail|shake|juice/i.test(String(cat.name || ''));
+    return {
+      isBeverage: Boolean(isDrink),
+      label: isDrink ? 'Drink Preferences' : 'Dietary / Prep Preferences',
+      options: isDrink ? BEVERAGE_TAG_OPTIONS : PREP_TAG_OPTIONS
+    };
   }
 
   function parseTableRoute(defaultSlug) {
@@ -229,10 +248,6 @@
     return h;
   }
 
-  var DEFAULT_BRAND_SVG =
-    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>';
-  var lastRenderedLogo = '';
-
   function safeLogoDataUri(raw) {
     if (typeof raw !== 'string') return '';
     var trimmed = raw.trim();
@@ -255,6 +270,9 @@
       name: 'Dawatos Dining',
       tagline: '',
       logo_base64: null,
+      address: '',
+      phone: '',
+      gstin: '',
       currency_symbol: '₹',
       gst_enabled_default: true,
       default_gst_percent: 5,
@@ -262,8 +280,16 @@
       require_waiter_qr_approval: false,
       high_ticket_verify_threshold: 3000
     },
-    table: { id: '', code: ROUTE.tableCode || '---', name: '', zone: 'Main Hall' },
-    tableState: 'free', // 'free' | 'open' | 'billing'
+    table: {
+      id: '',
+      code: ROUTE.tableCode || '---',
+      name: '',
+      zone: 'Main Hall',
+      pre_booked_time: '',
+      pre_booked_note: ''
+    },
+    tableState: 'free', // 'free' | 'preBooked' | 'open' | 'billing'
+    availableTables: [],
     menuHidden: false,
     joined: false,
     sessionId: null,
@@ -271,20 +297,28 @@
     items: [],
     kots: [],
     pendingOrders: [],
-    view: 'browse', // 'browse' | 'cart' | 'active' | 'closed'
+    view: 'browse', // 'browse' | 'cart' | 'qr' | 'active' | 'closed'
     search: '',
-    dietFilter: 'all',
+    dietFilter: 'all', // 'all' | 'veg' | 'nonVeg' | 'egg' | 'bestseller'
     categoryId: 'all',
     cart: [],
     customerNote: '',
-    modalType: null, // null | 'customize' | 'pin' | 'review' | 'undo'
+    // Order QR + Call Waiter state
+    activeOrderRef: '',
+    activeQrPayload: '',
+    activeQrSvg: '',
+    waiterCallState: 'idle', // 'idle' | 'calling' | 'sent' | 'offline'
+    waiterCallCooldownSec: 0,
+    preBookedHelpCalled: false,
+    // Modals (Customize / Optional PIN / Review / Undo)
+    modalType: null,
     modalItem: null,
     modalDraft: null,
     pinDigits: '',
     pinError: '',
     pinBusy: false,
-    pinPendingAction: 'review', // 'review' | 'tracker'
-    pendingDispatch: null, // { idempotencyKey, items, note }
+    pinPendingAction: 'review',
+    pendingDispatch: null,
     undoRemainingMs: UNDO_WINDOW_MS,
     undoStartedAt: 0,
     submitting: false,
@@ -306,20 +340,17 @@
   var pollTimer = null;
   var menuRetryTimer = null;
   var undoTimer = null;
+  var waiterCooldownTimer = null;
   var activeToasts = [];
 
-  // --- Cart LocalStorage Persistence ---
+  // --- Cart Storage ---
   function loadCartFromStorage() {
     try {
       var raw = window.localStorage.getItem(CART_STORAGE_KEY);
       if (!raw) return;
       var parsed = JSON.parse(raw);
-      if (parsed && Array.isArray(parsed.items)) {
-        state.cart = parsed.items;
-      }
-      if (parsed && typeof parsed.note === 'string') {
-        state.customerNote = parsed.note;
-      }
+      if (parsed && Array.isArray(parsed.items)) state.cart = parsed.items;
+      if (parsed && typeof parsed.note === 'string') state.customerNote = parsed.note;
     } catch (_) {}
   }
 
@@ -349,20 +380,25 @@
     var n = Number(val || 0);
     var sym = state.restaurant.currency_symbol || '₹';
     if (isNaN(n)) n = 0;
-    return sym + n.toFixed(2).replace(/\.00$/, '');
+    return sym + (Math.abs(n % 1) < 0.005 ? n.toFixed(0) : n.toFixed(2));
+  }
+
+  function moneyExact(val) {
+    var n = Number(val || 0);
+    var sym = state.restaurant.currency_symbol || '₹';
+    if (isNaN(n)) n = 0;
+    return sym + n.toFixed(2);
   }
 
   function toastIconSvg(type) {
     if (type === 'success') {
-      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>';
+      return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="m5 13 4 4L19 7"/></svg>';
     }
     if (type === 'error') {
-      return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>';
+      return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16h.01"/></svg>';
     }
-    if (type === 'warning') {
-      return ICONS.warn;
-    }
-    return '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>';
+    if (type === 'warning') return ICONS.warn;
+    return '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>';
   }
 
   function dismissToastItem(entry) {
@@ -390,9 +426,7 @@
     el.className = 'toast-item toast-' + type;
     el.setAttribute('role', type === 'error' ? 'alert' : 'status');
     el.innerHTML =
-      '<span class="toast-icon">' +
-      toastIconSvg(type) +
-      '</span><span class="toast-msg"></span>';
+      '<span class="toast-icon">' + toastIconSvg(type) + '</span><span class="toast-msg"></span>';
     el.querySelector('.toast-msg').textContent = msg;
 
     var entry = { el: el, timer: null, leaving: false };
@@ -441,6 +475,7 @@
     var subtotal = 0;
     var tax = 0;
     var count = 0;
+    var gstEnabled = state.restaurant.gst_enabled_default !== false;
     for (var i = 0; i < lines.length; i++) {
       var l = lines[i];
       if (l.isVoided) continue;
@@ -449,14 +484,13 @@
       }, 0);
       var eff = Number(l.unitPrice || 0) + addOnSum;
       var lineSub = eff * Number(l.qty || 0);
-      var gstPct =
-        state.restaurant.gst_enabled_default === false
-          ? 0
-          : Number(
-              l.gstPercent != null
-                ? l.gstPercent
-                : state.restaurant.default_gst_percent || 5
-            );
+      var gstPct = !gstEnabled
+        ? 0
+        : Number(
+            l.gstPercent != null
+              ? l.gstPercent
+              : state.restaurant.default_gst_percent || 5
+          );
       subtotal += lineSub;
       tax += lineSub * (gstPct / 100);
       count += Number(l.qty || 0);
@@ -465,16 +499,17 @@
       subtotal: Math.round(subtotal * 100) / 100,
       tax: Math.round(tax * 100) / 100,
       total: Math.round((subtotal + tax) * 100) / 100,
-      count: count
+      count: count,
+      gstEnabled: gstEnabled
     };
   }
 
   // --- API Calls ---
-  function fetchTableMenu(attempt) {
+  function fetchTableMenu(attempt, manualRefresh) {
     var retryIdx = typeof attempt === 'number' ? attempt : 0;
     if (!ROUTE.slug || !ROUTE.tableCode) {
       state.loading = false;
-      state.loadError = 'Invalid table QR URL. Please scan the QR code at your table.';
+      state.loadError = 'Invalid table QR URL. Please scan the QR code on your dining table.';
       render();
       return Promise.resolve(false);
     }
@@ -512,7 +547,7 @@
       var delay = INITIAL_RETRY_DELAYS[retryIdx];
       menuRetryTimer = setTimeout(function () {
         menuRetryTimer = null;
-        fetchTableMenu(retryIdx + 1);
+        fetchTableMenu(retryIdx + 1, false);
       }, delay);
       return false;
     }
@@ -540,9 +575,7 @@
           });
       })
       .then(function (result) {
-        if (result && result.retry) {
-          return scheduleInitialRetry();
-        }
+        if (result && result.retry) return scheduleInitialRetry();
         state.loading = false;
         if (!result.ok) {
           state.loadError =
@@ -558,26 +591,33 @@
         if (data.restaurant) state.restaurant = data.restaurant;
         if (data.table) state.table = data.table;
         state.tableState = data.table_state || 'free';
+        state.availableTables = Array.isArray(data.available_tables) ? data.available_tables : [];
         state.menuHidden = Boolean(data.menu_hidden);
         state.joined = Boolean(data.joined);
         state.sessionId = data.session_id || null;
         if (Array.isArray(data.categories)) state.categories = data.categories;
         if (Array.isArray(data.items)) state.items = data.items;
+        reconcileCartWithLiveMenu();
+
         if (state.joined) {
           if (Array.isArray(data.kots)) state.kots = data.kots;
           if (Array.isArray(data.pending_orders)) state.pendingOrders = data.pending_orders;
-          startBackgroundPoll();
         } else {
           state.kots = [];
           state.pendingOrders = [];
           if (state.view === 'active') state.view = 'browse';
-          startBackgroundPoll();
         }
+        startBackgroundPoll();
+
         document.title =
-          (state.restaurant.name || 'Menu') +
+          (state.restaurant.name || 'Dawatos') +
           ' · Table ' +
           (state.table.code || ROUTE.tableCode);
+        updateContactFooter();
         render();
+        if (manualRefresh) {
+          toast('Menu & table status refreshed', { type: 'success' });
+        }
         return true;
       })
       .catch(function () {
@@ -589,15 +629,313 @@
         state.loading = false;
         if (!state.hasLoadedMenu) {
           state.loadError =
-            'Unable to connect to restaurant menu. Please check your connection and retry.';
+            'Unable to connect to restaurant menu. Check your internet connection and retry.';
         } else {
-          setOffline('Weak signal — retrying menu load...');
+          setOffline('Weak signal — retrying menu load…');
         }
         render();
         return false;
       });
   }
 
+  function reconcileCartWithLiveMenu() {
+    if (!state.items.length || !state.cart.length) return;
+    var byId = {};
+    state.items.forEach(function (i) {
+      byId[i.id] = i;
+    });
+    var removed = 0;
+    state.cart = state.cart.filter(function (line) {
+      var live = byId[line.menuItemId];
+      if (!live || live.is_available === false) {
+        removed++;
+        return false;
+      }
+      var base = Number(live.price || 0);
+      if (line.variantName && Array.isArray(live.variants)) {
+        var v = live.variants.find(function (x) {
+          return x.name === line.variantName;
+        });
+        if (v) base = Number(v.price || base);
+      }
+      line.name = live.name;
+      line.unitPrice = base;
+      line.gstPercent = Number(
+        live.gst_percent != null ? live.gst_percent : state.restaurant.default_gst_percent || 5
+      );
+      return true;
+    });
+    if (removed > 0) {
+      saveCartToStorage();
+      toast(removed + ' sold-out item(s) removed from cart', { type: 'warning' });
+    }
+  }
+
+  function updateContactFooter() {
+    var el = document.getElementById('restaurantContactFooter');
+    if (!el) return;
+    var parts = [];
+    if (state.restaurant.phone) parts.push(state.restaurant.phone);
+    if (state.restaurant.address) parts.push(state.restaurant.address);
+    if (state.restaurant.gstin) parts.push('GSTIN: ' + state.restaurant.gstin);
+    if (parts.length) {
+      el.textContent = parts.join(' · ');
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  }
+
+  // --- Self-Contained Order QR Generation (PGO v2) + Live Call Waiter ---
+  function buildOrderQrPayload(orderRef, includeFallbackMeta) {
+    var items = state.cart.map(function (line) {
+      var addOnNames = (line.addOns || []).map(function (a) {
+        return a.name;
+      });
+      var noteParts = [];
+      if (Array.isArray(line.prepTags) && line.prepTags.length) {
+        noteParts.push('[' + line.prepTags.join(', ') + ']');
+      }
+      if ((line.notes || '').trim()) {
+        noteParts.push(line.notes.trim());
+      }
+      var combinedNote = noteParts.join(' ');
+      var addOnSum = (line.addOns || []).reduce(function (s, a) {
+        return s + Number(a.price || 0);
+      }, 0);
+      var effPrice = Math.round((Number(line.unitPrice || 0) + addOnSum) * 100) / 100;
+
+      var row = [
+        line.menuItemId,
+        line.qty,
+        line.variantName || '',
+        addOnNames,
+        combinedNote
+      ];
+      if (includeFallbackMeta) {
+        row.push(line.name);
+        row.push(effPrice);
+      } else {
+        while (row.length > 2) {
+          var last = row[row.length - 1];
+          var isEmpty = last === '' || (Array.isArray(last) && last.length === 0);
+          if (isEmpty) row.pop();
+          else break;
+        }
+      }
+      return row;
+    });
+
+    var payload = {
+      t: 'PGO',
+      v: 2,
+      id: orderRef,
+      i: items
+    };
+    var tableCode = (state.table.code || ROUTE.tableCode || '').trim().toUpperCase();
+    if (tableCode) payload.tb = tableCode;
+    if ((state.customerNote || '').trim()) payload.n = state.customerNote.trim();
+    return JSON.stringify(payload);
+  }
+
+  function startWaiterCooldown(seconds) {
+    if (waiterCooldownTimer) {
+      clearInterval(waiterCooldownTimer);
+      waiterCooldownTimer = null;
+    }
+    state.waiterCallCooldownSec = Math.max(0, Math.ceil(Number(seconds) || 0));
+    if (state.waiterCallCooldownSec <= 0) return;
+    waiterCooldownTimer = setInterval(function () {
+      state.waiterCallCooldownSec = Math.max(0, state.waiterCallCooldownSec - 1);
+      var btn = document.getElementById('callWaiterAgainBtn');
+      if (btn) {
+        if (state.waiterCallCooldownSec > 0) {
+          btn.disabled = true;
+          btn.textContent = 'Waiter Notified (' + state.waiterCallCooldownSec + 's)';
+        } else {
+          btn.disabled = false;
+          btn.innerHTML = ICONS.bell + 'Call Waiter Again';
+        }
+      }
+      if (state.waiterCallCooldownSec <= 0) {
+        clearInterval(waiterCooldownTimer);
+        waiterCooldownTimer = null;
+      }
+    }, 1000);
+  }
+
+  function callWaiterApi(opts) {
+    opts = opts || {};
+    var url = apiUrl(
+      '/api/v1/public/r/' +
+        encodeURIComponent(ROUTE.slug) +
+        '/t/' +
+        encodeURIComponent(ROUTE.tableCode) +
+        '/call-waiter'
+    );
+    var body = {
+      sig: TABLE_SIG || null,
+      order_ref: opts.orderRef || '',
+      item_count: Number(opts.itemCount || 0),
+      estimated_total: Number(opts.estimatedTotal || 0),
+      reason: opts.reason || 'order_qr_ready',
+      note: opts.note || ''
+    };
+    return fetch(url, {
+      method: 'POST',
+      credentials: fetchCredentials(),
+      headers: publicHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(body)
+    })
+      .then(function (res) {
+        return res
+          .json()
+          .catch(function () {
+            return {};
+          })
+          .then(function (data) {
+            return { ok: res.ok, status: res.status, body: data };
+          });
+      })
+      .catch(function () {
+        return { ok: false, status: 0, body: {} };
+      });
+  }
+
+  function generateOrderQrAndCallWaiter() {
+    if (!state.cart.length) {
+      toast('Add at least one dish first.', { type: 'warning' });
+      return;
+    }
+    if (state.tableState === 'preBooked') {
+      toast('This table is pre-booked. Please ask a waiter for an available table.', {
+        type: 'warning',
+        duration: 3600
+      });
+      render();
+      return;
+    }
+    if (state.tableState === 'billing') {
+      toast('Bill is being finalized — please ask your waiter to add more items.', {
+        type: 'warning',
+        duration: 3600
+      });
+      return;
+    }
+
+    saveCartToStorage();
+
+    var ref = generateOrderRef();
+    var payloadStr = buildOrderQrPayload(ref, true);
+    if (payloadStr.length > 680) {
+      payloadStr = buildOrderQrPayload(ref, false);
+    }
+
+    if (!window.PlateGridQR || typeof window.PlateGridQR.renderSvg !== 'function') {
+      toast('QR generator failed to load. Please refresh the page.', { type: 'error' });
+      return;
+    }
+
+    try {
+      state.activeQrSvg = window.PlateGridQR.renderSvg(payloadStr, 4);
+      state.activeOrderRef = ref;
+      state.activeQrPayload = payloadStr;
+      state.waiterCallState = 'calling';
+      state.view = 'qr';
+      render();
+      window.scrollTo(0, 0);
+    } catch (_) {
+      toast('Order is too large for a single QR. Please split into two orders.', {
+        type: 'error'
+      });
+      return;
+    }
+
+    var totals = computeCartTotals(state.cart);
+    callWaiterApi({
+      orderRef: ref,
+      itemCount: totals.count,
+      estimatedTotal: totals.total,
+      reason: 'order_qr_ready',
+      note: state.customerNote.trim()
+    }).then(function (res) {
+      if (state.view !== 'qr' || state.activeOrderRef !== ref) return;
+      if (res.ok) {
+        state.waiterCallState = 'sent';
+        var waitSec = res.body && res.body.throttled ? res.body.retry_after_seconds || 15 : 15;
+        startWaiterCooldown(waitSec);
+        toast('Waiter notified! Show your Order QR when they arrive.', {
+          type: 'success',
+          duration: 3500
+        });
+      } else {
+        state.waiterCallState = 'offline';
+        toast('Order QR ready! Call your waiter to scan it.', {
+          type: 'info',
+          duration: 3200
+        });
+      }
+      render();
+    });
+  }
+
+  function pingWaiterAgain() {
+    if (state.waiterCallCooldownSec > 0) return;
+    var totals = computeCartTotals(state.cart);
+    state.waiterCallState = 'calling';
+    render();
+    callWaiterApi({
+      orderRef: state.activeOrderRef,
+      itemCount: totals.count,
+      estimatedTotal: totals.total,
+      reason: 'order_qr_ready',
+      note: state.customerNote.trim()
+    }).then(function (res) {
+      if (res.ok) {
+        state.waiterCallState = 'sent';
+        var waitSec = res.body && res.body.throttled ? res.body.retry_after_seconds || 15 : 15;
+        startWaiterCooldown(waitSec);
+        toast('Waiter alerted again for Table ' + (state.table.code || ROUTE.tableCode), {
+          type: 'success'
+        });
+      } else {
+        state.waiterCallState = 'offline';
+        toast('Could not reach server — please wave to your waiter with this QR.', {
+          type: 'warning'
+        });
+      }
+      render();
+    });
+  }
+
+  function callWaiterForPreBookedHelp() {
+    if (state.preBookedHelpCalled) {
+      toast('Waiter was already notified. They will assist you shortly.', { type: 'info' });
+      return;
+    }
+    state.preBookedHelpCalled = true;
+    render();
+    callWaiterApi({
+      orderRef: '',
+      itemCount: 0,
+      estimatedTotal: 0,
+      reason: 'prebooked_help',
+      note: 'Guest at pre-booked table needs available seating'
+    }).then(function (res) {
+      if (res.ok) {
+        toast('Waiter notified! Someone will come to help seat you.', {
+          type: 'success',
+          duration: 3500
+        });
+      } else {
+        state.preBookedHelpCalled = false;
+        toast('Please ask a nearby waiter for an available table.', { type: 'warning' });
+        render();
+      }
+    });
+  }
+
+  // --- Optional PIN Session + Direct Self-Order (Preserved for PIN-enabled Cloud Tables) ---
   function fetchSessionSnapshot() {
     if (!state.joined || !state.sessionId || state.view === 'closed') {
       return Promise.resolve(false);
@@ -636,7 +974,7 @@
         return true;
       })
       .catch(function () {
-        setOffline('Signal interrupted — retrying live status...');
+        setOffline('Signal interrupted — retrying live status…');
         return false;
       });
   }
@@ -645,12 +983,12 @@
     stopPolling();
     clearGuestToken();
     if (state.view === 'closed') return;
-    fetchTableMenu().then(function (ok) {
+    fetchTableMenu(0, false).then(function (ok) {
       if (!ok) return;
       if (state.tableState === 'free' && (state.kots.length || state.pendingOrders.length)) {
         handleSessionClosed(null, 'Thank you for dining with us!');
       } else if (!state.joined && state.tableState === 'open') {
-        toast('Table PIN was refreshed — enter the new 4-digit PIN to continue ordering.', {
+        toast('Table PIN was refreshed — enter the new 4-digit PIN or generate an Order QR.', {
           type: 'warning',
           duration: 4200
         });
@@ -742,10 +1080,7 @@
       method: 'POST',
       credentials: fetchCredentials(),
       headers: publicHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        pin: pinCode,
-        sig: TABLE_SIG || null
-      })
+      body: JSON.stringify({ pin: pinCode, sig: TABLE_SIG || null })
     })
       .then(function (res) {
         return res
@@ -764,9 +1099,7 @@
           state.pinError =
             (result.body && (result.body.detail || result.body.error)) ||
             'Incorrect 4-digit table PIN.';
-          if (result.status === 409) {
-            fetchTableMenu();
-          }
+          if (result.status === 409) fetchTableMenu(0, false);
           renderModal();
           return;
         }
@@ -780,24 +1113,14 @@
         }
         state.pinDigits = '';
         state.pinError = '';
-
-        // Reconnect WS so the new HttpOnly pg_guest_session cookie binds session_id on server
         reconnectWsWithCookie();
         fetchSessionSnapshot();
-
-        toast('Table unlocked! Review your order before sending.', {
-          type: 'success',
-          duration: 3000
-        });
-
-        // NEVER auto-submit! Always advance cleanly to Review Sheet or Live Tracker
+        toast('Table unlocked! Review your order before sending.', { type: 'success' });
         if (state.pinPendingAction === 'review' && state.cart.length > 0) {
           openReviewModal();
         } else {
           closeModal();
-          if (state.kots.length || state.pendingOrders.length) {
-            state.view = 'active';
-          }
+          if (state.kots.length || state.pendingOrders.length) state.view = 'active';
           render();
         }
       })
@@ -852,7 +1175,7 @@
       if (secEl) secEl.textContent = secs + 's';
       if (countText) {
         countText.textContent =
-          rem > 0 ? 'Sending to kitchen in ' + secs + 's...' : 'Sending to kitchen now...';
+          rem > 0 ? 'Sending to kitchen in ' + secs + 's…' : 'Sending to kitchen now…';
       }
       if (rem <= 0) {
         clearUndoTimer();
@@ -911,8 +1234,7 @@
           closeModal();
           state.tableState = 'billing';
           toast(
-            (result.body && (result.body.detail || result.body.error)) ||
-              'Bill is being prepared.',
+            (result.body && (result.body.detail || result.body.error)) || 'Bill is being prepared.',
             { type: 'warning' }
           );
           render();
@@ -927,9 +1249,12 @@
           openReviewModal();
           return;
         }
-
         state.pendingDispatch = null;
-        if (result.body && result.body.status === 'pending_waiter_approval' && result.body.pending_order) {
+        if (
+          result.body &&
+          result.body.status === 'pending_waiter_approval' &&
+          result.body.pending_order
+        ) {
           upsertPendingOrder(result.body.pending_order);
           toast('Order sent for waiter approval!', { type: 'info', duration: 3500 });
         } else if (result.body && result.body.kot) {
@@ -990,7 +1315,7 @@
       }
       if (!state.wsConnected) {
         if (state.joined && state.sessionId) fetchSessionSnapshot();
-        else fetchTableMenu();
+        else fetchTableMenu(0, false);
       }
     }, 8000);
   }
@@ -1101,12 +1426,13 @@
       var payload = msg.payload || {};
 
       if (msg.type === 'MENU_UPDATED') {
-        fetchTableMenu();
+        fetchTableMenu(0, false);
         return;
       }
       if (msg.type === 'CONFIG_UPDATED') {
         Object.assign(state.restaurant, payload);
-        if (state.tableState === 'free') fetchTableMenu();
+        updateContactFooter();
+        if (state.tableState === 'free') fetchTableMenu(0, false);
         else render();
         return;
       }
@@ -1121,13 +1447,31 @@
           state.table.pre_booked_time = payload.pre_booked_time;
         } else if (nextState === 'free' || nextState === 'open') {
           state.table.pre_booked_time = '';
+          state.table.pre_booked_note = '';
+          state.preBookedHelpCalled = false;
         }
-        if ((prev === 'free' || prev === 'preBooked') && nextState === 'open') {
-          toast('Table ' + (state.table.code || ROUTE.tableCode) + ' is now open!', {
+        if (payload.pre_booked_note != null) {
+          state.table.pre_booked_note = payload.pre_booked_note;
+        }
+        if (nextState === 'preBooked') {
+          closeModal();
+          fetchTableMenu(0, false);
+          return;
+        }
+        if (prev === 'preBooked' && (nextState === 'free' || nextState === 'open')) {
+          toast('Table ' + (state.table.code || ROUTE.tableCode) + ' is now available!', {
             type: 'success',
-            duration: 3800
+            duration: 3600
           });
-          fetchTableMenu();
+          fetchTableMenu(0, false);
+        } else if (prev === 'free' && nextState === 'open') {
+          toast(
+            state.view === 'qr'
+              ? 'Waiter confirmed Table ' + (state.table.code || ROUTE.tableCode) + '!'
+              : 'Table ' + (state.table.code || ROUTE.tableCode) + ' is now active!',
+            { type: 'success', duration: 3600 }
+          );
+          fetchTableMenu(0, false);
         } else if (nextState === 'free' && state.joined && state.view !== 'closed') {
           handleRevokedOrClosed();
         } else {
@@ -1161,7 +1505,6 @@
       updateHeader();
       if (wsManualClose || state.view === 'closed') return;
       if (evt && evt.code === 4003) {
-        // Explicit server revocation / session end — stop auto-reconnect loop cleanly
         handleRevokedOrClosed();
         return;
       }
@@ -1254,12 +1597,13 @@
     state.cart[idx].qty += delta;
     if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
     saveCartToStorage();
+    if (!state.cart.length && (state.view === 'cart' || state.view === 'qr')) {
+      state.view = 'browse';
+      toast('Cart cleared');
+    }
     if (state.modalType === 'review') {
-      if (!state.cart.length) {
-        closeModal();
-        state.view = 'browse';
-      }
-      renderModal();
+      if (!state.cart.length) closeModal();
+      else renderModal();
     }
     render();
   }
@@ -1270,37 +1614,14 @@
     }, 0);
   }
 
-  function proceedFromCartOrBrowse() {
-    if (!state.cart.length) return;
-    if (state.tableState === 'preBooked') {
-      state.view = 'cart';
-      render();
-      toast('This table is currently reserved — please check with your server.', {
-        type: 'warning',
-        duration: 3400
-      });
+  function openCartView() {
+    if (!state.cart.length) {
+      toast('Select at least one dish first.', { type: 'info' });
       return;
     }
-    if (state.tableState === 'free') {
-      state.view = 'cart';
-      render();
-      toast('Table is vacant — ask your server to open it to submit.', {
-        type: 'warning',
-        duration: 3400
-      });
-      return;
-    }
-    if (state.tableState === 'billing') {
-      toast('Bill is being finalized — please ask your server to add items.', {
-        type: 'warning'
-      });
-      return;
-    }
-    if (!state.joined) {
-      openPinModal('review');
-      return;
-    }
-    openReviewModal();
+    state.view = 'cart';
+    render();
+    window.scrollTo(0, 0);
   }
 
   // --- Modals ---
@@ -1381,13 +1702,13 @@
     }
     saveCartToStorage();
     closeModal();
-    toast('Added ' + item.name, { type: 'success' });
+    toast('Added ' + item.name + ' to cart', { type: 'success' });
     render();
   }
 
-  // --- Rendering ---
+  // --- Header & Core Renderer ---
   function updateHeader() {
-    document.getElementById('cafeName').textContent = state.restaurant.name || 'Dawatos Dining';
+    document.getElementById('cafeName').textContent = state.restaurant.name || 'Dawatos Menu';
     var taglineEl = document.getElementById('cafeTagline');
     if (taglineEl) {
       var tagline = (state.restaurant.tagline || '').trim();
@@ -1406,49 +1727,71 @@
         lastRenderedLogo = logoUri;
         if (logoUri) {
           brandMark.innerHTML = '';
+          brandMark.classList.add('has-logo');
           var img = document.createElement('img');
           img.alt = state.restaurant.name || 'Restaurant logo';
           img.addEventListener('error', function () {
             lastRenderedLogo = '';
+            brandMark.classList.remove('has-logo');
             brandMark.innerHTML = DEFAULT_BRAND_SVG;
           });
           img.src = logoUri;
           brandMark.appendChild(img);
         } else {
+          brandMark.classList.remove('has-logo');
           brandMark.innerHTML = DEFAULT_BRAND_SVG;
         }
       }
     }
-    document.getElementById('tableCode').textContent = state.table.code || ROUTE.tableCode || '---';
-    document.getElementById('tableZone').textContent = state.table.zone || 'Main Hall';
 
-    var conn = document.getElementById('connLabel');
+    var hasRoute = Boolean(ROUTE.slug && ROUTE.tableCode);
+    var tCode = state.table.code || ROUTE.tableCode || '---';
+    var pill = document.getElementById('tableStatusPill');
+    var codeEl = document.getElementById('tableCode');
     var dot = document.getElementById('headerDot');
-    if (state.offlineMsg) {
-      conn.textContent = 'Reconnecting...';
-      dot.className = 'status-dot amber';
-    } else if (state.view === 'closed') {
-      conn.textContent = 'Session Closed';
-      dot.className = 'status-dot crimson';
-    } else if (state.joined) {
-      conn.textContent = state.wsConnected ? 'Table Unlocked · Live' : 'Table Unlocked';
+    var conn = document.getElementById('connLabel');
+
+    document.getElementById('tableZone').textContent = state.table.zone || 'Live Digital Menu';
+
+    pill.classList.remove('is-prebooked', 'is-active');
+    if (!hasRoute) {
+      codeEl.textContent = 'Scan QR';
       dot.className = 'status-dot green';
-    } else if (state.tableState === 'open') {
-      conn.textContent = 'Table Open · PIN Ready';
-      dot.className = 'status-dot amber';
+      conn.textContent = 'Ready';
     } else if (state.tableState === 'preBooked') {
-      conn.textContent = 'Reserved';
+      pill.classList.add('is-prebooked');
+      codeEl.textContent = 'Table ' + tCode + ' · Booked';
+      dot.className = 'status-dot purple';
+      conn.textContent = 'Pre-Booked';
+    } else if (state.view === 'closed') {
+      codeEl.textContent = 'Table ' + tCode;
+      dot.className = 'status-dot crimson';
+      conn.textContent = 'Session Closed';
+    } else if (state.offlineMsg) {
+      codeEl.textContent = 'Table ' + tCode;
       dot.className = 'status-dot amber';
+      conn.textContent = 'Reconnecting…';
+    } else if (state.joined) {
+      pill.classList.add('is-active');
+      codeEl.textContent = 'Table ' + tCode;
+      dot.className = 'status-dot green';
+      conn.textContent = state.wsConnected ? 'Active · Live' : 'Active';
+    } else if (state.tableState === 'open') {
+      pill.classList.add('is-active');
+      codeEl.textContent = 'Table ' + tCode;
+      dot.className = 'status-dot green';
+      conn.textContent = 'Table Open';
     } else {
-      conn.textContent = state.wsConnected ? 'Browse Mode · Live' : 'Browse Mode';
-      dot.className = 'status-dot';
+      codeEl.textContent = 'Table ' + tCode;
+      dot.className = 'status-dot green';
+      conn.textContent = state.wsConnected ? 'Available · Live' : 'Available';
     }
 
     var strip = document.getElementById('modeStrip');
-    if (state.joined && state.view !== 'closed') {
+    if (state.joined && state.view !== 'closed' && state.tableState !== 'preBooked') {
       strip.classList.remove('hidden');
       document.getElementById('modeStripText').textContent =
-        'Table ' + (state.table.code || ROUTE.tableCode) + ' unlocked · Ready to order';
+        'Table ' + tCode + ' session active';
       document.getElementById('viewTrackerBtn').textContent =
         state.view === 'active' ? 'Menu' : 'Live KOTs';
     } else {
@@ -1459,19 +1802,42 @@
   function render() {
     updateHeader();
     var root = document.getElementById('appRoot');
-    if (state.loading) {
+    if (!ROUTE.slug || !ROUTE.tableCode) {
       root.innerHTML =
-        '<div class="card empty"><div class="pg-spin" aria-hidden="true"></div>' +
-        '<p class="empty-title mt-2">Loading table menu...</p></div>';
+        '<section class="empty-state">' +
+        '<div class="empty-icon">' + ICONS.qr + '</div>' +
+        '<h2 class="empty-title">Scan Your Table QR Code</h2>' +
+        '<p class="empty-sub">Point your phone camera at the QR code on your dining table to check availability, browse the live menu, and generate your Order QR for the waiter.</p>' +
+        '<div class="workflow-strip" aria-label="How to order">' +
+        '<div class="workflow-step"><span class="step-num">1</span><span>Scan dining table QR</span></div>' +
+        '<span class="workflow-arrow" aria-hidden="true">→</span>' +
+        '<div class="workflow-step"><span class="step-num">2</span><span>Select items &amp; generate Order QR</span></div>' +
+        '<span class="workflow-arrow" aria-hidden="true">→</span>' +
+        '<div class="workflow-step"><span class="step-num">3</span><span>Waiter scans QR &amp; places order</span></div>' +
+        '</div>' +
+        '</section>';
+    } else if (state.loading) {
+      root.innerHTML =
+        '<section class="loading-state">' +
+        '<div class="skeleton-card"></div>' +
+        '<div class="skeleton-card"></div>' +
+        '<div class="skeleton-card"></div>' +
+        '<div class="skeleton-card"></div>' +
+        '</section>';
     } else if (state.loadError) {
       root.innerHTML =
-        '<div class="banner crimson"><div class="banner-lead">' +
-        ICONS.warn +
-        '<div><p class="banner-title">Menu Unavailable</p><p class="banner-sub">' +
-        esc(state.loadError) +
-        '</p></div></div></div>';
+        '<section class="empty-state">' +
+        '<div class="empty-icon">' + ICONS.warn + '</div>' +
+        '<h2 class="empty-title">Menu Unavailable</h2>' +
+        '<p class="empty-sub">' + esc(state.loadError) + '</p>' +
+        '<button type="button" class="btn btn-primary" data-action="check-table">Retry</button>' +
+        '</section>';
+    } else if (state.tableState === 'preBooked') {
+      root.innerHTML = renderPreBookedView();
     } else if (state.view === 'cart') {
       root.innerHTML = renderCartView();
+    } else if (state.view === 'qr') {
+      root.innerHTML = renderQrView();
     } else if (state.view === 'active') {
       root.innerHTML = renderActiveSessionView();
     } else if (state.view === 'closed') {
@@ -1483,122 +1849,136 @@
     bindViewEvents();
   }
 
-  function renderTableStateBanner() {
-    if (state.tableState === 'preBooked') {
-      var timeText = (state.table.pre_booked_time || '').trim();
-      return (
-        '<div class="banner amber" id="preBookedTableBanner">' +
-        '<div class="banner-lead">' +
-        '<span class="status-dot amber banner-dot-offset"></span>' +
-        '<div><p class="banner-title">Table ' +
-        esc(state.table.code || ROUTE.tableCode) +
-        ' is Already Booked' +
-        (timeText ? ' (' + esc(timeText) + ')' : '') +
-        '</p>' +
-        '<p class="banner-sub">This table is currently reserved. Please check with your server before ordering.</p></div>' +
-        '</div>' +
-        '<button type="button" class="btn btn-outline btn-sm" data-action="check-table">Refresh</button>' +
-        '</div>'
-      );
+  // --- View 1: Pre-Booked Gate (Strictly hides menu when table is pre-booked) ---
+  function renderPreBookedView() {
+    var code = state.table.code || ROUTE.tableCode;
+    var zone = (state.table.zone || '').trim();
+    var detailBits = [];
+    if ((state.table.pre_booked_time || '').trim()) {
+      detailBits.push('Reserved for ' + state.table.pre_booked_time.trim());
     }
-    if (state.tableState === 'free') {
-      return (
-        '<div class="banner amber" id="vacantTableBanner">' +
-        '<div class="banner-lead">' +
-        '<span class="status-dot amber banner-dot-offset"></span>' +
-        '<div><p class="banner-title">Menu Browse Mode — Table ' +
-        esc(state.table.code || ROUTE.tableCode) +
-        ' is vacant</p>' +
-        '<p class="banner-sub">Your cart saves automatically on this phone. Ordering unlocks the moment your server opens your table.</p></div>' +
-        '</div>' +
-        '<button type="button" class="btn btn-outline btn-sm" data-action="check-table">Refresh</button>' +
-        '</div>'
-      );
+    if ((state.table.pre_booked_note || '').trim()) {
+      detailBits.push(state.table.pre_booked_note.trim());
     }
+
+    var availHtml = '';
+    if (state.availableTables && state.availableTables.length) {
+      availHtml =
+        '<div class="prebooked-available-wrap">' +
+        '<div class="prebooked-available-label">Available Tables Right Now</div>' +
+        '<div class="prebooked-available-list">' +
+        state.availableTables
+          .slice(0, 12)
+          .map(function (t) {
+            return (
+              '<span class="avail-table-chip">' +
+              '<span class="status-dot green"></span>' +
+              esc(t.code) +
+              (t.zone ? ' · ' + esc(t.zone) : '') +
+              '</span>'
+            );
+          })
+          .join('') +
+        '</div></div>';
+    }
+
+    return (
+      '<section class="prebooked-wrap">' +
+      '<div class="prebooked-card" id="preBookedTableBanner" role="alert">' +
+      '<div class="prebooked-icon-badge" aria-hidden="true">' + ICONS.calendarCheck + '</div>' +
+      '<span class="prebooked-pill">ALREADY BOOKED</span>' +
+      '<h2 class="prebooked-title">Table ' + esc(code) + ' is Pre-Booked</h2>' +
+      '<p class="prebooked-desc">This table' +
+      (zone ? ' (' + esc(zone) + ')' : '') +
+      ' is currently reserved for a pre-booked guest. Please ask a waiter to seat you at an available table.</p>' +
+      (detailBits.length
+        ? '<div class="prebooked-details">' + esc(detailBits.join(' · ')) + '</div>'
+        : '') +
+      availHtml +
+      '<div class="prebooked-actions">' +
+      '<button type="button" class="btn btn-primary btn-block" data-action="check-table">' +
+      ICONS.refresh +
+      'Check Status Again</button>' +
+      '<button type="button" id="callWaiterPrebookedBtn" class="btn btn-outline btn-block" data-action="prebook-call-waiter" ' +
+      (state.preBookedHelpCalled ? 'disabled' : '') +
+      '>' +
+      ICONS.bell +
+      (state.preBookedHelpCalled ? 'Waiter Notified' : 'Call Waiter for Seating') +
+      '</button>' +
+      '</div></div></section>'
+    );
+  }
+
+  // --- View 2: Menu Browse View (Firebase Dawatos Apple HIG Design) ---
+  function renderBrowseView() {
+    var topBanner = '';
     if (state.tableState === 'billing') {
-      return (
-        '<div class="banner amber">' +
-        '<div class="banner-lead">' +
+      topBanner =
+        '<div class="banner amber"><div class="banner-lead">' +
         ICONS.receipt +
         '<div><p class="banner-title">Bill Prepared for Table ' +
         esc(state.table.code || ROUTE.tableCode) +
-        '</p>' +
-        '<p class="banner-sub">Please ask your server if you need to add anything else.</p></div>' +
-        '</div></div>'
-      );
+        '</p><p class="banner-sub">Please ask your waiter if you need to add more items.</p></div></div></div>';
     }
-    if (!state.joined) {
-      return (
-        '<div class="banner teal" id="openPinBanner">' +
-        '<div class="banner-lead">' +
-        ICONS.lock +
-        '<div><p class="banner-title">Table ' +
-        esc(state.table.code || ROUTE.tableCode) +
-        ' is open!</p>' +
-        '<p class="banner-sub">Ask your server for your 4-digit Table PIN to send orders straight to the kitchen.</p></div>' +
-        '</div>' +
-        '<button type="button" class="btn btn-primary btn-sm" data-action="open-pin">Enter PIN</button>' +
-        '</div>'
-      );
-    }
-    return '';
-  }
 
-  function renderBrowseView() {
-    var topBanner = renderTableStateBanner();
-    if (state.menuHidden && (state.tableState === 'free' || state.tableState === 'preBooked')) {
-      return (
-        topBanner +
-        '<div class="card empty">' +
-        '<div class="empty-icon">' +
-        ICONS.lock +
-        '</div>' +
-        '<p class="empty-title">Waiting for Server to Open Table ' +
-        esc(state.table.code || ROUTE.tableCode) +
-        '</p>' +
-        '<p class="empty-sub">The menu appears automatically once your table is seated.</p>' +
-        '<button type="button" class="btn btn-outline mt-3" data-action="check-table">' +
-        ICONS.refresh +
-        'Check Status</button>' +
-        '</div>'
-      );
-    }
+    var workflowStrip =
+      '<section class="workflow-strip" aria-label="How to order">' +
+      '<div class="workflow-step"><span class="step-num">1</span><span>Select dishes &amp; build cart</span></div>' +
+      '<span class="workflow-arrow" aria-hidden="true">→</span>' +
+      '<div class="workflow-step"><span class="step-num">2</span><span>Generate QR &amp; call waiter</span></div>' +
+      '<span class="workflow-arrow" aria-hidden="true">→</span>' +
+      '<div class="workflow-step"><span class="step-num">3</span><span>Waiter scans QR &amp; places order</span></div>' +
+      '</section>';
 
     var searchHtml =
       '<div class="search-wrap">' +
       ICONS.search +
-      '<input id="searchInput" class="search-input" type="search" placeholder="Search dishes, beverages..." value="' +
+      '<input id="searchInput" class="search-input" type="search" placeholder="Search dishes, ingredients, or categories…" autocomplete="off" value="' +
       esc(state.search) +
       '">' +
       '<button type="button" id="searchClearBtn" class="search-clear' +
       (state.search ? '' : ' hidden') +
-      '" data-action="clear-search" aria-label="Clear search">' +
-      ICONS.x +
-      '</button></div>';
+      '" data-action="clear-search" aria-label="Clear search">×</button></div>';
 
     var dietRow =
-      '<div class="chip-row">' +
-      dietPill('all', 'All', '') +
-      dietPill('veg', 'Veg', 'veg') +
-      dietPill('nonVeg', 'Non-Veg', 'nonveg') +
-      dietPill('egg', 'Egg', 'egg') +
+      '<div class="diet-row" role="tablist" aria-label="Dietary filter">' +
+      dietChip('all', 'All', '') +
+      dietChip('veg', 'Veg', 'veg') +
+      dietChip('nonVeg', 'Non-Veg', 'nonveg') +
+      dietChip('egg', 'Egg', 'egg') +
+      '<button type="button" class="filter-chip ' +
+      (state.dietFilter === 'bestseller' ? 'active' : '') +
+      '" data-diet="bestseller">★ Bestsellers</button>' +
       '</div>';
 
+    var activeCats = state.categories.filter(function (c) {
+      return state.items.some(function (i) {
+        return i.category_id === c.id;
+      });
+    });
+
     var catRow =
-      '<div class="chip-row">' +
-      '<button type="button" class="pill cat ' +
+      '<div class="category-tabs" role="tablist" aria-label="Menu categories">' +
+      '<button type="button" class="cat-tab ' +
       (state.categoryId === 'all' ? 'active' : '') +
-      '" data-cat="all">All Menu</button>' +
-      state.categories
+      '" data-cat="all">All (' +
+      state.items.length +
+      ')</button>' +
+      activeCats
         .map(function (c) {
+          var cnt = state.items.filter(function (i) {
+            return i.category_id === c.id;
+          }).length;
           return (
-            '<button type="button" class="pill cat ' +
+            '<button type="button" class="cat-tab ' +
             (state.categoryId === c.id ? 'active' : '') +
             '" data-cat="' +
             esc(c.id) +
             '">' +
             esc(c.name) +
-            '</button>'
+            ' (' +
+            cnt +
+            ')</button>'
           );
         })
         .join('') +
@@ -1606,45 +1986,23 @@
 
     return (
       topBanner +
+      workflowStrip +
+      '<section class="filters-sticky">' +
       searchHtml +
       dietRow +
       catRow +
+      '</section>' +
       '<div id="menuListContainer">' +
-      renderMenuListHtml() +
+      renderMenuSectionsHtml() +
       '</div>'
     );
   }
 
-  function renderMenuListHtml() {
-    var q = state.search.trim().toLowerCase();
-    var filtered = state.items.filter(function (item) {
-      if (state.dietFilter !== 'all' && item.dietary_type !== state.dietFilter) return false;
-      if (state.categoryId !== 'all' && item.category_id !== state.categoryId) return false;
-      if (q) {
-        var hay = (item.name + ' ' + (item.description || '')).toLowerCase();
-        if (hay.indexOf(q) === -1) return false;
-      }
-      return true;
-    });
-
-    if (!filtered.length) {
-      return (
-        '<div class="card empty"><div class="empty-icon">' +
-        ICONS.search +
-        '</div><p class="empty-title">No matching dishes</p>' +
-        '<p class="empty-sub">Try clearing your search or dietary filter.</p></div>'
-      );
-    }
-    return '<div class="menu-grid">' + filtered.map(renderDishCard).join('') + '</div>';
-  }
-
-  function dietPill(val, label, cls) {
+  function dietChip(val, label, dotCls) {
     var active = state.dietFilter === val ? 'active' : '';
-    var dot = val === 'all' ? '' : '<span class="diet ' + safeDiet(val) + '"></span>';
+    var dot = dotCls ? '<span class="diet-dot ' + dotCls + '"></span>' : '';
     return (
-      '<button type="button" class="pill ' +
-      cls +
-      ' ' +
+      '<button type="button" class="filter-chip ' +
       active +
       '" data-diet="' +
       esc(val) +
@@ -1655,228 +2013,436 @@
     );
   }
 
+  function renderMenuSectionsHtml() {
+    var q = state.search.trim().toLowerCase();
+    var catNameById = {};
+    state.categories.forEach(function (c) {
+      catNameById[c.id] = (c.name || '').toLowerCase();
+    });
+
+    var filtered = state.items.filter(function (item) {
+      if (state.categoryId !== 'all' && item.category_id !== state.categoryId) return false;
+      if (state.dietFilter === 'bestseller' && !item.is_best_seller) return false;
+      if (
+        (state.dietFilter === 'veg' ||
+          state.dietFilter === 'nonVeg' ||
+          state.dietFilter === 'egg') &&
+        item.dietary_type !== state.dietFilter
+      ) {
+        return false;
+      }
+      if (q) {
+        var hay = [
+          item.name || '',
+          item.description || '',
+          item.sku || '',
+          catNameById[item.category_id] || ''
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      return (
+        '<section class="empty-state">' +
+        '<div class="empty-icon">' + ICONS.search + '</div>' +
+        '<h2 class="empty-title">' +
+        (state.items.length ? 'No matching dishes' : 'No menu items available') +
+        '</h2>' +
+        '<p class="empty-sub">' +
+        (state.items.length
+          ? 'Try clearing your search or switching category filters.'
+          : 'This restaurant menu is currently empty.') +
+        '</p>' +
+        '<button type="button" class="btn btn-primary" data-action="reset-filters">' +
+        (state.items.length ? 'Reset Filters' : 'Refresh') +
+        '</button></section>'
+      );
+    }
+
+    var catMap = {};
+    state.categories.forEach(function (c, idx) {
+      catMap[c.id] = {
+        name: c.name,
+        order: c.sort_order != null ? c.sort_order : idx,
+        items: []
+      };
+    });
+    var uncat = { name: 'Menu', order: 9999, items: [] };
+
+    filtered.forEach(function (item) {
+      if (catMap[item.category_id]) catMap[item.category_id].items.push(item);
+      else uncat.items.push(item);
+    });
+
+    var groups = Object.keys(catMap)
+      .map(function (k) {
+        return catMap[k];
+      })
+      .concat([uncat])
+      .filter(function (g) {
+        return g.items.length > 0;
+      })
+      .sort(function (a, b) {
+        return a.order - b.order;
+      });
+
+    return (
+      '<section class="menu-sections">' +
+      groups
+        .map(function (g) {
+          return (
+            '<section class="category-block">' +
+            '<div class="category-block-header">' +
+            '<h2 class="category-title">' + esc(g.name) + '</h2>' +
+            '<span class="category-count">' +
+            g.items.length +
+            ' dish' +
+            (g.items.length === 1 ? '' : 'es') +
+            '</span></div>' +
+            '<div class="items-grid">' +
+            g.items.map(renderDishCard).join('') +
+            '</div></section>'
+          );
+        })
+        .join('') +
+      '</section>'
+    );
+  }
+
   function renderDishCard(item) {
-    var soldOut = item.is_available === false;
+    var available = item.is_available !== false;
     var variants = item.variants || [];
     var addOns = item.add_ons || [];
     var hasCustom = variants.length > 0 || addOns.length > 0;
-    var inCartQty = qtyInCartForItem(item.id);
-    var minPrice = item.price;
+    var qty = qtyInCartForItem(item.id);
+    var diet = safeDiet(item.dietary_type);
+
+    var displayPrice = money(item.price);
     if (variants.length) {
-      minPrice = variants.reduce(function (m, v) {
+      var minV = variants.reduce(function (m, v) {
         return Math.min(m, Number(v.price || 0));
-      }, Number(variants[0].price || 0));
+      }, Number(variants[0].price || item.price || 0));
+      displayPrice = (variants.length > 1 ? 'From ' : '') + money(minV);
     }
 
     var actionHtml = '';
-    if (soldOut) {
-      actionHtml = '<span class="badge crimson">Sold out</span>';
-    } else if (inCartQty > 0 && !hasCustom) {
+    if (!available) {
+      actionHtml = '<button type="button" class="add-btn" disabled>Sold Out</button>';
+    } else if (qty > 0 && !hasCustom) {
       actionHtml =
         '<div class="stepper">' +
-        '<button type="button" data-qty-item="' +
-        esc(item.id) +
-        '" data-delta="-1" aria-label="Decrease">' +
-        ICONS.minus +
-        '</button>' +
-        '<span class="mono">' +
-        inCartQty +
-        '</span>' +
-        '<button type="button" data-qty-item="' +
-        esc(item.id) +
-        '" data-delta="1" aria-label="Increase">' +
-        ICONS.plus +
-        '</button>' +
+        '<button type="button" data-qty-item="' + esc(item.id) + '" data-delta="-1" aria-label="Decrease">−</button>' +
+        '<span>' + qty + '</span>' +
+        '<button type="button" data-qty-item="' + esc(item.id) + '" data-delta="1" aria-label="Increase">+</button>' +
         '</div>';
     } else {
-      var btnLabel = hasCustom ? (inCartQty > 0 ? 'Add +' + inCartQty : 'Customize') : 'Add';
+      var label = qty > 0 ? '+ Add (' + qty + ')' : hasCustom ? '+ Customize' : '+ Add';
       actionHtml =
-        '<button type="button" class="btn-add" data-add-item="' +
-        esc(item.id) +
-        '">' +
-        ICONS.plus +
-        esc(btnLabel) +
+        '<button type="button" class="add-btn" data-add-item="' + esc(item.id) + '">' +
+        esc(label) +
         '</button>';
     }
 
-    var badges = '<span class="diet ' + safeDiet(item.dietary_type) + '"></span>';
-    if (item.is_best_seller) badges += '<span class="badge brand">Best Seller</span>';
-    if (hasCustom) badges += '<span class="badge">Customizable</span>';
-
     return (
-      '<article class="dish-card ' +
-      (soldOut ? 'soldout' : '') +
-      '">' +
+      '<article class="dish-card ' + (available ? '' : 'unavailable') + '">' +
       '<div>' +
-      '<div class="dish-meta">' +
-      badges +
+      '<div class="dish-badges">' +
+      '<span class="diet-square ' + diet + '" title="' + esc(diet) + '"></span>' +
+      (item.is_best_seller ? '<span class="badge-bestseller">★ Bestseller</span>' : '') +
+      (!available ? '<span class="badge-soldout">Sold Out</span>' : '') +
+      (item.prep_time_minutes ? '<span class="badge-prep">~' + esc(item.prep_time_minutes) + ' min</span>' : '') +
       '</div>' +
-      '<h3 class="dish-name">' +
-      esc(item.name) +
-      '</h3>' +
+      '<h3 class="dish-name">' + esc(item.name) + '</h3>' +
       (item.description ? '<p class="dish-desc">' + esc(item.description) + '</p>' : '') +
       '</div>' +
-      '<div class="dish-foot">' +
-      '<div>' +
-      '<div class="dish-price mono">' +
-      (variants.length > 1 ? 'From ' : '') +
-      esc(money(minPrice)) +
-      '</div>' +
-      '<div class="dish-prep">' +
-      ICONS.clock +
-      ' ' +
-      esc(item.prep_time_minutes || 12) +
-      ' min</div>' +
+      '<div class="dish-bottom">' +
+      '<div class="dish-price-block">' +
+      '<span class="dish-price">' + esc(displayPrice) + '</span>' +
+      (hasCustom && available ? '<span class="dish-custom-hint">Customizable</span>' : '') +
       '</div>' +
       actionHtml +
       '</div></article>'
     );
   }
 
+  // --- View 3: Full Cart View (Place Order -> Generate QR & Call Waiter) ---
   function renderCartView() {
     var totals = computeCartTotals(state.cart);
+    var tCode = state.table.code || ROUTE.tableCode;
     var header =
       '<div class="view-header">' +
-      '<button type="button" class="btn btn-outline btn-sm" data-action="go-browse">' +
-      ICONS.back +
-      'Menu</button>' +
+      '<button type="button" class="back-btn" data-action="go-browse">' + ICONS.back + 'Menu</button>' +
       '<h2 class="view-title">Your Cart</h2>' +
-      '<span class="badge brand mono">' +
-      esc(state.table.code || ROUTE.tableCode) +
-      '</span>' +
+      '<button type="button" class="text-danger-btn" data-action="clear-cart">Clear</button>' +
       '</div>';
 
     if (!state.cart.length) {
       return (
+        '<div class="stack-view">' +
         header +
-        '<div class="card empty"><div class="empty-icon">' +
-        ICONS.bag +
-        '</div><p class="empty-title">Your cart is empty</p>' +
-        '<p class="empty-sub mb-2">Add dishes from the menu to get started.</p>' +
-        '<button type="button" class="btn btn-primary" data-action="go-browse">Browse Menu</button></div>'
+        '<section class="empty-state">' +
+        '<div class="empty-icon">' + ICONS.bag + '</div>' +
+        '<h2 class="empty-title">Your cart is empty</h2>' +
+        '<p class="empty-sub">Select dishes from the menu to build your order.</p>' +
+        '<button type="button" class="btn btn-primary" data-action="go-browse">Browse Menu</button>' +
+        '</section></div>'
       );
     }
 
+    var callout =
+      '<div class="waiter-callout-card" role="note">' +
+      '<div class="waiter-callout-icon" aria-hidden="true">' + ICONS.bell + '</div>' +
+      '<div class="waiter-callout-body">' +
+      '<h3>Place Order by Generating QR &amp; Calling Waiter</h3>' +
+      '<p>Tap <strong>Place Order · Generate QR &amp; Call Waiter</strong> below. Your waiter will be notified immediately, come to Table ' +
+      esc(tCode) +
+      ', scan your Order QR on their device, and place your order directly to the kitchen.</p>' +
+      '</div></div>';
+
+    var tableCard =
+      '<div class="card-panel flex-between">' +
+      '<div><div class="panel-label">Serving Table</div>' +
+      '<div class="panel-value">Table ' +
+      esc(tCode) +
+      (state.table.zone ? ' · ' + esc(state.table.zone) : '') +
+      '</div></div>' +
+      '<span class="badge teal">Ready to Order</span></div>';
+
     var linesHtml = state.cart
       .map(function (c) {
-        var aoText = (c.addOns || [])
-          .map(function (a) {
-            return a.name;
-          })
-          .join(', ');
-        var subParts = [];
-        if (c.variantName) subParts.push(c.variantName);
-        if (aoText) subParts.push('+' + aoText);
+        var metaParts = [];
+        if (c.variantName) metaParts.push(c.variantName);
+        if (c.addOns && c.addOns.length) {
+          metaParts.push(
+            '+ ' +
+              c.addOns
+                .map(function (a) {
+                  return a.name;
+                })
+                .join(', ')
+          );
+        }
         var lineEff =
           Number(c.unitPrice || 0) +
           (c.addOns || []).reduce(function (s, a) {
             return s + Number(a.price || 0);
           }, 0);
-        var ptHtml =
-          Array.isArray(c.prepTags) && c.prepTags.length
-            ? '<div class="prep-pill-list">' +
-              c.prepTags
-                .map(function (t) {
-                  return '<span class="prep-pill">' + esc(t) + '</span>';
-                })
-                .join('') +
-              '</div>'
-            : '';
+        var tagMeta = prepTagMetaForMenuItem(c.menuItemId);
+        var prepRow =
+          '<div class="prep-chip-row">' +
+          tagMeta.options
+            .map(function (tag) {
+              var active = Array.isArray(c.prepTags) && c.prepTags.indexOf(tag) !== -1;
+              return (
+                '<button type="button" class="prep-chip ' +
+                (active ? 'active' : '') +
+                '" data-cart-tag-key="' +
+                esc(c.key) +
+                '" data-tag="' +
+                esc(tag) +
+                '">' +
+                esc(tag) +
+                '</button>'
+              );
+            })
+            .join('') +
+          '</div>';
+
         return (
-          '<div class="cart-item">' +
+          '<div class="cart-item-row">' +
           '<div class="cart-item-info">' +
-          '<div class="flex-row-gap"><span class="diet ' +
-          safeDiet(c.dietaryType) +
-          '"></span><strong class="cart-item-name">' +
-          esc(c.name) +
-          '</strong></div>' +
-          (subParts.length ? '<div class="cart-item-sub">' + esc(subParts.join(' · ')) + '</div>' : '') +
-          ptHtml +
+          '<div class="cart-item-title-line">' +
+          '<span class="diet-square ' + safeDiet(c.dietaryType) + '"></span>' +
+          '<span class="cart-item-name">' + esc(c.name) + '</span>' +
+          '</div>' +
+          (metaParts.length ? '<div class="cart-item-meta">' + esc(metaParts.join(' · ')) + '</div>' : '') +
+          '<div class="cart-item-meta">' + esc(money(lineEff)) + ' each</div>' +
+          prepRow +
           (c.notes ? '<div class="cart-item-note">Note: ' + esc(c.notes) + '</div>' : '') +
-          '<div class="mono cart-item-price">' +
-          esc(money(lineEff * c.qty)) +
-          '</div></div>' +
+          '</div>' +
+          '<div class="cart-item-controls">' +
           '<div class="stepper">' +
-          '<button type="button" data-qty-key="' +
-          esc(c.key) +
-          '" data-delta="-1" aria-label="Remove one">' +
-          (c.qty === 1 ? ICONS.trash : ICONS.minus) +
+          '<button type="button" data-qty-key="' + esc(c.key) + '" data-delta="-1" aria-label="Decrease">' +
+          (c.qty === 1 ? ICONS.trash : '−') +
           '</button>' +
-          '<span class="mono">' +
-          c.qty +
-          '</span>' +
-          '<button type="button" data-qty-key="' +
-          esc(c.key) +
-          '" data-delta="1" aria-label="Add one">' +
-          ICONS.plus +
-          '</button>' +
+          '<span>' + c.qty + '</span>' +
+          '<button type="button" data-qty-key="' + esc(c.key) + '" data-delta="1" aria-label="Increase">+</button>' +
+          '</div>' +
+          '<span class="cart-item-line-total">' + esc(moneyExact(lineEff * c.qty)) + '</span>' +
           '</div></div>'
         );
       })
       .join('');
 
-    var ctaHtml = '';
-    if (state.tableState === 'free' || state.tableState === 'preBooked') {
-      ctaHtml =
-        '<div class="review-warning">' +
-        ICONS.warn +
-        '<span>' +
-        (state.tableState === 'preBooked'
-          ? 'Table ' + esc(state.table.code || ROUTE.tableCode) + ' is currently reserved — please check with your server.'
-          : 'Your cart is saved — ask your server to open Table ' +
-            esc(state.table.code || ROUTE.tableCode) +
-            ' before placing your order.') +
-        '</span></div>' +
-        '<button type="button" class="btn btn-outline btn-block" data-action="check-table">' +
-        ICONS.refresh +
-        'Check Table Status</button>';
-    } else if (!state.joined) {
-      ctaHtml =
-        '<button type="button" class="btn btn-primary btn-block" id="cartContinueBtn">' +
-        ICONS.lock +
-        'Enter Table PIN & Review Order</button>';
-    } else {
-      ctaHtml =
-        '<button type="button" class="btn btn-primary btn-block" id="cartContinueBtn">' +
-        ICONS.check +
-        'Review & Confirm Order · ' +
-        esc(money(totals.total)) +
-        '</button>';
+    var secondaryPinCta = '';
+    if (state.tableState === 'open' && state.restaurant.enable_customer_self_order !== false) {
+      if (state.joined) {
+        secondaryPinCta =
+          '<button type="button" class="btn btn-outline btn-block mt-2" id="cartContinueBtn">' +
+          ICONS.check +
+          'Send Directly to Kitchen (PIN Unlocked)</button>';
+      } else {
+        secondaryPinCta =
+          '<button type="button" class="btn btn-outline btn-block mt-2" data-action="open-pin">' +
+          ICONS.lock +
+          'Have a 4-Digit Table PIN? Unlock Direct Order</button>';
+      }
     }
 
     return (
+      '<div class="stack-view">' +
       header +
-      '<div class="card">' +
-      linesHtml +
-      '</div>' +
-      '<div class="card">' +
-      '<label for="tableNoteInput" class="option-label">Kitchen Note (Optional)</label>' +
-      '<textarea id="tableNoteInput" class="note-input" rows="2" placeholder="Less spicy, serve starters first, allergies...">' +
+      callout +
+      tableCard +
+      '<div class="card-panel">' +
+      '<div class="panel-header-row">' +
+      '<span class="panel-heading">Selected Items</span>' +
+      '<span class="panel-muted">' +
+      totals.count +
+      ' item' +
+      (totals.count === 1 ? '' : 's') +
+      '</span></div>' +
+      '<div class="cart-items-list">' + linesHtml + '</div></div>' +
+      '<div class="card-panel">' +
+      '<label for="tableNoteInput" class="panel-heading">Special Instructions for Kitchen (Optional)</label>' +
+      '<textarea id="tableNoteInput" class="note-input" rows="2" maxlength="160" placeholder="e.g., Less spicy, serve starters first, Jain preparation…">' +
       esc(state.customerNote) +
-      '</textarea>' +
-      '</div>' +
-      '<div class="card">' +
-      '<div class="summary-row"><span>Subtotal</span><span class="mono">' +
-      esc(money(totals.subtotal)) +
-      '</span></div>' +
-      '<div class="summary-row"><span>Estimated GST</span><span class="mono">' +
-      esc(money(totals.tax)) +
-      '</span></div>' +
-      '<div class="summary-row total"><span>Estimated Total</span><span class="mono">' +
-      esc(money(totals.total)) +
-      '</span></div>' +
+      '</textarea></div>' +
+      '<div class="card-panel">' +
+      '<div class="summary-row"><span>Items Subtotal</span><strong>' + esc(moneyExact(totals.subtotal)) + '</strong></div>' +
+      (totals.gstEnabled
+        ? '<div class="summary-row"><span>Estimated GST</span><strong>' + esc(moneyExact(totals.tax)) + '</strong></div>'
+        : '') +
+      '<div class="summary-divider"></div>' +
+      '<div class="summary-row summary-total"><span>Estimated Total</span><strong>' + esc(moneyExact(totals.total)) + '</strong></div>' +
+      '<p class="summary-disclaimer">Final bill will be confirmed at your table by the waiter.</p>' +
       '<div class="mt-3">' +
-      ctaHtml +
+      '<button type="button" class="btn btn-primary btn-lg btn-block" id="generateOrderQrBtn" data-action="generate-order-qr">' +
+      ICONS.qr +
+      'Place Order · Generate QR &amp; Call Waiter</button>' +
+      secondaryPinCta +
+      '</div></div></div>'
+    );
+  }
+
+  // --- View 4: Order QR Ready View (Waiter Scans QR on Waiter Device) ---
+  function renderQrView() {
+    var totals = computeCartTotals(state.cart);
+    var tCode = state.table.code || ROUTE.tableCode;
+    var isCalling = state.waiterCallState === 'calling';
+    var isSent = state.waiterCallState === 'sent';
+
+    var calloutHtml =
+      '<div class="waiter-callout-card ' + (isSent ? 'ready-callout' : '') + '">' +
+      '<div class="waiter-callout-icon" aria-hidden="true">' +
+      (isCalling ? '<span class="pg-spin"></span>' : isSent ? ICONS.checkCircle : ICONS.bell) +
+      '</div>' +
+      '<div class="waiter-callout-body">' +
+      '<h3>' +
+      (isCalling
+        ? 'Calling Waiter to Table ' + esc(tCode) + '…'
+        : isSent
+        ? 'Waiter Called! Please Show This Order QR'
+        : 'Please Call Your Waiter Now') +
+      '</h3>' +
+      '<p>' +
+      (isSent
+        ? 'Your waiter has been notified on their device for Table ' +
+          esc(tCode) +
+          '. Show this QR code when they arrive — they will scan it, confirm your items, and send your order to the kitchen.'
+        : 'Show this QR code to your waiter. They will scan it on their device, read back every item with you, and place your order directly to the kitchen.') +
+      '</p></div></div>';
+
+    var summaryLines = state.cart
+      .map(function (c) {
+        var extras = [];
+        if (c.variantName) extras.push(c.variantName);
+        if (c.addOns && c.addOns.length) {
+          extras.push(
+            '+ ' +
+              c.addOns
+                .map(function (a) {
+                  return a.name;
+                })
+                .join(', ')
+          );
+        }
+        if (Array.isArray(c.prepTags) && c.prepTags.length) {
+          extras.push(c.prepTags.join(', '));
+        }
+        if (c.notes) extras.push('Note: ' + c.notes);
+        var eff =
+          Number(c.unitPrice || 0) +
+          (c.addOns || []).reduce(function (s, a) {
+            return s + Number(a.price || 0);
+          }, 0);
+        return (
+          '<div class="qr-summary-line">' +
+          '<div><span class="qr-summary-qty">' +
+          c.qty +
+          '×</span><strong>' +
+          esc(c.name) +
+          '</strong>' +
+          (extras.length ? '<div class="cart-item-meta">' + esc(extras.join(' · ')) + '</div>' : '') +
+          '</div><strong>' +
+          esc(moneyExact(eff * c.qty)) +
+          '</strong></div>'
+        );
+      })
+      .join('');
+
+    return (
+      '<div class="stack-view">' +
+      '<div class="view-header">' +
+      '<button type="button" class="back-btn" data-action="go-cart">' + ICONS.back + 'Edit Cart</button>' +
+      '<h2 class="view-title">Order QR Ready</h2>' +
+      '<span class="ref-badge" id="qrOrderRef">' + esc(state.activeOrderRef) + '</span>' +
+      '</div>' +
+      calloutHtml +
+      '<div class="qr-card-shell">' +
+      '<div class="qr-card-top">' +
+      '<span class="qr-table-badge">Table ' + esc(tCode) + '</span>' +
+      '<span class="qr-meta-pill">' +
+      totals.count +
+      ' item' +
+      (totals.count === 1 ? '' : 's') +
+      '</span></div>' +
+      '<div id="qrSvgContainer" class="qr-svg-box" role="img" aria-label="Customer order QR code">' +
+      state.activeQrSvg +
+      '</div>' +
+      '<p class="qr-scan-hint">Keep screen bright for quick waiter scanning</p>' +
+      '</div>' +
+      '<button type="button" class="btn btn-success btn-block" id="callWaiterAgainBtn" data-action="call-waiter-again" ' +
+      (state.waiterCallCooldownSec > 0 || isCalling ? 'disabled' : '') +
+      '>' +
+      ICONS.bell +
+      (state.waiterCallCooldownSec > 0
+        ? 'Waiter Notified (' + state.waiterCallCooldownSec + 's)'
+        : 'Call Waiter Again') +
+      '</button>' +
+      '<div class="card-panel">' +
+      '<div class="panel-header-row">' +
+      '<span class="panel-heading">Your Order Summary (Read-Along)</span>' +
+      '<strong>' + esc(moneyExact(totals.total)) + '</strong>' +
+      '</div>' +
+      '<div class="qr-items-summary">' + summaryLines + '</div>' +
+      (state.customerNote.trim()
+        ? '<div class="qr-note-box">Kitchen Note: ' + esc(state.customerNote.trim()) + '</div>'
+        : '') +
+      '</div>' +
+      '<div class="qr-actions-grid">' +
+      '<button type="button" class="btn btn-outline btn-block" data-action="copy-order-code">Copy Order Code</button>' +
+      '<button type="button" class="btn btn-secondary btn-block" data-action="new-order">Start New Order</button>' +
       '</div></div>'
     );
   }
 
+  // --- View 5: Live KOT Tracker (Optional when PIN-joined) ---
   function renderActiveSessionView() {
-    var canSelfOrder =
-      state.joined &&
-      state.tableState === 'open' &&
-      state.restaurant.enable_customer_self_order !== false;
-
     var allLines = [];
     for (var i = 0; i < state.kots.length; i++) {
       if (state.kots[i].status !== 'voided') {
@@ -1884,34 +2450,28 @@
       }
     }
     var totals = computeCartTotals(allLines);
-
     var banner =
       '<div class="banner ' +
       (state.tableState === 'billing' ? 'amber' : 'green') +
-      '">' +
-      '<div class="banner-lead">' +
+      '"><div class="banner-lead">' +
       ICONS.check +
       '<div><p class="banner-title">' +
       (state.tableState === 'billing'
         ? 'Bill Prepared — Awaiting Settlement'
         : 'Table ' + esc(state.table.code || ROUTE.tableCode) + ' Active') +
-      '</p><p class="banner-sub">Live kitchen updates appear automatically below.</p></div>' +
-      '</div>' +
+      '</p><p class="banner-sub">Live kitchen updates appear automatically below.</p></div></div>' +
       '<button type="button" class="icon-btn" data-action="check-status" aria-label="Refresh status" ' +
       (state.checkingStatus ? 'disabled' : '') +
       '>' +
       (state.checkingStatus ? '<span class="pg-spin"></span>' : ICONS.refresh) +
       '</button></div>';
 
-    var orderMore = canSelfOrder
-      ? '<button type="button" class="btn btn-primary btn-block" data-action="order-more">' +
-        ICONS.plus +
-        'Add More Dishes</button>'
-      : '<div class="card text-muted">' +
-        (state.tableState === 'billing'
-          ? 'Your bill has been prepared. Ask your waiter to add items.'
-          : 'Self-ordering is currently paused. Ask your server for assistance.') +
-        '</div>';
+    var orderMore =
+      state.tableState === 'open'
+        ? '<button type="button" class="btn btn-primary btn-block" data-action="order-more">' +
+          ICONS.plus +
+          'Add More Dishes</button>'
+        : '<div class="card-panel text-muted">Your bill is being prepared. Ask your waiter to add items.</div>';
 
     var pendingHtml = state.pendingOrders
       .filter(function (p) {
@@ -1925,7 +2485,7 @@
           '"><div class="banner-lead">' +
           ICONS.clock +
           '<div><p class="banner-title">' +
-          (isRej ? 'Order Declined by Server' : 'Awaiting Waiter Approval') +
+          (isRej ? 'Order Declined by Waiter' : 'Awaiting Waiter Approval') +
           '</p><p class="banner-sub">' +
           esc((p.items || []).length) +
           ' item(s) · Est. ' +
@@ -1937,29 +2497,34 @@
 
     var kotHtml = state.kots.length
       ? state.kots.map(renderKotCard).join('')
-      : '<div class="card empty"><p class="empty-title">No kitchen tickets yet</p>' +
+      : '<div class="empty-state"><h3 class="empty-title">No kitchen tickets yet</h3>' +
         '<p class="empty-sub">Your orders will appear here live once sent to the kitchen.</p></div>';
 
     var billCard = allLines.length
-      ? '<div class="card">' +
+      ? '<div class="card-panel">' +
         '<div class="summary-row"><span>Running Subtotal</span><span class="mono">' +
-        esc(money(totals.subtotal)) +
+        esc(moneyExact(totals.subtotal)) +
         '</span></div>' +
-        '<div class="summary-row"><span>Estimated GST</span><span class="mono">' +
-        esc(money(totals.tax)) +
-        '</span></div>' +
-        '<div class="summary-row total"><span>Current Order Estimate</span><span class="mono">' +
-        esc(money(totals.total)) +
+        (totals.gstEnabled
+          ? '<div class="summary-row"><span>Estimated GST</span><span class="mono">' +
+            esc(moneyExact(totals.tax)) +
+            '</span></div>'
+          : '') +
+        '<div class="summary-divider"></div>' +
+        '<div class="summary-row summary-total"><span>Current Estimate</span><span class="mono">' +
+        esc(moneyExact(totals.total)) +
         '</span></div></div>'
       : '';
 
     return (
+      '<div class="stack-view">' +
       banner +
       orderMore +
       pendingHtml +
       '<h3 class="menu-section-title">Live KOT Tracker</h3>' +
       kotHtml +
-      billCard
+      billCard +
+      '</div>'
     );
   }
 
@@ -1983,11 +2548,10 @@
         : st === 'served'
         ? 'Served'
         : 'Voided';
-    var srcLabel = kot.source === 'customerSelfOrder' ? 'Self-Order' : 'Staff';
     var stepIdx =
       st === 'newOrder' ? 0 : st === 'preparing' ? 1 : st === 'ready' ? 2 : st === 'served' ? 3 : -1;
-
     var stepNames = ['Sent', 'Preparing', 'Ready', 'Served'];
+
     var prog =
       stepIdx >= 0
         ? '<div class="progress-wrap"><div class="progress-bar">' +
@@ -2015,13 +2579,7 @@
                     ? 'done'
                     : 'active'
                   : '';
-              return (
-                '<span class="progress-step-label ' +
-                lCls +
-                '"><span class="progress-node"></span>' +
-                stepNames[i] +
-                '</span>'
-              );
+              return '<span class="progress-step-label ' + lCls + '">' + stepNames[i] + '</span>';
             })
             .join('') +
           '</div></div>'
@@ -2034,27 +2592,16 @@
             return a.name;
           })
           .join(', ');
-        var pTags =
-          Array.isArray(it.prepTags) && it.prepTags.length
-            ? ' [' + it.prepTags.join(', ') + ']'
-            : '';
         return (
-          '<div class="kot-line">' +
-          '<div class="kot-line-left">' +
-          '<span class="diet ' +
-          safeDiet(it.dietaryType) +
-          '"></span>' +
-          '<span class="kot-qty mono">' +
-          esc(it.qty) +
-          '×</span>' +
-          '<div class="kot-line-text">' +
-          '<div>' +
+          '<div class="kot-line"><div class="kot-line-left">' +
+          '<span class="diet-square ' + safeDiet(it.dietaryType) + '"></span>' +
+          '<span class="kot-qty mono">' + esc(it.qty) + '×</span>' +
+          '<div><div>' +
           esc(it.name) +
           (it.variantName ? ' (' + esc(it.variantName) + ')' : '') +
           (ao ? ' · +' + esc(ao) : '') +
-          esc(pTags) +
           '</div>' +
-          (it.notes ? '<div class="kot-item-note">Note: ' + esc(it.notes) + '</div>' : '') +
+          (it.notes ? '<div class="cart-item-note">Note: ' + esc(it.notes) + '</div>' : '') +
           '</div></div>' +
           (it.isServed
             ? '<span class="badge teal">Served</span>'
@@ -2069,18 +2616,9 @@
     return (
       '<div class="kot-card">' +
       '<div class="kot-head">' +
-      '<div class="flex-row-gap">' +
-      '<strong class="mono kot-num">' +
-      esc(kot.kot_number || 'KOT') +
-      '</strong><span class="badge">' +
-      esc(srcLabel) +
-      '</span></div>' +
-      '<span class="badge ' +
-      badgeCls +
-      '">' +
-      esc(stLabel) +
-      '</span></div>' +
-      '<div class="kot-body">' +
+      '<strong class="mono kot-num">' + esc(kot.kot_number || 'KOT') + '</strong>' +
+      '<span class="badge ' + badgeCls + '">' + esc(stLabel) + '</span>' +
+      '</div><div>' +
       lines +
       (kot.notes ? '<div class="cart-item-note">Note: ' + esc(kot.notes) + '</div>' : '') +
       prog +
@@ -2088,6 +2626,7 @@
     );
   }
 
+  // --- View 6: Closed Session Receipt ---
   function renderClosedView() {
     var sum = state.closedSummary || {
       billNumber: '',
@@ -2108,28 +2647,22 @@
           return s + Number(a.price || 0);
         }, 0);
         return (
-          '<div class="kot-line">' +
-          '<div class="kot-line-left"><span class="kot-qty mono">' +
-          esc(it.qty) +
-          '×</span><span>' +
-          esc(it.name) +
-          (it.variantName ? ' (' + esc(it.variantName) + ')' : '') +
-          '</span></div><span class="mono">' +
-          esc(money((Number(it.unitPrice || 0) + addOnSum) * Number(it.qty || 1))) +
+          '<div class="kot-line"><div class="kot-line-left">' +
+          '<span class="kot-qty mono">' + esc(it.qty) + '×</span>' +
+          '<span>' + esc(it.name) + (it.variantName ? ' (' + esc(it.variantName) + ')' : '') + '</span>' +
+          '</div><span class="mono">' +
+          esc(moneyExact((Number(it.unitPrice || 0) + addOnSum) * Number(it.qty || 1))) +
           '</span></div>'
         );
       })
       .join('');
 
     return (
-      '<div class="card-dark receipt-hero">' +
-      '<div class="receipt-icon-ring">' +
-      ICONS.receipt +
-      '</div>' +
+      '<div class="stack-view">' +
+      '<div class="receipt-hero">' +
+      '<div class="receipt-icon-ring">' + ICONS.receipt + '</div>' +
       '<h2 class="receipt-title">Session Settled — Thank You!</h2>' +
-      '<p class="receipt-sub">' +
-      esc(sum.reason) +
-      '</p>' +
+      '<p class="receipt-sub">' + esc(sum.reason) + '</p>' +
       (sum.billNumber
         ? '<div class="badge brand mt-2"><span class="mono">Receipt ' +
           esc(sum.billNumber) +
@@ -2139,81 +2672,68 @@
         : '') +
       '</div>' +
       (linesHtml
-        ? '<div class="card"><h3 class="sheet-title mb-2">Digital Receipt Summary</h3>' +
-          '<div class="flex-col-gap">' +
+        ? '<div class="card-panel"><h3 class="panel-heading mb-2">Digital Receipt Summary</h3>' +
           linesHtml +
-          '</div>' +
-          '<div class="summary-row mt-2"><span>Subtotal</span><span class="mono">' +
-          esc(money(sum.subtotal)) +
-          '</span></div>' +
+          '<div class="summary-divider"></div>' +
+          '<div class="summary-row"><span>Subtotal</span><span class="mono">' + esc(moneyExact(sum.subtotal)) + '</span></div>' +
           (sum.discount > 0
-            ? '<div class="summary-row"><span>Discount</span><span class="mono">-' +
-              esc(money(sum.discount)) +
-              '</span></div>'
+            ? '<div class="summary-row"><span>Discount</span><span class="mono">-' + esc(moneyExact(sum.discount)) + '</span></div>'
             : '') +
-          (sum.cgst > 0 || sum.sgst > 0
-            ? '<div class="summary-row"><span>CGST + SGST</span><span class="mono">' +
-              esc(money(sum.cgst + sum.sgst)) +
-              '</span></div>'
-            : '<div class="summary-row"><span>Estimated GST</span><span class="mono">' +
-              esc(money(sum.tax)) +
-              '</span></div>') +
-          '<div class="summary-row total"><span>Paid Total' +
+          '<div class="summary-row"><span>GST</span><span class="mono">' +
+          esc(moneyExact(sum.cgst > 0 || sum.sgst > 0 ? sum.cgst + sum.sgst : sum.tax)) +
+          '</span></div>' +
+          '<div class="summary-row summary-total"><span>Paid Total' +
           (sum.paymentMode ? ' (' + esc(sum.paymentMode.toUpperCase()) + ')' : '') +
-          '</span><span class="mono">' +
-          esc(money(sum.grandTotal)) +
-          '</span></div></div>'
+          '</span><span class="mono">' + esc(moneyExact(sum.grandTotal)) + '</span></div></div>'
         : '') +
-      '<button type="button" class="btn btn-primary btn-block" data-action="start-fresh">Browse Menu Again</button>'
+      '<button type="button" class="btn btn-primary btn-block" data-action="start-fresh">Browse Menu Again</button>' +
+      '</div>'
     );
   }
 
   function renderStickyCartBar() {
     var wrap = document.getElementById('cartBarWrap');
     var totals = computeCartTotals(state.cart);
-    if (state.view !== 'browse' || totals.count === 0) {
+    if (
+      state.view !== 'browse' ||
+      state.tableState === 'preBooked' ||
+      state.loading ||
+      state.loadError ||
+      totals.count === 0
+    ) {
       wrap.classList.add('hidden');
       wrap.innerHTML = '';
       return;
     }
-    var isVacant = state.tableState === 'free' || state.tableState === 'preBooked';
     wrap.classList.remove('hidden');
     wrap.innerHTML =
-      '<button type="button" class="cart-bar-btn' +
-      (isVacant ? ' vacant' : '') +
-      '" id="stickyCartBtn">' +
+      '<button type="button" class="cart-bar-btn" id="stickyCartBtn">' +
       '<div class="cart-bar-left">' +
-      '<span class="cart-count-pill mono">' +
+      '<span class="cart-count-pill">' +
       totals.count +
+      ' item' +
+      (totals.count === 1 ? '' : 's') +
       '</span>' +
-      '<span>' +
-      (isVacant ? 'View Saved Cart' : state.joined ? 'Review & Send Order' : 'Review & Unlock PIN') +
-      '</span></div>' +
-      '<div class="cart-bar-right"><span class="mono">' +
+      '<span class="cart-bar-total">' +
       esc(money(totals.total)) +
-      '</span>' +
+      '</span></div>' +
+      '<div class="cart-bar-right"><span>View Cart</span>' +
       ICONS.chevron +
       '</div></button>';
 
     var btn = document.getElementById('stickyCartBtn');
-    if (btn) btn.addEventListener('click', proceedFromCartOrBrowse);
+    if (btn) btn.addEventListener('click', openCartView);
   }
 
   // --- Modal Renderers ---
   function renderModal() {
     var root = document.getElementById('modalRoot');
     if (!root) return;
-    if (state.modalType === 'customize') {
-      renderCustomizeModal(root);
-    } else if (state.modalType === 'pin') {
-      renderPinModal(root);
-    } else if (state.modalType === 'review') {
-      renderReviewModal(root);
-    } else if (state.modalType === 'undo') {
-      renderUndoModal(root);
-    } else {
-      root.innerHTML = '';
-    }
+    if (state.modalType === 'customize') renderCustomizeModal(root);
+    else if (state.modalType === 'pin') renderPinModal(root);
+    else if (state.modalType === 'review') renderReviewModal(root);
+    else if (state.modalType === 'undo') renderUndoModal(root);
+    else root.innerHTML = '';
   }
 
   function renderCustomizeModal(root) {
@@ -2232,14 +2752,12 @@
 
     var variantsHtml =
       item.variants && item.variants.length
-        ? '<div class="option-group"><div class="option-label">Choose Portion / Variant</div>' +
+        ? '<div class="option-group"><div class="option-label">Choose Portion / Variant <span class="req-pill">Required</span></div>' +
           item.variants
             .map(function (v) {
               var sel = draft.variantName === v.name;
               return (
-                '<label class="option-row ' +
-                (sel ? 'selected' : '') +
-                '">' +
+                '<label class="option-row ' + (sel ? 'selected' : '') + '">' +
                 '<span class="flex-row-gap"><input type="radio" name="pg_variant" value="' +
                 esc(v.name) +
                 '" ' +
@@ -2257,16 +2775,14 @@
 
     var addOnsHtml =
       item.add_ons && item.add_ons.length
-        ? '<div class="option-group"><div class="option-label">Add-Ons (Optional)</div>' +
+        ? '<div class="option-group"><div class="option-label">Add-Ons &amp; Extras <span class="opt-pill">Optional</span></div>' +
           item.add_ons
             .map(function (a) {
               var sel = draft.addOns.some(function (x) {
                 return x.name === a.name;
               });
               return (
-                '<label class="option-row ' +
-                (sel ? 'selected' : '') +
-                '">' +
+                '<label class="option-row ' + (sel ? 'selected' : '') + '">' +
                 '<span class="flex-row-gap"><input type="checkbox" data-addon="' +
                 esc(a.name) +
                 '" data-price="' +
@@ -2288,7 +2804,7 @@
     var prepTagsHtml =
       '<div class="option-group"><div class="option-label">' +
       esc(tagMeta.label) +
-      '</div>' +
+      ' <span class="opt-pill">Optional</span></div>' +
       '<div class="prep-chip-row">' +
       tagMeta.options
         .map(function (tag) {
@@ -2309,43 +2825,31 @@
     root.innerHTML =
       '<div class="overlay" id="modalOverlay">' +
       '<div class="sheet" role="dialog" aria-modal="true">' +
-      '<div class="sheet-head">' +
-      '<div>' +
-      '<div class="flex-row-gap mb-1"><span class="diet ' +
+      '<div class="sheet-head"><div>' +
+      '<div class="flex-row-gap"><span class="diet-square ' +
       safeDiet(item.dietary_type) +
-      '"></span><span class="text-muted">' +
-      esc(item.prep_time_minutes || 12) +
-      ' min prep</span></div>' +
-      '<h3 class="sheet-title">' +
+      '"></span><h3 class="sheet-title">' +
       esc(item.name) +
-      '</h3>' +
+      '</h3></div>' +
       (item.description ? '<p class="sheet-subtitle">' + esc(item.description) + '</p>' : '') +
-      '</div>' +
-      '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">' +
-      ICONS.x +
-      '</button></div>' +
+      '</div><button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">×</button></div>' +
       '<div class="sheet-body">' +
       variantsHtml +
       addOnsHtml +
       prepTagsHtml +
-      '<div class="option-group"><div class="option-label">Item Note (Optional)</div>' +
-      '<input id="modalNoteInput" class="note-input" type="text" placeholder="e.g., No onion, extra crispy..." value="' +
+      '<div class="option-group"><label for="modalNoteInput" class="option-label">Item Note <span class="opt-pill">Optional</span></label>' +
+      '<input id="modalNoteInput" class="text-input" type="text" maxlength="80" placeholder="e.g., Less spicy, no onion, extra crispy…" value="' +
       esc(draft.notes) +
       '"></div></div>' +
       '<div class="sheet-foot"><div class="modal-footer-actions">' +
-      '<div class="stepper">' +
-      '<button type="button" id="modalMinus" aria-label="Decrease">' +
-      ICONS.minus +
-      '</button>' +
-      '<span class="mono">' +
-      draft.qty +
-      '</span>' +
-      '<button type="button" id="modalPlus" aria-label="Increase">' +
-      ICONS.plus +
-      '</button></div>' +
-      '<button type="button" class="btn btn-primary flex-1" id="modalConfirmBtn">Add Item · <span class="mono">' +
+      '<div class="stepper lg-stepper">' +
+      '<button type="button" id="modalMinus" aria-label="Decrease">−</button>' +
+      '<span>' + draft.qty + '</span>' +
+      '<button type="button" id="modalPlus" aria-label="Increase">+</button>' +
+      '</div>' +
+      '<button type="button" class="btn btn-primary btn-lg flex-1" id="modalConfirmBtn">Add to Cart · ' +
       esc(money(total)) +
-      '</span></button></div></div></div></div>';
+      '</button></div></div></div></div>';
 
     document.getElementById('modalOverlay').addEventListener('click', function (e) {
       if (e.target.id === 'modalOverlay') closeModal();
@@ -2358,8 +2862,10 @@
       }
     });
     document.getElementById('modalPlus').addEventListener('click', function () {
-      draft.qty++;
-      renderModal();
+      if (draft.qty < 30) {
+        draft.qty++;
+        renderModal();
+      }
     });
     document.getElementById('modalNoteInput').addEventListener('input', function (e) {
       draft.notes = e.target.value;
@@ -2426,54 +2932,36 @@
           return '<button type="button" class="pin-key muted" data-pin-key="clear">Clear</button>';
         }
         if (k === 'back') {
-          return (
-            '<button type="button" class="pin-key muted" data-pin-key="back" aria-label="Backspace">' +
-            ICONS.back +
-            '</button>'
-          );
+          return '<button type="button" class="pin-key muted" data-pin-key="back" aria-label="Backspace">' + ICONS.back + '</button>';
         }
-        return (
-          '<button type="button" class="pin-key mono" data-pin-key="' + k + '">' + k + '</button>'
-        );
+        return '<button type="button" class="pin-key mono" data-pin-key="' + k + '">' + k + '</button>';
       })
       .join('');
 
     root.innerHTML =
       '<div class="overlay" id="modalOverlay">' +
       '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="pinDialogTitle">' +
-      '<div class="sheet-head">' +
-      '<div>' +
+      '<div class="sheet-head"><div>' +
       '<h3 class="sheet-title" id="pinDialogTitle">Enter 4-Digit Table PIN</h3>' +
-      '<p class="sheet-subtitle">Ask your server for Table ' +
+      '<p class="sheet-subtitle">Ask your waiter for Table ' +
       esc(state.table.code || ROUTE.tableCode) +
-      "'s live PIN to unlock ordering.</p>" +
-      '</div>' +
-      '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">' +
-      ICONS.x +
-      '</button></div>' +
+      "'s PIN to send orders directly.</p></div>" +
+      '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">×</button></div>' +
       '<div class="sheet-body">' +
-      '<div class="pin-dots-wrap">' +
-      '<div class="pin-dots" aria-hidden="true">' +
+      '<div class="pin-dots-wrap"><div class="pin-dots" aria-hidden="true">' +
       slotsHtml +
-      '</div>' +
-      '<input id="pinDirectInput" class="pin-direct-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" aria-label="4-digit table PIN" value="' +
+      '</div><input id="pinDirectInput" class="pin-direct-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" aria-label="4-digit table PIN" value="' +
       esc(state.pinDigits) +
       '" ' +
       (state.pinBusy ? 'disabled' : '') +
-      '>' +
-      '</div>' +
-      '<div class="pin-error-box" id="pinErrorMsg" role="alert">' +
-      esc(state.pinError) +
-      '</div>' +
-      '<div class="pin-keypad">' +
-      keypadHtml +
-      '</div></div></div></div>';
+      '></div>' +
+      '<div class="pin-error-box" id="pinErrorMsg" role="alert">' + esc(state.pinError) + '</div>' +
+      '<div class="pin-keypad">' + keypadHtml + '</div></div></div></div>';
 
     document.getElementById('modalOverlay').addEventListener('click', function (e) {
       if (e.target.id === 'modalOverlay') closeModal();
     });
     document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
-
     var directInput = document.getElementById('pinDirectInput');
     if (directInput) {
       directInput.addEventListener('input', function (e) {
@@ -2487,12 +2975,9 @@
             'pin-slot ' + (ch ? 'filled' : idx === state.pinDigits.length ? 'active' : '');
           slots[idx].innerHTML = ch ? '&bull;' : '';
         }
-        if (cleaned.length === 4) {
-          submitPinJoin(cleaned);
-        }
+        if (cleaned.length === 4) submitPinJoin(cleaned);
       });
     }
-
     root.querySelectorAll('[data-pin-key]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (state.pinBusy) return;
@@ -2506,9 +2991,7 @@
           state.pinDigits += key;
         }
         renderModal();
-        if (state.pinDigits.length === 4) {
-          submitPinJoin(state.pinDigits);
-        }
+        if (state.pinDigits.length === 4) submitPinJoin(state.pinDigits);
       });
     });
   }
@@ -2517,173 +3000,137 @@
     var totals = computeCartTotals(state.cart);
     var linesHtml = state.cart
       .map(function (c) {
-        var aoText = (c.addOns || [])
-          .map(function (a) {
-            return a.name;
-          })
-          .join(', ');
-        var subParts = [];
-        if (c.variantName) subParts.push(c.variantName);
-        if (aoText) subParts.push('+' + aoText);
-        var lineEff =
+        var eff =
           Number(c.unitPrice || 0) +
           (c.addOns || []).reduce(function (s, a) {
             return s + Number(a.price || 0);
           }, 0);
-        var tagMeta = prepTagMetaForMenuItem(c.menuItemId);
-        var revTagsHtml =
-          '<div class="prep-chip-row">' +
-          tagMeta.options
-            .map(function (tag) {
-              var active = Array.isArray(c.prepTags) && c.prepTags.indexOf(tag) !== -1;
-              return (
-                '<button type="button" class="prep-chip ' +
-                (active ? 'active' : '') +
-                '" data-rev-tag-key="' +
-                esc(c.key) +
-                '" data-tag="' +
-                esc(tag) +
-                '">' +
-                esc(tag) +
-                '</button>'
-              );
-            })
-            .join('') +
-          '</div>';
         return (
-          '<div class="cart-item">' +
-          '<div class="cart-item-info">' +
-          '<div class="flex-row-gap"><span class="diet ' +
+          '<div class="cart-item-row"><div class="cart-item-info">' +
+          '<div class="cart-item-title-line"><span class="diet-square ' +
           safeDiet(c.dietaryType) +
-          '"></span><strong class="cart-item-name">' +
+          '"></span><span class="cart-item-name">' +
           esc(c.name) +
-          '</strong></div>' +
-          (subParts.length ? '<div class="cart-item-sub">' + esc(subParts.join(' · ')) + '</div>' : '') +
-          revTagsHtml +
-          (c.notes ? '<div class="cart-item-note">Note: ' + esc(c.notes) + '</div>' : '') +
-          '<div class="mono cart-item-price">' +
-          esc(money(lineEff * c.qty)) +
-          '</div></div>' +
-          '<div class="stepper">' +
-          '<button type="button" data-rev-key="' +
-          esc(c.key) +
-          '" data-delta="-1" aria-label="Remove one">' +
-          (c.qty === 1 ? ICONS.trash : ICONS.minus) +
-          '</button>' +
-          '<span class="mono">' +
-          c.qty +
-          '</span>' +
-          '<button type="button" data-rev-key="' +
-          esc(c.key) +
-          '" data-delta="1" aria-label="Add one">' +
-          ICONS.plus +
-          '</button>' +
+          '</span></div>' +
+          '<div class="cart-item-meta">' +
+          esc(moneyExact(eff * c.qty)) +
+          '</div></div><div class="stepper">' +
+          '<button type="button" data-rev-key="' + esc(c.key) + '" data-delta="-1">−</button>' +
+          '<span>' + c.qty + '</span>' +
+          '<button type="button" data-rev-key="' + esc(c.key) + '" data-delta="1">+</button>' +
           '</div></div>'
         );
       })
       .join('');
 
-    var existingItems = [];
-    for (var i = 0; i < state.kots.length; i++) {
-      var k = state.kots[i];
-      if (k.status === 'voided') continue;
-      (k.items || []).forEach(function (it) {
-        if (!it.isVoided) existingItems.push(it);
-      });
-    }
-    var groupBoxHtml = existingItems.length
-      ? '<details class="group-orders-box"><summary><span>Already ordered on Table ' +
-        esc(state.table.code || ROUTE.tableCode) +
-        ' (' +
-        existingItems.length +
-        ' items)</span><span class="badge">' +
-        state.kots.length +
-        ' KOT</span></summary>' +
-        '<div class="group-orders-list">' +
-        existingItems
-          .map(function (it) {
-            return (
-              '<div class="kot-line"><span>' +
-              esc(it.qty) +
-              '× ' +
-              esc(it.name) +
-              (it.variantName ? ' (' + esc(it.variantName) + ')' : '') +
-              '</span></div>'
-            );
-          })
-          .join('') +
-        '</div></details>'
-      : '';
-
-    var needsWaiterApproval =
-      Boolean(state.restaurant.require_waiter_qr_approval) ||
-      totals.total > Number(state.restaurant.high_ticket_verify_threshold || 3000);
-
     root.innerHTML =
       '<div class="overlay" id="modalOverlay">' +
       '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="reviewDialogTitle">' +
-      '<div class="sheet-head">' +
-      '<div>' +
-      '<h3 class="sheet-title" id="reviewDialogTitle">Check Your Order</h3>' +
-      '<p class="sheet-subtitle">Table ' +
-      esc(state.table.code || ROUTE.tableCode) +
-      ' · ' +
-      totals.count +
-      ' item(s)</p>' +
-      '</div>' +
-      '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">' +
-      ICONS.x +
-      '</button></div>' +
+      '<div class="sheet-head"><div><h3 class="sheet-title" id="reviewDialogTitle">Check Your Order</h3>' +
+      '<p class="sheet-subtitle">Table ' + esc(state.table.code || ROUTE.tableCode) + ' · ' + totals.count + ' item(s)</p></div>' +
+      '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">×</button></div>' +
       '<div class="sheet-body">' +
-      '<div class="card">' +
-      linesHtml +
-      '</div>' +
-      groupBoxHtml +
-      '<div class="option-group"><label for="reviewNoteInput" class="option-label">Kitchen Note (Optional)</label>' +
-      '<textarea id="reviewNoteInput" class="note-input" rows="2" placeholder="Less spicy, allergies, cutlery...">' +
-      esc(state.customerNote) +
-      '</textarea></div>' +
-      '<div class="summary-row"><span>Subtotal</span><span class="mono">' +
-      esc(money(totals.subtotal)) +
-      '</span></div>' +
-      '<div class="summary-row"><span>Estimated GST</span><span class="mono">' +
-      esc(money(totals.tax)) +
-      '</span></div>' +
-      '<div class="summary-row total"><span>Order Total</span><span class="mono">' +
-      esc(money(totals.total)) +
-      '</span></div>' +
-      '<div class="review-warning">' +
-      ICONS.warn +
-      '<span>Once sent to the kitchen, orders cannot be cancelled.' +
-      (needsWaiterApproval
-        ? ' This order requires quick waiter confirmation before cooking starts.'
+      '<div class="cart-items-list">' + linesHtml + '</div>' +
+      '<div class="summary-row"><span>Subtotal</span><span class="mono">' + esc(moneyExact(totals.subtotal)) + '</span></div>' +
+      (totals.gstEnabled
+        ? '<div class="summary-row"><span>Estimated GST</span><span class="mono">' + esc(moneyExact(totals.tax)) + '</span></div>'
         : '') +
-      '</span></div></div>' +
-      '<div class="sheet-foot">' +
-      '<div class="flex-row-gap">' +
+      '<div class="summary-row summary-total"><span>Order Total</span><span class="mono">' + esc(moneyExact(totals.total)) + '</span></div>' +
+      '<div class="review-warning">' + ICONS.warn + '<span>Once sent to the kitchen, orders cannot be cancelled.</span></div>' +
+      '</div><div class="sheet-foot"><div class="flex-row-gap">' +
       '<button type="button" class="btn btn-outline" id="reviewBackBtn">Add More</button>' +
       '<button type="button" class="btn btn-primary flex-1" id="reviewConfirmBtn">' +
-      ICONS.check +
-      'Confirm &amp; Send · ' +
-      esc(money(totals.total)) +
-      '</button>' +
-      '</div></div></div></div>';
+      ICONS.check + 'Confirm &amp; Send · ' + esc(money(totals.total)) +
+      '</button></div></div></div></div>';
 
     document.getElementById('modalOverlay').addEventListener('click', function (e) {
       if (e.target.id === 'modalOverlay') closeModal();
     });
     document.getElementById('modalCloseBtn').addEventListener('click', closeModal);
     document.getElementById('reviewBackBtn').addEventListener('click', closeModal);
-
     root.querySelectorAll('[data-rev-key]').forEach(function (el) {
       el.addEventListener('click', function () {
         changeCartKeyQty(el.getAttribute('data-rev-key'), Number(el.getAttribute('data-delta')));
       });
     });
+    document.getElementById('reviewConfirmBtn').addEventListener('click', startUndoGraceWindow);
+  }
 
-    root.querySelectorAll('[data-rev-tag-key]').forEach(function (el) {
+  function renderUndoModal(root) {
+    var rem = state.undoRemainingMs;
+    var secs = Math.max(0, Math.ceil(rem / 1000));
+    var busy = state.submitting;
+    root.innerHTML =
+      '<div class="overlay" id="modalOverlay">' +
+      '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="undoDialogTitle">' +
+      '<div class="undo-card">' +
+      '<div class="undo-count-ring" id="undoSecondsLabel">' + secs + 's</div>' +
+      '<h3 class="sheet-title" id="undoDialogTitle">' +
+      (busy ? 'Dispatching to Kitchen…' : 'Sending to Kitchen…') +
+      '</h3><p class="sheet-subtitle" id="undoCountdownText">' +
+      (busy
+        ? 'Confirming kitchen ticket with server…'
+        : 'Sending to kitchen in ' + secs + 's… Tap Cancel & Edit if you forgot anything.') +
+      '</p><progress id="undoProgressBar" class="undo-progress" max="' +
+      UNDO_WINDOW_MS +
+      '" value="' + rem + '"></progress>' +
+      '<div class="undo-actions">' +
+      '<button type="button" class="btn btn-outline flex-1" id="undoCancelBtn" ' + (busy ? 'disabled' : '') + '>Cancel &amp; Edit</button>' +
+      '<button type="button" class="btn btn-primary flex-1" id="undoSendNowBtn" ' + (busy ? 'disabled' : '') + '>' +
+      (busy ? '<span class="pg-spin"></span>Sending…' : ICONS.check + 'Send Now') +
+      '</button></div></div></div></div>';
+
+    var cancelBtn = document.getElementById('undoCancelBtn');
+    if (cancelBtn) cancelBtn.addEventListener('click', cancelUndoAndReturnToReview);
+    var sendNowBtn = document.getElementById('undoSendNowBtn');
+    if (sendNowBtn) sendNowBtn.addEventListener('click', dispatchOrderToCloud);
+  }
+
+  // --- Event Binding ---
+  function bindViewEvents() {
+    var root = document.getElementById('appRoot');
+    var search = document.getElementById('searchInput');
+    if (search) {
+      search.addEventListener('input', function (e) {
+        state.search = e.target.value;
+        var clearBtn = document.getElementById('searchClearBtn');
+        if (clearBtn) {
+          if (state.search) clearBtn.classList.remove('hidden');
+          else clearBtn.classList.add('hidden');
+        }
+        var listBox = document.getElementById('menuListContainer');
+        if (listBox) {
+          listBox.innerHTML = renderMenuSectionsHtml();
+          bindMenuItemEvents(listBox);
+        }
+      });
+    }
+
+    root.querySelectorAll('[data-diet]').forEach(function (el) {
       el.addEventListener('click', function () {
-        var cKey = el.getAttribute('data-rev-tag-key');
+        state.dietFilter = el.getAttribute('data-diet');
+        render();
+      });
+    });
+
+    root.querySelectorAll('[data-cat]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        state.categoryId = el.getAttribute('data-cat');
+        render();
+      });
+    });
+
+    bindMenuItemEvents(root);
+
+    root.querySelectorAll('[data-qty-key]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        changeCartKeyQty(el.getAttribute('data-qty-key'), Number(el.getAttribute('data-delta')));
+      });
+    });
+
+    root.querySelectorAll('[data-cart-tag-key]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        var cKey = el.getAttribute('data-cart-tag-key');
         var tag = el.getAttribute('data-tag');
         var itemObj = state.cart.find(function (c) {
           return c.key === cKey;
@@ -2702,98 +3149,7 @@
           itemObj.prepTags
         );
         saveCartToStorage();
-        renderModal();
-      });
-    });
-
-    var noteEl = document.getElementById('reviewNoteInput');
-    if (noteEl) {
-      noteEl.addEventListener('input', function (e) {
-        state.customerNote = e.target.value;
-        saveCartToStorage();
-      });
-    }
-
-    document.getElementById('reviewConfirmBtn').addEventListener('click', startUndoGraceWindow);
-  }
-
-  function renderUndoModal(root) {
-    var rem = state.undoRemainingMs;
-    var secs = Math.max(0, Math.ceil(rem / 1000));
-    var busy = state.submitting;
-    root.innerHTML =
-      '<div class="overlay" id="modalOverlay">' +
-      '<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="undoDialogTitle">' +
-      '<div class="undo-card">' +
-      '<div class="undo-count-ring" id="undoSecondsLabel">' +
-      secs +
-      's</div>' +
-      '<h3 class="sheet-title" id="undoDialogTitle">' +
-      (busy ? 'Dispatching to Kitchen...' : 'Sending to Kitchen...') +
-      '</h3>' +
-      '<p class="sheet-subtitle" id="undoCountdownText">' +
-      (busy
-        ? 'Confirming kitchen ticket with server...'
-        : 'Sending to kitchen in ' + secs + 's... Tap Cancel & Edit if you forgot anything.') +
-      '</p>' +
-      '<progress id="undoProgressBar" class="undo-progress" max="' +
-      UNDO_WINDOW_MS +
-      '" value="' +
-      rem +
-      '"></progress>' +
-      '<div class="undo-actions">' +
-      '<button type="button" class="btn btn-outline flex-1" id="undoCancelBtn" ' +
-      (busy ? 'disabled' : '') +
-      '>Cancel &amp; Edit</button>' +
-      '<button type="button" class="btn btn-primary flex-1" id="undoSendNowBtn" ' +
-      (busy ? 'disabled' : '') +
-      '>' +
-      (busy ? '<span class="pg-spin"></span>Sending...' : ICONS.check + 'Send Now') +
-      '</button>' +
-      '</div></div></div></div>';
-
-    var cancelBtn = document.getElementById('undoCancelBtn');
-    if (cancelBtn) cancelBtn.addEventListener('click', cancelUndoAndReturnToReview);
-    var sendNowBtn = document.getElementById('undoSendNowBtn');
-    if (sendNowBtn) sendNowBtn.addEventListener('click', dispatchOrderToCloud);
-  }
-
-  function bindViewEvents() {
-    var root = document.getElementById('appRoot');
-    var search = document.getElementById('searchInput');
-    if (search) {
-      search.addEventListener('input', function (e) {
-        state.search = e.target.value;
-        var clearBtn = document.getElementById('searchClearBtn');
-        if (clearBtn) {
-          if (state.search) clearBtn.classList.remove('hidden');
-          else clearBtn.classList.add('hidden');
-        }
-        var listBox = document.getElementById('menuListContainer');
-        if (listBox) {
-          listBox.innerHTML = renderMenuListHtml();
-          bindMenuItemEvents(listBox);
-        }
-      });
-    }
-
-    root.querySelectorAll('[data-diet]').forEach(function (el) {
-      el.addEventListener('click', function () {
-        state.dietFilter = el.getAttribute('data-diet');
         render();
-      });
-    });
-    root.querySelectorAll('[data-cat]').forEach(function (el) {
-      el.addEventListener('click', function () {
-        state.categoryId = el.getAttribute('data-cat');
-        render();
-      });
-    });
-    bindMenuItemEvents(root);
-
-    root.querySelectorAll('[data-qty-key]').forEach(function (el) {
-      el.addEventListener('click', function () {
-        changeCartKeyQty(el.getAttribute('data-qty-key'), Number(el.getAttribute('data-delta')));
       });
     });
 
@@ -2807,7 +3163,10 @@
 
     var cartContinueBtn = document.getElementById('cartContinueBtn');
     if (cartContinueBtn) {
-      cartContinueBtn.addEventListener('click', proceedFromCartOrBrowse);
+      cartContinueBtn.addEventListener('click', function () {
+        if (state.joined) openReviewModal();
+        else openPinModal('review');
+      });
     }
 
     root.querySelectorAll('[data-action]').forEach(function (el) {
@@ -2816,15 +3175,62 @@
         if (act === 'clear-search') {
           state.search = '';
           render();
+        } else if (act === 'reset-filters') {
+          if (state.items.length) {
+            state.search = '';
+            state.dietFilter = 'all';
+            state.categoryId = 'all';
+            render();
+          } else {
+            fetchTableMenu(0, true);
+          }
         } else if (act === 'go-browse' || act === 'order-more') {
           state.view = 'browse';
+          render();
+          window.scrollTo(0, 0);
+        } else if (act === 'go-cart') {
+          state.view = 'cart';
+          render();
+          window.scrollTo(0, 0);
+        } else if (act === 'clear-cart') {
+          clearCartStorage();
+          state.view = 'browse';
+          toast('Cart cleared');
+          render();
+        } else if (act === 'generate-order-qr') {
+          generateOrderQrAndCallWaiter();
+        } else if (act === 'call-waiter-again') {
+          pingWaiterAgain();
+        } else if (act === 'prebook-call-waiter') {
+          callWaiterForPreBookedHelp();
+        } else if (act === 'copy-order-code') {
+          if (!state.activeQrPayload) return;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(state.activeQrPayload).then(
+              function () {
+                toast('Order code copied — waiter can paste it in POS', { type: 'success' });
+              },
+              function () {
+                toast('Unable to copy automatically', { type: 'warning' });
+              }
+            );
+          } else {
+            toast('Clipboard not supported on this browser', { type: 'warning' });
+          }
+        } else if (act === 'new-order') {
+          clearCartStorage();
+          state.activeOrderRef = '';
+          state.activeQrPayload = '';
+          state.activeQrSvg = '';
+          state.waiterCallState = 'idle';
+          state.view = 'browse';
+          toast('Ready for a new order', { type: 'success' });
           render();
           window.scrollTo(0, 0);
         } else if (act === 'open-pin') {
           openPinModal(state.cart.length ? 'review' : 'tracker');
         } else if (act === 'check-table') {
-          toast('Checking table status...');
-          fetchTableMenu();
+          fetchTableMenu(0, true);
         } else if (act === 'check-status') {
           if (state.checkingStatus) return;
           state.checkingStatus = true;
@@ -2842,7 +3248,7 @@
           state.sessionId = null;
           clearCartStorage();
           state.view = 'browse';
-          fetchTableMenu();
+          fetchTableMenu(0, false);
           connectWs();
         }
       });
@@ -2861,16 +3267,28 @@
         changeSimpleQty(el.getAttribute('data-qty-item'), Number(el.getAttribute('data-delta')));
       });
     });
+    container.querySelectorAll('[data-action="reset-filters"]').forEach(function (el) {
+      el.addEventListener('click', function () {
+        state.search = '';
+        state.dietFilter = 'all';
+        state.categoryId = 'all';
+        render();
+      });
+    });
   }
 
-  // Global Header & Retry Listeners
+  // Global Header & Visibility Listeners
+  document.getElementById('refreshMenuBtn').addEventListener('click', function () {
+    fetchTableMenu(0, true);
+  });
+
   document.getElementById('netRetryBtn').addEventListener('click', function () {
     if (state.retryingNet) return;
     state.retryingNet = true;
     var retryBtn = document.getElementById('netRetryBtn');
     retryBtn.disabled = true;
-    retryBtn.innerHTML = '<span class="pg-spin"></span>Retrying...';
-    var p1 = fetchTableMenu();
+    retryBtn.innerHTML = '<span class="pg-spin"></span>Retrying…';
+    var p1 = fetchTableMenu(0, false);
     var p2 = state.joined && state.sessionId ? fetchSessionSnapshot() : Promise.resolve(false);
     connectWs();
     var finish = function () {
@@ -2891,23 +3309,27 @@
     if (state.joined) {
       state.view = state.view === 'active' ? 'browse' : 'active';
       render();
-    } else if (state.tableState === 'open') {
-      openPinModal('tracker');
     } else {
-      fetchTableMenu();
+      fetchTableMenu(0, true);
+    }
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && state.hasLoadedMenu && state.view !== 'closed') {
+      fetchTableMenu(0, false);
     }
   });
 
   // --- Theme Switching ---
   function getCurrentTheme() {
-    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
   }
 
   function applyTheme(theme, persist) {
-    var resolved = theme === 'light' ? 'light' : 'dark';
+    var resolved = theme === 'dark' ? 'dark' : 'light';
     document.documentElement.setAttribute('data-theme', resolved);
     var meta = document.getElementById('pgThemeColorMeta');
-    if (meta) meta.setAttribute('content', resolved === 'light' ? '#F2F2F7' : '#000000');
+    if (meta) meta.setAttribute('content', resolved === 'dark' ? '#000000' : '#F2F2F7');
     var btn = document.getElementById('themeToggleBtn');
     if (btn) {
       var label = resolved === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
@@ -2995,7 +3417,7 @@
         }
         loadCartFromStorage();
         render();
-        fetchTableMenu();
+        fetchTableMenu(0, false);
         connectWs();
       });
   }

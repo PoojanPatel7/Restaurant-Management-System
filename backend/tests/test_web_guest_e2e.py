@@ -119,6 +119,7 @@ async def test_web_guest_strict_csp_assets_and_xss_neutralization(
     for asset, ctype in [
         ("theme-init.js", "javascript"),
         ("styles.css", "text/css"),
+        ("qr.js", "javascript"),
         ("app.js", "javascript"),
     ]:
         ar = await client.get(f"/guest-assets/{asset}")
@@ -860,9 +861,26 @@ async def test_web_guest_renders_logo_tagline_and_prebooked_banner(
             assert await page.locator("#cafeTagline").inner_text() == "Royal Thali & Filter Coffee"
             assert await page.locator("#brandMark img").count() == 1
             assert "8:30 PM" in await page.locator("#preBookedTableBanner").inner_text()
+            # Pre-booked tables must hide the menu until released
+            assert await page.locator(".dish-name").count() == 0
+            assert await page.locator("#callWaiterPrebookedBtn").count() == 1
             csp_violations = await page.evaluate("window.__cspList")
             assert csp_violations == []
             await browser.close()
+
+            # Verify waiter call endpoint accepts valid signed calls cleanly
+            call_resp = await client.post(
+                f"/api/v1/public/r/{slug}/t/{t01['code']}/call-waiter",
+                json={
+                    "sig": t01["qr_sig"],
+                    "order_ref": "ORD-TEST01",
+                    "item_count": 2,
+                    "estimated_total": 450.0,
+                    "reason": "order_qr_ready",
+                },
+            )
+            assert call_resp.status_code == 200
+            assert call_resp.json()["ok"] is True
     finally:
         server.should_exit = True
         server.force_exit = True

@@ -10,7 +10,6 @@ import 'package:plategrid_local/core/storage/json_database.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/core/widgets/widgets.dart';
 import 'package:plategrid_local/features/menu/widgets/menu_catalog_header.dart';
-import 'package:plategrid_local/features/menu/widgets/menu_live_sync_banner.dart';
 import 'package:plategrid_local/features/tables/widgets/pre_book_table_dialog.dart';
 
 class _RecordingSyncDelegate implements SyncDelegate {
@@ -232,19 +231,6 @@ void main() {
                 pendingChangesCount: 3,
                 isCloudHybrid: true,
               ),
-              MenuLiveSyncBanner(
-                pendingChanges: const ['Updated Paneer Tikka price'],
-                liveMenuVersion: 0,
-                totalItems: 12,
-                availableItems: 10,
-                hostedUrl: 'https://order.dawatos.in',
-                hideUnavailableOnWebMenu: false,
-                isPushing: false,
-                canEditMenu: true,
-                onPushAllChanges: () async {},
-                onToggleHideUnavailable: (_) async {},
-                isCloudHybrid: true,
-              ),
             ],
           ),
         ),
@@ -252,8 +238,6 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('menu_cloud_live_indicator')), findsOneWidget);
-    expect(find.textContaining('Synced live with Dawatos Cloud'), findsOneWidget);
     expect(find.text('Dawatos Cloud'), findsOneWidget);
     expect(find.byKey(const Key('menu_live_sync_banner')), findsNothing);
     expect(find.byKey(const Key('menu_push_live_web_btn')), findsNothing);

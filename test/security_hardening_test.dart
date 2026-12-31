@@ -19,7 +19,6 @@ import 'package:plategrid_local/features/cloud_sync/cloud_sync.dart';
 import 'package:plategrid_local/features/customer_qr/customer_qr.dart';
 import 'package:plategrid_local/features/logs/logs.dart';
 import 'package:plategrid_local/features/tables/tables.dart';
-import 'package:plategrid_local/features/web_menu_backups/web_menu_backups.dart';
 
 void main() {
   group('PlateGrid Cloud-First Hybrid Security Hardening', () {
@@ -525,24 +524,21 @@ void main() {
       expect(redacted['safeKey'], 'visible');
     });
 
-    test('hosted web menu payload never leaks staff credentials, backup secrets, or cloudSyncKey', () {
-      final cfgWithLegacyKey = db.config.copyWith(cloudSyncKey: 'pg-test-sync-secret-key');
-      final payload = CloudMenuSyncService.buildLiveMenuPayload(
-        config: cfgWithLegacyKey,
-        categories: db.menuCategories,
-        items: db.menuItems,
-        tables: db.tables,
-        nextVersion: 1,
-        pushedAt: DateTime.utc(2026, 12, 29),
-        pushedBy: 'Owner Admin',
-        syncNonce: 'nonce-12345678',
+    test('signed table QR URL never leaks staff credentials, backup secrets, or LAN IPs', () {
+      final cfgWithSecret = db.config.copyWith(
+        slug: 'dawatos-demo',
+        qrSigningSecret: 'super-secret-qr-signing-key',
       );
-      final encoded = jsonEncode(payload);
-      expect(encoded, isNot(contains(cfgWithLegacyKey.cloudSyncKey)));
-      expect(encoded, isNot(contains(db.config.backupSigningSecret)));
-      expect(encoded, isNot(contains('pinHash')));
-      expect(encoded, isNot(contains('passwordHash')));
-      expect(encoded, isNot(contains('192.168.')));
+      final table = db.tables.first;
+      final url = QrPdfService.buildSignedOrderUrl(
+        table: table,
+        config: cfgWithSecret,
+      );
+      expect(url, isNot(contains(cfgWithSecret.qrSigningSecret)));
+      expect(url, isNot(contains(db.config.backupSigningSecret)));
+      expect(url, isNot(contains('pinHash')));
+      expect(url, isNot(contains('passwordHash')));
+      expect(url, isNot(contains('192.168.')));
     });
 
     test('RBAC route guards enforce strict least privilege for Admin, Waiter, Kitchen, Cashier', () {

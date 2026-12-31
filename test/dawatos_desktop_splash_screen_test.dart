@@ -270,35 +270,39 @@ void main() {
         tester.view.resetDevicePixelRatio();
       });
 
-      expect(
-        const DawatosBootstrapApp().minDisplayDuration,
-        const Duration(seconds: 5),
-      );
+      try {
+        expect(
+          const DawatosBootstrapApp().minDisplayDuration,
+          const Duration(seconds: 5),
+        );
 
-      await tester.pumpWidget(
-        DawatosBootstrapApp(
-          openDatabase: () async => db,
-          themeMode: ThemeMode.light,
-        ),
-      );
-      await tester.pump();
+        await tester.pumpWidget(
+          DawatosBootstrapApp(
+            openDatabase: () async => db,
+            themeMode: ThemeMode.light,
+          ),
+        );
+        await tester.pump();
 
-      expect(find.byType(DawatosSplashScreen), findsOneWidget);
-      expect(find.byType(DawatosMobileSplashScreen), findsNothing);
-      expect(find.byType(LoginScreen), findsNothing);
+        expect(find.byType(DawatosSplashScreen), findsOneWidget);
+        expect(find.byType(DawatosMobileSplashScreen), findsNothing);
+        expect(find.byType(LoginScreen), findsNothing);
 
-      // Still showing splash at 4.5s
-      await tester.pump(const Duration(milliseconds: 4500));
-      expect(find.byType(DawatosSplashScreen), findsOneWidget);
-      expect(find.byType(LoginScreen), findsNothing);
+        // Still showing splash at 4.5s
+        await tester.pump(const Duration(milliseconds: 4500));
+        expect(find.byType(DawatosSplashScreen), findsOneWidget);
+        expect(find.byType(LoginScreen), findsNothing);
 
-      // Completes 5s window and cross-fades cleanly into workspace
-      await tester.pump(const Duration(milliseconds: 600));
-      await tester.pumpAndSettle();
+        // Completes 5s window and cross-fades cleanly into workspace
+        await tester.pump(const Duration(milliseconds: 600));
+        await tester.pumpAndSettle();
 
-      expect(find.byType(LoginScreen), findsOneWidget);
-      expect(find.byType(DawatosSplashScreen), findsNothing);
-      expect(tester.takeException(), isNull);
+        expect(find.byType(LoginScreen), findsOneWidget);
+        expect(find.byType(DawatosSplashScreen), findsNothing);
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     },
   );
 

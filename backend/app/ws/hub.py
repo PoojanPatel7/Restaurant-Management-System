@@ -74,6 +74,7 @@ def can_staff_receive_event(
         "SESSION_OPENED",
         "SESSION_UPDATED",
         "TABLE_QR_SCANNED",
+        "WAITER_CALLED",
     }:
         return role != "kitchen"
     return True

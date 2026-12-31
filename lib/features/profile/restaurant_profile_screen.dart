@@ -13,7 +13,6 @@ import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../tables/qr_pdf_service.dart';
-import '../web_menu_backups/web_menu_backups.dart';
 
 /// Dedicated Restaurant / Cafe Profile Page for managing business logo,
 /// brand identity, owner/contact details, GST settings, and bill footer.
@@ -285,7 +284,7 @@ class _RestaurantProfileScreenState
     });
   }
 
-  Future<void> _saveProfile({required bool pushLive}) async {
+  Future<void> _saveProfile() async {
     if (_saving) return;
     if (!(_formKey.currentState?.validate() ?? true)) return;
 
@@ -332,8 +331,7 @@ class _RestaurantProfileScreenState
 
       await repo.updateConfig(
         next,
-        markMenuPendingIfWebFacingChanged: !ref.read(cloudStatusProvider).isPaired &&
-            next.cloudApiBaseUrl.trim().isEmpty,
+        markMenuPendingIfWebFacingChanged: false,
       );
       await repo.logEvent(
         category: AuditCategory.webMenu,
@@ -347,39 +345,18 @@ class _RestaurantProfileScreenState
         },
       );
 
-      if (pushLive) {
-        final res = await ref
-            .read(webMenuBackupsControllerProvider.notifier)
-            .pushMenuToLiveWeb();
-        if (!mounted) return;
-        if (res != null) {
-          PgToast.success(
-            context,
-            'Profile saved & published to Live Web (v${res.menuVersion})',
-            subtitle: next.name,
-            dedupeKey: 'profile_saved_pushed',
-          );
-        } else {
-          PgToast.warning(
-            context,
-            'Profile saved locally, but live push failed. Check internet & push from Menu or Web Menu.',
-            dedupeKey: 'profile_saved_offline',
-          );
-        }
-      } else {
-        if (!mounted) return;
-        final isCloudHybrid =
-            ref.read(cloudStatusProvider).isPaired ||
-            next.cloudApiBaseUrl.trim().isNotEmpty;
-        PgToast.success(
-          context,
-          'Restaurant profile saved.',
-          subtitle: isCloudHybrid
-              ? 'Changes synced to cloud POS and live menu.'
-              : 'Push changes to update your Live Hosted Web Menu.',
-          dedupeKey: 'profile_saved',
-        );
-      }
+      if (!mounted) return;
+      final isCloudHybrid =
+          ref.read(cloudStatusProvider).isPaired ||
+          next.cloudApiBaseUrl.trim().isNotEmpty;
+      PgToast.success(
+        context,
+        'Restaurant profile saved.',
+        subtitle: isCloudHybrid
+            ? 'Changes synced to Dawatos Cloud POS & live web menu.'
+            : 'Saved locally on this terminal.',
+        dedupeKey: 'profile_saved',
+      );
     } catch (e) {
       if (mounted) {
         PgToast.error(context, 'Failed to save profile: $e');
@@ -393,10 +370,6 @@ class _RestaurantProfileScreenState
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final config = ref.watch(restaurantConfigProvider);
-    final cloudStatus = ref.watch(cloudStatusProvider);
-    final isCloudHybrid =
-        cloudStatus.isPaired || config.cloudApiBaseUrl.trim().isNotEmpty;
-    final webState = ref.watch(webMenuBackupsControllerProvider);
     final user = ref.watch(currentUserProvider);
     _hydrateFromConfig(config);
 
@@ -432,7 +405,7 @@ class _RestaurantProfileScreenState
           child: LayoutBuilder(
             builder: (context, constraints) {
               final isCompact = constraints.maxWidth < 720;
-              final busy = _saving || (!isCloudHybrid && webState.isPushingMenu);
+              final busy = _saving;
 
               return Form(
                 key: _formKey,
@@ -478,26 +451,10 @@ class _RestaurantProfileScreenState
                                 key: const Key('profile_save_btn'),
                                 label: 'Save Profile',
                                 icon: LucideIcons.save,
-                                variant: isCloudHybrid
-                                    ? PgButtonVariant.primary
-                                    : PgButtonVariant.outline,
-                                isLoading:
-                                    _saving &&
-                                    (isCloudHybrid || !webState.isPushingMenu),
-                                onPressed: busy
-                                    ? null
-                                    : () => _saveProfile(pushLive: false),
+                                variant: PgButtonVariant.primary,
+                                isLoading: _saving,
+                                onPressed: busy ? null : _saveProfile,
                               ),
-                              if (!isCloudHybrid)
-                                PgButton(
-                                  key: const Key('profile_save_push_btn'),
-                                  label: 'Save & Push Live',
-                                  icon: LucideIcons.cloudUpload,
-                                  isLoading: webState.isPushingMenu,
-                                  onPressed: busy
-                                      ? null
-                                      : () => _saveProfile(pushLive: true),
-                                ),
                             ],
                           ),
                         ],

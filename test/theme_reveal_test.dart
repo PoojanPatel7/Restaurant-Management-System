@@ -565,17 +565,22 @@ void main() {
   });
 
   group('Hosted Customer Web Menu Theme Toggle', () {
-    test('customer_web assets include Light/Dark dual-mode CSS & theme toggle', () {
-      final html = File('customer_web/index.html').readAsStringSync();
-      final css = File('customer_web/styles.css').readAsStringSync();
-      final js = File('customer_web/app.js').readAsStringSync();
+    test('legacy Firebase customer_web is removed and web_guest defaults to Light/Dark dual-mode with QR', () {
+      expect(Directory('customer_web').existsSync(), isFalse);
+      final html = File('web_guest/index.html').readAsStringSync();
+      final css = File('web_guest/styles.css').readAsStringSync();
+      final js = File('web_guest/app.js').readAsStringSync();
+      final qrJs = File('web_guest/qr.js').readAsStringSync();
 
       expect(html, contains('data-theme="light"'));
-      expect(html, contains('id="theme-btn"'));
-      expect(css, contains('[data-theme="dark"]'));
-      expect(css, contains('#0071e3'));
-      expect(css, contains('#0a84ff'));
-      expect(js, contains('plategrid_live_theme_v1'));
+      expect(html, contains('id="themeToggleBtn"'));
+      expect(html, contains('/qr.js'));
+      expect(css, contains(':root[data-theme="dark"]'));
+      expect(css, contains('#0071E3'));
+      expect(css, contains('#0A84FF'));
+      expect(js, contains('pg_customer_theme'));
+      expect(js, contains('PlateGridQR'));
+      expect(qrJs, contains('renderSvg'));
     });
   });
 }

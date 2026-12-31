@@ -78,6 +78,8 @@ class PlateGridState {
     this.authLockoutUntil,
     this.cloudStatus = const CloudSyncStatus(),
     this.latestQrScanAlert,
+    this.latestWaiterCallAlert,
+    this.activeWaiterCalls = const [],
     this.isLoading = false,
     this.lastError,
   });
@@ -100,6 +102,8 @@ class PlateGridState {
   final DateTime? authLockoutUntil;
   final CloudSyncStatus cloudStatus;
   final TableQrScanAlert? latestQrScanAlert;
+  final WaiterCallAlert? latestWaiterCallAlert;
+  final List<WaiterCallAlert> activeWaiterCalls;
   final bool isLoading;
   final String? lastError;
 
@@ -162,6 +166,9 @@ class PlateGridState {
     CloudSyncStatus? cloudStatus,
     TableQrScanAlert? latestQrScanAlert,
     bool clearLatestQrScanAlert = false,
+    WaiterCallAlert? latestWaiterCallAlert,
+    bool clearLatestWaiterCallAlert = false,
+    List<WaiterCallAlert>? activeWaiterCalls,
     bool? isLoading,
     String? lastError,
     bool clearError = false,
@@ -190,6 +197,10 @@ class PlateGridState {
       latestQrScanAlert: clearLatestQrScanAlert
           ? null
           : (latestQrScanAlert ?? this.latestQrScanAlert),
+      latestWaiterCallAlert: clearLatestWaiterCallAlert
+          ? null
+          : (latestWaiterCallAlert ?? this.latestWaiterCallAlert),
+      activeWaiterCalls: activeWaiterCalls ?? this.activeWaiterCalls,
       isLoading: isLoading ?? this.isLoading,
       lastError: clearError ? null : (lastError ?? this.lastError),
     );
@@ -3022,6 +3033,17 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     );
   }
 
+  /// Dismisses an active guest waiter-call alert for [tableId].
+  void dismissWaiterCall(String tableId) {
+    final cleanId = tableId.trim();
+    if (cleanId.isEmpty || !mounted) return;
+    final remaining = state.activeWaiterCalls
+        .where((c) => c.tableId != cleanId)
+        .toList(growable: false);
+    if (remaining.length == state.activeWaiterCalls.length) return;
+    state = state.copyWith(activeWaiterCalls: remaining);
+  }
+
   /// Applies an incremental WebSocket broadcast received from cloud `/ws`.
   Future<void> applyRemoteWsEvent(WsEvent event) async {
     if (event.eventSeq != null && _db.isInitialized) {
@@ -3150,6 +3172,23 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
             alert.tableCode.isNotEmpty &&
             mounted) {
           state = state.copyWith(latestQrScanAlert: alert);
+        }
+      case WsEventType.waiterCalled:
+        final call = WaiterCallAlert.fromJson(
+          event.payload,
+          fallbackTimestamp: event.timestamp,
+        );
+        if (call.tableId.isNotEmpty && call.tableCode.isNotEmpty && mounted) {
+          final updated = <WaiterCallAlert>[
+            call,
+            ...state.activeWaiterCalls.where(
+              (c) => c.tableId != call.tableId,
+            ),
+          ].take(20).toList(growable: false);
+          state = state.copyWith(
+            latestWaiterCallAlert: call,
+            activeWaiterCalls: updated,
+          );
         }
       case WsEventType.menuUpdated:
         var nextCats = state.menuCategories;

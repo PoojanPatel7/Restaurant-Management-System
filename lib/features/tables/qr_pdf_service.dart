@@ -10,7 +10,6 @@ import 'package:printing/printing.dart';
 import '../../core/models/models.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
-import '../web_menu_backups/cloud_menu_sync_service.dart';
 import 'widgets/qr_studio_models.dart';
 
 /// Brand-safe QR foreground swatch option for PlateGrid Table Tent Studio.
@@ -147,10 +146,11 @@ abstract final class QrPdfService {
     required String baseUrl,
     required TableModel table,
   }) {
-    return CloudMenuSyncService.buildHostedTableUrl(
-      baseUrl: baseUrl,
-      table: table,
-    );
+    final trimmed = baseUrl.trim().replaceAll(RegExp(r'/+$'), '');
+    final base = trimmed.isEmpty ? 'https://order.plategrid.in' : trimmed;
+    final code = table.code.trim().isNotEmpty ? table.code.trim() : table.id;
+    final encoded = Uri.encodeQueryComponent(code);
+    return '$base/?table=$encoded';
   }
 
   /// Builds the canonical HMAC-signed HTTPS guest ordering URL:

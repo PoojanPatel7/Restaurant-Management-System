@@ -10,7 +10,6 @@ import '../../core/models/models.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/widgets/widgets.dart';
-import '../web_menu_backups/web_menu_backups_providers.dart';
 import 'category_manager_dialog.dart';
 import 'menu_item_dialog.dart';
 import 'widgets/menu_bulk_action_bar.dart';
@@ -19,7 +18,6 @@ import 'widgets/menu_catalog_models.dart';
 import 'widgets/menu_category_rail.dart';
 import 'widgets/menu_item_bento_card.dart';
 import 'widgets/menu_item_inspector.dart';
-import 'widgets/menu_live_sync_banner.dart';
 
 /// PlateGrid Local — Dual-Mode 3-Pane Photo-Free Menu Catalog Workbench.
 ///
@@ -122,32 +120,6 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
       _availabilityFilter = MenuAvailabilityFilter.all;
       _onlyWithModifiers = false;
     });
-  }
-
-  Future<void> _pushAllChangesToLiveWeb() async {
-    final controller = ref.read(webMenuBackupsControllerProvider.notifier);
-    final result = await controller.pushMenuToLiveWeb();
-    if (!mounted) return;
-    if (result != null) {
-      PgToast.success(
-        context,
-        'Live Web Menu updated (v${result.menuVersion})',
-        subtitle:
-            '${result.availableItemCount}/${result.totalItemCount} dishes live on web hosting',
-        dedupeKey: 'menu_web_push_ok',
-      );
-    } else {
-      final err =
-          ref.read(webMenuBackupsControllerProvider).errorMessage ??
-          'Could not push menu to Live Web. Check internet connection.';
-      PgToast.error(context, err, dedupeKey: 'menu_web_push_err');
-    }
-  }
-
-  Future<void> _toggleHideUnavailableOnWeb(bool hideUnavailable) async {
-    await ref
-        .read(webMenuBackupsControllerProvider.notifier)
-        .updateWebMenuSettings(hideUnavailableOnWebMenu: hideUnavailable);
   }
 
   Future<void> _toggleStock(MenuItem item, bool nextValue) async {
@@ -570,7 +542,6 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final cloudStatus = ref.watch(cloudStatusProvider);
     final isCloudHybrid =
         cloudStatus.isPaired || config.cloudApiBaseUrl.trim().isNotEmpty;
-    final webMenuState = ref.watch(webMenuBackupsControllerProvider);
     final canEditMenu = _canEditMenu(currentUser);
 
     final catById = <String, MenuCategory>{for (final c in categories) c.id: c};
@@ -626,24 +597,6 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
             searchFocusNode: _searchFocus,
             onSearchChanged: (v) => setState(() => _searchQuery = v),
             onAddItem: () => _openAddItemDialog(activeCategoryId),
-            liveMenuVersion: config.liveMenuVersion,
-            pendingChangesCount: config.pendingMenuChanges.length,
-            isPushingMenu: webMenuState.isPushingMenu,
-            onPushMenu: _pushAllChangesToLiveWeb,
-            isCloudHybrid: isCloudHybrid,
-          );
-
-          final liveSyncBanner = MenuLiveSyncBanner(
-            pendingChanges: config.pendingMenuChanges,
-            liveMenuVersion: config.liveMenuVersion,
-            totalItems: allItems.length,
-            availableItems: activeCount,
-            hostedUrl: config.normalizedHostedMenuUrl,
-            hideUnavailableOnWebMenu: config.hideUnavailableOnWebMenu,
-            isPushing: webMenuState.isPushingMenu,
-            canEditMenu: canEditMenu,
-            onPushAllChanges: _pushAllChangesToLiveWeb,
-            onToggleHideUnavailable: _toggleHideUnavailableOnWeb,
             isCloudHybrid: isCloudHybrid,
           );
 
@@ -721,7 +674,6 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         header,
-                        liveSyncBanner,
                         const SizedBox(height: AppSpacing.sm),
                         MenuCategoryRail(
                           categories: categories,
@@ -803,7 +755,6 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 header,
-                liveSyncBanner,
                 bulkBar,
                 const SizedBox(height: AppSpacing.md),
                 Expanded(

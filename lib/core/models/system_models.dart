@@ -463,6 +463,7 @@ abstract final class WsEventType {
   static const String billDeleted = 'BILL_DELETED';
   static const String tableUpdated = 'TABLE_UPDATED';
   static const String tableQrScanned = 'TABLE_QR_SCANNED';
+  static const String waiterCalled = 'WAITER_CALLED';
   static const String menuUpdated = 'MENU_UPDATED';
   static const String deviceListUpdated = 'DEVICE_LIST_UPDATED';
   static const String logAdded = 'LOG_ADDED';
@@ -557,6 +558,73 @@ class TableQrScanAlert {
       tableState: (json['table_state'] ?? json['tableState'] ?? 'free')
           .toString(),
       scannedAt: scannedAt,
+    );
+  }
+}
+
+/// Real-time staff alert emitted when a guest generates an Order QR and calls a waiter
+/// (or requests seating assistance at a pre-booked table).
+class WaiterCallAlert {
+  const WaiterCallAlert({
+    required this.id,
+    required this.tableId,
+    required this.tableCode,
+    this.tableName = '',
+    this.zone = '',
+    this.tableState = 'free',
+    this.orderRef = '',
+    this.itemCount = 0,
+    this.estimatedTotal = 0.0,
+    this.reason = 'order_qr_ready',
+    this.note = '',
+    required this.calledAt,
+  });
+
+  final String id;
+  final String tableId;
+  final String tableCode;
+  final String tableName;
+  final String zone;
+  final String tableState;
+  final String orderRef;
+  final int itemCount;
+  final double estimatedTotal;
+  final String reason;
+  final String note;
+  final DateTime calledAt;
+
+  bool get isPreBookedHelp => reason == 'prebooked_help';
+
+  factory WaiterCallAlert.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? fallbackTimestamp,
+  }) {
+    final tableId = (json['table_id'] ?? json['tableId'] ?? '').toString().trim();
+    final tableCode =
+        (json['table_code'] ?? json['tableCode'] ?? '').toString().trim();
+    final calledAt =
+        DateTime.tryParse(
+          (json['called_at'] ?? json['calledAt'] ?? '').toString(),
+        )?.toUtc() ??
+        fallbackTimestamp?.toUtc() ??
+        DateTime.now().toUtc();
+    return WaiterCallAlert(
+      id: '$tableId:${calledAt.microsecondsSinceEpoch}',
+      tableId: tableId,
+      tableCode: tableCode,
+      tableName: (json['table_name'] ?? json['tableName'] ?? '').toString(),
+      zone: (json['zone'] ?? '').toString(),
+      tableState: (json['table_state'] ?? json['tableState'] ?? 'free')
+          .toString(),
+      orderRef: (json['order_ref'] ?? json['orderRef'] ?? '').toString().trim(),
+      itemCount: (json['item_count'] ?? json['itemCount'] as num?)?.toInt() ?? 0,
+      estimatedTotal:
+          ((json['estimated_total'] ?? json['estimatedTotal']) as num?)
+              ?.toDouble() ??
+          0.0,
+      reason: (json['reason'] ?? 'order_qr_ready').toString().trim(),
+      note: (json['note'] ?? '').toString().trim(),
+      calledAt: calledAt,
     );
   }
 }

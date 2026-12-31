@@ -53,7 +53,11 @@ from app.db.models import (
     TableSession,
 )
 from app.db.session import with_public_lookup, with_tenant
-from app.schemas.orders import PublicJoinRequest, PublicOrderRequest
+from app.schemas.orders import (
+    PublicJoinRequest,
+    PublicOrderRequest,
+    PublicWaiterCallRequest,
+)
 from app.ws.hub import ws_hub
 
 router = APIRouter(prefix="/api/v1/public", tags=["public_qr"])
@@ -168,6 +172,29 @@ async def get_public_table_menu(
             cats_out = [serialize_category(c) for c in cats]
             items_out = [serialize_menu_item(i) for i in items]
 
+        available_tables_out: list[dict[str, Any]] = []
+        if table_state == "preBooked":
+            free_tbls = (
+                await db.execute(
+                    select(RestaurantTable)
+                    .where(
+                        RestaurantTable.status == "free",
+                        RestaurantTable.id != table.id,
+                    )
+                    .order_by(RestaurantTable.code.asc())
+                    .limit(16)
+                )
+            ).scalars().all()
+            available_tables_out = [
+                {
+                    "code": ft.code,
+                    "name": ft.name,
+                    "zone": ft.zone,
+                    "capacity": ft.capacity,
+                }
+                for ft in free_tbls
+            ]
+
         scan_alert_payload: dict[str, Any] | None = None
         if not refresh and active_sess is None and table_state in {"free", "preBooked"}:
             scan_alert_payload = {
@@ -239,10 +266,12 @@ async def get_public_table_menu(
             "capacity": table.capacity,
             "status": table.status,
             "pre_booked_time": table.pre_booked_time,
+            "pre_booked_note": table.pre_booked_note,
             "qr_headline": table.qr_headline,
             "qr_accent_color_hex": table.qr_accent_color_hex,
         },
         "table_state": table_state,
+        "available_tables": available_tables_out,
         "menu_hidden": menu_hidden,
         "joined": joined,
         "session_id": str(active_sess.session_id) if (joined and active_sess) else None,
@@ -250,6 +279,137 @@ async def get_public_table_menu(
         "items": items_out,
         "kots": kots_out,
         "pending_orders": pending_out,
+    }
+
+
+@router.post("/r/{slug}/t/{code}/call-waiter")
+async def call_waiter_for_table(
+    slug: str,
+    code: str,
+    body: PublicWaiterCallRequest,
+    request: Request,
+    sig: str | None = Query(default=None),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    session_maker = get_session_maker(request)
+    async with with_public_lookup(session_maker) as pub_db:
+        rest_res = await pub_db.execute(
+            select(Restaurant).where(func.lower(Restaurant.slug) == slug.strip().lower())
+        )
+        rest = rest_res.scalar_one_or_none()
+    if rest is None:
+        raise HTTPException(status_code=404, detail="Restaurant not found.")
+
+    ctx_claims = decode_table_ctx_cookie(request.cookies.get("pg_tbl_ctx"), settings)
+    ctx_sig = (
+        str(ctx_claims.get("sig") or "")
+        if ctx_claims
+        and str(ctx_claims.get("rid")) == str(rest.id)
+        and str(ctx_claims.get("code") or "").lower() == code.strip().lower()
+        else ""
+    )
+    eff_sig = (
+        sig or body.sig or request.headers.get("x-table-sig") or ctx_sig or ""
+    ).strip()
+
+    async with with_tenant(session_maker, rest.id) as db:
+        table = (
+            await db.execute(
+                select(RestaurantTable).where(
+                    func.lower(RestaurantTable.code) == code.strip().lower()
+                )
+            )
+        ).scalar_one_or_none()
+        if table is None:
+            raise HTTPException(status_code=404, detail="Table not found.")
+
+        if not verify_table_qr(
+            rest.qr_signing_secret, table.id, rest.qr_key_version, eff_sig
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Invalid or expired table QR signature. Please scan the table QR tent.",
+            )
+
+        active_sess = (
+            await db.execute(
+                select(TableSession).where(
+                    TableSession.table_id == table.id, TableSession.status != "closed"
+                )
+            )
+        ).scalar_one_or_none()
+        table_state = (
+            "preBooked"
+            if (active_sess is None and table.status == "preBooked")
+            else ("free" if active_sess is None else active_sess.status)
+        )
+
+        clean_ref = body.order_ref.strip()[:32]
+        clean_note = body.note.strip()[:200]
+        clean_reason = body.reason.strip()
+        called_at = datetime.now(UTC).isoformat()
+
+        cooldown = await rate_limiter.check_rate_limit(
+            f"waiter_call:{rest.id}:{table.id}",
+            max_requests=1,
+            window_seconds=15,
+        )
+        if cooldown is not None:
+            return {
+                "ok": True,
+                "throttled": True,
+                "retry_after_seconds": cooldown,
+                "table_code": table.code,
+                "order_ref": clean_ref,
+            }
+
+        call_payload = {
+            "table_id": str(table.id),
+            "table_code": table.code,
+            "table_name": table.name,
+            "zone": table.zone,
+            "table_state": table_state,
+            "order_ref": clean_ref,
+            "item_count": int(body.item_count),
+            "estimated_total": round(float(body.estimated_total), 2),
+            "reason": clean_reason,
+            "note": clean_note,
+            "called_at": called_at,
+        }
+
+        await append_audit_log(
+            db,
+            restaurant_id=rest.id,
+            category="ordersKot",
+            action="WAITER_CALLED",
+            message=(
+                f"Table {table.code} guest called waiter"
+                + (
+                    f" ({clean_ref}, {body.item_count} item(s), ₹{float(body.estimated_total):.0f})"
+                    if clean_ref
+                    else f" ({clean_reason})"
+                )
+                + "."
+            ),
+            user_id="customer-qr",
+            user_name=f"Table {table.code} Guest",
+            user_role="customer",
+            metadata=call_payload,
+        )
+
+    await ws_hub.publish_tenant_event(
+        restaurant_id=rest.id,
+        event_type="WAITER_CALLED",
+        audience="staff",
+        event_seq=None,
+        payload=call_payload,
+    )
+    return {
+        "ok": True,
+        "throttled": False,
+        "table_code": table.code,
+        "order_ref": clean_ref,
+        "called_at": called_at,
     }
 
 

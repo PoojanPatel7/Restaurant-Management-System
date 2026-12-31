@@ -1,179 +1,23 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:plategrid_local/core/models/models.dart';
 import 'package:plategrid_local/core/providers/app_providers.dart';
 import 'package:plategrid_local/core/storage/json_database.dart';
-import 'package:plategrid_local/core/theme/plategrid_theme.dart';
-import 'package:plategrid_local/core/widgets/widgets.dart';
-import 'package:plategrid_local/features/menu/menu.dart';
+import 'package:plategrid_local/features/customer_qr/customer_qr_service.dart';
 import 'package:plategrid_local/features/web_menu_backups/web_menu_backups.dart';
 
 void main() {
-  group('CloudMenuSyncService & Firestore REST Encoding', () {
-    test('toFirestoreFields and fromFirestoreFields round-trip nested menu data cleanly', () {
-      final sample = <String, dynamic>{
-        'menuVersion': 4,
-        'hideUnavailable': false,
-        'price': 249.5,
-        'restaurant': {'name': 'PlateGrid Bistro', 'currencySymbol': '₹'},
-        'items': [
-          {
-            'id': 'itm-1',
-            'name': 'Paneer Tikka',
-            'price': 280.0,
-            'isAvailable': true,
-            'variants': [
-              {'name': 'Half', 'price': 160.0},
-              {'name': 'Full', 'price': 280.0},
-            ],
-          },
-        ],
-      };
-
-      final encoded = CloudMenuSyncService.toFirestoreFields(sample);
-      final decoded = CloudMenuSyncService.fromFirestoreFields(encoded);
-
-      expect(decoded['menuVersion'], 4);
-      expect(decoded['hideUnavailable'], isFalse);
-      expect(decoded['price'], 249.5);
-      expect((decoded['restaurant'] as Map)['name'], 'PlateGrid Bistro');
-      final items = decoded['items'] as List;
-      expect(items.length, 1);
-      expect((items.first as Map)['name'], 'Paneer Tikka');
-      expect(((items.first as Map)['variants'] as List).length, 2);
-    });
-
-    test('pushLiveMenu sends atomic documents:commit with sync_auth/gate and menus/live', () async {
-      Uri? capturedUri;
-      Map<String, dynamic>? capturedBody;
-
-      final mockClient = MockClient((request) async {
-        capturedUri = request.url;
-        capturedBody = jsonDecode(request.body) as Map<String, dynamic>;
-        return http.Response(jsonEncode({'writeResults': [{}, {}]}), 200);
-      });
-
-      final service = CloudMenuSyncService(httpClient: mockClient);
-      final config = RestaurantConfig(
-        name: 'Test Cafe',
-        address: '12 Main Road',
-        phone: '+91 90000 00000',
-        hostedMenuUrl: 'https://plategrid-live-menu-2026.web.app',
-        firebaseProjectId: 'plategrid-live-menu-2026',
-        cloudSyncKey: 'test-key-123',
-        liveMenuVersion: 2,
-        hideUnavailableOnWebMenu: true,
-        updatedAt: DateTime.utc(2026, 12, 29),
-      );
-      const categories = [MenuCategory(id: 'cat-1', name: 'Starters')];
-      const items = [
-        MenuItem(
-          id: 'itm-1',
-          categoryId: 'cat-1',
-          name: 'Available Dish',
-          price: 150,
-          isAvailable: true,
-        ),
-        MenuItem(
-          id: 'itm-2',
-          categoryId: 'cat-1',
-          name: 'Sold Out Dish',
-          price: 200,
-          isAvailable: false,
-        ),
-      ];
-      final tables = [
-        TableModel(
-          id: 'tbl-1',
-          code: 'T01',
-          name: 'Table 01',
-          zone: 'Main Hall',
-          updatedAt: DateTime.utc(2026, 12, 29),
-        ),
-      ];
-
-      final res = await service.pushLiveMenu(
-        config: config,
-        categories: categories,
-        items: items,
-        tables: tables,
-        pushedBy: 'Owner Admin',
-      );
-
-      expect(res.menuVersion, 3);
-      expect(res.totalItemCount, 1); // hideUnavailableOnWebMenu filtered out Sold Out Dish
-      expect(res.availableItemCount, 1);
-      expect(
-        capturedUri.toString(),
-        contains('projects/plategrid-live-menu-2026/databases/(default)/documents:commit'),
-      );
-      final writes = capturedBody!['writes'] as List;
-      expect(writes.length, 2);
-      expect(
-        (writes[0] as Map)['update']['name'],
-        endsWith('/documents/sync_auth/gate'),
-      );
-      expect(
-        (writes[1] as Map)['update']['name'],
-        endsWith('/documents/menus/live'),
-      );
-    });
-
-    test('pushLiveMenu surfaces friendly error on HTTP 403', () async {
-      final mockClient = MockClient(
-        (_) async => http.Response(
-          jsonEncode({
-            'error': {'message': 'Missing or insufficient permissions.'},
-          }),
-          403,
-        ),
-      );
-      final service = CloudMenuSyncService(httpClient: mockClient);
-      final config = RestaurantConfig(
-        name: 'Test Cafe',
-        address: '12 Main Road',
-        phone: '+91 90000 00000',
-        hostedMenuUrl: 'https://test-menu.example',
-        firebaseProjectId: 'test-proj',
-        cloudSyncKey: 'test-key-123',
-        updatedAt: DateTime.utc(2026, 12, 29),
-      );
-
-      await expectLater(
-        service.pushLiveMenu(
-          config: config,
-          categories: const [],
-          items: const [],
-          tables: const [],
-        ),
-        throwsA(
-          isA<CloudMenuSyncException>().having((e) => e.statusCode, 'statusCode', 403),
-        ),
-      );
-    });
-  });
-
-  group('Pending Menu Changes Tracking & One-Click Push UI', () {
+  group('Order QR, Waiter Call Alerts & Local Backups', () {
     late Directory tempDir;
     late JsonDatabase db;
 
     setUp(() async {
-      tempDir = await Directory.systemTemp.createTemp('plategrid_cloud_sync_');
+      tempDir = await Directory.systemTemp.createTemp('dawatos_qr_waiter_test_');
       db = JsonDatabase(rootDirectory: tempDir);
       await db.init();
-      await db.saveConfig(
-        db.config.copyWith(
-          hostedMenuUrl: 'https://test-menu.example',
-          firebaseProjectId: 'test-proj',
-          cloudSyncKey: 'test-key-123',
-        ),
-      );
     });
 
     tearDown(() async {
@@ -183,89 +27,92 @@ void main() {
       }
     });
 
-    testWidgets(
-      'changing menu availability queues pending change, displays Push All Changes button, and clears queue on push',
-      (tester) async {
-        tester.view.physicalSize = const Size(1440, 900);
-        tester.view.devicePixelRatio = 1.0;
-        addTearDown(tester.view.reset);
+    test('parses PGO v2 Order QR with prep tags and confirms KOT to kitchen', () async {
+      final container = ProviderContainer(
+        overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+      );
+      addTearDown(container.dispose);
 
-        var pushCalls = 0;
-        final mockClient = MockClient((request) async {
-          pushCalls++;
-          return http.Response(jsonEncode({'writeResults': [{}, {}]}), 200);
-        });
+      final repo = container.read(appDataProvider.notifier);
+      final waiter = db.accounts.firstWhere((a) => a.role == UserRole.waiter);
+      repo.setCurrentUser(waiter);
 
-        final container = ProviderContainer(
-          overrides: [
-            jsonDatabaseProvider.overrideWithValue(db),
-            cloudMenuSyncServiceProvider.overrideWithValue(
-              CloudMenuSyncService(httpClient: mockClient),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
+      final table = db.tables.firstWhere((t) => t.code == 'T01');
+      final dish = db.menuItems.first;
 
-        final repo = container.read(appDataProvider.notifier);
-        final admin = db.accounts.firstWhere((a) => a.role == UserRole.admin);
-        repo.setCurrentUser(admin);
+      // Simulate WAITER_CALLED WebSocket event from web_guest
+      await repo.applyRemoteWsEvent(
+        WsEvent(
+          type: WsEventType.waiterCalled,
+          payload: {
+            'table_id': table.id,
+            'table_code': table.code,
+            'table_name': table.name,
+            'zone': table.zone,
+            'order_ref': 'ORD-4821',
+            'item_count': 2,
+            'estimated_total': dish.price * 2,
+            'reason': 'order_qr_ready',
+            'called_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          timestamp: DateTime.now().toUtc(),
+        ),
+      );
 
-        // Start from a synced state (v1, 0 pending changes)
-        await tester.runAsync(
-          () => repo.markMenuSynced(version: 1, pushedAt: DateTime.now().toUtc()),
-        );
-        expect(container.read(hasPendingMenuChangesProvider), isFalse);
+      expect(container.read(appDataProvider).activeWaiterCalls, hasLength(1));
+      expect(
+        container.read(appDataProvider).latestWaiterCallAlert?.orderRef,
+        'ORD-4821',
+      );
 
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: MaterialApp(
-              theme: PlateGridTheme.light(),
-              builder: (_, inner) =>
-                  PgToastScope(child: inner ?? const SizedBox.shrink()),
-              home: const Scaffold(body: MenuManagerScreen()),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
+      final qrPayload = jsonEncode({
+        't': 'PGO',
+        'v': 2,
+        'id': 'ORD-4821',
+        'tb': table.code,
+        'n': 'Serve hot',
+        'i': [
+          [dish.id, 2, '', <String>[], '[Jain, Less Spicy] Extra crispy', dish.name, dish.price],
+        ],
+      });
 
-        // Synced banner hidden initially
-        expect(find.byKey(const Key('menu_live_sync_banner')), findsNothing);
+      final parsed = parseCustomerOrderQrPayload(
+        qrPayload,
+        menuItems: db.menuItems,
+        tables: db.tables,
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.orderRef, 'ORD-4821');
+      expect(parsed.matchedTable?.id, table.id);
+      expect(parsed.items, hasLength(1));
+      expect(parsed.items.first.lineItem.prepTags, ['Jain', 'Less Spicy']);
+      expect(parsed.items.first.lineItem.notes, 'Extra crispy');
 
-        // Toggle stock of first menu item -> queues a pending change!
-        final firstItem = container.read(menuItemsProvider).first;
-        await tester.runAsync(
-          () => repo.upsertMenuItem(
-            firstItem.copyWith(isAvailable: !firstItem.isAvailable),
-          ),
-        );
-        await tester.pumpAndSettle();
+      final verified = await confirmScannedOrderAndCreateKot(
+        repository: repo,
+        table: parsed.matchedTable!,
+        items: parsed.items.map((e) => e.lineItem).toList(),
+        orderRef: parsed.orderRef,
+        customerNote: parsed.orderNote,
+        actor: waiter,
+      );
+      expect(verified.kot.kotNumber, isNotEmpty);
+      expect(verified.kot.items.first.prepTags, ['Jain', 'Less Spicy']);
+      // Waiter call for this table is automatically dismissed once KOT is placed
+      expect(container.read(appDataProvider).activeWaiterCalls, isEmpty);
+    });
 
-        expect(container.read(hasPendingMenuChangesProvider), isTrue);
-        expect(find.byKey(const Key('menu_live_sync_banner')), findsOneWidget);
-        expect(find.byKey(const Key('menu_push_live_web_btn')), findsOneWidget);
+    test('local backups controller creates and lists snapshots cleanly without Firebase', () async {
+      final container = ProviderContainer(
+        overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+      );
+      addTearDown(container.dispose);
 
-        // Tap "Push All Changes to Live Web (1)"
-        await tester.tap(find.byKey(const Key('menu_push_live_web_btn')));
-        await tester.pump();
-        for (var i = 0; i < 80; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 25)),
-          );
-          await tester.pump();
-          if (!container.read(webMenuBackupsControllerProvider).isPushingMenu &&
-              pushCalls > 0 &&
-              !container.read(hasPendingMenuChangesProvider)) {
-            break;
-          }
-        }
-        await tester.pumpAndSettle();
-
-        expect(pushCalls, 1);
-        expect(container.read(hasPendingMenuChangesProvider), isFalse);
-        expect(container.read(restaurantConfigProvider).liveMenuVersion, 2);
-        expect(find.byKey(const Key('menu_live_sync_banner')), findsNothing);
-      },
-    );
+      final ctrl = container.read(webMenuBackupsControllerProvider.notifier);
+      final snap = await ctrl.backupNow();
+      expect(snap, isNotNull);
+      expect(container.read(webMenuBackupsControllerProvider).snapshots, isNotEmpty);
+      expect(container.read(webMenuBackupsControllerProvider).isBackupBusy, isFalse);
+    });
   });
 }

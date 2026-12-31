@@ -736,6 +736,9 @@ class _WaiterVerificationScreenState
     final pendingQrOrders =
         ref.watch(pendingQrOrdersProvider).where((o) => o.isPending).toList()
           ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final activeWaiterCalls = ref.watch(
+      appDataProvider.select((s) => s.activeWaiterCalls),
+    );
 
     final waitingLegacyDrafts = sessions
         .where((s) => s.status == SessionStatus.draftQr)
@@ -810,6 +813,7 @@ class _WaiterVerificationScreenState
                                   child: _buildScannerPane(
                                     waitingLegacyDrafts: waitingLegacyDrafts,
                                     pendingQrOrders: pendingQrOrders,
+                                    activeWaiterCalls: activeWaiterCalls,
                                     currencySymbol: config.currencySymbol,
                                   ),
                                 ),
@@ -842,6 +846,7 @@ class _WaiterVerificationScreenState
                                     _buildScannerPane(
                                       waitingLegacyDrafts: waitingLegacyDrafts,
                                       pendingQrOrders: pendingQrOrders,
+                                      activeWaiterCalls: activeWaiterCalls,
                                       currencySymbol: config.currencySymbol,
                                     ),
                                     const SizedBox(height: AppSpacing.md),
@@ -974,12 +979,114 @@ class _WaiterVerificationScreenState
   Widget _buildScannerPane({
     required List<TableSession> waitingLegacyDrafts,
     required List<PendingQrOrder> pendingQrOrders,
+    required List<WaiterCallAlert> activeWaiterCalls,
     required String currencySymbol,
   }) {
     final tokens = context.pgTokens;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (activeWaiterCalls.isNotEmpty) ...[
+          PgCard(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            borderColor: tokens.secondary.withValues(alpha: 0.55),
+            backgroundColor: tokens.secondary.withValues(alpha: 0.08),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      LucideIcons.bellRing,
+                      size: 17,
+                      color: tokens.secondary,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Waiter Called (${activeWaiterCalls.length})',
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final call in activeWaiterCalls)
+                  Container(
+                    margin: const EdgeInsets.only(top: 6),
+                    padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceCard,
+                      borderRadius: AppRadius.controlBorder,
+                      border: Border.all(color: tokens.hairlineBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Table ${call.tableCode}${call.orderRef.isNotEmpty ? ' · ${call.orderRef}' : ''}',
+                                style: AppTextStyles.bodyMedium.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                call.isPreBookedHelp
+                                    ? 'Pre-booked table — needs seating assistance'
+                                    : '${call.itemCount} item${call.itemCount == 1 ? '' : 's'}'
+                                        '${call.estimatedTotal > 0 ? ' · ${PgFormatters.inr(call.estimatedTotal, symbol: currencySymbol, trimZeroDecimals: true)}' : ''}'
+                                        '${call.zone.isNotEmpty ? ' · ${call.zone}' : ''}',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        PgButton(
+                          label: 'Scan QR',
+                          icon: LucideIcons.scanLine,
+                          compact: true,
+                          onPressed: () {
+                            setState(() {
+                              _selectedTableId = call.tableId;
+                              if (!_cameraOpen) {
+                                _scannerController ??=
+                                    MobileScannerController();
+                                _scanLocked = false;
+                                _cameraOpen = true;
+                              }
+                            });
+                            _lookupFocus.requestFocus();
+                          },
+                        ),
+                        IconButton(
+                          tooltip: 'Dismiss',
+                          onPressed: () => ref
+                              .read(appDataProvider.notifier)
+                              .dismissWaiterCall(call.tableId),
+                          icon: Icon(
+                            LucideIcons.x,
+                            size: 16,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         PgCard(
           padding: const EdgeInsets.all(AppSpacing.lg),
           child: Column(

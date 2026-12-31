@@ -190,3 +190,31 @@ class PublicOrderRequest(BaseModel):
     )
     items: list[dict[str, Any]] = Field(min_length=1, max_length=100)
     note: str = Field(default="", max_length=300)
+
+
+class PublicWaiterCallRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    sig: str | None = Field(default=None, max_length=128)
+    order_ref: str = Field(
+        default="",
+        max_length=32,
+        validation_alias=AliasChoices("order_ref", "orderRef"),
+    )
+    item_count: int = Field(
+        default=0,
+        ge=0,
+        le=200,
+        validation_alias=AliasChoices("item_count", "itemCount"),
+    )
+    estimated_total: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1_000_000.0,
+        validation_alias=AliasChoices("estimated_total", "estimatedTotal"),
+    )
+    reason: str = Field(
+        default="order_qr_ready",
+        pattern=r"^(order_qr_ready|prebooked_help|assistance)$",
+    )
+    note: str = Field(default="", max_length=200)

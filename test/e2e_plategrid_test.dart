@@ -22,7 +22,6 @@ import 'package:plategrid_local/features/cloud_sync/cloud_sync.dart';
 import 'package:plategrid_local/features/customer_qr/customer_qr.dart';
 import 'package:plategrid_local/features/reports/reports.dart';
 import 'package:plategrid_local/features/tables/tables.dart';
-import 'package:plategrid_local/features/web_menu_backups/web_menu_backups.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 class _FakeWebSocketSink extends Fake implements WebSocketSink {
@@ -520,47 +519,20 @@ void main() {
           ),
         );
 
-        // 2. Admin edits a menu item's availability & adds a seasonal dish -> queues pending changes
+        // 2. Admin edits a menu item price
         final firstDish = repo.state.menuItems.first;
         await repo.upsertMenuItem(
           firstDish.copyWith(price: firstDish.price + 20),
         );
-        expect(repo.state.config.hasPendingMenuChanges, isTrue);
 
-        // 3. Admin pushes ALL changes to Live Web Hosting (mocked Firestore documents:commit)
-        Map<String, dynamic>? pushedDocFields;
-        final mockHttp = MockClient((request) async {
-          final body = jsonDecode(request.body) as Map<String, dynamic>;
-          final writes = body['writes'] as List;
-          pushedDocFields =
-              ((writes[1] as Map)['update']['fields']) as Map<String, dynamic>;
-          return http.Response(jsonEncode({'writeResults': [{}, {}]}), 200);
-        });
-
-        final syncService = CloudMenuSyncService(httpClient: mockHttp);
-        final pushRes = await syncService.pushLiveMenu(
-          config: repo.state.config,
-          categories: repo.state.menuCategories,
-          items: repo.state.menuItems,
-          tables: repo.state.tables,
-          pushedBy: admin.displayName,
-        );
-        await repo.markMenuSynced(
-          version: pushRes.menuVersion,
-          pushedAt: pushRes.pushedAt,
-        );
-        expect(repo.state.config.hasPendingMenuChanges, isFalse);
-        expect(repo.state.config.liveMenuVersion, 1);
-        expect(pushedDocFields, isNotNull);
-
-        // 4. Table QR points to Live Hosted Web Menu URL (zero LAN IP)
+        // 3. Table QR points to Live Hosted Web Menu URL (zero LAN IP)
         final table1 = repo.state.tables.first;
-        final tableUrl = QrPdfService.buildHostedTableMenuUrl(
-          baseUrl: repo.state.config.normalizedHostedMenuUrl,
+        final tableUrl = QrPdfService.buildSignedOrderUrl(
           table: table1,
+          config: repo.state.config,
         );
         expect(tableUrl, startsWith('https://'));
-        expect(tableUrl, endsWith('/?table=${table1.code}'));
+        expect(tableUrl, contains(table1.code));
 
         // 5. Guest scans table QR, builds cart on web menu, calls waiter, shows Order QR (PGO v2)
         final secondDish = repo.state.menuItems[1];

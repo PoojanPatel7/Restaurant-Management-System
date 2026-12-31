@@ -14,8 +14,8 @@ import 'features/cloud_sync/cloud_sync.dart';
 import 'features/splash/splash.dart';
 import 'features/web_menu_backups/web_menu_backups_providers.dart';
 
-/// Root MaterialApp wired to PlateGrid themes, encrypted SQLite outbox sync,
-/// cloud WSS & Firebase Web Menu sync, inactivity auto-lock, and `go_router`.
+/// Root MaterialApp wired to Dawatos themes, encrypted SQLite outbox sync,
+/// Dawatos Cloud WSS sync, local auto-backups, inactivity auto-lock, and `go_router`.
 class PlateGridApp extends ConsumerStatefulWidget {
   const PlateGridApp({
     super.key,

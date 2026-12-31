@@ -21,6 +21,7 @@ GUEST_HTML_CSP = (
 
 _ALLOWED_ASSETS: dict[str, str] = {
     "theme-init.js": "application/javascript; charset=utf-8",
+    "qr.js": "application/javascript; charset=utf-8",
     "app.js": "application/javascript; charset=utf-8",
     "styles.css": "text/css; charset=utf-8",
     "config.json": "application/json; charset=utf-8",
@@ -92,6 +93,11 @@ async def serve_root_theme_init() -> Response:
 @router.get("/styles.css")
 async def serve_root_styles() -> Response:
     return _serve_asset("styles.css")
+
+
+@router.get("/qr.js")
+async def serve_root_qr_js() -> Response:
+    return _serve_asset("qr.js")
 
 
 @router.get("/app.js")

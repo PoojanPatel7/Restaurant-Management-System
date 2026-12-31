@@ -77,7 +77,7 @@ class ParsedCartQr {
 }
 
 /// Parses a Table QR payload (hosted web menu URL such as
-/// `https://plategrid-live-menu-2026.web.app/?table=T01`, `/table/T01`,
+/// `https://order.dawatos.in/r/<slug>/t/T01`, `/?table=T01`, `/table/T01`,
 /// or a bare table code/ID like `T01` / `tbl-t01`) and resolves the matching
 /// [TableModel] from [tables].
 ///
@@ -287,6 +287,19 @@ ParsedCustomerOrderQr? parseCustomerOrderQrPayload(
             ? menuByLowerName[fallbackName.toLowerCase()]
             : null);
 
+    final extractedPrepTags = <String>[];
+    final tagPrefixMatch = RegExp(r'^\[([^\]]+)\]\s*(.*)$').firstMatch(note);
+    if (tagPrefixMatch != null) {
+      extractedPrepTags.addAll(
+        tagPrefixMatch
+            .group(1)!
+            .split(',')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty),
+      );
+      note = (tagPrefixMatch.group(2) ?? '').trim();
+    }
+
     if (matched != null) {
       double basePrice = matched.price;
       String? resolvedVariant;
@@ -324,6 +337,7 @@ ParsedCustomerOrderQr? parseCustomerOrderQrPayload(
             variantName: resolvedVariant,
             addOns: resolvedAddOns,
             notes: note,
+            prepTags: extractedPrepTags,
             dietaryType: matched.dietaryType,
           ),
           isUnavailableWarning: !matched.isAvailable,
@@ -349,6 +363,7 @@ ParsedCustomerOrderQr? parseCustomerOrderQrPayload(
                 .map((n) => OrderAddOn(name: n, price: 0))
                 .toList(),
             notes: note,
+            prepTags: extractedPrepTags,
             dietaryType: DietaryType.veg,
           ),
           isUnavailableWarning: false,
@@ -658,6 +673,7 @@ abstract final class CustomerQrService {
                 .where((t) => t.id == liveTable.id)
                 .firstOrNull ??
             liveTable;
+        repository.dismissWaiterCall(liveTable.id);
         return VerificationResult(
           session: updatedSession,
           kot: kot,
@@ -780,6 +796,7 @@ abstract final class CustomerQrService {
       );
     });
 
+    repository.dismissWaiterCall(table.id);
     return result;
   }
 

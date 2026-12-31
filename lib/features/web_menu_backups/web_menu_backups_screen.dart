@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -9,10 +8,9 @@ import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import 'backup_utils.dart';
-import 'cloud_menu_sync_service.dart';
 import 'web_menu_backups_providers.dart';
 
-/// Live Hosted Web Menu Publishing, Restaurant Settings, and JSON Backup Control Center.
+/// Local JSON Backup, Auto-Backup Scheduler & Verified Restore Control Center.
 class WebMenuBackupsScreen extends ConsumerStatefulWidget {
   const WebMenuBackupsScreen({super.key});
 
@@ -22,17 +20,6 @@ class WebMenuBackupsScreen extends ConsumerStatefulWidget {
 }
 
 class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
-  final TextEditingController _nameCtrl = TextEditingController();
-  final TextEditingController _addressCtrl = TextEditingController();
-  final TextEditingController _phoneCtrl = TextEditingController();
-  final TextEditingController _gstinCtrl = TextEditingController();
-  final TextEditingController _hostedUrlCtrl = TextEditingController();
-  final TextEditingController _projectIdCtrl = TextEditingController();
-  final TextEditingController _syncKeyCtrl = TextEditingController();
-
-  bool _initialized = false;
-  bool _obscureSyncKey = true;
-
   @override
   void initState() {
     super.initState();
@@ -40,91 +27,6 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
       if (!mounted) return;
       ref.read(webMenuBackupsControllerProvider.notifier).refreshSnapshots();
     });
-  }
-
-  @override
-  void dispose() {
-    _nameCtrl.dispose();
-    _addressCtrl.dispose();
-    _phoneCtrl.dispose();
-    _gstinCtrl.dispose();
-    _hostedUrlCtrl.dispose();
-    _projectIdCtrl.dispose();
-    _syncKeyCtrl.dispose();
-    super.dispose();
-  }
-
-  void _syncInitialFields(RestaurantConfig config) {
-    if (_initialized) return;
-    _initialized = true;
-    _nameCtrl.text = config.name;
-    _addressCtrl.text = config.address;
-    _phoneCtrl.text = config.phone;
-    _gstinCtrl.text = config.gstin;
-    _hostedUrlCtrl.text = config.hostedMenuUrl;
-    _projectIdCtrl.text = config.firebaseProjectId;
-    _syncKeyCtrl.text = config.cloudSyncKey;
-  }
-
-  Future<void> _copyText(String value, String label) async {
-    await Clipboard.setData(ClipboardData(text: value));
-    if (!mounted) return;
-    PgToast.success(
-      context,
-      '$label copied to clipboard.',
-      dedupeKey: 'clipboard_copy',
-    );
-  }
-
-  Future<void> _saveHostingSettings() async {
-    final urlErr = CloudMenuSyncService.validateHostedUrl(_hostedUrlCtrl.text);
-    if (urlErr != null) {
-      PgToast.warning(context, urlErr, dedupeKey: 'web_menu_url_err');
-      return;
-    }
-    if (_projectIdCtrl.text.trim().isEmpty) {
-      PgToast.warning(
-        context,
-        'Firebase Project ID is required.',
-        dedupeKey: 'web_menu_proj_err',
-      );
-      return;
-    }
-    if (_syncKeyCtrl.text.trim().isEmpty) {
-      PgToast.warning(
-        context,
-        'Cloud Sync Key is required.',
-        dedupeKey: 'web_menu_key_err',
-      );
-      return;
-    }
-    await ref
-        .read(webMenuBackupsControllerProvider.notifier)
-        .updateWebMenuSettings(
-          restaurantName: _nameCtrl.text,
-          address: _addressCtrl.text,
-          phone: _phoneCtrl.text,
-          gstin: _gstinCtrl.text,
-          hostedMenuUrl: _hostedUrlCtrl.text,
-          firebaseProjectId: _projectIdCtrl.text,
-          cloudSyncKey: _syncKeyCtrl.text,
-        );
-    if (!mounted) return;
-    PgToast.success(context, 'Web menu & restaurant settings saved.');
-  }
-
-  Future<void> _pushNow() async {
-    final result = await ref
-        .read(webMenuBackupsControllerProvider.notifier)
-        .pushMenuToLiveWeb();
-    if (!mounted) return;
-    if (result != null) {
-      PgToast.success(
-        context,
-        'Live Web Menu v${result.menuVersion} published (${result.availableItemCount}/${result.totalItemCount} dishes available).',
-        dedupeKey: 'web_menu_pushed',
-      );
-    }
   }
 
   Future<void> _startExportFlow() async {
@@ -221,7 +123,6 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
     final appState = ref.watch(appDataProvider);
     final uiState = ref.watch(webMenuBackupsControllerProvider);
     final config = appState.config;
-    _syncInitialFields(config);
 
     final user = appState.currentUser;
     final canManage =
@@ -243,7 +144,7 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
                   icon: LucideIcons.shieldAlert,
                   title: 'Restricted: Admin / Manager Only',
                   message:
-                      'Sign in as an Admin or Manager with Web Menu & Backups permission to publish menus and manage local backups.',
+                      'Sign in as an Admin or Manager with Backups permission to export and restore local POS data.',
                 ),
               ),
             ),
@@ -251,10 +152,6 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
         ),
       );
     }
-
-    final availItems = appState.menuItems.where((i) => i.isAvailable).length;
-    final totalItems = appState.menuItems.length;
-    final pendingChanges = config.pendingMenuChanges;
 
     return ColoredBox(
       color: tokens.canvas,
@@ -269,24 +166,12 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _buildHeader(tokens, config, uiState, availItems, totalItems),
+                  _buildHeader(tokens, config, uiState),
                   if (uiState.noticeMessage != null ||
                       uiState.errorMessage != null) ...[
                     const SizedBox(height: AppSpacing.md),
                     _buildBanner(tokens, uiState),
                   ],
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildLiveHostingHeroCard(
-                    tokens,
-                    config,
-                    uiState,
-                    availItems: availItems,
-                    totalItems: totalItems,
-                    pendingChanges: pendingChanges,
-                    isPhone: isPhone,
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildHostingConfigCard(tokens, config, uiState, isPhone),
                   const SizedBox(height: AppSpacing.lg),
                   _buildBackupPanel(tokens, appState, uiState, isPhone),
                   const SizedBox(height: AppSpacing.xl),
@@ -303,10 +188,7 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
     PgDesignTokens tokens,
     RestaurantConfig config,
     WebMenuBackupsState uiState,
-    int availItems,
-    int totalItems,
   ) {
-    final pendingCount = config.pendingMenuChanges.length;
     return Wrap(
       spacing: AppSpacing.md,
       runSpacing: AppSpacing.sm,
@@ -317,12 +199,12 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Web Menu & Backups',
+              'Local Backups & Recovery',
               style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
             ),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'Publish live QR menus to Firebase Hosting, manage item availability online, and safeguard local JSON backups.',
+              'Safeguard local POS records with scheduled JSON snapshots, encrypted exports, and verified restores.',
               style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
             ),
           ],
@@ -332,24 +214,18 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
           runSpacing: AppSpacing.sm,
           children: [
             PgBadge(
-              label: pendingCount > 0
-                  ? '$pendingCount Pending Push'
-                  : (config.lastMenuPushAt != null
-                        ? 'Live Menu · v${config.liveMenuVersion}'
-                        : 'Ready to Publish'),
-              tone: pendingCount > 0
-                  ? PgBadgeTone.warning
-                  : (config.lastMenuPushAt != null
-                        ? PgBadgeTone.success
-                        : PgBadgeTone.brand),
-              showDot: true,
-              pulseDot: pendingCount > 0,
+              label:
+                  'Auto: ${AutoBackupScheduler.labelForInterval(config.autoBackupIntervalMinutes)}',
+              tone: config.autoBackupIntervalMinutes > 0
+                  ? PgBadgeTone.success
+                  : PgBadgeTone.neutral,
+              showDot: config.autoBackupIntervalMinutes > 0,
               monospace: true,
             ),
             PgBadge(
-              label: '$availItems/$totalItems Items Available',
-              tone: PgBadgeTone.neutral,
-              icon: LucideIcons.utensils,
+              label: '${uiState.snapshots.length} Snapshots',
+              tone: PgBadgeTone.brand,
+              icon: LucideIcons.databaseBackup,
               monospace: true,
             ),
           ],
@@ -393,355 +269,6 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
             onPressed: () =>
                 ref.read(webMenuBackupsControllerProvider.notifier).clearMessages(),
             icon: Icon(LucideIcons.x, size: 18, color: fg),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLiveHostingHeroCard(
-    PgDesignTokens tokens,
-    RestaurantConfig config,
-    WebMenuBackupsState uiState, {
-    required int availItems,
-    required int totalItems,
-    required List<String> pendingChanges,
-    required bool isPhone,
-  }) {
-    final ctrl = ref.read(webMenuBackupsControllerProvider.notifier);
-    final hasPending = pendingChanges.isNotEmpty;
-    final liveUrl = config.normalizedHostedMenuUrl;
-
-    return PgCard(
-      backgroundColor: tokens.surfaceLow,
-      borderColor: hasPending
-          ? tokens.secondary.withValues(alpha: 0.55)
-          : tokens.primary.withValues(alpha: 0.35),
-      padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: hasPending
-                      ? tokens.secondaryTint
-                      : tokens.primaryTint,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.globe,
-                  size: 20,
-                  color: hasPending ? tokens.secondary : tokens.primary,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Live Hosted Customer Menu (Firebase)',
-                      style: AppTextStyles.h2.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      config.lastMenuPushAt != null
-                          ? 'Last published ${PgFormatters.dateTime(config.lastMenuPushAt!)} · v${config.liveMenuVersion}'
-                          : 'Works on customer mobile data or any Wi-Fi — zero LAN required.',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.md,
-              vertical: AppSpacing.sm + 2,
-            ),
-            decoration: BoxDecoration(
-              color: tokens.surfaceCard,
-              borderRadius: AppRadius.controlBorder,
-              border: Border.all(color: tokens.hairlineBorder),
-            ),
-            child: Row(
-              children: [
-                Icon(LucideIcons.link2, size: 16, color: tokens.primary),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: SelectableText(
-                    liveUrl,
-                    style: AppTextStyles.monoSmall.copyWith(
-                      color: tokens.textPrimary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                PgButton(
-                  label: 'Copy URL',
-                  icon: LucideIcons.copy,
-                  variant: PgButtonVariant.ghost,
-                  compact: true,
-                  onPressed: () => _copyText(liveUrl, 'Live Web Menu URL'),
-                ),
-              ],
-            ),
-          ),
-          if (hasPending) ...[
-            const SizedBox(height: AppSpacing.md),
-            Container(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: tokens.secondaryTint,
-                borderRadius: AppRadius.controlBorder,
-                border: Border.all(
-                  color: tokens.secondary.withValues(alpha: 0.42),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        LucideIcons.sparkles,
-                        size: 16,
-                        color: tokens.secondary,
-                      ),
-                      const SizedBox(width: AppSpacing.sm),
-                      Expanded(
-                        child: Text(
-                          '${pendingChanges.length} Unpushed Change${pendingChanges.length == 1 ? '' : 's'} Ready to Publish',
-                          style: AppTextStyles.bodyMedium.copyWith(
-                            color: tokens.textPrimary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.xs),
-                  for (final change in pendingChanges.take(6))
-                    Padding(
-                      padding: const EdgeInsets.only(top: 3),
-                      child: Text(
-                        '• $change',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  if (pendingChanges.length > 6)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        '+${pendingChanges.length - 6} more change(s)...',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textSecondary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.lg),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              PgButton(
-                key: const Key('settings_push_live_menu_btn'),
-                label: hasPending
-                    ? 'Push All Changes to Live Web (${pendingChanges.length})'
-                    : 'Push Full Menu to Live Web',
-                icon: LucideIcons.cloudUpload,
-                isLoading: uiState.isPushingMenu,
-                onPressed: _pushNow,
-              ),
-              PgButton(
-                label: 'Test Live Status',
-                icon: LucideIcons.refreshCw,
-                variant: PgButtonVariant.outline,
-                isLoading: uiState.isCheckingStatus,
-                onPressed: ctrl.checkLiveMenuStatus,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Material(
-            color: tokens.surfaceCard,
-            shape: RoundedRectangleBorder(
-              borderRadius: AppRadius.controlBorder,
-              side: BorderSide(color: tokens.hairlineBorder),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: SwitchListTile.adaptive(
-              activeThumbColor: tokens.switchActive,
-              title: Text(
-                'Hide Out-of-Stock Items on Live Web Menu',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              subtitle: Text(
-                config.hideUnavailableOnWebMenu
-                    ? 'Unavailable dishes are hidden from customers on the hosted web menu.'
-                    : 'Unavailable dishes appear greyed out with a "Sold Out" badge on the hosted web menu.',
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textSecondary,
-                ),
-              ),
-              value: config.hideUnavailableOnWebMenu,
-              onChanged: (v) => ctrl.updateWebMenuSettings(
-                hideUnavailableOnWebMenu: v,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHostingConfigCard(
-    PgDesignTokens tokens,
-    RestaurantConfig config,
-    WebMenuBackupsState uiState,
-    bool isPhone,
-  ) {
-    return PgCard(
-      padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(LucideIcons.store, size: 18, color: tokens.primary),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'Restaurant Profile & Firebase Hosting Config',
-                  style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.md,
-            children: [
-              SizedBox(
-                width: isPhone ? double.infinity : 320,
-                child: TextField(
-                  controller: _nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Restaurant / Cafe Name',
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: isPhone ? double.infinity : 260,
-                child: TextField(
-                  controller: _phoneCtrl,
-                  decoration: const InputDecoration(labelText: 'Phone'),
-                ),
-              ),
-              SizedBox(
-                width: isPhone ? double.infinity : 260,
-                child: TextField(
-                  controller: _gstinCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'GSTIN (Optional)',
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          TextField(
-            controller: _addressCtrl,
-            decoration: const InputDecoration(labelText: 'Address'),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Divider(color: tokens.hairlineBorder),
-          const SizedBox(height: AppSpacing.lg),
-          TextField(
-            controller: _hostedUrlCtrl,
-            style: AppTextStyles.monoSmall.copyWith(color: tokens.textPrimary),
-            decoration: const InputDecoration(
-              labelText: 'Live Hosted Web Menu URL',
-              hintText: 'https://plategrid-live-menu-2026.web.app',
-              prefixIcon: Icon(LucideIcons.globe, size: 18),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.md,
-            children: [
-              SizedBox(
-                width: isPhone ? double.infinity : 320,
-                child: TextField(
-                  controller: _projectIdCtrl,
-                  style: AppTextStyles.monoSmall.copyWith(
-                    color: tokens.textPrimary,
-                  ),
-                  decoration: const InputDecoration(
-                    labelText: 'Firebase Project ID',
-                    hintText: 'plategrid-live-menu-2026',
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: isPhone ? double.infinity : 360,
-                child: TextField(
-                  controller: _syncKeyCtrl,
-                  obscureText: _obscureSyncKey,
-                  style: AppTextStyles.monoSmall.copyWith(
-                    color: tokens.textPrimary,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Cloud Sync Key',
-                    suffixIcon: PgAsyncIconButton(
-                      tooltip: _obscureSyncKey ? 'Show' : 'Hide',
-                      showSuccessFeedback: false,
-                      onPressed: () =>
-                          setState(() => _obscureSyncKey = !_obscureSyncKey),
-                      icon: Icon(
-                        _obscureSyncKey ? LucideIcons.eye : LucideIcons.eyeOff,
-                        size: 16,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: PgButton(
-              label: 'Save Settings',
-              icon: LucideIcons.check,
-              onPressed: _saveHostingSettings,
-            ),
           ),
         ],
       ),

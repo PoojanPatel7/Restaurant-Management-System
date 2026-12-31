@@ -20,6 +20,7 @@ import '../../features/web_menu_backups/web_menu_backups.dart';
 import '../models/models.dart';
 import '../providers/app_providers.dart';
 import '../theme/plategrid_theme.dart';
+import '../utils/utils.dart';
 import '../widgets/widgets.dart';
 
 export '../widgets/pg_motion_widgets.dart'
@@ -203,7 +204,8 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       label: 'Scan & Order',
       icon: LucideIcons.scanLine,
       isPrimary: true,
-      badgeCount: state.pendingDraftSessionsCount,
+      badgeCount:
+          state.pendingDraftSessionsCount + state.activeWaiterCalls.length,
       canAccess: (u) => canAccessRoute(u, AppRoutes.waiterVerify),
     ),
     PgNavItem(
@@ -232,7 +234,6 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       route: AppRoutes.menu,
       label: 'Menu',
       icon: LucideIcons.utensils,
-      badgeCount: state.pendingMenuChanges.length,
       canAccess: (u) => canAccessRoute(u, AppRoutes.menu),
     ),
     PgNavItem(
@@ -274,9 +275,8 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
     ),
     PgNavItem(
       route: AppRoutes.webMenu,
-      label: 'Web Menu & Backups',
-      icon: LucideIcons.globe,
-      badgeCount: state.pendingMenuChanges.length,
+      label: 'Backups',
+      icon: LucideIcons.databaseBackup,
       canAccess: (u) => canAccessRoute(u, AppRoutes.webMenu),
     ),
   ];
@@ -595,6 +595,7 @@ class _ShellHost extends ConsumerStatefulWidget {
 class _ShellHostState extends ConsumerState<_ShellHost> {
   Set<String> _knownReadySignatures = <String>{};
   String? _lastQrScanAlertId;
+  String? _lastWaiterCallAlertId;
 
   @override
   void initState() {
@@ -605,10 +606,67 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
         .map((a) => a.signature)
         .toSet();
     _lastQrScanAlertId = initialState.latestQrScanAlert?.id;
+    _lastWaiterCallAlertId = initialState.latestWaiterCallAlert?.id;
   }
 
   void _onAppStateChanged(PlateGridState? prev, PlateGridState next) {
     final user = next.currentUser;
+    final waiterCall = next.latestWaiterCallAlert;
+    if (waiterCall != null && waiterCall.id != _lastWaiterCallAlertId) {
+      _lastWaiterCallAlertId = waiterCall.id;
+      if (mounted &&
+          user != null &&
+          (canAccessRoute(user, AppRoutes.waiterVerify) ||
+              canAccessRoute(user, AppRoutes.waiter) ||
+              canAccessRoute(user, AppRoutes.tables))) {
+        unawaited(ref.read(kdsAudioChimeProvider).playReadyAlert());
+        final tableLabel = waiterCall.tableName.trim().isNotEmpty
+            ? '${waiterCall.tableCode} (${waiterCall.tableName})'
+            : 'Table ${waiterCall.tableCode}';
+        if (waiterCall.isPreBookedHelp) {
+          PgToast.warning(
+            context,
+            '$tableLabel (Pre-Booked) · Guest Needs Seating',
+            subtitle: 'Guest requested waiter assistance at a pre-booked table.',
+            dedupeKey: 'global_waiter_call_${waiterCall.tableId}',
+            duration: const Duration(seconds: 12),
+            actionLabel: 'Floor Plan',
+            onAction: () {
+              if (mounted) GoRouter.of(context).go(AppRoutes.tables);
+            },
+          );
+        } else {
+          final refLabel = waiterCall.orderRef.isNotEmpty
+              ? ' (${waiterCall.orderRef})'
+              : '';
+          final subBits = <String>[
+            if (waiterCall.itemCount > 0)
+              '${waiterCall.itemCount} item${waiterCall.itemCount == 1 ? '' : 's'}',
+            if (waiterCall.estimatedTotal > 0)
+              PgFormatters.inr(waiterCall.estimatedTotal, trimZeroDecimals: true),
+            'Go to table & scan Order QR',
+          ];
+          PgToast.warning(
+            context,
+            '$tableLabel · Waiter Called$refLabel',
+            subtitle: subBits.join(' · '),
+            dedupeKey: 'global_waiter_call_${waiterCall.tableId}',
+            duration: const Duration(seconds: 12),
+            actionLabel: 'Scan QR',
+            onAction: () {
+              if (!mounted) return;
+              GoRouter.of(context).go(
+                Uri(
+                  path: AppRoutes.waiterVerify,
+                  queryParameters: {'tableId': waiterCall.tableId},
+                ).toString(),
+              );
+            },
+          );
+        }
+      }
+    }
+
     final scanAlert = next.latestQrScanAlert;
     if (scanAlert != null && scanAlert.id != _lastQrScanAlertId) {
       _lastQrScanAlertId = scanAlert.id;
@@ -716,13 +774,7 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     final cloudStatus = state.cloudStatus;
     final endpointLabel = cloudStatus.displayEndpoint;
     final config = state.config;
-    final pendingCount = config.pendingMenuChanges.length;
-    final webMenuStatus = LiveWebMenuStatus(
-      hostedUrl: config.normalizedHostedMenuUrl,
-      liveVersion: config.liveMenuVersion,
-      pendingChangesCount: pendingCount,
-      lastPushedAt: config.lastMenuPushAt,
-    );
+    const webMenuStatus = LiveWebMenuStatus();
 
     String? shellTitle;
     String? shellSubtitle;

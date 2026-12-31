@@ -1128,6 +1128,7 @@ async def prebook_table(
             "table_id": str(table_id),
             "table_state": "preBooked",
             "pre_booked_time": table_payload.get("pre_booked_time", ""),
+            "pre_booked_note": table_payload.get("pre_booked_note", ""),
         },
         guest_table_id=str(table_id),
     )

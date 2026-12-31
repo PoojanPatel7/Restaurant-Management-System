@@ -88,11 +88,7 @@ class _DashboardOverviewScreenState
     final canWebMenu = canAccessRoute(user, AppRoutes.webMenu);
     final canReports = canAccessRoute(user, AppRoutes.reports);
     final canViewLogs = canAccessRoute(user, AppRoutes.logs);
-    final liveMenuStatus = LiveWebMenuStatus(
-      hostedUrl: config.normalizedHostedMenuUrl,
-      pendingChangesCount: config.pendingMenuChanges.length,
-      liveVersion: config.liveMenuVersion,
-    );
+    final liveMenuStatus = const LiveWebMenuStatus();
 
     final allQuickActions = <DashboardQuickAction>[
       if (canDirectBill)
@@ -153,16 +149,11 @@ class _DashboardOverviewScreenState
         ),
       if (canWebMenu)
         DashboardQuickAction(
-          label: 'Web Menu & Backup',
-          subtitle: config.hasPendingMenuChanges
-              ? '${config.pendingMenuChanges.length} pending push'
-              : 'Live synced',
-          icon: LucideIcons.globe,
-          color: config.hasPendingMenuChanges
-              ? tokens.secondary
-              : tokens.success,
+          label: 'Local Backups',
+          subtitle: 'JSON export & restore',
+          icon: LucideIcons.databaseBackup,
+          color: tokens.success,
           route: AppRoutes.webMenu,
-          needsAttention: config.hasPendingMenuChanges,
         ),
     ];
     final quickActions = allQuickActions.take(4).toList(growable: false);

@@ -50,19 +50,22 @@ void main() {
     });
   });
 
-  group('Hosted customer_web Static Bundle Verification', () {
-    test('customer_web contains Call Waiter note, cart, and self-contained PGO QR generator with zero LAN references', () {
-      final html = File('customer_web/index.html').readAsStringSync();
-      final js = File('customer_web/app.js').readAsStringSync();
-      final qr = File('customer_web/qr.js').readAsStringSync();
+  group('Hosted web_guest Static Bundle Verification', () {
+    test('web_guest contains Pre-Booked gate, Call Waiter API, and self-contained PGO QR generator with zero Firebase/LAN references', () {
+      expect(Directory('customer_web').existsSync(), isFalse);
+      final html = File('web_guest/index.html').readAsStringSync();
+      final js = File('web_guest/app.js').readAsStringSync();
+      final qr = File('web_guest/qr.js').readAsStringSync();
 
-      expect(html, contains('Call Your Waiter to Confirm'));
-      expect(html, contains('Generate Order QR for Waiter'));
-      expect(html, contains('id="qr-svg-container"'));
-
+      expect(html, contains('/qr.js'));
+      expect(html, contains('/app.js'));
+      expect(js, contains("tableState === 'preBooked'"));
+      expect(js, contains('is Pre-Booked'));
+      expect(js, contains('Generate QR &amp; Call Waiter'));
+      expect(js, contains('/call-waiter'));
+      expect(js, contains('id="qrSvgContainer"'));
       expect(js, contains("t: 'PGO'"));
-      expect(js, contains('firestore.googleapis.com'));
-      expect(js, isNot(contains('ws://')));
+      expect(js, isNot(contains('firestore.googleapis.com')));
       expect(js, isNot(contains('192.168.')));
 
       expect(qr, contains('PlateGridQR'));
