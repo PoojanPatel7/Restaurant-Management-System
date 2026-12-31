@@ -34,6 +34,11 @@ def serialize_restaurant_public(
         "id": str(rest.id),
         "slug": rest.slug,
         "name": rest.name,
+        "tagline": rest.tagline,
+        "owner_name": rest.owner_name,
+        "email": rest.email,
+        "website": rest.website,
+        "logo_base64": rest.logo_base64,
         "address": rest.address,
         "phone": rest.phone,
         "gstin": rest.gstin,
@@ -156,6 +161,13 @@ def serialize_table_fields(
         "status": table.status,
         "current_session_id": str(table.current_session_id)
         if table.current_session_id
+        else None,
+        "pre_booked_guest_name": table.pre_booked_guest_name,
+        "pre_booked_time": table.pre_booked_time,
+        "pre_booked_note": table.pre_booked_note,
+        "pre_booked_by": table.pre_booked_by,
+        "pre_booked_at": table.pre_booked_at.astimezone(UTC).isoformat()
+        if table.pre_booked_at
         else None,
         "shape": table.shape,
         "layout_x": table.layout_x,

@@ -103,6 +103,58 @@ def apply_toggle_item_ready(
     kot.items = items
     kot.status = next_status
     kot.updated_at = now
+
+
+def apply_void_item(
+    kot: KotOrder,
+    item_index: int,
+    reason: str,
+    now: datetime,
+    *,
+    session_status: str | None = None,
+    has_active_bill: bool = False,
+) -> dict[str, Any]:
+    ensure_kot_mutable(kot, session_status=session_status, has_active_bill=has_active_bill)
+    items = deepcopy(kot.items)
+    if item_index < 0 or item_index >= len(items):
+        raise KotWorkflowError(400, "Invalid KOT item index.")
+
+    clean_reason = reason.strip()
+    if len(clean_reason) < 2:
+        raise KotWorkflowError(400, "Void reason must be at least 2 characters.")
+
+    target = items[item_index]
+    if target.get("isVoided"):
+        raise KotWorkflowError(409, "This KOT item is already voided.")
+
+    target["isVoided"] = True
+    target["voidReason"] = clean_reason
+
+    active_items = [i for i in items if not i.get("isVoided")]
+    if not active_items:
+        next_status = "voided"
+    else:
+        all_served = all(bool(i.get("isServed")) for i in active_items)
+        unserved_active = [i for i in active_items if not i.get("isServed")]
+        if all_served:
+            next_status = "served"
+        elif unserved_active and all(bool(i.get("isDone")) for i in unserved_active):
+            next_status = "ready"
+        else:
+            next_status = kot.status
+
+    kot.items = items
+    kot.status = next_status
+    kot.updated_at = now
+    if next_status == "served":
+        kot.prepared_at = kot.prepared_at or now
+        kot.ready_at = kot.ready_at or now
+        kot.served_at = kot.served_at or now
+    elif next_status == "ready":
+        kot.prepared_at = kot.prepared_at or now
+        kot.ready_at = kot.ready_at or now
+        kot.served_at = None
+    return target
     if next_status == "preparing":
         kot.prepared_at = kot.prepared_at or now
         # Clear downstream timestamps cleanly on rollback
@@ -187,6 +239,58 @@ def apply_toggle_item_served(
     kot.items = items
     kot.status = next_status
     kot.updated_at = now
+
+
+def apply_void_item(
+    kot: KotOrder,
+    item_index: int,
+    reason: str,
+    now: datetime,
+    *,
+    session_status: str | None = None,
+    has_active_bill: bool = False,
+) -> dict[str, Any]:
+    ensure_kot_mutable(kot, session_status=session_status, has_active_bill=has_active_bill)
+    items = deepcopy(kot.items)
+    if item_index < 0 or item_index >= len(items):
+        raise KotWorkflowError(400, "Invalid KOT item index.")
+
+    clean_reason = reason.strip()
+    if len(clean_reason) < 2:
+        raise KotWorkflowError(400, "Void reason must be at least 2 characters.")
+
+    target = items[item_index]
+    if target.get("isVoided"):
+        raise KotWorkflowError(409, "This KOT item is already voided.")
+
+    target["isVoided"] = True
+    target["voidReason"] = clean_reason
+
+    active_items = [i for i in items if not i.get("isVoided")]
+    if not active_items:
+        next_status = "voided"
+    else:
+        all_served = all(bool(i.get("isServed")) for i in active_items)
+        unserved_active = [i for i in active_items if not i.get("isServed")]
+        if all_served:
+            next_status = "served"
+        elif unserved_active and all(bool(i.get("isDone")) for i in unserved_active):
+            next_status = "ready"
+        else:
+            next_status = kot.status
+
+    kot.items = items
+    kot.status = next_status
+    kot.updated_at = now
+    if next_status == "served":
+        kot.prepared_at = kot.prepared_at or now
+        kot.ready_at = kot.ready_at or now
+        kot.served_at = kot.served_at or now
+    elif next_status == "ready":
+        kot.prepared_at = kot.prepared_at or now
+        kot.ready_at = kot.ready_at or now
+        kot.served_at = None
+    return target
     if next_status == "served":
         kot.ready_at = kot.ready_at or now
         kot.served_at = kot.served_at or now
@@ -316,3 +420,55 @@ def apply_status_change(
     kot.items = items
     kot.status = next_status
     kot.updated_at = now
+
+
+def apply_void_item(
+    kot: KotOrder,
+    item_index: int,
+    reason: str,
+    now: datetime,
+    *,
+    session_status: str | None = None,
+    has_active_bill: bool = False,
+) -> dict[str, Any]:
+    ensure_kot_mutable(kot, session_status=session_status, has_active_bill=has_active_bill)
+    items = deepcopy(kot.items)
+    if item_index < 0 or item_index >= len(items):
+        raise KotWorkflowError(400, "Invalid KOT item index.")
+
+    clean_reason = reason.strip()
+    if len(clean_reason) < 2:
+        raise KotWorkflowError(400, "Void reason must be at least 2 characters.")
+
+    target = items[item_index]
+    if target.get("isVoided"):
+        raise KotWorkflowError(409, "This KOT item is already voided.")
+
+    target["isVoided"] = True
+    target["voidReason"] = clean_reason
+
+    active_items = [i for i in items if not i.get("isVoided")]
+    if not active_items:
+        next_status = "voided"
+    else:
+        all_served = all(bool(i.get("isServed")) for i in active_items)
+        unserved_active = [i for i in active_items if not i.get("isServed")]
+        if all_served:
+            next_status = "served"
+        elif unserved_active and all(bool(i.get("isDone")) for i in unserved_active):
+            next_status = "ready"
+        else:
+            next_status = kot.status
+
+    kot.items = items
+    kot.status = next_status
+    kot.updated_at = now
+    if next_status == "served":
+        kot.prepared_at = kot.prepared_at or now
+        kot.ready_at = kot.ready_at or now
+        kot.served_at = kot.served_at or now
+    elif next_status == "ready":
+        kot.prepared_at = kot.prepared_at or now
+        kot.ready_at = kot.ready_at or now
+        kot.served_at = None
+    return target

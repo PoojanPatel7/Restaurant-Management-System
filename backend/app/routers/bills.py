@@ -17,7 +17,13 @@ from app.core.billing_engine import (
     resolve_authoritative_items,
     round_money,
 )
-from app.core.deps import StaffPrincipal, get_current_staff, get_session_maker, has_permission
+from app.core.deps import (
+    StaffPrincipal,
+    can_use_custom_items,
+    get_current_staff,
+    get_session_maker,
+    has_permission,
+)
 from app.core.sync_helper import (
     record_sync_event,
     serialize_bill,
@@ -128,6 +134,7 @@ async def create_bill(
             menu_res = await db.execute(select(MenuItem))
             menu_by_id = {str(m.id): m for m in menu_res.scalars().all()}
 
+            allow_custom = can_use_custom_items(staff)
             sess: TableSession | None = None
             table: RestaurantTable | None = None
             resolved_items: list[dict[str, Any]] = []
@@ -165,7 +172,7 @@ async def create_bill(
                             body.items,
                             menu_by_id,
                             require_available=False,
-                            allow_custom_items=(staff.role == "admin"),
+                            allow_custom_items=allow_custom,
                             reject_price_tamper=True,
                         )
                     except BillingValidationError as exc:
@@ -192,7 +199,7 @@ async def create_bill(
                         kot_items,
                         menu_by_id,
                         require_available=False,
-                        allow_custom_items=(staff.role == "admin"),
+                        allow_custom_items=allow_custom,
                         reject_price_tamper=False,
                     )
                 elif body.items:
@@ -200,7 +207,7 @@ async def create_bill(
                         body.items,
                         menu_by_id,
                         require_available=False,
-                        allow_custom_items=(staff.role == "admin"),
+                        allow_custom_items=allow_custom,
                         reject_price_tamper=True,
                     )
                 else:
@@ -224,7 +231,7 @@ async def create_bill(
                         body.items,
                         menu_by_id,
                         require_available=False,
-                        allow_custom_items=(staff.role == "admin"),
+                        allow_custom_items=allow_custom,
                         reject_price_tamper=True,
                     )
                 except BillingValidationError as exc:

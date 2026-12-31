@@ -19,9 +19,10 @@ from app.core.security import (
     WEAK_TABLE_PINS,
     default_permissions_for_role,
     generate_secret_key,
-    hash_secret,
+    hash_secret_async,
 )
 from app.core.sync_helper import serialize_restaurant_public, serialize_user_public
+from app.core.turnstile import verify_turnstile_if_required
 from app.db.models import (
     MenuCategory,
     PairedDevice,
@@ -117,6 +118,13 @@ async def register_restaurant(
             headers={"Retry-After": str(retry_after)},
         )
 
+    await verify_turnstile_if_required(
+        body.turnstile_token,
+        client_ip,
+        settings,
+        missing_detail="Human verification check is required for registration.",
+    )
+
     email_norm = body.email.strip().lower()
     if not _EMAIL_RE.match(email_norm):
         raise HTTPException(status_code=422, detail="Please enter a valid email address.")
@@ -178,6 +186,8 @@ async def register_restaurant(
                 slug=slug,
                 pairing_code=pairing_code,
                 name=rest_name,
+                owner_name=owner_name,
+                email=email_norm,
                 phone=phone_clean,
                 gstin=gstin_clean,
                 owner_email=email_norm,
@@ -206,8 +216,8 @@ async def register_restaurant(
                 role="admin",
                 email=email_norm,
                 is_owner=True,
-                pin_hash=hash_secret(pin_clean, settings),
-                password_hash=hash_secret(body.password, settings),
+                pin_hash=await hash_secret_async(pin_clean, settings),
+                password_hash=await hash_secret_async(body.password, settings),
                 permissions=default_permissions_for_role("admin"),
                 is_active=True,
             )

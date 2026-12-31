@@ -105,6 +105,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       } else if (_ownerApiUrlCtrl.text.isEmpty &&
           config.cloudApiBaseUrl.trim().isNotEmpty) {
         _ownerApiUrlCtrl.text = config.cloudApiBaseUrl.trim();
+      } else if (_ownerApiUrlCtrl.text.isEmpty) {
+        _ownerApiUrlCtrl.text = const String.fromEnvironment(
+          'CLOUD_API_BASE_URL',
+          defaultValue: 'https://api.plategrid.in',
+        );
       }
       if (_ownerEmailCtrl.text.isEmpty &&
           (config.ownerEmail?.trim().isNotEmpty ?? false)) {
@@ -1638,7 +1643,10 @@ class _PairTerminalDialog extends ConsumerStatefulWidget {
 class _PairTerminalDialogState extends ConsumerState<_PairTerminalDialog> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _apiUrlCtrl = TextEditingController(
-    text: 'https://api.plategrid.in',
+    text: const String.fromEnvironment(
+      'CLOUD_API_BASE_URL',
+      defaultValue: 'https://api.plategrid.in',
+    ),
   );
   final TextEditingController _pairingCodeCtrl = TextEditingController();
   final TextEditingController _deviceNameCtrl = TextEditingController();
@@ -1679,7 +1687,7 @@ class _PairTerminalDialogState extends ConsumerState<_PairTerminalDialog> {
     if (parsed == null) {
       setState(() {
         _error =
-            'QR code is not a valid PlateGrid pairing QR or plategrid://pair link.';
+            'QR code is not a valid Dawatos pairing QR or plategrid://pair link.';
       });
       return;
     }
@@ -2076,7 +2084,7 @@ class _PairingQrScannerDialogState extends State<_PairingQrScannerDialog> {
                           ),
                           const SizedBox(height: AppSpacing.xs),
                           Text(
-                            'Paste the PlateGrid pairing link or JSON payload below.',
+                            'Paste the Dawatos pairing link or JSON payload below.',
                             textAlign: TextAlign.center,
                             style: AppTextStyles.caption.copyWith(
                               color: tokens.textSecondary,

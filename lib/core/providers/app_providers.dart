@@ -77,6 +77,7 @@ class PlateGridState {
     this.authToken,
     this.authLockoutUntil,
     this.cloudStatus = const CloudSyncStatus(),
+    this.latestQrScanAlert,
     this.isLoading = false,
     this.lastError,
   });
@@ -98,6 +99,7 @@ class PlateGridState {
   final String? authToken;
   final DateTime? authLockoutUntil;
   final CloudSyncStatus cloudStatus;
+  final TableQrScanAlert? latestQrScanAlert;
   final bool isLoading;
   final String? lastError;
 
@@ -158,6 +160,8 @@ class PlateGridState {
     DateTime? authLockoutUntil,
     bool clearAuthLockout = false,
     CloudSyncStatus? cloudStatus,
+    TableQrScanAlert? latestQrScanAlert,
+    bool clearLatestQrScanAlert = false,
     bool? isLoading,
     String? lastError,
     bool clearError = false,
@@ -183,6 +187,9 @@ class PlateGridState {
           ? null
           : (authLockoutUntil ?? this.authLockoutUntil),
       cloudStatus: cloudStatus ?? this.cloudStatus,
+      latestQrScanAlert: clearLatestQrScanAlert
+          ? null
+          : (latestQrScanAlert ?? this.latestQrScanAlert),
       isLoading: isLoading ?? this.isLoading,
       lastError: clearError ? null : (lastError ?? this.lastError),
     );
@@ -221,6 +228,12 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   int _lockoutEscalationCount = 0;
 
   JsonDatabase get database => _db;
+
+  /// Read-only snapshot of current floor tables for helper services.
+  List<TableModel> get tablesSnapshot => state.tables;
+
+  /// Read-only snapshot of active dining sessions for helper services.
+  List<TableSession> get sessionsSnapshot => state.sessions;
 
   /// `true` when this terminal is paired to a cloud restaurant backend.
   bool get isCloudPaired => state.cloudStatus.isPaired;
@@ -740,6 +753,11 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         path: '/api/v1/config',
         body: {
           'name': stamped.name,
+          'tagline': stamped.tagline,
+          'owner_name': stamped.ownerName,
+          'email': stamped.email,
+          'website': stamped.website,
+          'logo_base64': stamped.logoBase64?.trim() ?? '',
           'address': stamped.address,
           if (stamped.city.trim().isNotEmpty) 'city': stamped.city.trim(),
           if (RegExp(r'^[0-9A-Za-z]{2}$').hasMatch(stamped.stateCode.trim()))
@@ -1029,8 +1047,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       final resp = await _forwardOrThrow(
         method: exists ? 'PUT' : 'POST',
         path: exists
-            ? '/api/v1/menu/items/${Uri.encodeComponent(item.id)}'
-            : '/api/v1/menu/items',
+            ? '/api/v1/menu/${Uri.encodeComponent(item.id)}'
+            : '/api/v1/menu',
         body: {
           if (!exists && cloudId != null) 'id': cloudId,
           'category_id': item.categoryId,
@@ -1076,7 +1094,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     if (_shouldDelegateToCloud) {
       await _forwardOrThrow(
         method: 'DELETE',
-        path: '/api/v1/menu/items/${Uri.encodeComponent(id)}',
+        path: '/api/v1/menu/${Uri.encodeComponent(id)}',
       );
       final next = state.menuItems.where((i) => i.id != id).toList();
       await _db.saveMenu(categories: state.menuCategories, items: next);
@@ -1188,6 +1206,57 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       throw SyncMutationException(
         'Table ${existing.code} currently has an active dining session and cannot be pre-booked.',
       );
+    }
+    if (_isPairedOffline) {
+      throw const SyncMutationException(
+        'Offline Counter Mode: connect to cloud before pre-booking tables.',
+        statusCode: 503,
+      );
+    }
+
+    if (_shouldDelegateToCloud) {
+      final resp = await _forwardOrThrow(
+        method: 'POST',
+        path: preBooked
+            ? '/api/v1/tables/${Uri.encodeComponent(tableId)}/prebook'
+            : '/api/v1/tables/${Uri.encodeComponent(tableId)}/prebook/clear',
+        body: preBooked
+            ? {
+                'guest_name': guestName.trim(),
+                'booking_time': bookingTime.trim(),
+                'note': note.trim(),
+              }
+            : null,
+      );
+      final staff = actor ?? state.currentUser;
+      final now = DateTime.now().toUtc();
+      final fallback = preBooked
+          ? existing.copyWith(
+              status: TableStatus.preBooked,
+              clearSessionId: true,
+              preBookedGuestName: guestName.trim(),
+              preBookedTime: bookingTime.trim(),
+              preBookedNote: note.trim(),
+              preBookedBy: staff?.displayName ?? 'Staff',
+              preBookedAt: now,
+              updatedAt: now,
+            )
+          : existing.copyWith(
+              status: existing.status == TableStatus.preBooked
+                  ? TableStatus.free
+                  : existing.status,
+              clearPreBooking: true,
+              updatedAt: now,
+            );
+      final hydrated = resp != null && (resp['id'] ?? '').toString().isNotEmpty
+          ? TableModel.fromJson(resp)
+          : fallback;
+      final next = _upsertById(state.tables, hydrated, (t) => t.id);
+      await _db.saveTables(next);
+      if (mounted) {
+        state = state.copyWith(tables: next);
+      }
+      return hydrated;
     }
 
     final staff = actor ?? state.currentUser;
@@ -1539,16 +1608,35 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           .where((p) => p.id != orderId)
           .toList(growable: false);
       var nextKots = state.kots;
+      var nextSessions = state.sessions;
       KotOrder? created;
       if (kotRaw is Map) {
         created = KotOrder.fromJson(Map<String, dynamic>.from(kotRaw));
         if (created.id.isNotEmpty) {
           nextKots = _upsertById(nextKots, created, (k) => k.id, prepend: true);
+          if (created.sessionId != null) {
+            nextSessions = nextSessions.map((s) {
+              if (s.sessionId != created!.sessionId ||
+                  s.kotIds.contains(created.id)) {
+                return s;
+              }
+              return s.copyWith(kotIds: [...s.kotIds, created.id]);
+            }).toList();
+          }
         }
       }
-      await _db.saveKots(nextKots);
+      await _db.runExclusive(() async {
+        await _db.saveKots(nextKots);
+        if (!identical(nextSessions, state.sessions)) {
+          await _db.saveSessions(nextSessions);
+        }
+      });
       if (mounted) {
-        state = state.copyWith(pendingQrOrders: nextPending, kots: nextKots);
+        state = state.copyWith(
+          pendingQrOrders: nextPending,
+          kots: nextKots,
+          sessions: nextSessions,
+        );
       }
       return created;
     }
@@ -1697,6 +1785,79 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     }
   }
 
+  /// Marks an active table & session as interim bill printed (`billPrinted` / `billing`).
+  ///
+  /// Allowed for non-kitchen staff (admin, manager, cashier, waiter).
+  Future<void> markTableBillPrinted({
+    required String tableId,
+    String? sessionId,
+  }) async {
+    if (_shouldDelegateToCloud) {
+      final resp = await _forwardOrThrow(
+        method: 'POST',
+        path: '/api/v1/tables/${Uri.encodeComponent(tableId)}/mark-bill-printed',
+      );
+      var nextTables = state.tables;
+      var nextSessions = state.sessions;
+      final tblRaw = resp?['table'];
+      if (tblRaw is Map) {
+        final updatedTable = TableModel.fromJson(
+          Map<String, dynamic>.from(tblRaw),
+        );
+        if (updatedTable.id.isNotEmpty) {
+          nextTables = _upsertById(nextTables, updatedTable, (t) => t.id);
+        }
+      }
+      final sessRaw = resp?['session'];
+      if (sessRaw is Map) {
+        final updatedSess = TableSession.fromJson(
+          Map<String, dynamic>.from(sessRaw),
+        );
+        if (updatedSess.sessionId.isNotEmpty) {
+          nextSessions = _upsertById(
+            nextSessions,
+            updatedSess,
+            (s) => s.sessionId,
+          );
+        }
+      }
+      await _db.runExclusive(() async {
+        await _db.saveTables(nextTables);
+        await _db.saveSessions(nextSessions);
+      });
+      if (mounted) {
+        state = state.copyWith(tables: nextTables, sessions: nextSessions);
+      }
+      return;
+    }
+
+    final existingTable = state.tables.where((t) => t.id == tableId).firstOrNull;
+    if (existingTable == null) return;
+    final now = DateTime.now().toUtc();
+    final effSessionId = sessionId ?? existingTable.currentSessionId;
+    final updatedTable = existingTable.copyWith(
+      status: TableStatus.billPrinted,
+      currentSessionId: effSessionId,
+      updatedAt: now,
+    );
+    final nextTables = _upsertById(state.tables, updatedTable, (t) => t.id);
+    final nextSessions = effSessionId == null
+        ? state.sessions
+        : state.sessions.map((s) {
+            if (s.sessionId != effSessionId || s.status == SessionStatus.closed) {
+              return s;
+            }
+            return s.copyWith(status: SessionStatus.billing);
+          }).toList();
+    await _db.runExclusive(() async {
+      await _db.saveTables(nextTables);
+      await _db.saveSessions(nextSessions);
+    });
+    if (mounted) {
+      state = state.copyWith(tables: nextTables, sessions: nextSessions);
+    }
+  }
+
   // --- KOTs ---
 
   Future<String> allocateNextKotNumber() async {
@@ -1736,10 +1897,17 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
               .map(
                 (i) => {
                   'menu_item_id': i.menuItemId,
+                  if (i.menuItemId.startsWith('custom-')) ...{
+                    'name': i.name,
+                    'unit_price': i.unitPrice,
+                    'gst_percent': i.gstPercent,
+                    'dietary_type': i.dietaryType.wireValue,
+                  },
                   if (i.variantName != null) 'variant_name': i.variantName,
                   'add_ons': i.addOns.map((a) => a.toJson()).toList(),
                   'qty': i.qty,
                   'notes': i.notes,
+                  'prep_tags': i.prepTags,
                 },
               )
               .toList(),
@@ -1754,9 +1922,47 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
               updatedAt: now,
             );
       final next = _upsertById(state.kots, created, (k) => k.id, prepend: true);
-      await _db.saveKots(next);
+      final targetSessionId = created.sessionId ?? kot.sessionId;
+      final targetTableId = created.tableId ?? kot.tableId;
+      final nextSessions = targetSessionId == null
+          ? state.sessions
+          : state.sessions.map((s) {
+              if (s.sessionId != targetSessionId) return s;
+              final nextKotIds = s.kotIds.contains(created.id)
+                  ? s.kotIds
+                  : [...s.kotIds, created.id];
+              final reopenedStatus = s.status == SessionStatus.billing
+                  ? SessionStatus.waiterVerified
+                  : s.status;
+              return s.copyWith(kotIds: nextKotIds, status: reopenedStatus);
+            }).toList();
+      final nextTables = targetTableId == null
+          ? state.tables
+          : state.tables.map((t) {
+              if (t.id == targetTableId &&
+                  t.status == TableStatus.billPrinted) {
+                return t.copyWith(
+                  status: TableStatus.activeSession,
+                  updatedAt: now,
+                );
+              }
+              return t;
+            }).toList();
+      await _db.runExclusive(() async {
+        await _db.saveKots(next);
+        if (!identical(nextSessions, state.sessions)) {
+          await _db.saveSessions(nextSessions);
+        }
+        if (!identical(nextTables, state.tables)) {
+          await _db.saveTables(nextTables);
+        }
+      });
       if (mounted) {
-        state = state.copyWith(kots: next);
+        state = state.copyWith(
+          kots: next,
+          sessions: nextSessions,
+          tables: nextTables,
+        );
       }
       return created;
     }
@@ -1988,6 +2194,55 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     await upsertKot(outcome.kot!);
   }
 
+  /// Voids a single line item on a KOT and recalculates ticket status.
+  Future<void> voidKotItem({
+    required String kotId,
+    required int itemIndex,
+    required String reason,
+  }) async {
+    final cleanReason = reason.trim();
+    if (_shouldDelegateToCloud) {
+      final resp = await _forwardOrThrow(
+        method: 'POST',
+        path:
+            '/api/v1/kots/${Uri.encodeComponent(kotId)}/items/$itemIndex/void',
+        body: {'reason': cleanReason},
+      );
+      if (resp != null && (resp['id'] ?? '').toString().isNotEmpty) {
+        final hydrated = KotOrder.fromJson(resp);
+        final next = _upsertById(state.kots, hydrated, (k) => k.id);
+        await _db.saveKots(next);
+        if (mounted) {
+          state = state.copyWith(kots: next);
+        }
+      }
+      return;
+    }
+    if (_isPairedOffline) {
+      throw const SyncMutationException(
+        'Offline Counter Mode: connect to cloud before voiding KOT items.',
+        statusCode: 503,
+      );
+    }
+    final existing = state.kots.where((k) => k.id == kotId).firstOrNull;
+    if (existing == null) return;
+    final outcome = KotWorkflow.applyVoidItem(
+      existing,
+      itemIndex,
+      cleanReason,
+      DateTime.now().toUtc(),
+      sessions: state.sessions,
+      bills: state.bills,
+    );
+    if (!outcome.isOk) {
+      throw SyncMutationException(
+        outcome.errorMessage!,
+        statusCode: outcome.statusCode,
+      );
+    }
+    await upsertKot(outcome.kot!);
+  }
+
   // --- Bills (Cloud Authoritative + Counter PC Offline Outbox OFF- Series) ---
 
   Future<String> allocateNextBillNumber() async {
@@ -2044,6 +2299,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
               'unit_price': i.unitPrice,
               'gst_percent': i.gstPercent,
               'notes': i.notes,
+              'prep_tags': i.prepTags,
+              'dietary_type': i.dietaryType.wireValue,
               'is_voided': i.isVoided,
             },
           )
@@ -2427,14 +2684,18 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   // --- Expenses ---
 
   Future<void> upsertExpense(ExpenseItem expense) async {
-    final idemKey = expense.idempotencyKey ?? _uuid.v4();
+    final prev = state.expenses.where((e) => e.id == expense.id).firstOrNull;
+    final exists = prev != null;
+    final idemKey = expense.idempotencyKey ?? prev?.idempotencyKey ?? _uuid.v4();
     if (_shouldDelegateToCloud) {
       final cloudId = _cloudUuidOrNull(expense.id);
       final resp = await _forwardOrThrow(
-        method: 'POST',
-        path: '/api/v1/expenses',
+        method: exists ? 'PUT' : 'POST',
+        path: exists
+            ? '/api/v1/expenses/${Uri.encodeComponent(expense.id)}'
+            : '/api/v1/expenses',
         body: {
-          if (cloudId != null) 'id': cloudId,
+          if (!exists && cloudId != null) 'id': cloudId,
           'idempotency_key': idemKey,
           'title': expense.title,
           'category': expense.category,
@@ -2797,6 +3058,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           }
         }
       case WsEventType.sessionOpened:
+      case WsEventType.sessionUpdated:
       case WsEventType.sessionDraftReady:
       case WsEventType.sessionVerified:
       case WsEventType.sessionClosed:
@@ -2879,6 +3141,16 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
             }
           }
         }
+      case WsEventType.tableQrScanned:
+        final alert = TableQrScanAlert.fromJson(
+          event.payload,
+          fallbackTimestamp: event.timestamp,
+        );
+        if (alert.tableId.isNotEmpty &&
+            alert.tableCode.isNotEmpty &&
+            mounted) {
+          state = state.copyWith(latestQrScanAlert: alert);
+        }
       case WsEventType.menuUpdated:
         var nextCats = state.menuCategories;
         var nextItems = state.menuItems;
@@ -2950,7 +3222,10 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           );
         }
       case WsEventType.configUpdated:
-        final incoming = RestaurantConfig.fromJson(event.payload);
+        final incoming = RestaurantConfig.mergeServerResponse(
+          state.config,
+          event.payload,
+        );
         final mergedConfig = incoming.copyWith(
           cloudApiBaseUrl: incoming.cloudApiBaseUrl.isNotEmpty
               ? incoming.cloudApiBaseUrl

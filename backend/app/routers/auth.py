@@ -9,14 +9,21 @@ from sqlalchemy import func, select, update
 
 from app.config import Settings, get_settings
 from app.core.audit_chain import append_audit_log
-from app.core.deps import StaffPrincipal, get_current_staff, get_session_maker, has_permission
+from app.core.deps import (
+    StaffPrincipal,
+    effective_subscription_status,
+    get_current_staff,
+    get_session_maker,
+    has_permission,
+)
 from app.core.rate_limit import extract_client_ip, rate_limiter
 from app.core.security import (
     create_access_token,
     create_refresh_token,
     decode_refresh_token,
     hash_token_sha256,
-    verify_secret,
+    verify_dummy_secret_async,
+    verify_secret_async,
 )
 from app.core.sync_helper import serialize_restaurant_public
 from app.db.models import PairedDevice, RefreshToken, Restaurant, User
@@ -70,7 +77,12 @@ async def pair_terminal(
 
     if rest is None:
         raise HTTPException(status_code=404, detail="Invalid restaurant pairing code.")
-    if rest.subscription_status == "suspended":
+    if (
+        effective_subscription_status(
+            rest.subscription_status, rest.subscription_expires_at, rest.grace_until
+        )
+        == "suspended"
+    ):
         raise HTTPException(status_code=403, detail="Restaurant subscription is suspended.")
 
     device_id = body.device_id.strip() or f"dev-{uuid.uuid4()}"
@@ -262,12 +274,14 @@ async def login_with_pin(
                 )
             )
             candidate = u_res.scalar_one_or_none()
-            if candidate is not None and verify_secret(body.pin, candidate.pin_hash, settings):
+            if candidate is not None and await verify_secret_async(
+                body.pin, candidate.pin_hash, settings
+            ):
                 matched = candidate
         else:
             u_res = await db.execute(select(User).where(User.is_active.is_(True)))
             for candidate in u_res.scalars().all():
-                if verify_secret(body.pin, candidate.pin_hash, settings):
+                if await verify_secret_async(body.pin, candidate.pin_hash, settings):
                     matched = candidate
                     break
 
@@ -368,7 +382,9 @@ async def login_with_password(
         candidate = u_res.scalar_one_or_none()
         pw_error: HTTPException | None = None
         token_bundle: dict[str, Any] = {}
-        if candidate is None or not verify_secret(body.password, candidate.password_hash, settings):
+        if candidate is None or not await verify_secret_async(
+            body.password, candidate.password_hash, settings
+        ):
             await append_audit_log(
                 db,
                 restaurant_id=rest.id,
@@ -454,6 +470,7 @@ async def login_owner_direct(
         ).scalar_one_or_none()
 
     if rest is None:
+        await verify_dummy_secret_async(body.password, settings)
         new_lock = await rate_limiter.record_staff_failure(
             throttle_keys,
             max_failures=settings.staff_auth_max_failures,
@@ -467,8 +484,11 @@ async def login_owner_direct(
             )
         raise HTTPException(status_code=401, detail="Invalid email or password.")
 
-    if rest.subscription_status == "suspended":
-        raise HTTPException(status_code=403, detail="Restaurant subscription is suspended.")
+    eff_sub = effective_subscription_status(
+        rest.subscription_status,
+        rest.subscription_expires_at,
+        rest.grace_until,
+    )
 
     eff_device_id = body.device_id.strip() or f"dev-{uuid.uuid4()}"
     login_error: HTTPException | None = None
@@ -485,7 +505,9 @@ async def login_owner_direct(
             )
         ).scalar_one_or_none()
 
-        if owner is None or not verify_secret(body.password, owner.password_hash, settings):
+        if owner is None or not await verify_secret_async(
+            body.password, owner.password_hash, settings
+        ):
             await append_audit_log(
                 db,
                 restaurant_id=rest.id,
@@ -571,11 +593,14 @@ async def login_owner_direct(
                 device_id=eff_device_id,
                 metadata={"ip": client_ip, "platform": dev.platform},
             )
+            rest_payload = serialize_restaurant_public(rest_tx, include_admin_fields=True)
+            rest_payload["subscription_status"] = eff_sub
             result_bundle = {
                 **token_bundle,
                 "device_id": eff_device_id,
                 "pairing_code": rest_tx.pairing_code,
-                "restaurant": serialize_restaurant_public(rest_tx, include_admin_fields=True),
+                "subscription_status": eff_sub,
+                "restaurant": rest_payload,
                 "staff_directory": staff_list,
             }
 
@@ -640,7 +665,12 @@ async def refresh_access_token(
             user = u_res.scalar_one_or_none()
             if (
                 rest is None
-                or rest.subscription_status == "suspended"
+                or effective_subscription_status(
+                    rest.subscription_status,
+                    rest.subscription_expires_at,
+                    rest.grace_until,
+                )
+                == "suspended"
                 or user is None
                 or not user.is_active
             ):

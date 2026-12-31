@@ -36,6 +36,11 @@ class Restaurant(Base):
     slug: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     pairing_code: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    tagline: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    owner_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    email: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    website: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    logo_base64: Mapped[str | None] = mapped_column(Text, nullable=True)
     address: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     phone: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
     gstin: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
@@ -121,6 +126,10 @@ class Restaurant(Base):
         CheckConstraint(
             "plan_tier IN ('trial', 'starter', 'pro', 'enterprise')",
             name="ck_restaurants_plan_tier",
+        ),
+        CheckConstraint(
+            "logo_base64 IS NULL OR length(logo_base64) <= 450000",
+            name="ck_restaurants_logo_base64_len",
         ),
         Index(
             "uq_restaurants_owner_email_lower",
@@ -340,6 +349,15 @@ class RestaurantTable(Base):
     current_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
+    pre_booked_guest_name: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=""
+    )
+    pre_booked_time: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    pre_booked_note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    pre_booked_by: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    pre_booked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_pin_hmac: Mapped[str | None] = mapped_column(Text, nullable=True)
     shape: Mapped[str | None] = mapped_column(Text, nullable=True)
     layout_x: Mapped[float | None] = mapped_column(Double, nullable=True)
@@ -360,7 +378,7 @@ class RestaurantTable(Base):
     __table_args__ = (
         CheckConstraint("capacity > 0", name="ck_tables_capacity_pos"),
         CheckConstraint(
-            "status IN ('free', 'draftCart', 'activeSession', 'billPrinted')",
+            "status IN ('free', 'preBooked', 'draftCart', 'activeSession', 'billPrinted')",
             name="ck_tables_status",
         ),
         UniqueConstraint("restaurant_id", "code", name="uq_tables_tenant_code"),

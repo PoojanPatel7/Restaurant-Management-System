@@ -199,7 +199,13 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
       return;
     }
     setState(() => _optionsError = null);
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (!(_formKey.currentState?.validate() ?? false)) {
+      setState(
+        () => _optionsError =
+            'Please fix the highlighted fields above before saving.',
+      );
+      return;
+    }
 
     if (_categoryId.isEmpty) {
       setState(() => _optionsError = 'Create a menu category before adding items.');
@@ -348,6 +354,10 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
       }
     } on SyncMutationException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _optionsError = e.toString());
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -389,6 +399,10 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
       }
     } on SyncMutationException catch (e) {
       if (mounted) setState(() => _optionsError = e.message);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _optionsError = e.toString());
+      }
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -398,6 +412,9 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final categories = _sortedCategories(ref.watch(menuCategoriesProvider));
+    if (_categoryId.isEmpty && categories.isNotEmpty) {
+      _categoryId = categories.first.id;
+    }
     final currencySymbol = ref.watch(restaurantConfigProvider).currencySymbol;
     final media = MediaQuery.sizeOf(context);
     final isPhone = PgBreakpoints.ofWidth(media.width) == PgBreakpoint.phone;
@@ -729,43 +746,48 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
                         onAdd: _addAddOnRow,
                         onRemove: _removeAddOnRow,
                       ),
-
-                      if (_optionsError != null) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        Container(
-                          padding: const EdgeInsets.all(AppSpacing.md),
-                          decoration: BoxDecoration(
-                            color: tokens.danger.withValues(alpha: 0.14),
-                            borderRadius: AppRadius.controlBorder,
-                            border: Border.all(
-                              color: tokens.danger.withValues(alpha: 0.4),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Icon(
-                                LucideIcons.alertCircle,
-                                size: 16,
-                                color: tokens.danger,
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: Text(
-                                  _optionsError!,
-                                  style: AppTextStyles.caption.copyWith(
-                                    color: tokens.danger,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ),
               ),
             ),
+
+            if (_optionsError != null)
+              Container(
+                margin: const EdgeInsets.fromLTRB(
+                  AppSpacing.xl,
+                  0,
+                  AppSpacing.xl,
+                  AppSpacing.md,
+                ),
+                padding: const EdgeInsets.all(AppSpacing.md),
+                decoration: BoxDecoration(
+                  color: tokens.danger.withValues(alpha: 0.14),
+                  borderRadius: AppRadius.controlBorder,
+                  border: Border.all(
+                    color: tokens.danger.withValues(alpha: 0.4),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.alertCircle,
+                      size: 16,
+                      color: tokens.danger,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        _optionsError!,
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
 
             const Divider(),
             // Footer actions
@@ -830,25 +852,40 @@ class _MenuItemDialogState extends ConsumerState<MenuItemDialog> {
     ),
   );
 
-  Widget _buildCategoryField(List<MenuCategory> categories) =>
-      DropdownButtonFormField<String>(
-        initialValue: categories.any((c) => c.id == _categoryId)
-            ? _categoryId
-            : null,
-        decoration: const InputDecoration(labelText: 'Category *'),
-        items: categories
-            .map(
-              (c) => DropdownMenuItem<String>(
-                value: c.id,
-                child: Text(c.name, overflow: TextOverflow.ellipsis),
-              ),
-            )
-            .toList(),
-        validator: (v) => (v == null || v.isEmpty) ? 'Select a category' : null,
-        onChanged: (value) {
-          if (value != null) setState(() => _categoryId = value);
-        },
+  Widget _buildCategoryField(List<MenuCategory> categories) {
+    if (categories.isEmpty) {
+      return InputDecorator(
+        decoration: const InputDecoration(
+          labelText: 'Category *',
+          errorText: 'Create a menu category first (Manage Categories).',
+        ),
+        child: Text(
+          'No categories available',
+          style: AppTextStyles.body.copyWith(
+            color: context.pgTokens.textMuted,
+          ),
+        ),
       );
+    }
+    return DropdownButtonFormField<String>(
+      initialValue: categories.any((c) => c.id == _categoryId)
+          ? _categoryId
+          : categories.first.id,
+      decoration: const InputDecoration(labelText: 'Category *'),
+      items: categories
+          .map(
+            (c) => DropdownMenuItem<String>(
+              value: c.id,
+              child: Text(c.name, overflow: TextOverflow.ellipsis),
+            ),
+          )
+          .toList(),
+      validator: (v) => (v == null || v.isEmpty) ? 'Select a category' : null,
+      onChanged: (value) {
+        if (value != null) setState(() => _categoryId = value);
+      },
+    );
+  }
 
   Widget _buildPriceField(String currencySymbol) => TextFormField(
     controller: _priceCtrl,

@@ -27,7 +27,7 @@ class RestaurantProfileScreen extends ConsumerStatefulWidget {
 
 class _RestaurantProfileScreenState
     extends ConsumerState<RestaurantProfileScreen> {
-  static const int _maxLogoBytes = 300 * 1024; // 300 KB (keeps Firestore fast)
+  static const int _maxLogoBytes = 300 * 1024; // 300 KB (keeps web menu loading fast)
 
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
@@ -191,7 +191,11 @@ class _RestaurantProfileScreenState
         clearCustomMenuUrl: !_useCustomMenuUrl,
         menuUrlMode: _useCustomMenuUrl ? 'custom_cloudflare' : 'platform_default',
       );
-      await repo.updateConfig(next, markMenuPendingIfWebFacingChanged: true);
+      await repo.updateConfig(
+        next,
+        markMenuPendingIfWebFacingChanged: !ref.read(cloudStatusProvider).isPaired &&
+            next.cloudApiBaseUrl.trim().isEmpty,
+      );
       await repo.logEvent(
         category: AuditCategory.webMenu,
         action: 'RESTAURANT_MENU_URL_UPDATED',
@@ -326,7 +330,11 @@ class _RestaurantProfileScreenState
         clearLogoBase64: _logoBase64 == null || _logoBase64!.trim().isEmpty,
       );
 
-      await repo.updateConfig(next, markMenuPendingIfWebFacingChanged: true);
+      await repo.updateConfig(
+        next,
+        markMenuPendingIfWebFacingChanged: !ref.read(cloudStatusProvider).isPaired &&
+            next.cloudApiBaseUrl.trim().isEmpty,
+      );
       await repo.logEvent(
         category: AuditCategory.webMenu,
         action: 'RESTAURANT_PROFILE_UPDATED',
@@ -360,10 +368,15 @@ class _RestaurantProfileScreenState
         }
       } else {
         if (!mounted) return;
+        final isCloudHybrid =
+            ref.read(cloudStatusProvider).isPaired ||
+            next.cloudApiBaseUrl.trim().isNotEmpty;
         PgToast.success(
           context,
           'Restaurant profile saved.',
-          subtitle: 'Push changes to update your Live Hosted Web Menu.',
+          subtitle: isCloudHybrid
+              ? 'Changes synced to cloud POS and live menu.'
+              : 'Push changes to update your Live Hosted Web Menu.',
           dedupeKey: 'profile_saved',
         );
       }
@@ -380,6 +393,9 @@ class _RestaurantProfileScreenState
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final config = ref.watch(restaurantConfigProvider);
+    final cloudStatus = ref.watch(cloudStatusProvider);
+    final isCloudHybrid =
+        cloudStatus.isPaired || config.cloudApiBaseUrl.trim().isNotEmpty;
     final webState = ref.watch(webMenuBackupsControllerProvider);
     final user = ref.watch(currentUserProvider);
     _hydrateFromConfig(config);
@@ -416,7 +432,7 @@ class _RestaurantProfileScreenState
           child: LayoutBuilder(
             builder: (context, constraints) {
               final isCompact = constraints.maxWidth < 720;
-              final busy = _saving || webState.isPushingMenu;
+              final busy = _saving || (!isCloudHybrid && webState.isPushingMenu);
 
               return Form(
                 key: _formKey,
@@ -462,21 +478,26 @@ class _RestaurantProfileScreenState
                                 key: const Key('profile_save_btn'),
                                 label: 'Save Profile',
                                 icon: LucideIcons.save,
-                                variant: PgButtonVariant.outline,
-                                isLoading: _saving && !webState.isPushingMenu,
+                                variant: isCloudHybrid
+                                    ? PgButtonVariant.primary
+                                    : PgButtonVariant.outline,
+                                isLoading:
+                                    _saving &&
+                                    (isCloudHybrid || !webState.isPushingMenu),
                                 onPressed: busy
                                     ? null
                                     : () => _saveProfile(pushLive: false),
                               ),
-                              PgButton(
-                                key: const Key('profile_save_push_btn'),
-                                label: 'Save & Push Live',
-                                icon: LucideIcons.cloudUpload,
-                                isLoading: webState.isPushingMenu,
-                                onPressed: busy
-                                    ? null
-                                    : () => _saveProfile(pushLive: true),
-                              ),
+                              if (!isCloudHybrid)
+                                PgButton(
+                                  key: const Key('profile_save_push_btn'),
+                                  label: 'Save & Push Live',
+                                  icon: LucideIcons.cloudUpload,
+                                  isLoading: webState.isPushingMenu,
+                                  onPressed: busy
+                                      ? null
+                                      : () => _saveProfile(pushLive: true),
+                                ),
                             ],
                           ),
                         ],
@@ -823,7 +844,7 @@ class _RestaurantProfileScreenState
                                 hintText: 'https://menu.yourrestaurant.in',
                                 prefixIcon: const Icon(LucideIcons.link),
                                 helperText:
-                                    'Paste the HTTPS domain provided by PlateGrid (no query parameters).',
+                                    'Paste the HTTPS domain provided by Dawatos (no query parameters).',
                               ),
                               onChanged: (_) {
                                 if (_menuUrlCheckMessage != null) {

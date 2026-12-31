@@ -173,7 +173,12 @@ class CloudSyncService implements SyncDelegate {
        _autoPrintBillHandler = autoPrintBillHandler ?? _defaultPrintBill,
        _autoPrintKotHandler = autoPrintKotHandler ?? _defaultPrintKot;
 
-  static const Duration _requestTimeout = Duration(seconds: 10);
+  static const String defaultCloudApiBaseUrl = String.fromEnvironment(
+    'CLOUD_API_BASE_URL',
+    defaultValue: 'https://api.plategrid.in',
+  );
+  static const Duration _requestTimeout = Duration(seconds: 35);
+  static const Duration _authTimeout = Duration(seconds: 40);
   static const Uuid _uuid = Uuid();
 
   final AppDataRepository _repository;
@@ -288,7 +293,9 @@ class CloudSyncService implements SyncDelegate {
     return null;
   }
 
-  /// Restores terminal pairing metadata and SQLite outbox/event counters on startup.
+  /// Restores terminal pairing metadata, auth session tokens, and SQLite
+  /// outbox/event counters on startup. If a valid/refreshable session exists,
+  /// silently refreshes the access token and resumes WebSocket + outbox drain.
   Future<void> initialize() async {
     if (_disposed) return;
     _repository.registerSyncDelegate(this);
@@ -302,6 +309,31 @@ class CloudSyncService implements SyncDelegate {
         if (parsed.restaurantId.isNotEmpty &&
             PgValidators.isValidCloudBaseUrl(parsed.cloudApiBaseUrl)) {
           _pairing = parsed;
+        }
+      }
+    }
+
+    if (_pairing != null) {
+      final authRaw = await _vault.readAuthSessionJson();
+      if (authRaw != null && authRaw.trim().isNotEmpty) {
+        final authMap = CsvJsonUtils.tryDecodeMap(authRaw);
+        if (authMap != null) {
+          final savedAccess =
+              (authMap['accessToken'] ?? authMap['access_token'] ?? '')
+                  .toString()
+                  .trim();
+          final savedRefresh =
+              (authMap['refreshToken'] ?? authMap['refresh_token'] ?? '')
+                  .toString()
+                  .trim();
+          final savedExp = DateTime.tryParse(
+            (authMap['expiresAt'] ?? authMap['expires_at'] ?? '').toString(),
+          );
+          if (savedRefresh.isNotEmpty) {
+            _accessToken = savedAccess.isNotEmpty ? savedAccess : null;
+            _refreshToken = savedRefresh;
+            _accessExpiresAt = savedExp;
+          }
         }
       }
     }
@@ -320,6 +352,25 @@ class CloudSyncService implements SyncDelegate {
       clearError: true,
     );
     await _repository.refreshOutboxAndConflicts();
+
+    if (!_disposed &&
+        !_revokedStop &&
+        _pairing != null &&
+        (_refreshToken?.isNotEmpty ?? false)) {
+      final refreshed = await _ensureValidAccessToken(forceRefresh: true);
+      if (refreshed && !_disposed && !_revokedStop) {
+        _publishStatus(
+          mode: AppMode.cloudOnline,
+          isOnline: true,
+          clearError: true,
+        );
+        try {
+          await refreshBootstrap();
+          await drainOutbox();
+          await _connectWebSocket();
+        } catch (_) {}
+      }
+    }
   }
 
   String _platformLabel() {
@@ -386,7 +437,7 @@ class CloudSyncService implements SyncDelegate {
             'platform': _platformLabel(),
           }),
         )
-        .timeout(_requestTimeout);
+        .timeout(_authTimeout);
 
     final decoded = _tryDecodeBody(resp.body);
     if (resp.statusCode != 200 || decoded == null) {
@@ -529,7 +580,7 @@ class CloudSyncService implements SyncDelegate {
           headers: const {'Content-Type': 'application/json'},
           body: jsonEncode(body),
         )
-        .timeout(_requestTimeout);
+        .timeout(_authTimeout);
 
     final decoded = _tryDecodeBody(resp.body);
     if (resp.statusCode == 429) {
@@ -624,7 +675,7 @@ class CloudSyncService implements SyncDelegate {
             'platform': _platformLabel(),
           }),
         )
-        .timeout(_requestTimeout);
+        .timeout(_authTimeout);
 
     final decoded = _tryDecodeBody(resp.body);
     if (resp.statusCode == 429) {
@@ -781,7 +832,7 @@ class CloudSyncService implements SyncDelegate {
               'device_id': pairing.deviceId,
             }),
           )
-          .timeout(_requestTimeout);
+          .timeout(_authTimeout);
 
       final decoded = _tryDecodeBody(resp.body);
       if (resp.statusCode == 200 && decoded != null) {

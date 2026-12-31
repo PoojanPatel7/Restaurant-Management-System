@@ -134,6 +134,10 @@ class PublicRegisterRequest(BaseModel):
         validation_alias=AliasChoices("device_name", "deviceName"),
     )
     platform: str = Field(default="web", max_length=32)
+    turnstile_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("turnstile_token", "turnstileToken"),
+    )
 
 
 class OwnerLoginRequest(BaseModel):
@@ -152,3 +156,25 @@ class OwnerLoginRequest(BaseModel):
         validation_alias=AliasChoices("device_name", "deviceName", "name"),
     )
     platform: str = Field(default="unknown", max_length=32)
+
+
+class PasswordResetRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    email: str = Field(min_length=5, max_length=160)
+    turnstile_token: str | None = Field(
+        default=None,
+        validation_alias=AliasChoices("turnstile_token", "turnstileToken"),
+    )
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    email: str = Field(min_length=5, max_length=160)
+    otp: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+    new_password: str = Field(
+        min_length=8,
+        max_length=128,
+        validation_alias=AliasChoices("new_password", "newPassword"),
+    )

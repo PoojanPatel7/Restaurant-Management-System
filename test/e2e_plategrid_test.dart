@@ -508,10 +508,17 @@ void main() {
       );
 
       try {
-        // 1. Admin signs in via PIN
+        // 1. Admin signs in via PIN & configures hosted web menu test target
         final admin = await repo.loginWithPin(username: 'admin', pin: '1234');
         expect(admin, isNotNull);
         expect(admin!.role, UserRole.admin);
+        await repo.updateConfig(
+          repo.state.config.copyWith(
+            hostedMenuUrl: 'https://test-menu.example',
+            firebaseProjectId: 'test-proj',
+            cloudSyncKey: 'test-key-123',
+          ),
+        );
 
         // 2. Admin edits a menu item's availability & adds a seasonal dish -> queues pending changes
         final firstDish = repo.state.menuItems.first;

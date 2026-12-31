@@ -450,6 +450,7 @@ abstract final class WsEventType {
   static const String kotCreated = 'KOT_CREATED';
   static const String kotUpdated = 'KOT_UPDATED';
   static const String sessionOpened = 'SESSION_OPENED';
+  static const String sessionUpdated = 'SESSION_UPDATED';
   static const String sessionDraftReady = 'SESSION_DRAFT_READY';
   static const String sessionVerified = 'SESSION_VERIFIED';
   static const String sessionClosed = 'SESSION_CLOSED';
@@ -461,6 +462,7 @@ abstract final class WsEventType {
   static const String billUpdated = 'BILL_UPDATED';
   static const String billDeleted = 'BILL_DELETED';
   static const String tableUpdated = 'TABLE_UPDATED';
+  static const String tableQrScanned = 'TABLE_QR_SCANNED';
   static const String menuUpdated = 'MENU_UPDATED';
   static const String deviceListUpdated = 'DEVICE_LIST_UPDATED';
   static const String logAdded = 'LOG_ADDED';
@@ -509,6 +511,52 @@ class WsEvent {
       originDeviceId:
           (json['originDeviceId'] ?? json['origin_device_id'] ?? 'cloud')
               .toString(),
+    );
+  }
+}
+
+/// Real-time staff alert emitted when a guest scans a vacant table QR URL.
+class TableQrScanAlert {
+  const TableQrScanAlert({
+    required this.id,
+    required this.tableId,
+    required this.tableCode,
+    this.tableName = '',
+    this.zone = '',
+    this.tableState = 'free',
+    required this.scannedAt,
+  });
+
+  final String id;
+  final String tableId;
+  final String tableCode;
+  final String tableName;
+  final String zone;
+  final String tableState;
+  final DateTime scannedAt;
+
+  factory TableQrScanAlert.fromJson(
+    Map<String, dynamic> json, {
+    DateTime? fallbackTimestamp,
+  }) {
+    final tableId = (json['table_id'] ?? json['tableId'] ?? '').toString().trim();
+    final tableCode =
+        (json['table_code'] ?? json['tableCode'] ?? '').toString().trim();
+    final scannedAt =
+        DateTime.tryParse(
+          (json['scanned_at'] ?? json['scannedAt'] ?? '').toString(),
+        )?.toUtc() ??
+        fallbackTimestamp?.toUtc() ??
+        DateTime.now().toUtc();
+    return TableQrScanAlert(
+      id: '$tableId:${scannedAt.microsecondsSinceEpoch}',
+      tableId: tableId,
+      tableCode: tableCode,
+      tableName: (json['table_name'] ?? json['tableName'] ?? '').toString(),
+      zone: (json['zone'] ?? '').toString(),
+      tableState: (json['table_state'] ?? json['tableState'] ?? 'free')
+          .toString(),
+      scannedAt: scannedAt,
     );
   }
 }

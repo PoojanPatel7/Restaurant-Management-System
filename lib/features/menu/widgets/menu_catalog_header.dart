@@ -24,6 +24,7 @@ class MenuCatalogHeader extends StatelessWidget {
     this.pendingChangesCount = 0,
     this.isPushingMenu = false,
     this.onPushMenu,
+    this.isCloudHybrid = false,
   });
 
   final int totalItems;
@@ -38,6 +39,7 @@ class MenuCatalogHeader extends StatelessWidget {
   final int pendingChangesCount;
   final bool isPushingMenu;
   final FutureOr<void> Function()? onPushMenu;
+  final bool isCloudHybrid;
 
   @override
   Widget build(BuildContext context) {
@@ -69,6 +71,12 @@ class MenuCatalogHeader extends StatelessWidget {
                 label: 'Read Only',
                 tone: PgBadgeTone.warning,
                 icon: LucideIcons.lock,
+              )
+            else if (isCloudHybrid)
+              const PgBadge(
+                label: 'Dawatos Cloud',
+                tone: PgBadgeTone.success,
+                showDot: true,
               )
             else if (pendingChangesCount > 0)
               PgBadge(
@@ -106,7 +114,11 @@ class MenuCatalogHeader extends StatelessWidget {
     );
 
     final syncButton =
-        (canEditMenu && onPushMenu != null && pendingChangesCount == 0 && liveMenuVersion > 0)
+        (!isCloudHybrid &&
+            canEditMenu &&
+            onPushMenu != null &&
+            pendingChangesCount == 0 &&
+            liveMenuVersion > 0)
         ? PgButton(
             key: const Key('menu_header_sync_web_btn'),
             label: 'Sync Web',

@@ -23,14 +23,23 @@ Switching between them requires only `.env` updates and a DNS flip — **zero ap
    - Connect this repository on Render (`New -> Blueprint`) using root [`render.yaml`](../render.yaml).
    - Populate secrets using [`infra/.env.free-test.example`](./.env.free-test.example):
      - `DATABASE_URL` (Supabase port `6543` Transaction Pooler with `DB_POOLER_MODE=transaction`)
-     - `PUBLIC_ORDER_BASE_URL` (your Cloudflare Pages guest menu URL)
-     - `CORS_ALLOWED_ORIGINS` (comma-separated allowed web origins)
+     - `PUBLIC_ORDER_BASE_URL` (your Cloudflare Pages guest menu URL, e.g. `https://order.dawatos.in`)
+     - `CORS_ALLOWED_ORIGINS` (comma-separated allowed web origins, including **both** your `web_portal` origin and `web_guest` origin, e.g. `https://portal.dawatos.in,https://order.dawatos.in`)
+     - `PLATFORM_ADMIN_API_KEY` (required by `/admin.html` Founder Console; never commit to git)
    - Verify health: `GET https://<your-render-service>/readyz` returns `200 {"status":"ready"}`.
 
-3. **Deploy Guest Menu (`web_guest/`) on Cloudflare Pages Free:**
-   - For the shared platform menu or any restaurant's dedicated menu (`https://<restaurant>-menu.pages.dev`), deploy the `web_guest/` folder directly (`wrangler pages deploy web_guest`).
-   - Set `apiBaseUrl` in [`web_guest/config.json`](../web_guest/config.json) (plus optional `restaurantSlug`, `themeColors`) and update the CSP `connect-src` host in [`web_guest/_headers`](../web_guest/_headers).
-   - Save the resulting `https://...` URL inside the restaurant's POS (`Restaurant Profile -> Hosted Menu URL (Cloudflare)` or `PATCH /api/v1/platform/restaurants/{id}/menu-url`).
+3. **Deploy SaaS Portal (`web_portal/`) & Guest Menu (`web_guest/`) on Cloudflare Pages Free:**
+   - **Self-Serve Portal & Founder Console (`web_portal/`):**
+     - Set `apiBaseUrl`, `defaultMenuBaseUrl`, optional `turnstileSiteKey`, and Windows/Android download links in [`web_portal/config.json`](../web_portal/config.json).
+     - Deploy directly to Cloudflare Pages Free (Framework preset: `None`, Build command: empty, Build output directory: `web_portal`):
+       ```bash
+       npx wrangler pages deploy web_portal --project-name dawatos-portal
+       ```
+     - Add the deployed portal domain (e.g. `https://portal.dawatos.in` or `https://dawatos-portal.pages.dev`) to `CORS_ALLOWED_ORIGINS` on the FastAPI backend so Owner Login, Registration, Password Reset, and `/admin.html` work seamlessly across origins.
+   - **Shared / Dedicated Guest Menu (`web_guest/`):**
+     - Deploy the `web_guest/` folder directly (`npx wrangler pages deploy web_guest --project-name dawatos-order`) for the shared platform menu or any restaurant's dedicated menu (`https://<restaurant>-menu.pages.dev`).
+     - Set `apiBaseUrl` in [`web_guest/config.json`](../web_guest/config.json) (plus optional `restaurantSlug`, `themeColors`) and update the CSP `connect-src` host in [`web_guest/_headers`](../web_guest/_headers).
+     - Save the resulting `https://...` URL inside the restaurant's POS (`Restaurant Profile -> Hosted Menu URL (Cloudflare)`), Owner Portal Dashboard, or Platform Admin Console (`/admin.html` -> `PATCH /api/v1/platform/restaurants/{id}/menu-url`).
 
 ---
 
@@ -38,7 +47,7 @@ Switching between them requires only `.env` updates and a DNS flip — **zero ap
 
 1. **Provision Lightsail Mumbai / Docker Compose Stack:**
    - Copy [`infra/.env.prod-lightsail.example`](./.env.prod-lightsail.example) to `.env` inside `infra/`.
-   - Start PostgreSQL 17 (with `plategrid_app` least-privilege role & R2 WAL archiving), PgBouncer, Redis, FastAPI, and Caddy TLS:
+   - Start PostgreSQL 16 (with `plategrid_app` least-privilege role & R2 WAL archiving), PgBouncer, Redis, FastAPI, and Caddy TLS:
      ```bash
      cd infra
      docker compose -f docker-compose.prod.yml up -d
@@ -56,3 +65,9 @@ Switching between them requires only `.env` updates and a DNS flip — **zero ap
 3. **Cut Over DNS:**
    - Point `api.yourdomain.in` A/AAAA record in Cloudflare to your Lightsail static IP (keep SSL mode `Full (strict)`).
    - Cloudflare Pages (`web_guest`) and Flutter POS terminals continue connecting seamlessly with zero client rebuilds required.
+
+4. **Nightly Ephemeral Database Pruning (4:30 AM IST / `0 23 * * *` UTC):**
+   - Schedule [`infra/backup/prune_db.sh`](./backup/prune_db.sh) (or `python -m app.core.maintenance` / `python backend/scripts/prune_db.py`) via cron to prune expired `sync_events` (> 7 days), expired/revoked `refresh_tokens` (> 14 days), expired `pending_qr_orders` (> 7 days), and expired `signup_verifications` (> 2 days):
+     ```cron
+     0 23 * * * /opt/plategrid/infra/backup/prune_db.sh >> /var/log/plategrid-prune.log 2>&1
+     ```

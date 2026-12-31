@@ -32,11 +32,11 @@ Configure under **Security -> WAF -> Rate limiting rules**:
 
 | Rule Name | Expression (`http.request.uri.path`) | Characteristics | Threshold | Action | Duration |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **RL-01: Guest Table PIN Join** | `starts_with(http.request.uri.path, "/api/v1/public/tables/") and ends_with(http.request.uri.path, "/join")` | `ip.src` | **5 requests / 10 min** (failed 401/403/429 responses) or **15 req / 10 min** total | Block (`429`) | 10 min |
+| **RL-01: Guest Table PIN Join** | `(starts_with(http.request.uri.path, "/api/v1/public/r/") or starts_with(http.request.uri.path, "/api/v1/public/tables/")) and ends_with(http.request.uri.path, "/join")` | `ip.src` | **5 requests / 10 min** (failed 401/403/429 responses) or **15 req / 10 min** total | Block (`429`) | 10 min |
 | **RL-02: Guest Order Submit** | `starts_with(http.request.uri.path, "/api/v1/public/sessions/") and ends_with(http.request.uri.path, "/orders")` | `ip.src` | **15 requests / 1 min** | Block (`429`) | 2 min |
-| **RL-03: Staff Auth & Pairing** | `http.request.uri.path in {"/api/v1/auth/login" "/api/v1/auth/pair" "/api/v1/auth/refresh"}` | `ip.src` | **10 requests / 5 min** | Block (`429`) | 5 min |
+| **RL-03: Auth, Pairing & Self-Serve Signup** | `http.request.uri.path in {"/api/v1/pair" "/api/v1/auth/pin" "/api/v1/auth/login" "/api/v1/auth/owner-login" "/api/v1/auth/refresh" "/api/v1/public/register"}` | `ip.src` | **10 requests / 5 min** | Block (`429`) | 5 min |
 | **RL-04: Counter Outbox & API Write Burst** | `starts_with(http.request.uri.path, "/api/v1/") and http.request.method in {"POST" "PUT" "DELETE"}` | `ip.src` | **120 requests / 1 min** | Block (`429`) | 1 min |
-| **RL-05: WebSocket Connection Churn** | `http.request.uri.path eq "/ws" or starts_with(http.request.uri.path, "/api/v1/public/ws/")` | `ip.src` | **20 upgrades / 1 min** | Block (`429`) | 1 min |
+| **RL-05: WebSocket Connection Churn** | `http.request.uri.path in {"/ws" "/ws/public"}` | `ip.src` | **20 upgrades / 1 min** | Block (`429`) | 1 min |
 
 > Note: FastAPI additionally enforces its own per-IP (5 failed `/join` tries / 10 min) and cross-IP session-wide (8 failed `/join` tries -> auto-rotate table PIN + WSS alert) caps in `app/core/rate_limit.py`.
 

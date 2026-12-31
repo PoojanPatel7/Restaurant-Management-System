@@ -44,7 +44,7 @@ from app.db.models import (
     User,
 )
 from app.db.session import with_tenant
-from app.schemas.reports import ExpenseUpsertRequest
+from app.schemas.reports import ExpenseUpdateRequest, ExpenseUpsertRequest
 from app.ws.hub import ws_hub
 
 router = APIRouter(prefix="/api/v1", tags=["reports"])
@@ -65,6 +65,50 @@ async def list_expenses(
     async with with_tenant(session_maker, staff.restaurant_id) as db:
         res = await db.execute(select(Expense).order_by(Expense.expense_date.desc()))
         return [serialize_expense(e) for e in res.scalars().all()]
+
+
+async def _record_expense_mutation(
+    db: Any,
+    *,
+    exp: Expense,
+    staff: StaffPrincipal,
+    action: str,
+    verb: str,
+) -> tuple[dict[str, Any], int]:
+    payload = serialize_expense(exp)
+    await append_audit_log(
+        db,
+        restaurant_id=staff.restaurant_id,
+        category="billing",
+        action=action,
+        message=f'{verb} expense "{exp.title}" (₹{float(exp.amount):.2f}).',
+        user_id=str(staff.user_id),
+        user_name=staff.display_name,
+        user_role=staff.role,
+        metadata={"expenseId": str(exp.id), "amount": float(exp.amount)},
+    )
+    ev = await record_sync_event(
+        db,
+        restaurant_id=staff.restaurant_id,
+        event_type="EXPENSE_UPDATED",
+        audience="billing",
+        payload=payload,
+    )
+    return payload, ev.event_seq
+
+
+def _apply_expense_fields(
+    exp: Expense, body: ExpenseUpsertRequest | ExpenseUpdateRequest
+) -> None:
+    exp.title = body.title.strip()
+    exp.category = body.category.strip()
+    exp.amount = round_money(body.amount)
+    exp.payment_mode = body.payment_mode
+    exp.notes = body.notes.strip()
+    if body.expense_date is not None:
+        exp.expense_date = body.expense_date
+    if body.idempotency_key is not None:
+        exp.idempotency_key = body.idempotency_key
 
 
 @router.post("/expenses", status_code=201)
@@ -88,43 +132,90 @@ async def upsert_expense(
             response.status_code = 200
             return serialize_expense(existing_idem)
 
-        now = datetime.now(UTC)
-        exp = Expense(
-            id=body.id or uuid.uuid4(),
-            restaurant_id=staff.restaurant_id,
-            idempotency_key=body.idempotency_key,
-            title=body.title.strip(),
-            category=body.category.strip(),
-            amount=round_money(body.amount),
-            payment_mode=body.payment_mode,
-            notes=body.notes.strip(),
-            expense_date=body.expense_date or now,
-            created_by_user_id=str(staff.user_id),
-            created_by_name=staff.display_name,
-            created_at=now,
-        )
-        db.add(exp)
+        existing_by_id: Expense | None = None
+        if body.id is not None:
+            existing_by_id = (
+                await db.execute(
+                    select(Expense).where(Expense.id == body.id).with_for_update()
+                )
+            ).scalar_one_or_none()
+
+        if existing_by_id is not None:
+            _apply_expense_fields(existing_by_id, body)
+            await db.flush()
+            response.status_code = 200
+            payload, ev_seq = await _record_expense_mutation(
+                db,
+                exp=existing_by_id,
+                staff=staff,
+                action="EXPENSE_UPDATED",
+                verb="Updated",
+            )
+        else:
+            now = datetime.now(UTC)
+            exp = Expense(
+                id=body.id or uuid.uuid4(),
+                restaurant_id=staff.restaurant_id,
+                idempotency_key=body.idempotency_key,
+                title=body.title.strip(),
+                category=body.category.strip(),
+                amount=round_money(body.amount),
+                payment_mode=body.payment_mode,
+                notes=body.notes.strip(),
+                expense_date=body.expense_date or now,
+                created_by_user_id=str(staff.user_id),
+                created_by_name=staff.display_name,
+                created_at=now,
+            )
+            db.add(exp)
+            await db.flush()
+            payload, ev_seq = await _record_expense_mutation(
+                db,
+                exp=exp,
+                staff=staff,
+                action="EXPENSE_CREATED",
+                verb="Recorded",
+            )
+
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="EXPENSE_UPDATED",
+        payload=payload,
+        audience="billing",
+        event_seq=ev_seq,
+    )
+    return payload
+
+
+@router.put("/expenses/{expense_id}")
+async def update_expense(
+    expense_id: uuid.UUID,
+    body: ExpenseUpdateRequest,
+    request: Request,
+    staff: StaffPrincipal = Depends(get_current_staff),
+) -> dict[str, Any]:
+    _require_reports(staff)
+    session_maker = get_session_maker(request)
+    payload: dict[str, Any] = {}
+    ev_seq: int | None = None
+
+    async with with_tenant(session_maker, staff.restaurant_id) as db:
+        exp = (
+            await db.execute(
+                select(Expense).where(Expense.id == expense_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if exp is None:
+            raise HTTPException(status_code=404, detail="Expense not found.")
+        _apply_expense_fields(exp, body)
         await db.flush()
-        payload = serialize_expense(exp)
-        await append_audit_log(
+        payload, ev_seq = await _record_expense_mutation(
             db,
-            restaurant_id=staff.restaurant_id,
-            category="billing",
-            action="EXPENSE_CREATED",
-            message=f'Recorded expense "{exp.title}" (₹{float(exp.amount):.2f}).',
-            user_id=str(staff.user_id),
-            user_name=staff.display_name,
-            user_role=staff.role,
-            metadata={"expenseId": str(exp.id), "amount": float(exp.amount)},
+            exp=exp,
+            staff=staff,
+            action="EXPENSE_UPDATED",
+            verb="Updated",
         )
-        ev = await record_sync_event(
-            db,
-            restaurant_id=staff.restaurant_id,
-            event_type="EXPENSE_UPDATED",
-            audience="billing",
-            payload=payload,
-        )
-        ev_seq = ev.event_seq
 
     await ws_hub.publish_tenant_event(
         restaurant_id=staff.restaurant_id,

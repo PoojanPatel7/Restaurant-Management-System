@@ -17,7 +17,13 @@ from app.core.billing_engine import (
     resolve_authoritative_items,
     round_money,
 )
-from app.core.deps import StaffPrincipal, get_current_staff, get_session_maker, has_permission
+from app.core.deps import (
+    StaffPrincipal,
+    can_use_custom_items,
+    get_current_staff,
+    get_session_maker,
+    has_permission,
+)
 from app.core.sync_helper import (
     record_sync_event,
     serialize_audit_log,
@@ -369,7 +375,7 @@ async def drain_offline_outbox(
                         raw_items,
                         menu_by_id,
                         require_available=False,
-                        allow_custom_items=(staff.role == "admin"),
+                        allow_custom_items=can_use_custom_items(staff),
                         reject_price_tamper=False,
                     )
                     comp = compute_bill(
@@ -536,6 +542,8 @@ async def drain_offline_outbox(
                                 "status": "closed",
                             },
                             "guest_session_id": str(sess.session_id),
+                            "close_guest_code": 4003,
+                            "close_guest_reason": "Session closed",
                         }
                     )
                 if table is not None:
@@ -589,6 +597,20 @@ async def drain_offline_outbox(
                     )
                     continue
                 p = item.payload
+                raw_exp_date = p.get("expense_date") or p.get("date")
+                exp_date = datetime.now(UTC)
+                if isinstance(raw_exp_date, str) and raw_exp_date.strip():
+                    try:
+                        parsed_dt = datetime.fromisoformat(
+                            raw_exp_date.strip().replace("Z", "+00:00")
+                        )
+                        exp_date = (
+                            parsed_dt
+                            if parsed_dt.tzinfo is not None
+                            else parsed_dt.replace(tzinfo=UTC)
+                        )
+                    except ValueError:
+                        exp_date = datetime.now(UTC)
                 exp = Expense(
                     id=uuid.uuid4(),
                     restaurant_id=staff.restaurant_id,
@@ -598,12 +620,40 @@ async def drain_offline_outbox(
                     amount=round_money(p.get("amount", 0)),
                     payment_mode=str(p.get("payment_mode", p.get("paymentMode", "cash"))),
                     notes=str(p.get("notes") or "").strip(),
-                    expense_date=datetime.now(UTC),
+                    expense_date=exp_date,
                     created_by_user_id=str(staff.user_id),
                     created_by_name=staff.display_name,
                 )
                 db.add(exp)
                 await db.flush()
+                await append_audit_log(
+                    db,
+                    restaurant_id=staff.restaurant_id,
+                    category="expenses",
+                    action="OFFLINE_OUTBOX_EXPENSE_SYNCED",
+                    message=f"Synced offline expense '{exp.title}' ({exp.amount}).",
+                    user_id=str(staff.user_id),
+                    user_name=staff.display_name,
+                    user_role=staff.role,
+                    device_id=staff.device_id,
+                    metadata={"expenseId": str(exp.id), "amount": str(exp.amount)},
+                )
+                exp_payload = serialize_expense(exp)
+                ev_exp = await record_sync_event(
+                    db,
+                    restaurant_id=staff.restaurant_id,
+                    event_type="EXPENSE_UPDATED",
+                    audience="billing",
+                    payload=exp_payload,
+                )
+                publish_queue.append(
+                    {
+                        "event_type": "EXPENSE_UPDATED",
+                        "payload": exp_payload,
+                        "audience": "billing",
+                        "event_seq": ev_exp.event_seq,
+                    }
+                )
                 results.append(
                     {
                         "idempotency_key": str(item.idempotency_key),
@@ -621,7 +671,16 @@ async def drain_offline_outbox(
             event_seq=msg["event_seq"],
             guest_payload=msg.get("guest_payload"),
             guest_session_id=msg.get("guest_session_id"),
+            close_guest_code=msg.get("close_guest_code"),
+            close_guest_reason=str(msg.get("close_guest_reason") or "Session closed"),
         )
+        if msg.get("close_guest_code") is not None and msg.get("guest_session_id"):
+            await ws_hub.disconnect_guests_for_session(
+                staff.restaurant_id,
+                uuid.UUID(str(msg["guest_session_id"])),
+                code=int(msg["close_guest_code"]),
+                reason=str(msg.get("close_guest_reason") or "Session closed"),
+            )
     return {"results": results}
 
 

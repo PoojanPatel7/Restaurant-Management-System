@@ -526,8 +526,9 @@ void main() {
     });
 
     test('hosted web menu payload never leaks staff credentials, backup secrets, or cloudSyncKey', () {
+      final cfgWithLegacyKey = db.config.copyWith(cloudSyncKey: 'pg-test-sync-secret-key');
       final payload = CloudMenuSyncService.buildLiveMenuPayload(
-        config: db.config,
+        config: cfgWithLegacyKey,
         categories: db.menuCategories,
         items: db.menuItems,
         tables: db.tables,
@@ -537,7 +538,7 @@ void main() {
         syncNonce: 'nonce-12345678',
       );
       final encoded = jsonEncode(payload);
-      expect(encoded, isNot(contains(db.config.cloudSyncKey)));
+      expect(encoded, isNot(contains(cfgWithLegacyKey.cloudSyncKey)));
       expect(encoded, isNot(contains(db.config.backupSigningSecret)));
       expect(encoded, isNot(contains('pinHash')));
       expect(encoded, isNot(contains('passwordHash')));

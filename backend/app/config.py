@@ -42,6 +42,14 @@ class Settings(BaseSettings):
 
     turnstile_secret_key: str = ""
 
+    resend_api_key: str = ""
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_user: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
+    email_from: str = "Dawatos <noreply@dawatos.in>"
+
     argon2_time_cost: int = 2
     argon2_memory_cost: int = 65536
     argon2_parallelism: int = 2

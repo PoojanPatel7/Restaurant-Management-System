@@ -10,7 +10,11 @@ from sqlalchemy import func, select
 from app.config import Settings, get_settings
 from app.core.audit_chain import append_audit_log
 from app.core.deps import StaffPrincipal, get_current_staff, get_session_maker, has_permission
-from app.core.security import default_permissions_for_role, hash_secret, verify_secret
+from app.core.security import (
+    default_permissions_for_role,
+    hash_secret_async,
+    verify_secret_async,
+)
 from app.core.sync_helper import record_sync_event, serialize_user_public
 from app.db.models import User
 from app.db.session import with_tenant
@@ -50,6 +54,7 @@ async def upsert_account(
         request=request,
         staff=staff,
         settings=settings,
+        allow_create_with_id=True,
     )
 
 
@@ -68,6 +73,7 @@ async def update_account(
         request=request,
         staff=staff,
         settings=settings,
+        allow_create_with_id=False,
     )
 
 
@@ -78,6 +84,7 @@ async def _save_account(
     request: Request,
     staff: StaffPrincipal,
     settings: Settings,
+    allow_create_with_id: bool = False,
 ) -> dict[str, Any]:
     session_maker = get_session_maker(request)
     should_revoke_user_ws = False
@@ -90,7 +97,7 @@ async def _save_account(
         if account_id is not None:
             res = await db.execute(select(User).where(User.id == account_id))
             existing = res.scalar_one_or_none()
-            if existing is None:
+            if existing is None and not allow_create_with_id:
                 raise HTTPException(status_code=404, detail="Account not found.")
 
         if body.role == "admin" and staff.role != "admin":
@@ -133,7 +140,7 @@ async def _save_account(
                 select(User).where(User.is_active.is_(True), User.id != target_uid)
             )
             for other in active_res.scalars().all():
-                if verify_secret(body.pin, other.pin_hash, settings):
+                if await verify_secret_async(body.pin, other.pin_hash, settings):
                     raise HTTPException(
                         status_code=409,
                         detail="This quick-PIN is already assigned to another active staff member.",
@@ -161,8 +168,8 @@ async def _save_account(
                 username=body.username.strip(),
                 display_name=body.display_name.strip(),
                 role=body.role,
-                pin_hash=hash_secret(body.pin, settings),
-                password_hash=hash_secret(body.password, settings),
+                pin_hash=await hash_secret_async(body.pin, settings),
+                password_hash=await hash_secret_async(body.password, settings),
                 permissions=perms,
                 is_active=body.is_active,
             )
@@ -183,9 +190,9 @@ async def _save_account(
             existing.permissions = perms
             existing.is_active = body.is_active
             if body.pin:
-                existing.pin_hash = hash_secret(body.pin, settings)
+                existing.pin_hash = await hash_secret_async(body.pin, settings)
             if body.password:
-                existing.password_hash = hash_secret(body.password, settings)
+                existing.password_hash = await hash_secret_async(body.password, settings)
             if creds_or_priv_changed:
                 existing.token_revoked_after = now
                 should_revoke_user_ws = True

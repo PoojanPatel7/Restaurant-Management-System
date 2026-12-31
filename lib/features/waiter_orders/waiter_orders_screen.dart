@@ -79,6 +79,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
   int _posGuestCount = 2;
   String? _posErrorMessage;
   void Function(VoidCallback)? _posMobileSheetSetState;
+  String? _busyPendingQrId;
 
   KdsAudioChime get _chime => widget.chime ?? ref.read(kdsAudioChimeProvider);
   DateTime _readClock() => widget.clock?.call() ?? DateTime.now();
@@ -876,6 +877,60 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
         .toList();
   }
 
+  Future<void> _approvePendingQrOrder(PendingQrOrder order) async {
+    if (_busyPendingQrId != null) return;
+    setState(() => _busyPendingQrId = order.id);
+    try {
+      final created = await ref
+          .read(appDataProvider.notifier)
+          .approvePendingQrOrder(order.id);
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        created != null && created.kotNumber.isNotEmpty
+            ? 'Sent ${created.kotNumber} to Kitchen'
+            : 'Guest QR order approved to Kitchen',
+        subtitle: 'Table ${order.tableCode} • ${order.items.length} item(s)',
+        dedupeKey: 'pending_qr_approved_${order.id}',
+      );
+    } on SyncMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    } catch (e) {
+      if (mounted) PgToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _busyPendingQrId = null);
+    }
+  }
+
+  Future<void> _rejectPendingQrOrder(PendingQrOrder order) async {
+    if (_busyPendingQrId != null) return;
+    final confirmed = await PgConfirmDialog.show(
+      context,
+      title: 'Reject Guest QR Order?',
+      message:
+          'Discard this guest self-order for Table ${order.tableCode} (${PgFormatters.inr(order.estimatedTotal, trimZeroDecimals: true)})?',
+      confirmLabel: 'Reject Order',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => _busyPendingQrId = order.id);
+    try {
+      await ref.read(appDataProvider.notifier).rejectPendingQrOrder(order.id);
+      if (mounted) {
+        PgToast.info(
+          context,
+          'Rejected guest QR order for Table ${order.tableCode}.',
+        );
+      }
+    } on SyncMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    } catch (e) {
+      if (mounted) PgToast.error(context, e.toString());
+    } finally {
+      if (mounted) setState(() => _busyPendingQrId = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<List<ReadyPickupAlert>>(
@@ -906,7 +961,9 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
     final tables = List<TableModel>.from(ref.watch(tablesProvider))
       ..sort((a, b) => a.code.compareTo(b.code));
     final sessions = ref.watch(sessionsProvider);
-    final pendingQrOrders = ref.watch(pendingQrOrdersProvider);
+    final pendingQrOrders =
+        ref.watch(pendingQrOrdersProvider).where((o) => o.isPending).toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final kots = ref.watch(kotsProvider);
     final chime = _chime;
 
@@ -1158,6 +1215,18 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                                       ),
                                     ),
                                   ),
+                                ),
+                                const SizedBox(height: AppSpacing.lg),
+                              ],
+                              if (pendingQrOrders.isNotEmpty) ...[
+                                _PendingQrOrdersStrip(
+                                  orders: pendingQrOrders,
+                                  now: _now,
+                                  pulseOn: _pulseOn,
+                                  canVerifyQr: canVerifyQr,
+                                  busyOrderId: _busyPendingQrId,
+                                  onApprove: _approvePendingQrOrder,
+                                  onReject: _rejectPendingQrOrder,
                                 ),
                                 const SizedBox(height: AppSpacing.lg),
                               ],
@@ -1777,6 +1846,205 @@ class _ReadyKotChip extends StatelessWidget {
               : infoRow,
         );
       },
+    );
+  }
+}
+
+class _PendingQrOrdersStrip extends StatelessWidget {
+  const _PendingQrOrdersStrip({
+    required this.orders,
+    required this.now,
+    required this.pulseOn,
+    required this.canVerifyQr,
+    required this.busyOrderId,
+    required this.onApprove,
+    required this.onReject,
+  });
+
+  final List<PendingQrOrder> orders;
+  final DateTime now;
+  final bool pulseOn;
+  final bool canVerifyQr;
+  final String? busyOrderId;
+  final ValueChanged<PendingQrOrder> onApprove;
+  final ValueChanged<PendingQrOrder> onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Container(
+      key: const ValueKey('waiter_pending_qr_strip'),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: tokens.surfaceDefault,
+        borderRadius: AppRadius.cardBorder,
+        border: Border.all(color: tokens.primary, width: 1.25),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              AnimatedOpacity(
+                opacity: pulseOn ? 1.0 : 0.35,
+                duration: const Duration(milliseconds: 450),
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: tokens.primary,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Pending Guest QR Orders (${orders.length})',
+                  style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm + 2),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.sm,
+            children: [
+              for (final order in orders)
+                _PendingQrOrderCard(
+                  order: order,
+                  now: now,
+                  canVerifyQr: canVerifyQr,
+                  isBusy: busyOrderId == order.id,
+                  onApprove: () => onApprove(order),
+                  onReject: () => onReject(order),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PendingQrOrderCard extends StatelessWidget {
+  const _PendingQrOrderCard({
+    required this.order,
+    required this.now,
+    required this.canVerifyQr,
+    required this.isBusy,
+    required this.onApprove,
+    required this.onReject,
+  });
+
+  final PendingQrOrder order;
+  final DateTime now;
+  final bool canVerifyQr;
+  final bool isBusy;
+  final VoidCallback onApprove;
+  final VoidCallback onReject;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final itemCount = order.items.fold<int>(0, (s, i) => s + i.qty);
+    final summary = order.items
+        .map((i) => '${i.qty}× ${i.name}')
+        .take(3)
+        .join(', ');
+    final waiting = now.difference(order.createdAt);
+
+    return Container(
+      constraints: const BoxConstraints(minWidth: 250, maxWidth: 360),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: tokens.surfaceHigh,
+        borderRadius: AppRadius.controlBorder,
+        border: Border.all(color: tokens.primary.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Table ${order.tableCode}',
+                style: AppTextStyles.monoMedium.copyWith(
+                  color: tokens.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                PgFormatters.elapsed(waiting),
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: tokens.primary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            '$itemCount item${itemCount == 1 ? '' : 's'} • ${PgFormatters.inr(order.estimatedTotal, trimZeroDecimals: true)}',
+            style: AppTextStyles.monoSmall.copyWith(
+              color: tokens.textSecondary,
+            ),
+          ),
+          if (summary.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              summary,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                color: tokens.textPrimary,
+              ),
+            ),
+          ],
+          if (order.customerNote.trim().isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              order.customerNote.trim(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(color: tokens.primary),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          if (canVerifyQr)
+            Row(
+              children: [
+                Expanded(
+                  child: PgButton(
+                    key: ValueKey('pending_qr_approve_${order.id}'),
+                    label: 'Approve -> KOT',
+                    icon: LucideIcons.check,
+                    variant: PgButtonVariant.primary,
+                    compact: true,
+                    isLoading: isBusy,
+                    onPressed: isBusy ? null : onApprove,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                PgButton(
+                  key: ValueKey('pending_qr_reject_${order.id}'),
+                  label: 'Reject',
+                  variant: PgButtonVariant.outline,
+                  compact: true,
+                  onPressed: isBusy ? null : onReject,
+                ),
+              ],
+            )
+          else
+            Text(
+              'Awaiting authorized staff approval',
+              style: AppTextStyles.caption.copyWith(color: tokens.textMuted),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -2528,22 +2796,14 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
     if (latest == null || itemIndex >= latest.items.length) return;
 
     final trimmed = reason.trim();
-    final updatedItems = List<OrderLineItem>.from(latest.items);
-    updatedItems[itemIndex] = updatedItems[itemIndex].copyWith(
-      isVoided: true,
-      voidReason: trimmed,
-    );
-    final allVoided = updatedItems.every((i) => i.isVoided);
-
     final repo = ref.read(appDataProvider.notifier);
     try {
-      await repo.upsertKot(
-        latest.copyWith(
-          items: updatedItems,
-          status: allVoided ? KotStatus.voided : latest.status,
-        ),
+      await repo.voidKotItem(
+        kotId: latest.id,
+        itemIndex: itemIndex,
+        reason: trimmed,
       );
-      try {
+      if (!repo.isCloudPaired) {
         await repo.logEvent(
           category: AuditCategory.ordersKot,
           severity: AuditSeverity.critical,
@@ -2560,8 +2820,6 @@ class _TableKotsSheetState extends ConsumerState<_TableKotsSheet> {
             'reason': trimmed,
           },
         );
-      } on SyncMutationException {
-        // Item already voided.
       }
     } on SyncMutationException catch (e) {
       if (mounted) {

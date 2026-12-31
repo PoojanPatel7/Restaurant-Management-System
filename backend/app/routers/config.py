@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import logging
 import uuid
 from datetime import UTC, datetime
@@ -22,6 +24,54 @@ from app.schemas.catalog import ConfigUpdateRequest
 from app.ws.hub import ws_hub
 
 router = APIRouter(prefix="/api/v1", tags=["config"])
+
+_MAX_LOGO_DECODED_BYTES = 300 * 1024
+_MAX_LOGO_BASE64_LEN = 450000
+_PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+_JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+def _validate_and_normalize_logo_base64(raw: str | None) -> str | None:
+    """Validate PNG/JPEG base64 logo payload (<= 300 KB raw) or return None to clear."""
+    if raw is None:
+        return None
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if cleaned.startswith("data:"):
+        header, _, b64_part = cleaned.partition(",")
+        header_lower = header.lower()
+        if not b64_part or ";base64" not in header_lower or not (
+            header_lower.startswith("data:image/png")
+            or header_lower.startswith("data:image/jpeg")
+            or header_lower.startswith("data:image/jpg")
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Logo must be a valid PNG or JPEG base64 image.",
+            )
+        cleaned = b64_part.strip()
+    cleaned = "".join(cleaned.split())
+    if len(cleaned) > _MAX_LOGO_BASE64_LEN:
+        raise HTTPException(
+            status_code=422,
+            detail="Logo image exceeds maximum allowed size (300 KB).",
+        )
+    try:
+        decoded = base64.b64decode(cleaned, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="Logo base64 payload is invalid.") from exc
+    if not decoded or len(decoded) > _MAX_LOGO_DECODED_BYTES:
+        raise HTTPException(
+            status_code=422,
+            detail="Logo image must be between 1 byte and 300 KB.",
+        )
+    if not (decoded.startswith(_PNG_MAGIC) or decoded.startswith(_JPEG_MAGIC)):
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported logo format. Only PNG and JPEG images are allowed.",
+        )
+    return cleaned
 
 
 def _require_config_manager(staff: StaffPrincipal) -> None:
@@ -55,7 +105,9 @@ async def get_config(
     async with with_tenant(session_maker, staff.restaurant_id) as db:
         res = await db.execute(select(Restaurant).where(Restaurant.id == staff.restaurant_id))
         rest = res.scalar_one()
-        return serialize_restaurant_public(rest, include_admin_fields=True)
+        return serialize_restaurant_public(
+            rest, include_admin_fields=(staff.role in {"admin", "manager"})
+        )
 
 
 @router.put("/config")
@@ -68,16 +120,25 @@ async def update_config(
     _require_config_manager(staff)
     session_maker = get_session_maker(request)
     event_seq: int | None = None
-    payload: dict[str, Any] = {}
+    reload_seq: int | None = None
+    response_payload: dict[str, Any] = {}
+    sync_payload: dict[str, Any] = {}
     cors_changed = False
+    menu_routing_changed = False
 
     async with with_tenant(session_maker, staff.restaurant_id) as db:
         res = await db.execute(
             select(Restaurant).where(Restaurant.id == staff.restaurant_id).with_for_update()
         )
         rest = res.scalar_one()
+        prev_custom_url = rest.custom_menu_url
+        prev_menu_mode = rest.menu_url_mode
 
         updates = body.model_dump(exclude_none=True)
+        if "logo_base64" in body.model_fields_set:
+            updates.pop("logo_base64", None)
+            rest.logo_base64 = _validate_and_normalize_logo_base64(body.logo_base64)
+
         if "custom_menu_url" in updates:
             raw_custom = str(updates.pop("custom_menu_url") or "").strip()
             cors_changed = True
@@ -122,8 +183,16 @@ async def update_config(
         ):
             rest.onboarding_step = "menu_linked"
 
+        menu_routing_changed = (
+            rest.custom_menu_url != prev_custom_url
+            or rest.menu_url_mode != prev_menu_mode
+        )
+
         await db.flush()
-        payload = serialize_restaurant_public(rest, include_admin_fields=True)
+        response_payload = serialize_restaurant_public(
+            rest, include_admin_fields=(staff.role in {"admin", "manager"})
+        )
+        sync_payload = serialize_restaurant_public(rest, include_admin_fields=False)
         await append_audit_log(
             db,
             restaurant_id=staff.restaurant_id,
@@ -139,28 +208,45 @@ async def update_config(
             restaurant_id=staff.restaurant_id,
             event_type="CONFIG_UPDATED",
             audience="all_tenant",
-            payload=payload,
+            payload=sync_payload,
         )
         event_seq = ev.event_seq
+        if menu_routing_changed:
+            ev_reload = await record_sync_event(
+                db,
+                restaurant_id=staff.restaurant_id,
+                event_type="FULL_RELOAD",
+                audience="all_tenant",
+                payload={},
+            )
+            reload_seq = ev_reload.event_seq
 
     if cors_changed:
-        dynamic_cors_cache.invalidate()
+        await dynamic_cors_cache.invalidate_all()
 
     await ws_hub.publish_tenant_event(
         restaurant_id=staff.restaurant_id,
         event_type="CONFIG_UPDATED",
-        payload=payload,
+        payload=sync_payload,
         audience="all_tenant",
         event_seq=event_seq,
         guest_payload={
-            "enable_customer_self_order": payload["enable_customer_self_order"],
-            "require_waiter_qr_approval": payload["require_waiter_qr_approval"],
-            "high_ticket_verify_threshold": payload["high_ticket_verify_threshold"],
-            "hide_menu_when_closed": payload["hide_menu_when_closed"],
+            "enable_customer_self_order": sync_payload["enable_customer_self_order"],
+            "require_waiter_qr_approval": sync_payload["require_waiter_qr_approval"],
+            "high_ticket_verify_threshold": sync_payload["high_ticket_verify_threshold"],
+            "hide_menu_when_closed": sync_payload["hide_menu_when_closed"],
         },
         guest_broadcast=True,
     )
-    return payload
+    if menu_routing_changed:
+        await ws_hub.publish_tenant_event(
+            restaurant_id=staff.restaurant_id,
+            event_type="FULL_RELOAD",
+            payload={},
+            audience="all_tenant",
+            event_seq=reload_seq,
+        )
+    return response_payload
 
 
 @router.post("/security/rotate-qr-key")

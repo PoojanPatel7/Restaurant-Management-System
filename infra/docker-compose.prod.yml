@@ -115,12 +115,16 @@ services:
       ENVIRONMENT: production
       DATABASE_URL: postgresql+asyncpg://plategrid_app:${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}@pgbouncer:5432/${POSTGRES_DB:-plategrid}
       MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-plategrid}
+      DB_POOLER_MODE: ${DB_POOLER_MODE:-transaction}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-10}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-10}
       REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379/0
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?APP_DB_PASSWORD is required}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?JWT_SECRET_KEY is required}
       GUEST_COOKIE_SECRET: ${GUEST_COOKIE_SECRET:?GUEST_COOKIE_SECRET is required}
       TABLE_PIN_PEPPER: ${TABLE_PIN_PEPPER:?TABLE_PIN_PEPPER is required}
       PIN_ENCRYPTION_KEY: ${PIN_ENCRYPTION_KEY:?PIN_ENCRYPTION_KEY is required}
+      PLATFORM_ADMIN_API_KEY: ${PLATFORM_ADMIN_API_KEY:-}
       TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
       COOKIE_SECURE: "true"
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://app.plategrid.in,https://order.plategrid.in}

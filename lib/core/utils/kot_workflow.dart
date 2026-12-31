@@ -381,6 +381,74 @@ abstract final class KotWorkflow {
     );
   }
 
+  /// Voids a single line item on [existing] and recalculates ticket status.
+  static KotWorkflowOutcome applyVoidItem(
+    KotOrder existing,
+    int itemIndex,
+    String reason,
+    DateTime now, {
+    required List<TableSession> sessions,
+    required List<BillModel> bills,
+  }) {
+    if (isKotLockedAfterSettlement(existing, sessions: sessions, bills: bills)) {
+      return KotWorkflowOutcome.rejected(409, _lockedMessage(existing));
+    }
+    if (existing.status == KotStatus.voided) {
+      return KotWorkflowOutcome.rejected(
+        409,
+        'Voided KOT ${existing.kotNumber} cannot be modified.',
+      );
+    }
+    if (itemIndex < 0 || itemIndex >= existing.items.length) {
+      return const KotWorkflowOutcome.rejected(400, 'Invalid KOT item index.');
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.length < 2) {
+      return const KotWorkflowOutcome.rejected(
+        400,
+        'Void reason must be at least 2 characters.',
+      );
+    }
+    final target = existing.items[itemIndex];
+    if (target.isVoided) {
+      return const KotWorkflowOutcome.rejected(
+        409,
+        'Item is already voided.',
+      );
+    }
+
+    final nextItems = List<OrderLineItem>.from(existing.items);
+    nextItems[itemIndex] = target.copyWith(
+      isVoided: true,
+      voidReason: cleanReason,
+    );
+    final activeNext = nextItems.where((i) => !i.isVoided).toList();
+    final KotStatus nextStatus;
+    if (activeNext.isEmpty) {
+      nextStatus = KotStatus.voided;
+    } else if (activeNext.every((i) => i.isServed)) {
+      nextStatus = KotStatus.served;
+    } else {
+      final unservedActive = activeNext.where((i) => !i.isServed).toList();
+      if (existing.status != KotStatus.newOrder &&
+          unservedActive.isNotEmpty &&
+          unservedActive.every((i) => i.isDone)) {
+        nextStatus = KotStatus.ready;
+      } else {
+        nextStatus = existing.status;
+      }
+    }
+
+    return KotWorkflowOutcome.ok(
+      _copyWithTransitionTimestamps(
+        existing,
+        nextStatus: nextStatus,
+        items: nextItems,
+        now: now,
+      ),
+    );
+  }
+
   /// Applies status transition timestamps and clears downstream timestamps on rollback.
   static KotOrder _copyWithTransitionTimestamps(
     KotOrder existing, {

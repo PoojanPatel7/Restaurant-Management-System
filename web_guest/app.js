@@ -4,11 +4,29 @@
   var UNDO_WINDOW_MS = 7000;
   var THEME_STORAGE_KEY = 'pg_customer_theme';
   var PREP_TAG_OPTIONS = ['Jain', 'Swaminarayan', 'No Onion/Garlic', 'Less Spicy', 'Extra Spicy'];
+  var BEVERAGE_TAG_OPTIONS = ['Less Sugar', 'No Sugar', 'Less Ice', 'No Ice'];
+  function prepTagMetaForMenuItem(menuItemId) {
+    var menuItem = state.items.find(function (m) {
+      return m.id === menuItemId;
+    });
+    var cat = menuItem
+      ? state.categories.find(function (c) {
+          return c.id === menuItem.category_id;
+        })
+      : null;
+    var isDrink =
+      cat && /beverage|drink|bar|coffee|tea|mocktail|shake|juice/i.test(String(cat.name || ''));
+    return {
+      isBeverage: Boolean(isDrink),
+      label: isDrink ? 'Drink Preferences' : 'Dietary / Prep Preferences',
+      options: isDrink ? BEVERAGE_TAG_OPTIONS : PREP_TAG_OPTIONS
+    };
+  }
   var APP_CONFIG = {
     apiBaseUrl: '',
     restaurantSlug: '',
     brandName: '',
-    footerNote: 'Powered by PlateGrid Cloud'
+    footerNote: 'Powered by Dawatos Cloud'
   };
 
   var ICONS = {
@@ -156,7 +174,7 @@
   }
 
   var ROUTE = parseTableRoute('');
-  var TABLE_SIG = captureAndStripQuerySig(ROUTE);
+  var TABLE_SIG = '';
   var CART_STORAGE_KEY =
     'pg_guest_cart::' + (ROUTE.slug || 'default') + '::' + (ROUTE.tableCode || 'tbl').toLowerCase();
 
@@ -211,11 +229,32 @@
     return h;
   }
 
+  var DEFAULT_BRAND_SVG =
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/></svg>';
+  var lastRenderedLogo = '';
+
+  function safeLogoDataUri(raw) {
+    if (typeof raw !== 'string') return '';
+    var trimmed = raw.trim();
+    if (!trimmed) return '';
+    if (/^data:image\/(png|jpeg|jpg);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    var compact = trimmed.replace(/\s+/g, '');
+    if (/^[A-Za-z0-9+/=]+$/.test(compact)) {
+      var mime = compact.indexOf('/9j/') === 0 ? 'image/jpeg' : 'image/png';
+      return 'data:' + mime + ';base64,' + compact;
+    }
+    return '';
+  }
+
   var state = {
     loading: true,
     loadError: '',
     restaurant: {
-      name: 'PlateGrid Dining',
+      name: 'Dawatos Dining',
+      tagline: '',
+      logo_base64: null,
       currency_symbol: '₹',
       gst_enabled_default: true,
       default_gst_percent: 5,
@@ -253,16 +292,19 @@
     retryingNet: false,
     wsConnected: false,
     offlineMsg: '',
+    hasLoadedMenu: false,
     closedSummary: null,
     themeTransitioning: false
   };
 
+  var INITIAL_RETRY_DELAYS = [2000, 4000, 6000, 8000];
   var ws = null;
   var wsRetryTimer = null;
   var wsHeartbeatTimer = null;
   var wsManualClose = false;
   var wsAttempts = 0;
   var pollTimer = null;
+  var menuRetryTimer = null;
   var undoTimer = null;
   var activeToasts = [];
 
@@ -428,24 +470,52 @@
   }
 
   // --- API Calls ---
-  function fetchTableMenu() {
+  function fetchTableMenu(attempt) {
+    var retryIdx = typeof attempt === 'number' ? attempt : 0;
     if (!ROUTE.slug || !ROUTE.tableCode) {
       state.loading = false;
       state.loadError = 'Invalid table QR URL. Please scan the QR code at your table.';
       render();
       return Promise.resolve(false);
     }
+    if (menuRetryTimer) {
+      clearTimeout(menuRetryTimer);
+      menuRetryTimer = null;
+    }
+    if (!state.hasLoadedMenu) {
+      state.loading = true;
+      if (state.loadError && retryIdx === 0) {
+        state.loadError = '';
+        render();
+      }
+      if (retryIdx > 0) setColdStart(true);
+    }
+    var qp = [];
+    if (TABLE_SIG) qp.push('sig=' + encodeURIComponent(TABLE_SIG));
+    if (state.hasLoadedMenu) qp.push('refresh=1');
     var url = apiUrl(
       '/api/v1/public/r/' +
         encodeURIComponent(ROUTE.slug) +
         '/t/' +
         encodeURIComponent(ROUTE.tableCode) +
-        (TABLE_SIG ? '?sig=' + encodeURIComponent(TABLE_SIG) : '')
+        (qp.length ? '?' + qp.join('&') : '')
     );
 
     var coldTimer = setTimeout(function () {
       if (state.loading) setColdStart(true);
     }, 3000);
+
+    function scheduleInitialRetry() {
+      clearTimeout(coldTimer);
+      setColdStart(true);
+      state.loading = true;
+      var delay = INITIAL_RETRY_DELAYS[retryIdx];
+      menuRetryTimer = setTimeout(function () {
+        menuRetryTimer = null;
+        fetchTableMenu(retryIdx + 1);
+      }, delay);
+      return false;
+    }
 
     return fetch(url, {
       cache: 'no-store',
@@ -453,6 +523,11 @@
       headers: publicHeaders()
     })
       .then(function (res) {
+        var isTransient =
+          !res.ok && (res.status === 502 || res.status === 503 || res.status === 504);
+        if (isTransient && !state.hasLoadedMenu && retryIdx < INITIAL_RETRY_DELAYS.length) {
+          return { retry: true };
+        }
         clearTimeout(coldTimer);
         setColdStart(false);
         return res
@@ -465,6 +540,9 @@
           });
       })
       .then(function (result) {
+        if (result && result.retry) {
+          return scheduleInitialRetry();
+        }
         state.loading = false;
         if (!result.ok) {
           state.loadError =
@@ -474,6 +552,7 @@
           return false;
         }
         var data = result.body;
+        state.hasLoadedMenu = true;
         state.loadError = '';
         setOffline('');
         if (data.restaurant) state.restaurant = data.restaurant;
@@ -502,10 +581,18 @@
         return true;
       })
       .catch(function () {
+        if (!state.hasLoadedMenu && retryIdx < INITIAL_RETRY_DELAYS.length) {
+          return scheduleInitialRetry();
+        }
         clearTimeout(coldTimer);
         setColdStart(false);
         state.loading = false;
-        setOffline('Weak signal — retrying menu load...');
+        if (!state.hasLoadedMenu) {
+          state.loadError =
+            'Unable to connect to restaurant menu. Please check your connection and retry.';
+        } else {
+          setOffline('Weak signal — retrying menu load...');
+        }
         render();
         return false;
       });
@@ -926,10 +1013,15 @@
       wsHeartbeatTimer = null;
     }
     if (ws) {
-      try {
-        ws.close();
-      } catch (_) {}
+      var prev = ws;
       ws = null;
+      prev.onopen = null;
+      prev.onmessage = null;
+      prev.onclose = null;
+      prev.onerror = null;
+      try {
+        prev.close();
+      } catch (_) {}
     }
     state.wsConnected = false;
   }
@@ -960,37 +1052,45 @@
       var proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
       wsOrigin = proto + '//' + window.location.host;
     }
-    var gtok = getGuestToken();
     var url =
       wsOrigin +
       '/ws/public?slug=' +
       encodeURIComponent(ROUTE.slug) +
       '&table_code=' +
       encodeURIComponent(ROUTE.tableCode) +
-      (TABLE_SIG ? '&sig=' + encodeURIComponent(TABLE_SIG) : '') +
-      (gtok ? '&guest_token=' + encodeURIComponent(gtok) : '');
+      (TABLE_SIG ? '&sig=' + encodeURIComponent(TABLE_SIG) : '');
+    var sock;
     try {
-      ws = new WebSocket(url);
+      sock = new WebSocket(url);
+      ws = sock;
     } catch (_) {
       scheduleWsReconnect();
       return;
     }
 
-    ws.onopen = function () {
+    sock.onopen = function () {
+      if (ws !== sock) return;
       state.wsConnected = true;
       wsAttempts = 0;
       setOffline('');
+      var gtok = getGuestToken();
+      if (gtok && sock.readyState === 1) {
+        try {
+          sock.send(JSON.stringify({ type: 'AUTH', guest_token: gtok }));
+        } catch (_) {}
+      }
       if (wsHeartbeatTimer) clearInterval(wsHeartbeatTimer);
       wsHeartbeatTimer = setInterval(function () {
-        if (ws && ws.readyState === 1) {
+        if (ws === sock && sock.readyState === 1) {
           try {
-            ws.send(JSON.stringify({ type: 'PING' }));
+            sock.send(JSON.stringify({ type: 'PING' }));
           } catch (_) {}
         }
       }, 25000);
     };
 
-    ws.onmessage = function (evt) {
+    sock.onmessage = function (evt) {
+      if (ws !== sock) return;
       var msg;
       try {
         msg = JSON.parse(evt.data);
@@ -1017,7 +1117,12 @@
         var nextState = payload.table_state || state.tableState;
         var prev = state.tableState;
         state.tableState = nextState;
-        if (prev === 'free' && nextState === 'open') {
+        if (payload.pre_booked_time != null) {
+          state.table.pre_booked_time = payload.pre_booked_time;
+        } else if (nextState === 'free' || nextState === 'open') {
+          state.table.pre_booked_time = '';
+        }
+        if ((prev === 'free' || prev === 'preBooked') && nextState === 'open') {
           toast('Table ' + (state.table.code || ROUTE.tableCode) + ' is now open!', {
             type: 'success',
             duration: 3800
@@ -1045,7 +1150,8 @@
       }
     };
 
-    ws.onclose = function (evt) {
+    sock.onclose = function (evt) {
+      if (ws !== sock) return;
       state.wsConnected = false;
       if (wsHeartbeatTimer) {
         clearInterval(wsHeartbeatTimer);
@@ -1062,9 +1168,10 @@
       scheduleWsReconnect();
     };
 
-    ws.onerror = function () {
+    sock.onerror = function () {
+      if (ws !== sock) return;
       try {
-        if (ws) ws.close();
+        sock.close();
       } catch (_) {}
     };
   }
@@ -1165,6 +1272,15 @@
 
   function proceedFromCartOrBrowse() {
     if (!state.cart.length) return;
+    if (state.tableState === 'preBooked') {
+      state.view = 'cart';
+      render();
+      toast('This table is currently reserved — please check with your server.', {
+        type: 'warning',
+        duration: 3400
+      });
+      return;
+    }
     if (state.tableState === 'free') {
       state.view = 'cart';
       render();
@@ -1271,7 +1387,38 @@
 
   // --- Rendering ---
   function updateHeader() {
-    document.getElementById('cafeName').textContent = state.restaurant.name || 'PlateGrid Dining';
+    document.getElementById('cafeName').textContent = state.restaurant.name || 'Dawatos Dining';
+    var taglineEl = document.getElementById('cafeTagline');
+    if (taglineEl) {
+      var tagline = (state.restaurant.tagline || '').trim();
+      if (tagline) {
+        taglineEl.textContent = tagline;
+        taglineEl.classList.remove('hidden');
+      } else {
+        taglineEl.textContent = '';
+        taglineEl.classList.add('hidden');
+      }
+    }
+    var brandMark = document.getElementById('brandMark');
+    if (brandMark) {
+      var logoUri = safeLogoDataUri(state.restaurant.logo_base64);
+      if (logoUri !== lastRenderedLogo) {
+        lastRenderedLogo = logoUri;
+        if (logoUri) {
+          brandMark.innerHTML = '';
+          var img = document.createElement('img');
+          img.alt = state.restaurant.name || 'Restaurant logo';
+          img.addEventListener('error', function () {
+            lastRenderedLogo = '';
+            brandMark.innerHTML = DEFAULT_BRAND_SVG;
+          });
+          img.src = logoUri;
+          brandMark.appendChild(img);
+        } else {
+          brandMark.innerHTML = DEFAULT_BRAND_SVG;
+        }
+      }
+    }
     document.getElementById('tableCode').textContent = state.table.code || ROUTE.tableCode || '---';
     document.getElementById('tableZone').textContent = state.table.zone || 'Main Hall';
 
@@ -1288,6 +1435,9 @@
       dot.className = 'status-dot green';
     } else if (state.tableState === 'open') {
       conn.textContent = 'Table Open · PIN Ready';
+      dot.className = 'status-dot amber';
+    } else if (state.tableState === 'preBooked') {
+      conn.textContent = 'Reserved';
       dot.className = 'status-dot amber';
     } else {
       conn.textContent = state.wsConnected ? 'Browse Mode · Live' : 'Browse Mode';
@@ -1334,6 +1484,23 @@
   }
 
   function renderTableStateBanner() {
+    if (state.tableState === 'preBooked') {
+      var timeText = (state.table.pre_booked_time || '').trim();
+      return (
+        '<div class="banner amber" id="preBookedTableBanner">' +
+        '<div class="banner-lead">' +
+        '<span class="status-dot amber banner-dot-offset"></span>' +
+        '<div><p class="banner-title">Table ' +
+        esc(state.table.code || ROUTE.tableCode) +
+        ' is Already Booked' +
+        (timeText ? ' (' + esc(timeText) + ')' : '') +
+        '</p>' +
+        '<p class="banner-sub">This table is currently reserved. Please check with your server before ordering.</p></div>' +
+        '</div>' +
+        '<button type="button" class="btn btn-outline btn-sm" data-action="check-table">Refresh</button>' +
+        '</div>'
+      );
+    }
     if (state.tableState === 'free') {
       return (
         '<div class="banner amber" id="vacantTableBanner">' +
@@ -1379,7 +1546,7 @@
 
   function renderBrowseView() {
     var topBanner = renderTableStateBanner();
-    if (state.menuHidden && state.tableState === 'free') {
+    if (state.menuHidden && (state.tableState === 'free' || state.tableState === 'preBooked')) {
       return (
         topBanner +
         '<div class="card empty">' +
@@ -1649,13 +1816,17 @@
       .join('');
 
     var ctaHtml = '';
-    if (state.tableState === 'free') {
+    if (state.tableState === 'free' || state.tableState === 'preBooked') {
       ctaHtml =
         '<div class="review-warning">' +
         ICONS.warn +
-        '<span>Your cart is saved — ask your server to open Table ' +
-        esc(state.table.code || ROUTE.tableCode) +
-        ' before placing your order.</span></div>' +
+        '<span>' +
+        (state.tableState === 'preBooked'
+          ? 'Table ' + esc(state.table.code || ROUTE.tableCode) + ' is currently reserved — please check with your server.'
+          : 'Your cart is saved — ask your server to open Table ' +
+            esc(state.table.code || ROUTE.tableCode) +
+            ' before placing your order.') +
+        '</span></div>' +
         '<button type="button" class="btn btn-outline btn-block" data-action="check-table">' +
         ICONS.refresh +
         'Check Table Status</button>';
@@ -1876,12 +2047,15 @@
           '<span class="kot-qty mono">' +
           esc(it.qty) +
           '×</span>' +
-          '<span>' +
+          '<div class="kot-line-text">' +
+          '<div>' +
           esc(it.name) +
           (it.variantName ? ' (' + esc(it.variantName) + ')' : '') +
           (ao ? ' · +' + esc(ao) : '') +
           esc(pTags) +
-          '</span></div>' +
+          '</div>' +
+          (it.notes ? '<div class="kot-item-note">Note: ' + esc(it.notes) + '</div>' : '') +
+          '</div></div>' +
           (it.isServed
             ? '<span class="badge teal">Served</span>'
             : it.isDone
@@ -2002,7 +2176,7 @@
       wrap.innerHTML = '';
       return;
     }
-    var isVacant = state.tableState === 'free';
+    var isVacant = state.tableState === 'free' || state.tableState === 'preBooked';
     wrap.classList.remove('hidden');
     wrap.innerHTML =
       '<button type="button" class="cart-bar-btn' +
@@ -2110,21 +2284,26 @@
           '</div>'
         : '';
 
+    var tagMeta = prepTagMetaForMenuItem(item.id);
     var prepTagsHtml =
-      '<div class="option-group"><div class="option-label">Dietary / Prep Preferences</div>' +
+      '<div class="option-group"><div class="option-label">' +
+      esc(tagMeta.label) +
+      '</div>' +
       '<div class="prep-chip-row">' +
-      PREP_TAG_OPTIONS.map(function (tag) {
-        var active = (draft.prepTags || []).indexOf(tag) !== -1;
-        return (
-          '<button type="button" class="prep-chip ' +
-          (active ? 'active' : '') +
-          '" data-draft-tag="' +
-          esc(tag) +
-          '">' +
-          esc(tag) +
-          '</button>'
-        );
-      }).join('') +
+      tagMeta.options
+        .map(function (tag) {
+          var active = (draft.prepTags || []).indexOf(tag) !== -1;
+          return (
+            '<button type="button" class="prep-chip ' +
+            (active ? 'active' : '') +
+            '" data-draft-tag="' +
+            esc(tag) +
+            '">' +
+            esc(tag) +
+            '</button>'
+          );
+        })
+        .join('') +
       '</div></div>';
 
     root.innerHTML =
@@ -2145,14 +2324,15 @@
       '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">' +
       ICONS.x +
       '</button></div>' +
+      '<div class="sheet-body">' +
       variantsHtml +
       addOnsHtml +
       prepTagsHtml +
       '<div class="option-group"><div class="option-label">Item Note (Optional)</div>' +
       '<input id="modalNoteInput" class="note-input" type="text" placeholder="e.g., No onion, extra crispy..." value="' +
       esc(draft.notes) +
-      '"></div>' +
-      '<div class="modal-footer-actions">' +
+      '"></div></div>' +
+      '<div class="sheet-foot"><div class="modal-footer-actions">' +
       '<div class="stepper">' +
       '<button type="button" id="modalMinus" aria-label="Decrease">' +
       ICONS.minus +
@@ -2165,7 +2345,7 @@
       '</button></div>' +
       '<button type="button" class="btn btn-primary flex-1" id="modalConfirmBtn">Add Item · <span class="mono">' +
       esc(money(total)) +
-      '</span></button></div></div></div>';
+      '</span></button></div></div></div></div>';
 
     document.getElementById('modalOverlay').addEventListener('click', function (e) {
       if (e.target.id === 'modalOverlay') closeModal();
@@ -2271,20 +2451,23 @@
       '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">' +
       ICONS.x +
       '</button></div>' +
+      '<div class="sheet-body">' +
+      '<div class="pin-dots-wrap">' +
       '<div class="pin-dots" aria-hidden="true">' +
       slotsHtml +
       '</div>' +
-      '<div class="pin-error-box" id="pinErrorMsg" role="alert">' +
-      esc(state.pinError) +
-      '</div>' +
-      '<input id="pinDirectInput" class="pin-direct-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" aria-label="4-digit table PIN" placeholder="••••" value="' +
+      '<input id="pinDirectInput" class="pin-direct-input" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="one-time-code" aria-label="4-digit table PIN" value="' +
       esc(state.pinDigits) +
       '" ' +
       (state.pinBusy ? 'disabled' : '') +
       '>' +
+      '</div>' +
+      '<div class="pin-error-box" id="pinErrorMsg" role="alert">' +
+      esc(state.pinError) +
+      '</div>' +
       '<div class="pin-keypad">' +
       keypadHtml +
-      '</div></div></div>';
+      '</div></div></div></div>';
 
     document.getElementById('modalOverlay').addEventListener('click', function (e) {
       if (e.target.id === 'modalOverlay') closeModal();
@@ -2296,7 +2479,14 @@
       directInput.addEventListener('input', function (e) {
         var cleaned = String(e.target.value || '').replace(/\D/g, '').slice(0, 4);
         state.pinDigits = cleaned;
-        e.target.value = cleaned;
+        if (e.target.value !== cleaned) e.target.value = cleaned;
+        var slots = root.querySelectorAll('.pin-dots .pin-slot');
+        for (var idx = 0; idx < slots.length; idx++) {
+          var ch = state.pinDigits[idx] || '';
+          slots[idx].className =
+            'pin-slot ' + (ch ? 'filled' : idx === state.pinDigits.length ? 'active' : '');
+          slots[idx].innerHTML = ch ? '&bull;' : '';
+        }
         if (cleaned.length === 4) {
           submitPinJoin(cleaned);
         }
@@ -2340,22 +2530,25 @@
           (c.addOns || []).reduce(function (s, a) {
             return s + Number(a.price || 0);
           }, 0);
+        var tagMeta = prepTagMetaForMenuItem(c.menuItemId);
         var revTagsHtml =
           '<div class="prep-chip-row">' +
-          PREP_TAG_OPTIONS.map(function (tag) {
-            var active = Array.isArray(c.prepTags) && c.prepTags.indexOf(tag) !== -1;
-            return (
-              '<button type="button" class="prep-chip ' +
-              (active ? 'active' : '') +
-              '" data-rev-tag-key="' +
-              esc(c.key) +
-              '" data-tag="' +
-              esc(tag) +
-              '">' +
-              esc(tag) +
-              '</button>'
-            );
-          }).join('') +
+          tagMeta.options
+            .map(function (tag) {
+              var active = Array.isArray(c.prepTags) && c.prepTags.indexOf(tag) !== -1;
+              return (
+                '<button type="button" class="prep-chip ' +
+                (active ? 'active' : '') +
+                '" data-rev-tag-key="' +
+                esc(c.key) +
+                '" data-tag="' +
+                esc(tag) +
+                '">' +
+                esc(tag) +
+                '</button>'
+              );
+            })
+            .join('') +
           '</div>';
         return (
           '<div class="cart-item">' +
@@ -2441,6 +2634,7 @@
       '<button type="button" class="icon-btn" id="modalCloseBtn" aria-label="Close">' +
       ICONS.x +
       '</button></div>' +
+      '<div class="sheet-body">' +
       '<div class="card">' +
       linesHtml +
       '</div>' +
@@ -2464,7 +2658,8 @@
       (needsWaiterApproval
         ? ' This order requires quick waiter confirmation before cooking starts.'
         : '') +
-      '</span></div>' +
+      '</span></div></div>' +
+      '<div class="sheet-foot">' +
       '<div class="flex-row-gap">' +
       '<button type="button" class="btn btn-outline" id="reviewBackBtn">Add More</button>' +
       '<button type="button" class="btn btn-primary flex-1" id="reviewConfirmBtn">' +
@@ -2472,7 +2667,7 @@
       'Confirm &amp; Send · ' +
       esc(money(totals.total)) +
       '</button>' +
-      '</div></div></div>';
+      '</div></div></div></div>';
 
     document.getElementById('modalOverlay').addEventListener('click', function (e) {
       if (e.target.id === 'modalOverlay') closeModal();

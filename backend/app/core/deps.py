@@ -52,10 +52,44 @@ def has_permission(user: StaffPrincipal, perm: str) -> bool:
     return bool(user.permissions.get(perm, False))
 
 
+def can_use_custom_items(user: StaffPrincipal) -> bool:
+    return (
+        user.role in {"admin", "manager"}
+        or has_permission(user, "canMakeDirectBill")
+    )
+
+
+def _utc_dt(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value.astimezone(UTC) if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def effective_subscription_status(
+    status_value: str,
+    subscription_expires_at: datetime | None,
+    grace_until: datetime | None,
+    now: datetime | None = None,
+) -> str:
+    """Compute effective tenant status after evaluating expiry and grace period."""
+    if status_value == "suspended":
+        return "suspended"
+    current = now or datetime.now(UTC)
+    exp = _utc_dt(subscription_expires_at)
+    grace = _utc_dt(grace_until)
+    if grace is not None and current > grace:
+        return "suspended"
+    if grace is None and exp is not None and current > exp:
+        return "suspended"
+    if exp is not None and current > exp:
+        return "grace"
+    return status_value
+
+
 async def _parse_staff_claims(
     creds: HTTPAuthorizationCredentials | None,
     settings: Settings,
-) -> tuple[uuid.UUID, uuid.UUID, str, str, int, str]:
+) -> tuple[uuid.UUID, uuid.UUID, str, str, int, int | None, str]:
     if creds is None or not creds.credentials:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -87,8 +121,10 @@ async def _parse_staff_claims(
 
     device_id = str(claims.get("did") or "")
     iat = int(claims.get("iat") or 0)
+    raw_iat_us = claims.get("iat_us")
+    iat_us = int(raw_iat_us) if raw_iat_us is not None else None
     role_claim = str(claims.get("role"))
-    return rid, uid, device_id, jti, iat, role_claim
+    return rid, uid, device_id, jti, iat, iat_us, role_claim
 
 
 async def _resolve_staff_in_tx(
@@ -99,12 +135,15 @@ async def _resolve_staff_in_tx(
     device_id: str,
     jti: str,
     iat: int,
+    iat_us: int | None,
     role_claim: str,
     allow_suspended: bool,
 ) -> StaffPrincipal:
     stmt = (
         select(
             Restaurant.subscription_status,
+            Restaurant.subscription_expires_at,
+            Restaurant.grace_until,
             User.username,
             User.display_name,
             User.role,
@@ -132,7 +171,12 @@ async def _resolve_staff_in_tx(
             raise HTTPException(status_code=401, detail="Restaurant not found.")
         raise HTTPException(status_code=401, detail="Staff account is inactive.")
 
-    if not allow_suspended and row.subscription_status == "suspended":
+    eff_status = effective_subscription_status(
+        row.subscription_status,
+        row.subscription_expires_at,
+        row.grace_until,
+    )
+    if not allow_suspended and eff_status == "suspended":
         raise HTTPException(
             status_code=403,
             detail="Subscription suspended. Export archive or renew subscription.",
@@ -142,8 +186,13 @@ async def _resolve_staff_in_tx(
     if row.role != role_claim:
         raise HTTPException(status_code=401, detail="Role changed; please sign in again.")
     if row.token_revoked_after is not None:
-        revoked_ts = int(row.token_revoked_after.astimezone(UTC).timestamp())
-        if iat < revoked_ts:
+        revoked_dt = row.token_revoked_after.astimezone(UTC)
+        is_revoked = (
+            iat_us < int(revoked_dt.timestamp() * 1_000_000)
+            if iat_us is not None
+            else iat < int(revoked_dt.timestamp())
+        )
+        if is_revoked:
             raise HTTPException(
                 status_code=401,
                 detail="Credentials updated; please sign in again.",
@@ -176,7 +225,7 @@ async def _resolve_staff_in_tx(
         permissions=dict(row.permissions or {}),
         jti=jti,
         device_id=device_id,
-        subscription_status=row.subscription_status,
+        subscription_status=eff_status,
     )
 
 
@@ -186,7 +235,9 @@ async def get_staff_with_db(
     settings: Settings = Depends(get_settings),
 ) -> AsyncIterator[tuple[StaffPrincipal, AsyncSession]]:
     """Verify JWT/revocation and yield `(StaffPrincipal, AsyncSession)` sharing one RLS tx."""
-    rid, uid, device_id, jti, iat, role_claim = await _parse_staff_claims(creds, settings)
+    rid, uid, device_id, jti, iat, iat_us, role_claim = await _parse_staff_claims(
+        creds, settings
+    )
     session_maker = get_session_maker(request)
     async with with_tenant(session_maker, rid) as db:
         principal = await _resolve_staff_in_tx(
@@ -196,6 +247,7 @@ async def get_staff_with_db(
             device_id=device_id,
             jti=jti,
             iat=iat,
+            iat_us=iat_us,
             role_claim=role_claim,
             allow_suspended=False,
         )
@@ -208,7 +260,9 @@ async def get_current_staff(
     settings: Settings = Depends(get_settings),
     allow_suspended: bool = False,
 ) -> StaffPrincipal:
-    rid, uid, device_id, jti, iat, role_claim = await _parse_staff_claims(creds, settings)
+    rid, uid, device_id, jti, iat, iat_us, role_claim = await _parse_staff_claims(
+        creds, settings
+    )
     session_maker = get_session_maker(request)
     async with with_tenant(session_maker, rid) as db:
         return await _resolve_staff_in_tx(
@@ -218,6 +272,7 @@ async def get_current_staff(
             device_id=device_id,
             jti=jti,
             iat=iat,
+            iat_us=iat_us,
             role_claim=role_claim,
             allow_suspended=allow_suspended,
         )
@@ -233,24 +288,39 @@ async def get_current_staff_allow_suspended(
     )
 
 
-def extract_guest_token_from_request(request: Request) -> str | None:
-    """Read guest session JWT from `pg_guest_session` cookie or `Authorization: Bearer` header."""
-    raw_cookie = request.cookies.get("pg_guest_session")
-    if raw_cookie and raw_cookie.strip():
-        return raw_cookie.strip()
+def extract_guest_token_from_request(
+    request: Request,
+    settings: Settings | None = None,
+) -> str | None:
+    """Read guest session JWT from `Authorization: Bearer` header or `pg_guest_session` cookie.
+
+    Prefers `Authorization: Bearer <token>` over the cookie, falling back to the cookie if
+    the Bearer token is missing or invalid (when `settings` is provided).
+    """
+    raw_cookie = (request.cookies.get("pg_guest_session") or "").strip() or None
     auth_hdr = request.headers.get("authorization", "")
-    if auth_hdr.lower().startswith("bearer "):
-        tok = auth_hdr[7:].strip()
-        if tok:
-            return tok
-    return None
+    bearer_tok = auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else ""
+    if bearer_tok:
+        if settings is None:
+            return bearer_tok
+        claims = None
+        try:
+            claims = decode_guest_cookie_token(bearer_tok, settings)
+        except Exception:
+            claims = None
+        if claims is not None:
+            return bearer_tok
+        if raw_cookie:
+            return raw_cookie
+        return bearer_tok
+    return raw_cookie
 
 
 async def get_current_guest(
     request: Request,
     settings: Settings = Depends(get_settings),
 ) -> GuestPrincipal:
-    raw_token = extract_guest_token_from_request(request)
+    raw_token = extract_guest_token_from_request(request, settings)
     claims = decode_guest_cookie_token(raw_token, settings)
     if claims is None:
         raise HTTPException(

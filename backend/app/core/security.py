@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -8,6 +9,7 @@ import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from weakref import WeakKeyDictionary
 
 import jwt
 from argon2 import PasswordHasher, Type
@@ -125,6 +127,21 @@ def _get_password_hasher(settings: Settings | None = None) -> PasswordHasher:
     )
 
 
+_argon2_semaphores_by_loop: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = (
+    WeakKeyDictionary()
+)
+_DUMMY_TIMING_HASH: str | None = None
+
+
+def _get_argon2_semaphore() -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    sem = _argon2_semaphores_by_loop.get(loop)
+    if sem is None:
+        sem = asyncio.Semaphore(2)
+        _argon2_semaphores_by_loop[loop] = sem
+    return sem
+
+
 def hash_secret(plain: str, settings: Settings | None = None) -> str:
     return _get_password_hasher(settings).hash(plain)
 
@@ -136,6 +153,30 @@ def verify_secret(plain: str, hashed: str, settings: Settings | None = None) -> 
         return _get_password_hasher(settings).verify(hashed, plain)
     except (VerificationError, InvalidHashError):
         return False
+
+
+async def hash_secret_async(plain: str, settings: Settings | None = None) -> str:
+    async with _get_argon2_semaphore():
+        return await asyncio.to_thread(hash_secret, plain, settings)
+
+
+async def verify_secret_async(
+    plain: str, hashed: str, settings: Settings | None = None
+) -> bool:
+    if not plain or not hashed:
+        return False
+    async with _get_argon2_semaphore():
+        return await asyncio.to_thread(verify_secret, plain, hashed, settings)
+
+
+async def verify_dummy_secret_async(
+    plain: str, settings: Settings | None = None
+) -> None:
+    """Run constant-work Argon2id verification against a cached dummy hash."""
+    global _DUMMY_TIMING_HASH
+    if _DUMMY_TIMING_HASH is None:
+        _DUMMY_TIMING_HASH = await hash_secret_async("timing-guard-placeholder", settings)
+    await verify_secret_async(plain or "x", _DUMMY_TIMING_HASH, settings)
 
 
 def generate_secret_key(byte_length: int = 32) -> str:
@@ -308,6 +349,7 @@ def create_access_token(
         "did": device_id,
         "jti": token_jti,
         "iat": int(now.timestamp()),
+        "iat_us": int(now.timestamp() * 1_000_000),
         "exp": int(exp.timestamp()),
     }
     encoded = jwt.encode(payload, cfg.jwt_secret_key, algorithm="HS256")

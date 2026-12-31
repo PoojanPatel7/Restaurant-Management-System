@@ -277,11 +277,10 @@ class _TableSettlementSheetState extends ConsumerState<TableSettlementSheet> {
     setState(() => _isBusy = true);
     try {
       final notifier = ref.read(appDataProvider.notifier);
-      final updatedTable = table.copyWith(
-        status: TableStatus.billPrinted,
-        currentSessionId: session.sessionId,
+      await notifier.markTableBillPrinted(
+        tableId: table.id,
+        sessionId: session.sessionId,
       );
-      await notifier.upsertTable(updatedTable);
       try {
         await notifier.logEvent(
           category: AuditCategory.billing,

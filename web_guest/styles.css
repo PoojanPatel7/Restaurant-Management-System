@@ -161,6 +161,13 @@ button { cursor: pointer; }
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
+}
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 .cafe-title {
   margin: 0;
@@ -171,6 +178,14 @@ button { cursor: pointer; }
   overflow: hidden;
   text-overflow: ellipsis;
   letter-spacing: -0.2px;
+}
+.cafe-tagline {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cafe-sub {
   margin: 1px 0 0;
@@ -775,11 +790,15 @@ button { cursor: pointer; }
 }
 
 /* 4-Digit PIN Sheet & Keypad */
+.pin-dots-wrap {
+  position: relative;
+  width: fit-content;
+  margin: 14px auto 10px;
+}
 .pin-dots {
   display: flex;
   justify-content: center;
   gap: 12px;
-  margin: 18px 0 10px;
 }
 .pin-slot {
   width: 54px;
@@ -794,10 +813,13 @@ button { cursor: pointer; }
   font-weight: 800;
   color: var(--text-primary);
   font-family: var(--font-mono);
-  transition: border-color .15s ease, transform .15s var(--ease-spring);
+  transition: border-color .15s ease, transform .15s var(--ease-spring), box-shadow .15s ease;
 }
 .pin-slot.filled { border-color: var(--accent-primary); background: var(--accent-primary-tint); }
 .pin-slot.active { border-color: var(--accent-primary); }
+.pin-dots-wrap:focus-within .pin-slot.active {
+  box-shadow: 0 0 0 3px var(--accent-primary-tint);
+}
 .pin-error-box {
   min-height: 22px;
   text-align: center;
@@ -807,22 +829,29 @@ button { cursor: pointer; }
   margin-bottom: 10px;
 }
 .pin-direct-input {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  text-align: center;
-  letter-spacing: 0.45em;
-  font-family: var(--font-mono);
-  font-size: 20px;
-  font-weight: 700;
-  padding: 10px 12px;
-  border-radius: var(--r-ctrl);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-lowest);
-  color: var(--text-primary);
-  margin-bottom: 12px;
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  cursor: text;
+  z-index: 2;
 }
-.pin-direct-input:focus {
-  outline: none;
-  border-color: var(--accent-primary);
+.kot-line-text {
+  min-width: 0;
+  flex: 1;
+}
+.kot-item-note {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-secondary);
 }
 .pin-keypad {
   display: grid;
@@ -962,7 +991,9 @@ button { cursor: pointer; }
   width: 100%;
   max-width: 540px;
   max-height: 90dvh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--bg-elevated);
   color: var(--text-primary);
   border-radius: 20px 20px 0 0;
@@ -973,7 +1004,27 @@ button { cursor: pointer; }
 @media (min-width: 600px) {
   .sheet { border-radius: var(--r-card); animation: pgDialogScale .20s var(--ease-spring); }
 }
-.sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+.sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.sheet-foot {
+  flex-shrink: 0;
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+}
 .sheet-title { margin: 0; font-size: 18px; font-weight: 700; color: var(--text-primary); }
 .sheet-subtitle { margin: 4px 0 0; font-size: 12.5px; color: var(--text-muted); }
 .icon-btn {
@@ -1014,12 +1065,12 @@ button { cursor: pointer; }
 }
 .option-row.selected { border-color: var(--accent-primary); background: var(--accent-primary-tint); }
 .option-row input { width: 18px; height: 18px; accent-color: var(--accent-primary); }
-.modal-footer-actions { display: flex; gap: 12px; align-items: center; margin-top: 16px; }
+.modal-footer-actions { display: flex; gap: 12px; align-items: center; margin-top: 0; }
 
 /* Toast Stack (Zero Inline Styles) */
 .toast-stack {
   position: fixed;
-  top: 72px;
+  bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   left: 50%;
   transform: translateX(-50%);
   z-index: 80;
@@ -1030,7 +1081,7 @@ button { cursor: pointer; }
   pointer-events: none;
 }
 @media (min-width: 720px) {
-  .toast-stack { left: auto; right: 20px; transform: none; width: 372px; }
+  .toast-stack { left: auto; right: 20px; bottom: 88px; transform: none; width: 372px; }
 }
 .toast-item {
   pointer-events: auto;

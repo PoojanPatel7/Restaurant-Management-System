@@ -47,6 +47,8 @@ async def _authenticate_staff_token(
 
     device_id = str(claims.get("did") or "")
     iat = int(claims.get("iat") or 0)
+    raw_iat_us = claims.get("iat_us")
+    iat_us = int(raw_iat_us) if raw_iat_us is not None else None
 
     async with with_tenant(session_maker, rid) as db:
         rest = (
@@ -59,7 +61,13 @@ async def _authenticate_staff_token(
         if user is None or not user.is_active or user.role != str(claims.get("role")):
             return None, 4003, "Staff account revoked"
         if user.token_revoked_after is not None:
-            if iat < int(user.token_revoked_after.astimezone(UTC).timestamp()):
+            revoked_dt = user.token_revoked_after.astimezone(UTC)
+            is_revoked = (
+                iat_us < int(revoked_dt.timestamp() * 1_000_000)
+                if iat_us is not None
+                else iat < int(revoked_dt.timestamp())
+            )
+            if is_revoked:
                 return None, 4003, "Credentials updated"
 
         if device_id:

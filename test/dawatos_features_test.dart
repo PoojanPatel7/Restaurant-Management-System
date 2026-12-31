@@ -26,6 +26,13 @@ void main() {
       tempDir = await Directory.systemTemp.createTemp('dawatos_features_');
       db = JsonDatabase(rootDirectory: tempDir);
       await db.init();
+      await db.saveConfig(
+        db.config.copyWith(
+          hostedMenuUrl: 'https://test-menu.example',
+          firebaseProjectId: 'test-proj',
+          cloudSyncKey: 'test-key-123',
+        ),
+      );
     });
 
     tearDown(() async {

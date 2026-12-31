@@ -68,7 +68,13 @@ def can_staff_receive_event(
             or bool(permissions.get("canAccessReports"))
             or bool(permissions.get("canManageLanAndBackups"))
         )
-    if event_type in {"PIN_AUTO_ROTATED", "PIN_ROTATED", "SESSION_OPENED"}:
+    if event_type in {
+        "PIN_AUTO_ROTATED",
+        "PIN_ROTATED",
+        "SESSION_OPENED",
+        "SESSION_UPDATED",
+        "TABLE_QR_SCANNED",
+    }:
         return role != "kitchen"
     return True
 
@@ -188,25 +194,35 @@ class WsHub:
         await self._fanout_local(rid, envelope)
 
     async def _redis_subscriber_loop(self, redis_client: Redis) -> None:
+        from app.core.cors_cache import CORS_INVALIDATE_CHANNEL, dynamic_cors_cache
+
         pubsub = redis_client.pubsub()
-        await pubsub.psubscribe("tenant:*")
+        await pubsub.psubscribe("tenant:*", "platform:*")
         try:
             async for message in pubsub.listen():
                 if message.get("type") != "pmessage":
                     continue
                 channel = str(message.get("channel") or "")
-                rid = channel.removeprefix("tenant:")
                 raw_data = message.get("data")
+                if channel == CORS_INVALIDATE_CHANNEL:
+                    dynamic_cors_cache.invalidate()
+                    continue
+                rid = channel.removeprefix("tenant:")
                 if not rid or not raw_data:
                     continue
                 try:
                     envelope = json.loads(raw_data)
                 except json.JSONDecodeError:
                     continue
-                await self._fanout_local(rid, envelope)
+                if envelope.get("type") == "CORS_INVALIDATE":
+                    dynamic_cors_cache.invalidate()
+                elif envelope.get("control") == "disconnect":
+                    await self._apply_disconnect_control(rid, envelope)
+                else:
+                    await self._fanout_local(rid, envelope)
         except asyncio.CancelledError:
             with contextlib.suppress(Exception):
-                await pubsub.punsubscribe("tenant:*")
+                await pubsub.punsubscribe("tenant:*", "platform:*")
                 await pubsub.close()
             raise
         except Exception:
@@ -303,6 +319,64 @@ class WsHub:
                 with contextlib.suppress(Exception):
                     await g.websocket.close(code=int(close_code), reason=close_reason)
 
+    async def _publish_or_apply_disconnect(
+        self,
+        rid: str,
+        control_envelope: dict[str, Any],
+    ) -> None:
+        if self._redis is not None:
+            try:
+                await self._redis.publish(f"tenant:{rid}", json.dumps(control_envelope))
+                return
+            except Exception:
+                logger.warning("Redis publish failed; applying local WS disconnect")
+
+        await self._apply_disconnect_control(rid, control_envelope)
+
+    async def _apply_disconnect_control(self, rid: str, envelope: dict[str, Any]) -> None:
+        target = str(envelope.get("target") or "")
+        code = int(envelope.get("code") or 4003)
+        reason = str(envelope.get("reason") or "Session closed")
+
+        if target == "staff_user":
+            uid = str(envelope.get("user_id") or "")
+            async with self._lock:
+                clients = [
+                    c for c in self._staff_by_tenant.get(rid, {}).values() if c.user_id == uid
+                ]
+            for c in clients:
+                await self.unregister_staff(rid, c.conn_id)
+                with contextlib.suppress(Exception):
+                    await c.websocket.close(code=code, reason=reason)
+        elif target == "staff_device":
+            did = str(envelope.get("device_id") or "")
+            async with self._lock:
+                clients = [
+                    c for c in self._staff_by_tenant.get(rid, {}).values() if c.device_id == did
+                ]
+            for c in clients:
+                await self.unregister_staff(rid, c.conn_id)
+                with contextlib.suppress(Exception):
+                    await c.websocket.close(code=code, reason=reason)
+        elif target == "staff_jti":
+            jti = str(envelope.get("jti") or "")
+            async with self._lock:
+                clients = [c for c in self._staff_by_tenant.get(rid, {}).values() if c.jti == jti]
+            for c in clients:
+                await self.unregister_staff(rid, c.conn_id)
+                with contextlib.suppress(Exception):
+                    await c.websocket.close(code=code, reason=reason)
+        elif target == "guest_session":
+            sid = str(envelope.get("session_id") or "")
+            async with self._lock:
+                guests = [
+                    g for g in self._guests_by_tenant.get(rid, {}).values() if g.session_id == sid
+                ]
+            for g in guests:
+                await self.unregister_guest(rid, g.conn_id)
+                with contextlib.suppress(Exception):
+                    await g.websocket.close(code=code, reason=reason)
+
     async def disconnect_staff_by_user(
         self,
         restaurant_id: uuid.UUID | str,
@@ -311,16 +385,16 @@ class WsHub:
         code: int = 4003,
         reason: str = "Session revoked",
     ) -> None:
-        rid = str(restaurant_id)
-        uid = str(user_id)
-        async with self._lock:
-            clients = [
-                c for c in self._staff_by_tenant.get(rid, {}).values() if c.user_id == uid
-            ]
-        for c in clients:
-            await self.unregister_staff(rid, c.conn_id)
-            with contextlib.suppress(Exception):
-                await c.websocket.close(code=code, reason=reason)
+        await self._publish_or_apply_disconnect(
+            str(restaurant_id),
+            {
+                "control": "disconnect",
+                "target": "staff_user",
+                "user_id": str(user_id),
+                "code": int(code),
+                "reason": reason,
+            },
+        )
 
     async def disconnect_staff_by_device(
         self,
@@ -330,15 +404,16 @@ class WsHub:
         code: int = 4003,
         reason: str = "Device revoked",
     ) -> None:
-        rid = str(restaurant_id)
-        async with self._lock:
-            clients = [
-                c for c in self._staff_by_tenant.get(rid, {}).values() if c.device_id == device_id
-            ]
-        for c in clients:
-            await self.unregister_staff(rid, c.conn_id)
-            with contextlib.suppress(Exception):
-                await c.websocket.close(code=code, reason=reason)
+        await self._publish_or_apply_disconnect(
+            str(restaurant_id),
+            {
+                "control": "disconnect",
+                "target": "staff_device",
+                "device_id": device_id,
+                "code": int(code),
+                "reason": reason,
+            },
+        )
 
     async def disconnect_staff_by_jti(
         self,
@@ -348,13 +423,16 @@ class WsHub:
         code: int = 4003,
         reason: str = "Token revoked",
     ) -> None:
-        rid = str(restaurant_id)
-        async with self._lock:
-            clients = [c for c in self._staff_by_tenant.get(rid, {}).values() if c.jti == jti]
-        for c in clients:
-            await self.unregister_staff(rid, c.conn_id)
-            with contextlib.suppress(Exception):
-                await c.websocket.close(code=code, reason=reason)
+        await self._publish_or_apply_disconnect(
+            str(restaurant_id),
+            {
+                "control": "disconnect",
+                "target": "staff_jti",
+                "jti": jti,
+                "code": int(code),
+                "reason": reason,
+            },
+        )
 
     async def disconnect_guests_for_session(
         self,
@@ -364,16 +442,16 @@ class WsHub:
         code: int = 4003,
         reason: str = "Session closed",
     ) -> None:
-        rid = str(restaurant_id)
-        sid = str(session_id)
-        async with self._lock:
-            clients = [
-                g for g in self._guests_by_tenant.get(rid, {}).values() if g.session_id == sid
-            ]
-        for g in clients:
-            await self.unregister_guest(rid, g.conn_id)
-            with contextlib.suppress(Exception):
-                await g.websocket.close(code=code, reason=reason)
+        await self._publish_or_apply_disconnect(
+            str(restaurant_id),
+            {
+                "control": "disconnect",
+                "target": "guest_session",
+                "session_id": str(session_id),
+                "code": int(code),
+                "reason": reason,
+            },
+        )
 
 
 ws_hub = WsHub()

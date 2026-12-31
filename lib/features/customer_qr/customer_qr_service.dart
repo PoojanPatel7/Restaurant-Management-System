@@ -600,6 +600,75 @@ abstract final class CustomerQrService {
         ? (cleanNote.isEmpty ? 'QR Ref $cleanRef' : 'QR Ref $cleanRef · $cleanNote')
         : cleanNote;
 
+    if (repository.isCloudPaired) {
+      if (!repository.isCloudOnline) {
+        throw const CustomerQrException(
+          'Offline Counter Mode: connect to cloud before placing customer QR KOTs.',
+          statusCode: 503,
+        );
+      }
+      final liveTable = repository.tablesSnapshot
+              .where((t) => t.id == table.id)
+              .firstOrNull ??
+          table;
+      TableSession? existingOpen;
+      if (liveTable.currentSessionId != null &&
+          liveTable.currentSessionId!.isNotEmpty) {
+        existingOpen = repository.sessionsSnapshot
+            .where((s) => s.sessionId == liveTable.currentSessionId && s.isOpen)
+            .firstOrNull;
+      }
+      existingOpen ??= repository.sessionsSnapshot
+          .where(
+            (s) =>
+                s.tableId == liveTable.id &&
+                s.isOpen &&
+                s.status != SessionStatus.draftQr,
+          )
+          .firstOrNull;
+      final isAddOn = existingOpen != null;
+      try {
+        final targetSession = existingOpen ??
+            await repository.openTableSession(
+              liveTable.id,
+              customerNote: cleanNote,
+            );
+        final kot = await repository.createKot(
+          KotOrder(
+            id: _uuid.v4(),
+            kotNumber: '',
+            sessionId: targetSession.sessionId,
+            tableId: liveTable.id,
+            tableCode: liveTable.code,
+            source: KotSource.customerSelfOrder,
+            status: KotStatus.newOrder,
+            items: cleanItems,
+            createdByUserId: waiterId,
+            createdByName: waiterName,
+            createdAt: DateTime.now().toUtc(),
+            updatedAt: DateTime.now().toUtc(),
+            notes: combinedNote,
+          ),
+        );
+        final updatedSession = repository.sessionsSnapshot
+                .where((s) => s.sessionId == targetSession.sessionId)
+                .firstOrNull ??
+            targetSession;
+        final updatedTable = repository.tablesSnapshot
+                .where((t) => t.id == liveTable.id)
+                .firstOrNull ??
+            liveTable;
+        return VerificationResult(
+          session: updatedSession,
+          kot: kot,
+          table: updatedTable,
+          isAddOnToExistingSession: isAddOn,
+        );
+      } on SyncMutationException catch (e) {
+        throw CustomerQrException(e.message, statusCode: e.statusCode ?? 400);
+      }
+    }
+
     late final VerificationResult result;
     await repository.database.runExclusive(() async {
       final now = DateTime.now().toUtc();
@@ -768,6 +837,35 @@ abstract final class CustomerQrService {
     final effectiveCloud = cloudStatus ?? currentState?.cloudStatus;
     final hasExplicitBase =
         cloudBaseUrl != null && cloudBaseUrl.trim().isNotEmpty;
+
+    if (!hasExplicitBase && repository.isCloudPaired) {
+      final candidateTable = expectedTableId != null && expectedTableId.trim().isNotEmpty
+          ? repository.tablesSnapshot
+                .where(
+                  (t) =>
+                      t.id == expectedTableId.trim() ||
+                      t.code.toLowerCase() == expectedTableId.trim().toLowerCase(),
+                )
+                .firstOrNull
+          : repository.tablesSnapshot
+                .where((t) => t.currentSessionId == cleanSessionId)
+                .firstOrNull;
+      if (candidateTable != null) {
+        return confirmScannedOrderAndCreateKot(
+          repository: repository,
+          table: candidateTable,
+          items: cleanItems,
+          currentState: currentState,
+          customerNote: resolvedNote,
+          actor: effectiveActor,
+        );
+      }
+      throw const CustomerQrException(
+        'Cloud Mode uses pending guest QR approvals or scanned table QRs instead of legacy draft verification.',
+        statusCode: 400,
+      );
+    }
+
     final useCloud = hasExplicitBase || (effectiveCloud?.isPaired == true);
 
     if (useCloud) {

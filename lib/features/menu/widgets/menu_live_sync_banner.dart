@@ -22,6 +22,7 @@ class MenuLiveSyncBanner extends StatelessWidget {
     required this.canEditMenu,
     required this.onPushAllChanges,
     required this.onToggleHideUnavailable,
+    this.isCloudHybrid = false,
   });
 
   final List<String> pendingChanges;
@@ -34,10 +35,13 @@ class MenuLiveSyncBanner extends StatelessWidget {
   final bool canEditMenu;
   final Future<void> Function() onPushAllChanges;
   final Future<void> Function(bool value) onToggleHideUnavailable;
+  final bool isCloudHybrid;
 
   bool get _shouldShow =>
       canEditMenu &&
-      (pendingChanges.isNotEmpty || (liveMenuVersion == 0 && totalItems > 0));
+      (isCloudHybrid ||
+          pendingChanges.isNotEmpty ||
+          (liveMenuVersion == 0 && totalItems > 0));
 
   Future<void> _openReviewDialog(BuildContext context) async {
     final tokens = context.pgTokens;
@@ -266,6 +270,45 @@ class MenuLiveSyncBanner extends StatelessWidget {
       curve: PgMotion.standardEasing,
       child: !_shouldShow
           ? const SizedBox.shrink()
+          : isCloudHybrid
+          ? Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: Container(
+                key: const Key('menu_cloud_live_indicator'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.md,
+                  vertical: AppSpacing.sm,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.successTint,
+                  borderRadius: AppRadius.controlBorder,
+                  border: Border.all(
+                    color: tokens.success.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      LucideIcons.cloudCheck,
+                      size: 16,
+                      color: tokens.success,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Text(
+                        'Synced live with Dawatos Cloud · $availableItems of $totalItems dishes live on QR menus',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.caption.copyWith(
+                          color: tokens.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            )
           : Padding(
               padding: const EdgeInsets.only(top: AppSpacing.sm),
               child: Container(

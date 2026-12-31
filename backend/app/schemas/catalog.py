@@ -97,6 +97,19 @@ class ConfigUpdateRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     name: str | None = Field(default=None, min_length=1, max_length=120)
+    tagline: str | None = Field(default=None, max_length=200)
+    owner_name: str | None = Field(
+        default=None,
+        max_length=120,
+        validation_alias=AliasChoices("owner_name", "ownerName"),
+    )
+    email: str | None = Field(default=None, max_length=160)
+    website: str | None = Field(default=None, max_length=200)
+    logo_base64: str | None = Field(
+        default=None,
+        max_length=450000,
+        validation_alias=AliasChoices("logo_base64", "logoBase64"),
+    )
     address: str | None = Field(default=None, max_length=300)
     phone: str | None = Field(default=None, max_length=32)
     gstin: str | None = Field(default=None, max_length=20)

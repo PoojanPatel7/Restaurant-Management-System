@@ -192,6 +192,7 @@ async def get_menu(
 
 
 @router.post("")
+@router.post("/items")
 async def upsert_menu_item(
     body: MenuItemUpsertRequest,
     request: Request,
@@ -201,6 +202,7 @@ async def upsert_menu_item(
     return await _save_menu_item(body.id, body, request, staff)
 
 
+@router.put("/items/{item_id}")
 @router.put("/{item_id}")
 async def update_menu_item(
     item_id: uuid.UUID,
@@ -304,6 +306,7 @@ async def _save_menu_item(
     return payload
 
 
+@router.delete("/items/{item_id}")
 @router.delete("/{item_id}")
 async def delete_menu_item(
     item_id: uuid.UUID,

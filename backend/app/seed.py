@@ -27,9 +27,15 @@ async def seed_demo_restaurant(
     slug: str = "dawat-bistro",
     pairing_code: str = "BISTRO-104",
     name: str = "Dawat OS Bistro & Cafe",
+    owner_email: str | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
     cfg = settings or get_settings()
+    eff_owner_email = (
+        owner_email.strip().lower()
+        if owner_email and owner_email.strip()
+        else ("owner@dawatbistro.in" if slug == "dawat-bistro" else f"owner@{slug}.local")
+    )
     async with with_public_lookup(session_maker) as pub_db:
         existing = (
             await pub_db.execute(select(Restaurant).where(Restaurant.slug == slug))
@@ -43,9 +49,15 @@ async def seed_demo_restaurant(
             slug=slug,
             pairing_code=pairing_code,
             name=name,
-            address="100 Feet Road, Indiranagar, Bengaluru 560038",
-            phone="+91 80 4123 5678",
-            gstin="29AABCU9603R1ZM",
+            address="Sindhu Bhavan Road, Bodakdev, Ahmedabad 380054",
+            phone="+91 79 4000 1234",
+            gstin="24AABCU9603R1ZM",
+            owner_email=eff_owner_email,
+            owner_phone="+91 79 4000 1234",
+            city="Ahmedabad",
+            state_code="24",
+            plan_tier="trial",
+            onboarding_step="live",
             currency_symbol="₹",
             gst_enabled_default=True,
             default_gst_percent=Decimal("5.00"),
@@ -74,6 +86,8 @@ async def seed_demo_restaurant(
                     username=uname,
                     display_name=dname,
                     role=role,
+                    email=eff_owner_email if uname == "admin" else None,
+                    is_owner=(uname == "admin"),
                     pin_hash=hash_secret(pin, cfg),
                     password_hash=hash_secret(pw, cfg),
                     permissions=default_permissions_for_role(role),

@@ -68,6 +68,7 @@ class _WaiterVerificationScreenState
   final Set<int> _checkedIndices = <int>{};
 
   bool _isBusy = false;
+  String? _busyPendingQrId;
   String? _errorMessage;
   VerificationResult? _verifiedResult;
   VoidCallback? _unregisterSearchShortcut;
@@ -667,6 +668,63 @@ class _WaiterVerificationScreenState
     }
   }
 
+  Future<void> _approvePendingQrOrder(PendingQrOrder order) async {
+    if (_isBusy || _busyPendingQrId != null) return;
+    setState(() {
+      _busyPendingQrId = order.id;
+      _errorMessage = null;
+    });
+    try {
+      final created = await ref
+          .read(appDataProvider.notifier)
+          .approvePendingQrOrder(order.id);
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        created != null && created.kotNumber.isNotEmpty
+            ? 'Sent ${created.kotNumber} to Kitchen'
+            : 'Guest QR order approved to Kitchen',
+        subtitle: 'Table ${order.tableCode} • ${order.items.length} item(s)',
+        dedupeKey: 'verify_pending_qr_approved_${order.id}',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _busyPendingQrId = null);
+    }
+  }
+
+  Future<void> _rejectPendingQrOrder(PendingQrOrder order) async {
+    if (_isBusy || _busyPendingQrId != null) return;
+    final confirmed = await PgConfirmDialog.show(
+      context,
+      title: 'Reject Guest QR Order?',
+      message:
+          'Discard this guest order for Table ${order.tableCode} (${PgFormatters.inr(order.estimatedTotal, trimZeroDecimals: true)})?',
+      confirmLabel: 'Reject Order',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() {
+      _busyPendingQrId = order.id;
+      _errorMessage = null;
+    });
+    try {
+      await ref.read(appDataProvider.notifier).rejectPendingQrOrder(order.id);
+      if (!mounted) return;
+      PgToast.info(
+        context,
+        'Rejected guest QR order for Table ${order.tableCode}.',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _errorMessage = e.toString());
+    } finally {
+      if (mounted) setState(() => _busyPendingQrId = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
@@ -675,6 +733,9 @@ class _WaiterVerificationScreenState
     final tables = List<TableModel>.from(ref.watch(tablesProvider))
       ..sort((a, b) => a.code.toLowerCase().compareTo(b.code.toLowerCase()));
     final sessions = ref.watch(sessionsProvider);
+    final pendingQrOrders =
+        ref.watch(pendingQrOrdersProvider).where((o) => o.isPending).toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
     final waitingLegacyDrafts = sessions
         .where((s) => s.status == SessionStatus.draftQr)
@@ -748,6 +809,8 @@ class _WaiterVerificationScreenState
                                 child: SingleChildScrollView(
                                   child: _buildScannerPane(
                                     waitingLegacyDrafts: waitingLegacyDrafts,
+                                    pendingQrOrders: pendingQrOrders,
+                                    currencySymbol: config.currencySymbol,
                                   ),
                                 ),
                               ),
@@ -778,6 +841,8 @@ class _WaiterVerificationScreenState
                                   children: [
                                     _buildScannerPane(
                                       waitingLegacyDrafts: waitingLegacyDrafts,
+                                      pendingQrOrders: pendingQrOrders,
+                                      currencySymbol: config.currencySymbol,
                                     ),
                                     const SizedBox(height: AppSpacing.md),
                                     _buildManualTableStartOrderCard(
@@ -908,6 +973,8 @@ class _WaiterVerificationScreenState
 
   Widget _buildScannerPane({
     required List<TableSession> waitingLegacyDrafts,
+    required List<PendingQrOrder> pendingQrOrders,
+    required String currencySymbol,
   }) {
     final tokens = context.pgTokens;
     return Column(
@@ -1077,6 +1144,116 @@ class _WaiterVerificationScreenState
             ],
           ),
         ),
+
+        if (pendingQrOrders.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.md),
+          PgCard(
+            key: const ValueKey('verify_pending_qr_card'),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'PENDING GUEST QR APPROVALS (${pendingQrOrders.length})',
+                  style: AppTextStyles.label.copyWith(
+                    color: tokens.primary,
+                    fontSize: 10.5,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                for (final order in pendingQrOrders) ...[
+                  Container(
+                    padding: const EdgeInsets.all(AppSpacing.sm),
+                    decoration: BoxDecoration(
+                      color: tokens.surfaceLow,
+                      borderRadius: AppRadius.controlBorder,
+                      border: Border.all(
+                        color: tokens.primary.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            PgBadge(
+                              label: order.tableCode,
+                              tone: PgBadgeTone.brand,
+                              monospace: true,
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                '${order.items.fold<int>(0, (s, i) => s + i.qty)} item(s) • ${PgFormatters.inr(order.estimatedTotal, symbol: currencySymbol, trimZeroDecimals: true)}',
+                                style: AppTextStyles.monoSmall.copyWith(
+                                  color: tokens.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: AppSpacing.xs),
+                        Text(
+                          order.items
+                              .map((i) => '${i.qty}× ${i.name}')
+                              .take(3)
+                              .join(', '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                        if (order.customerNote.trim().isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            order.customerNote.trim(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.caption.copyWith(
+                              color: tokens.primary,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: AppSpacing.xs),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: PgButton(
+                                key: ValueKey('verify_pending_approve_${order.id}'),
+                                label: 'Approve -> KOT',
+                                icon: LucideIcons.check,
+                                compact: true,
+                                isLoading: _busyPendingQrId == order.id,
+                                onPressed: _busyPendingQrId != null
+                                    ? null
+                                    : () => _approvePendingQrOrder(order),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            PgButton(
+                              key: ValueKey('verify_pending_reject_${order.id}'),
+                              label: 'Reject',
+                              variant: PgButtonVariant.outline,
+                              compact: true,
+                              onPressed: _busyPendingQrId != null
+                                  ? null
+                                  : () => _rejectPendingQrOrder(order),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (order != pendingQrOrders.last)
+                    const SizedBox(height: AppSpacing.xs),
+                ],
+              ],
+            ),
+          ),
+        ],
 
         if (waitingLegacyDrafts.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),

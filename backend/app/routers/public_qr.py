@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, select
 
@@ -18,6 +17,7 @@ from app.core.billing_engine import (
 )
 from app.core.deps import (
     GuestPrincipal,
+    effective_subscription_status,
     extract_guest_token_from_request,
     get_current_guest,
     get_session_maker,
@@ -41,6 +41,7 @@ from app.core.sync_helper import (
     serialize_pending_qr_order,
     serialize_session_for_staff,
 )
+from app.core.turnstile import verify_turnstile_if_required
 from app.db.models import (
     KotOrder,
     MenuCategory,
@@ -58,35 +59,6 @@ from app.ws.hub import ws_hub
 router = APIRouter(prefix="/api/v1/public", tags=["public_qr"])
 
 
-async def _verify_turnstile_if_needed(
-    token: str | None, client_ip: str, settings: Settings
-) -> None:
-    if not settings.turnstile_secret_key.strip():
-        return
-    if not token or not token.strip():
-        raise HTTPException(
-            status_code=403,
-            detail="Human verification check is required after multiple failed PIN attempts.",
-        )
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            resp = await client.post(
-                "https://challenges.cloudflare.com/turnstile/v0/siteverify",
-                data={
-                    "secret": settings.turnstile_secret_key.strip(),
-                    "response": token.strip(),
-                    "remoteip": client_ip,
-                },
-            )
-            data = resp.json()
-            if not data.get("success"):
-                raise HTTPException(status_code=403, detail="Bot verification failed.")
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail="Verification service unavailable.") from exc
-
-
 @router.get("/r/{slug}/t/{code}")
 async def get_public_table_menu(
     slug: str,
@@ -94,6 +66,7 @@ async def get_public_table_menu(
     request: Request,
     response: Response,
     sig: str | None = Query(default=None),
+    refresh: bool = Query(default=False),
     settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     session_maker = get_session_maker(request)
@@ -139,10 +112,14 @@ async def get_public_table_menu(
             )
         )
         active_sess = sess_res.scalar_one_or_none()
-        table_state = "free" if active_sess is None else active_sess.status
+        table_state = (
+            "preBooked"
+            if (active_sess is None and table.status == "preBooked")
+            else ("free" if active_sess is None else active_sess.status)
+        )
 
         guest_claims = decode_guest_cookie_token(
-            extract_guest_token_from_request(request), settings
+            extract_guest_token_from_request(request, settings), settings
         )
         joined = False
         kots_out: list[dict[str, Any]] = []
@@ -191,6 +168,34 @@ async def get_public_table_menu(
             cats_out = [serialize_category(c) for c in cats]
             items_out = [serialize_menu_item(i) for i in items]
 
+        scan_alert_payload: dict[str, Any] | None = None
+        if not refresh and active_sess is None and table_state in {"free", "preBooked"}:
+            scan_alert_payload = {
+                "table_id": str(table.id),
+                "table_code": table.code,
+                "table_name": table.name,
+                "zone": table.zone,
+                "table_state": table_state,
+            }
+
+    if scan_alert_payload is not None:
+        cooldown = await rate_limiter.check_rate_limit(
+            f"qr_scan_alert:{rest.id}:{scan_alert_payload['table_id']}",
+            max_requests=1,
+            window_seconds=45,
+        )
+        if cooldown is None:
+            await ws_hub.publish_tenant_event(
+                restaurant_id=rest.id,
+                event_type="TABLE_QR_SCANNED",
+                audience="staff",
+                event_seq=None,
+                payload={
+                    **scan_alert_payload,
+                    "scanned_at": datetime.now(UTC).isoformat(),
+                },
+            )
+
     ctx_token = create_table_ctx_cookie(
         restaurant_id=rest.id,
         table_id=table.id,
@@ -213,6 +218,8 @@ async def get_public_table_menu(
             "id": str(rest.id),
             "slug": rest.slug,
             "name": rest.name,
+            "tagline": rest.tagline,
+            "logo_base64": rest.logo_base64,
             "address": rest.address,
             "phone": rest.phone,
             "gstin": rest.gstin,
@@ -230,6 +237,8 @@ async def get_public_table_menu(
             "name": table.name,
             "zone": table.zone,
             "capacity": table.capacity,
+            "status": table.status,
+            "pre_booked_time": table.pre_booked_time,
             "qr_headline": table.qr_headline,
             "qr_accent_color_hex": table.qr_accent_color_hex,
         },
@@ -372,7 +381,15 @@ async def _handle_public_join(
         )
 
     if fail_count >= 2:
-        await _verify_turnstile_if_needed(body.turnstile_token, client_ip, settings)
+        missing_msg = (
+            "Human verification check is required after multiple failed PIN attempts."
+        )
+        await verify_turnstile_if_required(
+            body.turnstile_token,
+            client_ip,
+            settings,
+            missing_detail=missing_msg,
+        )
 
     session_maker = get_session_maker(request)
     auto_rotated_payload: dict[str, Any] | None = None
@@ -611,6 +628,18 @@ async def submit_guest_order(
         rest = (
             await db.execute(select(Restaurant).where(Restaurant.id == guest.restaurant_id))
         ).scalar_one()
+        if (
+            effective_subscription_status(
+                rest.subscription_status,
+                rest.subscription_expires_at,
+                rest.grace_until,
+            )
+            == "suspended"
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Restaurant subscription is suspended.",
+            )
 
         sess = (
             await db.execute(

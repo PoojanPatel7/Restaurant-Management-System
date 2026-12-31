@@ -7,20 +7,41 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 
+from app.config import Settings, get_settings
 from app.core.audit_chain import append_audit_log
 from app.core.billing_engine import BillingValidationError, resolve_authoritative_items
-from app.core.deps import StaffPrincipal, get_current_staff, get_session_maker, has_permission
+from app.core.deps import (
+    StaffPrincipal,
+    can_use_custom_items,
+    get_current_staff,
+    get_session_maker,
+    has_permission,
+)
 from app.core.kot_engine import (
     KotWorkflowError,
     apply_serve_ready_items,
     apply_status_change,
     apply_toggle_item_ready,
     apply_toggle_item_served,
+    apply_void_item,
 )
-from app.core.sync_helper import record_sync_event, serialize_kot
-from app.db.models import Bill, KotOrder, MenuItem, RestaurantCounter, TableSession
+from app.core.sync_helper import (
+    record_sync_event,
+    serialize_kot,
+    serialize_session_for_staff,
+    serialize_table,
+)
+from app.db.models import (
+    Bill,
+    KotOrder,
+    MenuItem,
+    Restaurant,
+    RestaurantCounter,
+    RestaurantTable,
+    TableSession,
+)
 from app.db.session import with_tenant
-from app.schemas.orders import KotCreateRequest, KotStatusRequest
+from app.schemas.orders import KotCreateRequest, KotStatusRequest, KotVoidItemRequest
 from app.ws.hub import ws_hub
 
 router = APIRouter(prefix="/api/v1/kots", tags=["kots"])
@@ -43,6 +64,7 @@ async def create_kot(
     request: Request,
     response: Response,
     staff: StaffPrincipal = Depends(get_current_staff),
+    settings: Settings = Depends(get_settings),
 ) -> dict[str, Any]:
     if staff.role == "kitchen":
         raise HTTPException(status_code=403, detail="Kitchen role cannot create new KOTs.")
@@ -51,6 +73,11 @@ async def create_kot(
     kot_payload: dict[str, Any] = {}
     session_id_str: str | None = None
     ev_seq: int | None = None
+    reopened_table_payload: dict[str, Any] | None = None
+    reopened_table_id: str | None = None
+    ev_tbl_seq: int | None = None
+    reopened_sess_payload: dict[str, Any] | None = None
+    ev_sess_seq: int | None = None
 
     async with with_tenant(session_maker, staff.restaurant_id) as db:
         existing_res = await db.execute(
@@ -94,7 +121,7 @@ async def create_kot(
                 body.items,
                 menu_by_id,
                 require_available=True,
-                allow_custom_items=(staff.role == "admin"),
+                allow_custom_items=can_use_custom_items(staff),
                 reject_price_tamper=True,
             )
         except BillingValidationError as exc:
@@ -132,8 +159,48 @@ async def create_kot(
         await db.flush()
 
         if sess is not None:
+            was_billing = sess.status == "billing"
             sess.kot_ids = [*list(sess.kot_ids or []), str(kot.id)]
             session_id_str = str(sess.session_id)
+            if was_billing:
+                sess.status = "open"
+                rest = (
+                    await db.execute(
+                        select(Restaurant).where(Restaurant.id == staff.restaurant_id)
+                    )
+                ).scalar_one()
+                table = (
+                    await db.execute(
+                        select(RestaurantTable)
+                        .where(RestaurantTable.id == sess.table_id)
+                        .with_for_update()
+                    )
+                ).scalar_one_or_none()
+                await db.flush()
+                if table is not None:
+                    table.status = "activeSession"
+                    await db.flush()
+                    reopened_table_id = str(table.id)
+                    reopened_table_payload = serialize_table(table, rest, settings)
+                    ev_tbl = await record_sync_event(
+                        db,
+                        restaurant_id=staff.restaurant_id,
+                        event_type="TABLE_UPDATED",
+                        audience="all_tenant",
+                        payload=reopened_table_payload,
+                    )
+                    ev_tbl_seq = ev_tbl.event_seq
+                reopened_sess_payload = serialize_session_for_staff(
+                    sess, settings, include_pin=True
+                )
+                ev_sess = await record_sync_event(
+                    db,
+                    restaurant_id=staff.restaurant_id,
+                    event_type="SESSION_UPDATED",
+                    audience="staff",
+                    payload=reopened_sess_payload,
+                )
+                ev_sess_seq = ev_sess.event_seq
 
         kot_payload = serialize_kot(kot)
         await append_audit_log(
@@ -166,6 +233,24 @@ async def create_kot(
         guest_payload=kot_payload if session_id_str else None,
         guest_session_id=session_id_str,
     )
+    if reopened_table_payload is not None and reopened_table_id is not None:
+        await ws_hub.publish_tenant_event(
+            restaurant_id=staff.restaurant_id,
+            event_type="TABLE_UPDATED",
+            payload=reopened_table_payload,
+            audience="all_tenant",
+            event_seq=ev_tbl_seq,
+            guest_payload={"table_id": reopened_table_id, "table_state": "open"},
+            guest_table_id=reopened_table_id,
+        )
+    if reopened_sess_payload is not None:
+        await ws_hub.publish_tenant_event(
+            restaurant_id=staff.restaurant_id,
+            event_type="SESSION_UPDATED",
+            payload=reopened_sess_payload,
+            audience="staff",
+            event_seq=ev_sess_seq,
+        )
     return kot_payload
 
 
@@ -297,6 +382,82 @@ async def toggle_kot_item_served(
             user_name=staff.display_name,
             user_role=staff.role,
             metadata={"kotId": str(kot.id), "itemIndex": item_index, "status": kot.status},
+        )
+        ev = await record_sync_event(
+            db,
+            restaurant_id=staff.restaurant_id,
+            event_type="KOT_UPDATED",
+            audience="kitchen",
+            payload=kot_payload,
+        )
+        ev_seq = ev.event_seq
+
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="KOT_UPDATED",
+        payload=kot_payload,
+        audience="kitchen",
+        event_seq=ev_seq,
+        guest_payload=kot_payload if session_id_str else None,
+        guest_session_id=session_id_str,
+    )
+    return kot_payload
+
+
+@router.post("/{kot_id}/items/{item_index}/void")
+async def void_kot_item(
+    kot_id: uuid.UUID,
+    item_index: int,
+    body: KotVoidItemRequest,
+    request: Request,
+    staff: StaffPrincipal = Depends(get_current_staff),
+) -> dict[str, Any]:
+    if staff.role != "admin" and not has_permission(staff, "canVoidItem"):
+        raise HTTPException(status_code=403, detail="Void permission required.")
+
+    session_maker = get_session_maker(request)
+    kot_payload: dict[str, Any] = {}
+    session_id_str: str | None = None
+    ev_seq: int | None = None
+    clean_reason = body.reason.strip()
+
+    async with with_tenant(session_maker, staff.restaurant_id) as db:
+        kot, session_status, has_bill = await _load_kot_lock_context(db, kot_id)
+        try:
+            voided_item = apply_void_item(
+                kot,
+                item_index,
+                clean_reason,
+                datetime.now(UTC),
+                session_status=session_status,
+                has_active_bill=has_bill,
+            )
+        except KotWorkflowError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+        await db.flush()
+        session_id_str = str(kot.session_id) if kot.session_id else None
+        kot_payload = serialize_kot(kot)
+        await append_audit_log(
+            db,
+            restaurant_id=staff.restaurant_id,
+            category="ordersKot",
+            severity="warning",
+            action="KOT_ITEM_VOIDED",
+            message=(
+                f"{kot.kot_number}: voided {voided_item.get('qty', 1)}x "
+                f"{voided_item.get('name', 'item')} ({clean_reason})."
+            ),
+            user_id=str(staff.user_id),
+            user_name=staff.display_name,
+            user_role=staff.role,
+            device_id=staff.device_id or "cloud",
+            metadata={
+                "kotId": str(kot.id),
+                "itemIndex": item_index,
+                "reason": clean_reason,
+                "status": kot.status,
+            },
         )
         ev = await record_sync_event(
             db,

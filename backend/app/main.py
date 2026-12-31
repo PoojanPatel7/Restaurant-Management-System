@@ -13,7 +13,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.config import Settings, get_settings
-from app.core.cors_cache import DynamicCORSMiddleware
+from app.core.cors_cache import DynamicCORSMiddleware, dynamic_cors_cache
 from app.core.rate_limit import rate_limiter
 from app.db.session import create_engine_and_sessionmaker
 from app.logging_config import (
@@ -29,6 +29,7 @@ from app.routers import (
     health,
     kots,
     menu,
+    password_reset,
     platform_admin,
     public_qr,
     registration,
@@ -136,16 +137,19 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
                 await redis_client.ping()
                 rate_limiter.set_redis(redis_client)
+                dynamic_cors_cache.set_redis(redis_client)
                 await ws_hub.configure_redis(redis_client)
             except Exception:
                 logger.warning("Redis unavailable; using single-node in-memory fallback.")
                 redis_client = None
                 rate_limiter.set_redis(None)
+                dynamic_cors_cache.set_redis(None)
 
         app.state.redis = redis_client
         try:
             yield
         finally:
+            dynamic_cors_cache.set_redis(None)
             await ws_hub.shutdown()
             if redis_client is not None:
                 await redis_client.aclose()
@@ -172,6 +176,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             "X-Device-Id",
             "X-Table-Sig",
             "X-Request-Id",
+            "X-Platform-Admin-Key",
         ],
     )
 
@@ -205,6 +210,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(sync.router)
     app.include_router(public_qr.router)
     app.include_router(registration.router)
+    app.include_router(password_reset.router)
     app.include_router(platform_admin.router)
     app.include_router(web_guest.router)
     app.include_router(ws_routes.router)

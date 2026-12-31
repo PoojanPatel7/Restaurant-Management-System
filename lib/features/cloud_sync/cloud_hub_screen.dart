@@ -51,7 +51,10 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
     _initialized = true;
     _apiUrlCtrl.text = state.cloudStatus.cloudApiBaseUrl.isNotEmpty
         ? state.cloudStatus.cloudApiBaseUrl
-        : 'https://api.plategrid.in';
+        : const String.fromEnvironment(
+            'CLOUD_API_BASE_URL',
+            defaultValue: 'https://api.plategrid.in',
+          );
     _pairingCodeCtrl.text = state.config.pairingCode;
     _deviceNameCtrl.text = state.cloudStatus.deviceName.isNotEmpty
         ? state.cloudStatus.deviceName
@@ -143,7 +146,7 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
     if (scanned == null || !mounted) return;
     final parsed = CloudSyncService.parsePairingQr(scanned!);
     if (parsed == null) {
-      PgToast.warning(context, 'QR code is not a valid PlateGrid pairing QR.');
+      PgToast.warning(context, 'QR code is not a valid Dawatos pairing QR.');
       return;
     }
     _apiUrlCtrl.text = parsed.cloudApiBaseUrl;
@@ -208,7 +211,7 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
                       Text(
                         cloud.isPaired
                             ? '${cloud.restaurantName} • ${cloud.displayEndpoint} • SQLite ${state.accounts.isNotEmpty ? (ref.read(appDataProvider.notifier).database.isEncryptedSqlite ? 'SQLCipher WAL' : 'WAL') : ''}'
-                            : 'Pair this terminal with your PlateGrid cloud workspace.',
+                            : 'Pair this terminal with your Dawatos cloud workspace.',
                         style: AppTextStyles.caption.copyWith(
                           color: tokens.textSecondary,
                         ),
@@ -268,7 +271,7 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
 
               // Offline Outbox & Sync Telemetry
               _SectionCard(
-                title: 'Cloud Sync & Counter Offline Outbox',
+                title: 'Dawatos Cloud Sync & Counter Offline Outbox',
                 icon: LucideIcons.cloud,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -332,28 +335,41 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
                       ),
                     ),
                     const SizedBox(height: AppSpacing.md),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _pairingCodeCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Restaurant Pairing Code',
-                              hintText: 'DAWAT-01',
-                            ),
+                    LayoutBuilder(
+                      builder: (context, fieldConstraints) {
+                        final stackVertically = fieldConstraints.maxWidth < 600;
+                        final pairingCodeField = TextField(
+                          controller: _pairingCodeCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Restaurant Pairing Code',
+                            hintText: 'DAWAT-01',
                           ),
-                        ),
-                        const SizedBox(width: AppSpacing.md),
-                        Expanded(
-                          child: TextField(
-                            controller: _deviceNameCtrl,
-                            decoration: const InputDecoration(
-                              labelText: 'Terminal Name',
-                              hintText: 'Counter Master PC',
-                            ),
+                        );
+                        final deviceNameField = TextField(
+                          controller: _deviceNameCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'Terminal Name',
+                            hintText: 'Counter Master PC',
                           ),
-                        ),
-                      ],
+                        );
+                        if (stackVertically) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              pairingCodeField,
+                              const SizedBox(height: AppSpacing.md),
+                              deviceNameField,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: pairingCodeField),
+                            const SizedBox(width: AppSpacing.md),
+                            Expanded(child: deviceNameField),
+                          ],
+                        );
+                      },
                     ),
                     const SizedBox(height: AppSpacing.md),
                     Wrap(
@@ -684,33 +700,35 @@ class _SectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.lg),
-      decoration: BoxDecoration(
-        color: tokens.surfaceElevated,
+    return Material(
+      color: tokens.surfaceElevated,
+      shape: RoundedRectangleBorder(
         borderRadius: AppRadius.cardBorder,
-        border: Border.all(color: tokens.hairlineBorder),
+        side: BorderSide(color: tokens.hairlineBorder),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 18, color: tokens.primary),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  title,
-                  style: AppTextStyles.h3.copyWith(
-                    color: tokens.textPrimary,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 18, color: tokens.primary),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: AppTextStyles.h3.copyWith(
+                      color: tokens.textPrimary,
+                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          child,
-        ],
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            child,
+          ],
+        ),
       ),
     );
   }

@@ -139,6 +139,9 @@ void main() {
         name: 'Test Cafe',
         address: '12 Main Road',
         phone: '+91 90000 00000',
+        hostedMenuUrl: 'https://test-menu.example',
+        firebaseProjectId: 'test-proj',
+        cloudSyncKey: 'test-key-123',
         updatedAt: DateTime.utc(2026, 12, 29),
       );
 
@@ -164,6 +167,13 @@ void main() {
       tempDir = await Directory.systemTemp.createTemp('plategrid_cloud_sync_');
       db = JsonDatabase(rootDirectory: tempDir);
       await db.init();
+      await db.saveConfig(
+        db.config.copyWith(
+          hostedMenuUrl: 'https://test-menu.example',
+          firebaseProjectId: 'test-proj',
+          cloudSyncKey: 'test-key-123',
+        ),
+      );
     });
 
     tearDown(() async {

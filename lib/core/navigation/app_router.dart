@@ -594,18 +594,65 @@ class _ShellHost extends ConsumerStatefulWidget {
 
 class _ShellHostState extends ConsumerState<_ShellHost> {
   Set<String> _knownReadySignatures = <String>{};
+  String? _lastQrScanAlertId;
 
   @override
   void initState() {
     super.initState();
-    _knownReadySignatures = ref
-        .read(appDataProvider)
+    final initialState = ref.read(appDataProvider);
+    _knownReadySignatures = initialState
         .readyPickupAlerts
         .map((a) => a.signature)
         .toSet();
+    _lastQrScanAlertId = initialState.latestQrScanAlert?.id;
   }
 
   void _onAppStateChanged(PlateGridState? prev, PlateGridState next) {
+    final user = next.currentUser;
+    final scanAlert = next.latestQrScanAlert;
+    if (scanAlert != null && scanAlert.id != _lastQrScanAlertId) {
+      _lastQrScanAlertId = scanAlert.id;
+      if (mounted &&
+          user != null &&
+          (canAccessRoute(user, AppRoutes.waiter) ||
+              canAccessRoute(user, AppRoutes.tables))) {
+        final tableLabel = scanAlert.tableName.trim().isNotEmpty
+            ? '${scanAlert.tableCode} (${scanAlert.tableName})'
+            : 'Table ${scanAlert.tableCode}';
+        PgToast.info(
+          context,
+          '$tableLabel · Guest scanned QR',
+          subtitle: scanAlert.tableState == 'preBooked'
+              ? 'Pre-booked table scanned — open table to seat guests.'
+              : 'Table is vacant — open table to generate Guest PIN.',
+          dedupeKey: 'global_qr_scan_${scanAlert.tableId}',
+          duration: const Duration(seconds: 10),
+          actionLabel: 'Open Table',
+          onAction: () {
+            unawaited(() async {
+              try {
+                final session = await ref
+                    .read(appDataProvider.notifier)
+                    .openTableSession(scanAlert.tableId);
+                if (!mounted) return;
+                PgToast.success(
+                  context,
+                  'Opened Table ${session.tableCode}',
+                  subtitle:
+                      'Guest PIN: ${(session.tablePin ?? '').isNotEmpty ? session.tablePin : '----'}',
+                  dedupeKey: 'global_qr_opened_${session.tableId}',
+                );
+              } on SyncMutationException catch (e) {
+                if (mounted) PgToast.error(context, e.message);
+              } catch (e) {
+                if (mounted) PgToast.error(context, e.toString());
+              }
+            }());
+          },
+        );
+      }
+    }
+
     final nextAlerts = next.readyPickupAlerts;
     final nextSigs = nextAlerts.map((a) => a.signature).toSet();
     final newlyReady = nextAlerts
@@ -614,7 +661,6 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     _knownReadySignatures = nextSigs;
 
     if (newlyReady.isEmpty || !mounted) return;
-    final user = next.currentUser;
     if (user == null) return;
     final receivesWaiterAlerts =
         canAccessRoute(user, AppRoutes.waiter) ||

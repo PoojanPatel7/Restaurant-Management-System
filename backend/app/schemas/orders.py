@@ -45,6 +45,22 @@ class CloseSessionRequest(BaseModel):
     reason: str = Field(default="Session completed", max_length=200)
 
 
+class PreBookTableRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    guest_name: str = Field(
+        default="",
+        max_length=120,
+        validation_alias=AliasChoices("guest_name", "guestName"),
+    )
+    booking_time: str = Field(
+        default="",
+        max_length=64,
+        validation_alias=AliasChoices("booking_time", "bookingTime"),
+    )
+    note: str = Field(default="", max_length=300)
+
+
 class KotCreateRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -70,6 +86,10 @@ class KotCreateRequest(BaseModel):
 
 class KotStatusRequest(BaseModel):
     status: str = Field(pattern=r"^(newOrder|preparing|ready|served|voided)$")
+
+
+class KotVoidItemRequest(BaseModel):
+    reason: str = Field(min_length=2, max_length=300)
 
 
 class BillCreateRequest(BaseModel):

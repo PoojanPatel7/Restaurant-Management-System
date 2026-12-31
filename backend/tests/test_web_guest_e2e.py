@@ -241,7 +241,8 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
                 '.dish-card:has-text("Charcoal Paneer Tikka") [data-add-item]'
             )
             await paneer_add.click()
-            # Customizable item -> complete variant/add-on modal
+            # Customizable item -> add per-item note & complete variant/add-on modal
+            await page.locator("#modalNoteInput").fill("Extra crispy")
             await page.locator("#modalConfirmBtn").click()
             await page.locator("#stickyCartBtn").wait_for(timeout=5000)
             await page.locator("#stickyCartBtn").click()
@@ -285,6 +286,10 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
             await page.locator(
                 "text=Once sent to the kitchen, orders cannot be cancelled"
             ).wait_for(timeout=3000)
+            # Sticky footer button stays visible above the fold inside the viewport
+            confirm_box = await page.locator("#reviewConfirmBtn").bounding_box()
+            vp = page.viewport_size or {"height": 720}
+            assert confirm_box is not None and (confirm_box["y"] + confirm_box["height"]) <= vp["height"]
             assert len(order_requests) == 0
 
             # 4. Inline review edit + 7s countdown + Cancel & Edit abort
@@ -310,6 +315,9 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
             await page.locator("#undoProgressBar").wait_for(timeout=3000)
 
             await page.locator(".kot-num", has_text="KOT-0001").wait_for(timeout=10000)
+            await page.locator(".kot-card .kot-item-note", has_text="Extra crispy").wait_for(
+                timeout=5000
+            )
             assert len(order_requests) == 1
             sent_body = order_requests[0]["body"]
             uuid.UUID(sent_body["idempotency_key"])
@@ -516,10 +524,14 @@ async def test_web_guest_cross_origin_cloudflare_query_mode_e2e(
             assert "sig=" not in page.url
             assert "r=" in page.url and "t=T02" in page.url
 
-            # Add item & unlock via 4-digit PIN (stores Bearer guest_token in sessionStorage)
+            # Add beverage + food item & unlock via 4-digit PIN (stores Bearer guest_token in sessionStorage)
             await page.locator(
                 '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
             ).click()
+            await page.locator(
+                '.dish-card:has-text("Charcoal Paneer Tikka") [data-add-item]'
+            ).click()
+            await page.locator("#modalConfirmBtn").click()
             await page.locator("#stickyCartBtn").click()
             await page.locator("#pinDialogTitle").wait_for(timeout=5000)
             for digit in table_pin:
@@ -528,13 +540,20 @@ async def test_web_guest_cross_origin_cloudflare_query_mode_e2e(
             await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
                 timeout=5000
             )
-            # Toggle Jain prep tag chip inside Check Your Order
+            # Verify beverage shows drink tags (Less Sugar) & NOT food tags (Extra Spicy), while Paneer shows Jain
+            bev_row = page.locator('#modalRoot .cart-item:has-text("Artisan Espresso Tonic")')
+            assert await bev_row.locator('[data-tag="Less Sugar"]').count() == 1
+            assert await bev_row.locator('[data-tag="Extra Spicy"]').count() == 0
+            assert await bev_row.locator('[data-tag="Jain"]').count() == 0
+
+            await bev_row.locator('[data-tag="Less Sugar"]').click()
             await page.locator('[data-rev-tag-key][data-tag="Jain"]').first.click()
             await page.locator("#reviewConfirmBtn").click()
             await page.locator("#undoSendNowBtn").click()
 
             await page.locator(".kot-num", has_text="KOT-0001").wait_for(timeout=5000)
             await page.locator(".kot-card", has_text="Jain").wait_for(timeout=5000)
+            await page.locator(".kot-card", has_text="Less Sugar").wait_for(timeout=5000)
 
             # Settle bill -> closes session & triggers post-settlement revocation
             bill_resp = await client.post(
@@ -562,3 +581,293 @@ async def test_web_guest_cross_origin_cloudflare_query_mode_e2e(
             except TimeoutError:
                 tsk.cancel()
                 await asyncio.gather(tsk, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_web_guest_config_slug_sig_ws_auth_frame_and_pin_input(
+    app_instance: Any,
+    client: AsyncClient,
+    seeded_tenants: dict[str, dict[str, Any]],
+) -> None:
+    from fastapi import FastAPI
+    from fastapi.responses import FileResponse, JSONResponse
+
+    rid = seeded_tenants["a"]["restaurant_id"]
+    slug = seeded_tenants["a"]["slug"]
+    admin_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="admin", pin="1234", device_id="admin-ws-auth"
+    )
+
+    api_port, api_server, api_task = await _start_uvicorn(app_instance)
+    cf_port = _free_port()
+    cf_origin = f"http://127.0.0.1:{cf_port}"
+
+    from app.core.cors_cache import dynamic_cors_cache
+    from app.db.models import Restaurant
+    from app.db.session import with_tenant
+
+    async with with_tenant(app_instance.state.session_maker, uuid.UUID(rid)) as db:
+        from sqlalchemy import select
+
+        rest = (
+            await db.execute(select(Restaurant).where(Restaurant.id == uuid.UUID(rid)))
+        ).scalar_one()
+        rest.menu_url_mode = "custom_cloudflare"
+        rest.allowed_menu_origins = [cf_origin]
+    dynamic_cors_cache.invalidate()
+
+    cf_app = FastAPI()
+
+    @cf_app.get("/")
+    async def cf_index() -> FileResponse:
+        return FileResponse(WEB_GUEST_DIR / "index.html", media_type="text/html; charset=utf-8")
+
+    @cf_app.get("/config.json")
+    async def cf_config() -> JSONResponse:
+        return JSONResponse(
+            {
+                "apiBaseUrl": f"http://127.0.0.1:{api_port}",
+                "restaurantSlug": slug,
+                "brandName": "Bistro Config Slug",
+            }
+        )
+
+    @cf_app.get("/{asset}")
+    async def cf_asset(asset: str) -> FileResponse:
+        media = (
+            "text/css; charset=utf-8"
+            if asset.endswith(".css")
+            else "application/javascript; charset=utf-8"
+        )
+        return FileResponse(WEB_GUEST_DIR / asset, media_type=media)
+
+    cf_cfg = uvicorn.Config(
+        cf_app, host="127.0.0.1", port=cf_port, log_level="warning", lifespan="off"
+    )
+    cf_server = _NoSignalServer(cf_cfg)
+    cf_task = asyncio.create_task(cf_server.serve())
+    deadline = asyncio.get_running_loop().time() + 5.0
+    while not cf_server.started:  # noqa: ASYNC110
+        if asyncio.get_running_loop().time() > deadline:
+            raise TimeoutError("CF static server did not start")
+        await asyncio.sleep(0.05)
+
+    try:
+        tables = (
+            await client.get("/api/v1/tables", headers={"Authorization": f"Bearer {admin_tok}"})
+        ).json()
+        t04 = next(t for t in tables if t["code"] == "T04")
+        sig = t04["qr_sig"]
+
+        open_resp = await client.post(
+            f"/api/v1/tables/{t04['id']}/open",
+            json={"guest_count": 2},
+            headers={"Authorization": f"Bearer {admin_tok}"},
+        )
+        assert open_resp.status_code == 200
+        table_pin = open_resp.json()["session"]["table_pin"]
+        session_id = open_resp.json()["session"]["session_id"]
+
+        async with async_playwright() as p:
+            exe = _browser_executable()
+            browser = await p.chromium.launch(executable_path=exe, headless=True)
+            context = await browser.new_context()
+            page = await context.new_page()
+
+            page_errors: list[str] = []
+            ws_urls: list[str] = []
+            ws_sent_frames: list[str] = []
+            ws_recv_frames: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            def _on_ws(ws_obj: Any) -> None:
+                ws_urls.append(ws_obj.url)
+                ws_obj.on(
+                    "framesent",
+                    lambda payload: ws_sent_frames.append(str(payload)),
+                )
+                ws_obj.on(
+                    "framereceived",
+                    lambda payload: ws_recv_frames.append(str(payload)),
+                )
+
+            page.on("websocket", _on_ws)
+
+            # Simulate initial Render Free 503 cold start once -> must keep #coldStartBanner & retry
+            hit_count = {"n": 0}
+
+            async def _cold_once(route: Any) -> None:
+                if hit_count["n"] == 0 and route.request.method == "GET":
+                    hit_count["n"] += 1
+                    await route.fulfill(status=503, body="Service Waking Up")
+                    return
+                await route.continue_()
+
+            await page.route(f"**/api/v1/public/r/{slug}/t/T04*", _cold_once)
+
+            # Visit with ?t=T04&sig=... ONLY (restaurantSlug comes from /config.json)
+            await page.goto(f"{cf_origin}/?t=T04&sig={sig}")
+            await page.locator("#coldStartBanner:not(.hidden)").wait_for(timeout=4000)
+            await page.locator("#openPinBanner").wait_for(timeout=6000)
+            await page.unroute(f"**/api/v1/public/r/{slug}/t/T04*", _cold_once)
+            assert "sig=" not in page.url
+            assert "t=T04" in page.url
+
+            # Reload without ?sig= -> must still work using sessionStorage under config.json slug
+            await page.reload()
+            await page.locator("#openPinBanner").wait_for(timeout=5000)
+
+            # Verify single unified #pinDirectInput overlay (no duplicate PIN control) & bottom-anchored toast
+            await page.locator('#openPinBanner [data-action="open-pin"]').click()
+            await page.locator("#pinDialogTitle").wait_for(timeout=5000)
+            dots_box = await page.locator(".pin-dots").bounding_box()
+            pin_input = page.locator("#pinDirectInput")
+            inp_box = await pin_input.bounding_box()
+            assert dots_box is not None and inp_box is not None
+            assert abs(inp_box["y"] - dots_box["y"]) <= 4
+            assert await pin_input.evaluate("el => getComputedStyle(el).opacity") == "0"
+            toast_top = await page.locator("#toastRoot").evaluate("el => el.getBoundingClientRect().top")
+            assert toast_top > 300
+            await pin_input.click()
+            await page.keyboard.type(table_pin[:2])
+            assert await page.locator(".pin-dots .pin-slot.filled").count() == 2
+            assert (
+                await page.evaluate("document.activeElement && document.activeElement.id")
+                == "pinDirectInput"
+            )
+            await page.keyboard.type(table_pin[2:])
+
+            await page.locator("#modeStripText", has_text="Table T04 unlocked").wait_for(
+                timeout=5000
+            )
+
+            # Wait briefly for post-unlock WS reconnect + AUTH frame exchange
+            for _ in range(25):
+                if any('"AUTHENTICATED"' in f for f in ws_recv_frames):
+                    break
+                await asyncio.sleep(0.1)
+
+            assert ws_urls, "Expected /ws/public connection"
+            assert all("guest_token=" not in u for u in ws_urls), ws_urls
+            assert any('"type":"AUTH"' in f and "guest_token" in f for f in ws_sent_frames), (
+                ws_sent_frames
+            )
+            assert any('"type":"AUTHENTICATED"' in f for f in ws_recv_frames), ws_recv_frames
+
+            # Place 1 item order so bill can be settled cleanly
+            await page.locator(
+                '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
+            ).click()
+            await page.locator("#stickyCartBtn").click()
+            await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
+                timeout=5000
+            )
+            await page.locator("#reviewConfirmBtn").click()
+            await page.locator("#undoSendNowBtn").click()
+            await page.locator(".kot-num", has_text="KOT-0001").wait_for(timeout=5000)
+
+            # Settle bill -> verifies WS authenticated session receives SESSION_CLOSED
+            bill_resp = await client.post(
+                "/api/v1/bills",
+                json={
+                    "idempotency_key": str(uuid.uuid4()),
+                    "order_type": "table",
+                    "session_id": session_id,
+                    "payment_mode": "cash",
+                },
+                headers={"Authorization": f"Bearer {admin_tok}"},
+            )
+            assert bill_resp.status_code == 201
+            await page.locator(".receipt-title", has_text="Session Settled").wait_for(
+                timeout=5000
+            )
+            assert page_errors == []
+            await browser.close()
+    finally:
+        for srv, tsk in ((cf_server, cf_task), (api_server, api_task)):
+            srv.should_exit = True
+            srv.force_exit = True
+            try:
+                await asyncio.wait_for(tsk, timeout=5.0)
+            except TimeoutError:
+                tsk.cancel()
+                await asyncio.gather(tsk, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_web_guest_renders_logo_tagline_and_prebooked_banner(
+    app_instance: Any,
+    client: AsyncClient,
+) -> None:
+    suffix = uuid.uuid4().hex[:6]
+    reg = (
+        await client.post(
+            "/api/v1/public/register",
+            json={
+                "restaurant_name": f"Dawatos Haveli {suffix}",
+                "owner_name": "Rohan Shah",
+                "email": f"rohan.{suffix}@haveli.in",
+                "phone": "+919825099887",
+                "password": "HaveliSecret#2026",
+                "pin": "6482",
+            },
+        )
+    ).json()
+    hdr = {"Authorization": f"Bearer {reg['access_token']}"}
+    slug = reg["restaurant"]["slug"]
+
+    # Valid 1x1 PNG (RGBA) generated with valid IHDR/IDAT CRCs
+    png_b64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/"
+        "iZk9HQAAAABJRU5ErkJggg=="
+    )
+    cfg_resp = await client.put(
+        "/api/v1/config",
+        headers=hdr,
+        json={
+            "tagline": "Royal Thali & Filter Coffee",
+            "logo_base64": png_b64,
+        },
+    )
+    assert cfg_resp.status_code == 200
+
+    tables = (await client.get("/api/v1/tables", headers=hdr)).json()
+    t01 = tables[0]
+    pre_resp = await client.post(
+        f"/api/v1/tables/{t01['id']}/prebook",
+        headers=hdr,
+        json={"guest_name": "VIP", "booking_time": "8:30 PM", "note": "Window"},
+    )
+    assert pre_resp.status_code == 200
+
+    port, server, task = await _start_uvicorn(app_instance)
+    try:
+        async with async_playwright() as p:
+            exe = _browser_executable()
+            browser = await p.chromium.launch(executable_path=exe, headless=True)
+            page = await browser.new_page()
+            csp_violations: list[str] = []
+            await page.add_init_script(
+                "window.__cspList = [];"
+                "document.addEventListener('securitypolicyviolation', function(e) {"
+                "  window.__cspList.push(e.violatedDirective + ':' + e.blockedURI);"
+                "});"
+            )
+            await page.goto(f"http://127.0.0.1:{port}/r/{slug}/t/{t01['code']}?sig={t01['qr_sig']}")
+            await page.locator("#preBookedTableBanner").wait_for(timeout=5000)
+
+            assert "Dawatos" in await page.title()
+            assert await page.locator("#cafeTagline").inner_text() == "Royal Thali & Filter Coffee"
+            assert await page.locator("#brandMark img").count() == 1
+            assert "8:30 PM" in await page.locator("#preBookedTableBanner").inner_text()
+            csp_violations = await page.evaluate("window.__cspList")
+            assert csp_violations == []
+            await browser.close()
+    finally:
+        server.should_exit = True
+        server.force_exit = True
+        try:
+            await asyncio.wait_for(task, timeout=5.0)
+        except TimeoutError:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

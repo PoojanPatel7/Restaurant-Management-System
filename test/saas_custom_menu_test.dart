@@ -463,5 +463,175 @@ void main() {
       expect(find.text('JAIN'), findsOneWidget);
       expect(find.text('SWAMINARAYAN'), findsOneWidget);
     });
+
+    test('initialize() restores auth session, silently refreshes token, and reconnects WS', () async {
+      final container = ProviderContainer(
+        overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+      );
+      addTearDown(container.dispose);
+
+      final repo = container.read(appDataProvider.notifier);
+      final vault = SecureVault(store: MemorySecureKeyValueStore());
+      await vault.writePairingJson(
+        jsonEncode({
+          'cloudApiBaseUrl': 'https://api.gulmoharbistro.in',
+          'restaurantId': 'rest-1',
+          'restaurantSlug': 'gulmohar',
+          'restaurantName': 'Gulmohar Bistro',
+          'deviceId': 'dev-boot-1',
+          'deviceName': 'Counter PC',
+        }),
+      );
+      await vault.writeAuthSessionJson(
+        jsonEncode({
+          'accessToken': 'stale-access-token',
+          'refreshToken': 'valid-refresh-token',
+          'expiresAt': '2025-01-01T00:00:00Z',
+        }),
+      );
+
+      var refreshCalled = false;
+      String? wsTokenUsed;
+
+      final mockHttp = MockClient((request) async {
+        if (request.url.path == '/api/v1/auth/refresh') {
+          refreshCalled = true;
+          return http.Response(
+            jsonEncode({
+              'access_token': 'fresh-access-token',
+              'refresh_token': 'rotated-refresh-token',
+              'expires_at': DateTime.now()
+                  .toUtc()
+                  .add(const Duration(minutes: 15))
+                  .toIso8601String(),
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/api/v1/sync/bootstrap') {
+          return http.Response(
+            jsonEncode({'sync_seq': 4, 'entities': const {}}),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'detail': 'Not found'}), 404);
+      });
+
+      final service = CloudSyncService(
+        repository: repo,
+        secureVault: vault,
+        httpClient: mockHttp,
+        wsConnector: (uri, {required String accessToken}) async {
+          wsTokenUsed = accessToken;
+          return _NoopWebSocketChannel();
+        },
+      );
+      addTearDown(service.dispose);
+
+      await service.initialize();
+
+      expect(refreshCalled, isTrue);
+      expect(wsTokenUsed, 'fresh-access-token');
+      expect(repo.snapshot.cloudStatus.mode, AppMode.cloudOnline);
+      expect(repo.snapshot.cloudStatus.isOnline, isTrue);
+      expect(await vault.readAuthSessionJson(), contains('rotated-refresh-token'));
+    });
+
+    test('DefaultCloudMenuConfig has no hardcoded Firebase secrets and preserves legacy JSON', () {
+      expect(DefaultCloudMenuConfig.hostedMenuUrl, isEmpty);
+      expect(DefaultCloudMenuConfig.firebaseProjectId, isEmpty);
+      expect(DefaultCloudMenuConfig.cloudSyncKey, isEmpty);
+
+      final parsedLegacy = RestaurantConfig.fromJson({
+        'name': 'Legacy Cafe',
+        'hostedMenuUrl': 'https://legacy-cafe.web.app',
+        'firebaseProjectId': 'legacy-cafe',
+        'cloudSyncKey': 'legacy-key-999',
+      });
+      expect(parsedLegacy.hostedMenuUrl, 'https://legacy-cafe.web.app');
+      expect(parsedLegacy.firebaseProjectId, 'legacy-cafe');
+      expect(parsedLegacy.cloudSyncKey, 'legacy-key-999');
+    });
+
+    testWidgets('CloudHubScreen stacks pairing fields < 600px and ProfileScreen hides Save & Push Live in Cloud Hybrid', (tester) async {
+      final vault = SecureVault(store: MemorySecureKeyValueStore());
+      final container = ProviderContainer(
+        overrides: [
+          jsonDatabaseProvider.overrideWithValue(db),
+          cloudSyncServiceProvider.overrideWith(
+            (ref) => CloudSyncService(
+              repository: ref.read(appDataProvider.notifier),
+              secureVault: vault,
+              httpClient: MockClient((_) async => http.Response('{}', 404)),
+            ),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final repo = container.read(appDataProvider.notifier);
+      final admin = db.accounts.firstWhere((a) => a.role == UserRole.admin);
+      repo.setCurrentUser(admin);
+      repo.setCloudStatus(
+        const CloudSyncStatus(
+          mode: AppMode.cloudOnline,
+          isPaired: true,
+          isOnline: true,
+          cloudApiBaseUrl: 'https://api.gulmoharbistro.in',
+        ),
+      );
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      // 1. Mobile (< 600px) vs Desktop (>= 1024px) CloudHubScreen pairing fields
+      for (final size in [const Size(390, 844), const Size(1440, 900)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1.0;
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: PlateGridTheme.light(),
+              home: const CloudHubScreen(),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final pairingTop = tester
+            .getTopLeft(find.widgetWithText(TextField, 'Restaurant Pairing Code'))
+            .dy;
+        final deviceTop = tester
+            .getTopLeft(find.widgetWithText(TextField, 'Terminal Name'))
+            .dy;
+        if (size.width < 600) {
+          expect(deviceTop, greaterThan(pairingTop));
+        } else {
+          expect(deviceTop, equals(pairingTop));
+        }
+      }
+
+      // 2. ProfileScreen in Cloud Hybrid mode shows single Save Profile button cleanly
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: PlateGridTheme.light(),
+            home: const Scaffold(body: RestaurantProfileScreen()),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byKey(const Key('profile_save_btn')), findsOneWidget);
+      expect(find.byKey(const Key('profile_save_push_btn')), findsNothing);
+    });
   });
 }

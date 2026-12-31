@@ -7,13 +7,9 @@ from typing import Any
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 
-class ExpenseUpsertRequest(BaseModel):
+class _ExpenseBaseRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
-    id: uuid.UUID | None = None
-    idempotency_key: uuid.UUID = Field(
-        validation_alias=AliasChoices("idempotency_key", "idempotencyKey")
-    )
     title: str = Field(min_length=1, max_length=160)
     category: str = Field(default="General", min_length=1, max_length=80)
     amount: float = Field(ge=0, le=10000000)
@@ -26,6 +22,20 @@ class ExpenseUpsertRequest(BaseModel):
     expense_date: datetime | None = Field(
         default=None,
         validation_alias=AliasChoices("expense_date", "expenseDate", "date"),
+    )
+
+
+class ExpenseUpsertRequest(_ExpenseBaseRequest):
+    id: uuid.UUID | None = None
+    idempotency_key: uuid.UUID = Field(
+        validation_alias=AliasChoices("idempotency_key", "idempotencyKey")
+    )
+
+
+class ExpenseUpdateRequest(_ExpenseBaseRequest):
+    idempotency_key: uuid.UUID | None = Field(
+        default=None,
+        validation_alias=AliasChoices("idempotency_key", "idempotencyKey"),
     )
 
 

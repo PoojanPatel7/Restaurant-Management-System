@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>Dawatos Portal — Restaurant Onboarding &amp; Owner Dashboard</title>
+<script src="/theme-init.js"></script>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand-lockup">
+      <div class="brand-badge" aria-hidden="true">D</div>
+      <div>
+        <h1 class="brand-title" id="portalBrandName">Dawatos Portal</h1>
+        <p class="brand-sub">Ahmedabad Restaurant Onboarding &amp; Owner Console</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <a href="/admin.html" class="nav-link">Platform Admin</a>
+      <button type="button" class="icon-btn" id="themeToggleBtn" aria-label="Switch theme" title="Switch theme"></button>
+      <button type="button" class="btn btn-secondary btn-sm hidden" id="signOutBtn">Sign Out</button>
+    </div>
+  </div>
+</header>
+
+<div id="coldStartBanner" class="cold-banner hidden" role="status" aria-live="polite">
+  <span class="spinner" aria-hidden="true"></span>
+  <span id="coldStartText">Waking up Dawatos cloud server (~10-20s on free tier)... Please wait.</span>
+</div>
+
+<main class="container">
+  <!-- Public Auth Shell -->
+  <section id="authShell" class="auth-shell">
+    <div class="hero-head">
+      <span class="hero-kicker">Dawatos Cloud POS</span>
+      <h2 class="hero-title">Launch your restaurant in 2 minutes</h2>
+      <p class="hero-desc">Get an instant pairing code for Windows Counter &amp; Android Waiter POS, live QR ordering, and GST billing.</p>
+    </div>
+
+    <div class="segmented" role="tablist" aria-label="Portal Authentication">
+      <button type="button" class="seg-btn active" role="tab" id="tabRegisterBtn" data-tab="register" aria-selected="true">Register Restaurant</button>
+      <button type="button" class="seg-btn" role="tab" id="tabLoginBtn" data-tab="login" aria-selected="false">Owner Sign In</button>
+      <button type="button" class="seg-btn" role="tab" id="tabResetBtn" data-tab="reset" aria-selected="false">Reset Password</button>
+    </div>
+
+    <!-- Register Tab -->
+    <div class="card" id="panelRegister" role="tabpanel" aria-labelledby="tabRegisterBtn">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">Create Restaurant Workspace</h3>
+          <p class="card-sub">Starts with a free trial workspace tailored for Indian GST dining.</p>
+        </div>
+      </div>
+      <form id="registerForm" class="form-grid" novalidate>
+        <div class="field full">
+          <label for="regRestaurantName">Restaurant Name</label>
+          <input id="regRestaurantName" name="restaurant_name" type="text" required minlength="2" maxlength="120" placeholder="e.g., Manekchowk Heritage Kitchen">
+        </div>
+        <div class="field">
+          <label for="regOwnerName">Owner Full Name</label>
+          <input id="regOwnerName" name="owner_name" type="text" required minlength="2" maxlength="80" placeholder="e.g., Aarav Patel">
+        </div>
+        <div class="field">
+          <label for="regPhone">Owner Mobile</label>
+          <input id="regPhone" name="phone" type="tel" required minlength="7" maxlength="24" placeholder="+91 98250 12345">
+        </div>
+        <div class="field full">
+          <label for="regEmail">Owner Email</label>
+          <input id="regEmail" name="email" type="email" required maxlength="160" placeholder="owner@restaurant.in" autocomplete="email">
+        </div>
+        <div class="field">
+          <label for="regPassword">Owner Password</label>
+          <input id="regPassword" name="password" type="password" required minlength="8" maxlength="128" placeholder="Minimum 8 characters" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="regPin">Owner Staff PIN (4-6 digits)</label>
+          <input id="regPin" name="pin" type="password" inputmode="numeric" pattern="\d{4,6}" required minlength="4" maxlength="6" placeholder="e.g., 4829">
+          <span class="field-hint" id="regPinHint">Used by owner/admin on POS terminals (avoid 1234/0000).</span>
+        </div>
+        <div class="field">
+          <label for="regCity">City</label>
+          <input id="regCity" name="city" type="text" required value="Ahmedabad" maxlength="80">
+        </div>
+        <div class="field">
+          <label for="regStateCode">GST State Code</label>
+          <input id="regStateCode" name="state_code" type="text" value="24" minlength="2" maxlength="2" placeholder="24">
+          <span class="field-hint">Gujarat = 24</span>
+        </div>
+        <div class="field full">
+          <label for="regGstin">GSTIN (Optional)</label>
+          <input id="regGstin" name="gstin" type="text" maxlength="20" placeholder="24ABCDE1234F1Z5">
+          <span class="field-hint" id="regGstinHint">Leave blank if unregistered; verified automatically if entered.</span>
+        </div>
+        <div class="field full hidden" id="regTurnstileWrap">
+          <div id="regTurnstileMount"></div>
+        </div>
+        <div class="field full">
+          <div id="registerError" class="alert danger hidden" role="alert"></div>
+        </div>
+        <div class="field full">
+          <button type="submit" class="btn btn-primary" id="registerSubmitBtn">Create Restaurant &amp; Get Pairing Code</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Owner Sign In Tab -->
+    <div class="card hidden" id="panelLogin" role="tabpanel" aria-labelledby="tabLoginBtn">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">Owner Sign In</h3>
+          <p class="card-sub">Access your pairing code, Cloudflare menu link, installers, and backups.</p>
+        </div>
+      </div>
+      <form id="loginForm" class="stack-md" novalidate>
+        <div class="field">
+          <label for="loginEmail">Owner Email</label>
+          <input id="loginEmail" name="email" type="email" required placeholder="owner@restaurant.in" autocomplete="email">
+        </div>
+        <div class="field">
+          <label for="loginPassword">Password</label>
+          <input id="loginPassword" name="password" type="password" required placeholder="Enter owner password" autocomplete="current-password">
+        </div>
+        <div id="loginError" class="alert danger hidden" role="alert"></div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary" id="loginSubmitBtn">Sign In to Dashboard</button>
+          <button type="button" class="btn btn-secondary" id="goResetBtn">Forgot Password?</button>
+        </div>
+      </form>
+    </div>
+
+    <!-- Reset Password Tab -->
+    <div class="card hidden" id="panelReset" role="tabpanel" aria-labelledby="tabResetBtn">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">Reset Owner Password</h3>
+          <p class="card-sub">Verify your registered email with a 6-digit OTP code.</p>
+        </div>
+      </div>
+      <form id="resetRequestForm" class="stack-md" novalidate>
+        <div class="field">
+          <label for="resetEmail">Registered Owner Email</label>
+          <input id="resetEmail" name="email" type="email" required placeholder="owner@restaurant.in" autocomplete="email">
+        </div>
+        <div class="field hidden" id="resetTurnstileWrap">
+          <div id="resetTurnstileMount"></div>
+        </div>
+        <div id="resetRequestAlert" class="alert hidden" role="status"></div>
+        <button type="submit" class="btn btn-primary" id="resetRequestBtn">Send 6-Digit Reset Code</button>
+      </form>
+
+      <form id="resetConfirmForm" class="stack-md modal-section hidden" novalidate>
+        <div class="field">
+          <label for="resetOtp">6-Digit OTP Code</label>
+          <input id="resetOtp" name="otp" type="text" inputmode="numeric" pattern="\d{6}" required minlength="6" maxlength="6" placeholder="123456">
+        </div>
+        <div class="field">
+          <label for="resetNewPassword">New Password (min 8 chars)</label>
+          <input id="resetNewPassword" name="new_password" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="resetConfirmPassword">Confirm New Password</label>
+          <input id="resetConfirmPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password">
+        </div>
+        <div id="resetConfirmError" class="alert danger hidden" role="alert"></div>
+        <div class="btn-row">
+          <button type="submit" class="btn btn-primary" id="resetConfirmBtn">Update Password</button>
+          <button type="button" class="btn btn-secondary" id="resetBackBtn">Request Another Code</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- Owner Dashboard -->
+  <section id="dashboardShell" class="stack-md hidden">
+    <div id="subAlertBanner" class="alert hidden" role="alert"></div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h2 class="card-title" id="dashRestName">Restaurant Name</h2>
+          <p class="card-sub"><span id="dashLocation">Ahmedabad, IN-24</span> &middot; Slug: <span class="mono" id="dashSlug">-</span></p>
+        </div>
+        <div class="btn-row">
+          <span class="badge" id="dashPlanBadge">Trial</span>
+          <span class="badge" id="dashStatusBadge">trial</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="dashRefreshBtn">Refresh</button>
+        </div>
+      </div>
+      <p class="small muted" id="dashExpiryLine"></p>
+      <div class="checklist" id="dashChecklist">
+        <div class="check-step done" id="stepRegistered"><strong>1. Registered</strong><br><span class="muted">Cloud tenant active</span></div>
+        <div class="check-step" id="stepPaired"><strong>2. Pair Devices</strong><br><span class="muted">Scan QR on Counter &amp; phones</span></div>
+        <div class="check-step" id="stepMenu"><strong>3. Link Menu &amp; Print QRs</strong><br><span class="muted">Cloudflare table ordering live</span></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <!-- Terminal Pairing Card -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Terminal Pairing</h3>
+            <p class="card-sub">Scan this QR inside Counter PC or Waiter Android POS to connect instantly.</p>
+          </div>
+        </div>
+        <div class="pairing-layout">
+          <div class="qr-frame" id="pairQrContainer" aria-label="Terminal Pairing QR Code"></div>
+          <div class="stack-sm">
+            <div>
+              <div class="small muted">Restaurant Pairing Code</div>
+              <div class="code-box mono" id="dashPairingCode">---</div>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-secondary btn-sm" id="copyPairingCodeBtn">Copy Code</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="copyPairingPayloadBtn">Copy QR Payload</button>
+            </div>
+            <p class="small muted">Compatible with Dawatos / PlateGrid Cloud Hub &amp; Waiter Login QR scanner.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hosted Menu URL Card -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Hosted Menu URL</h3>
+            <p class="card-sub">Configure where guests land when they scan a table QR code.</p>
+          </div>
+          <span class="badge" id="menuModeBadge">Platform Default</span>
+        </div>
+        <form id="menuUrlForm" class="stack-sm" novalidate>
+          <div class="field">
+            <label for="customMenuUrlInput">Custom Cloudflare Pages URL (optional)</label>
+            <input id="customMenuUrlInput" type="url" maxlength="300" placeholder="https://order.yourrestaurant.in">
+            <span class="field-hint">Current guest base URL: <a id="effectiveMenuLink" href="#" target="_blank" rel="noopener noreferrer" class="mono">-</a></span>
+          </div>
+          <div id="menuUrlError" class="alert danger hidden" role="alert"></div>
+          <div class="btn-row">
+            <button type="submit" class="btn btn-primary btn-sm" id="saveCustomMenuBtn">Save Custom URL</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="useDefaultMenuBtn">Use Platform Default</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Download Dawatos POS Card -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Download Dawatos POS</h3>
+            <p class="card-sub">Install Counter PC billing and Waiter / KDS Android apps.</p>
+          </div>
+        </div>
+        <div class="stack-sm">
+          <div class="btn-row">
+            <a id="windowsDownloadBtn" href="#" class="btn btn-primary">Download Windows Counter PC</a>
+            <a id="androidDownloadBtn" href="#" class="btn btn-amber">Download Android Waiter / KDS APK</a>
+          </div>
+          <p class="small muted" id="supportContactLine">Need onboarding help? Contact Dawatos Support.</p>
+        </div>
+      </div>
+
+      <!-- Tax & Data Backup Export Card -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">Tax &amp; Data Backup Export</h3>
+            <p class="card-sub">Export your full GST bills, menu, tables, and tamper-evident audit chain anytime.</p>
+          </div>
+        </div>
+        <div class="stack-sm">
+          <p class="small muted">Available even if your subscription is paused or suspended — you always own your restaurant's data.</p>
+          <div class="btn-row">
+            <button type="button" class="btn btn-secondary" id="downloadArchiveBtn">Download Full JSON Archive</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <p class="footer-note">Dawatos Cloud &middot; Apple HIG Dual-Mode Web Portal</p>
+</main>
+
+<div id="toastRoot" class="toast-stack" aria-live="polite" aria-atomic="true"></div>
+
+<script src="/qr.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

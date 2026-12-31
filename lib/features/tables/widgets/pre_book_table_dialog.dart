@@ -6,7 +6,6 @@ import '../../../core/models/models.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
-import '../../web_menu_backups/web_menu_backups_providers.dart';
 
 /// Result returned from [showPreBookTableDialog].
 class PreBookDialogInput {
@@ -22,8 +21,8 @@ class PreBookDialogInput {
 }
 
 /// Opens a clean dialog to mark [table] as Pre-Booked (with optional guest name,
-/// time slot, and note) and immediately syncs the booking status live to Firebase
-/// so customers scanning that table's QR see "Already Booked" right away.
+/// time slot, and note) and syncs the booking status via Dawatos Cloud
+/// (PostgreSQL + WebSocket) across Counter PC, waiter phones, and guest menus.
 Future<bool> runToggleTablePreBookedFlow(
   BuildContext context,
   WidgetRef ref, {
@@ -44,7 +43,7 @@ Future<bool> runToggleTablePreBookedFlow(
     return false;
   }
 
-  final controller = ref.read(webMenuBackupsControllerProvider.notifier);
+  final repo = ref.read(appDataProvider.notifier);
 
   if (table.isPreBooked) {
     final confirmed = await PgConfirmDialog.show(
@@ -56,7 +55,7 @@ Future<bool> runToggleTablePreBookedFlow(
     );
     if (confirmed != true || !context.mounted) return false;
     try {
-      final (_, pushed) = await controller.setTablePreBookedLive(
+      await repo.setTablePreBooked(
         tableId: table.id,
         preBooked: false,
         actor: user,
@@ -65,9 +64,9 @@ Future<bool> runToggleTablePreBookedFlow(
       PgToast.success(
         context,
         'Table ${table.code} is now Free',
-        subtitle: pushed
-            ? 'Updated live on Dawatos Web Menu'
-            : 'Saved locally · Push changes when online',
+        subtitle: repo.isCloudPaired
+            ? 'Updated live across Dawatos POS & Web Menu'
+            : 'Saved locally on this terminal',
         dedupeKey: 'prebook_cleared_${table.id}',
       );
       return true;
@@ -90,7 +89,7 @@ Future<bool> runToggleTablePreBookedFlow(
   if (input == null || !context.mounted) return false;
 
   try {
-    final (_, pushed) = await controller.setTablePreBookedLive(
+    await repo.setTablePreBooked(
       tableId: table.id,
       preBooked: true,
       guestName: input.guestName,
@@ -102,9 +101,9 @@ Future<bool> runToggleTablePreBookedFlow(
     PgToast.success(
       context,
       'Table ${table.code} marked Pre-Booked',
-      subtitle: pushed
-          ? 'Live Web Menu now shows "Already Booked" for ${table.code}'
-          : 'Saved locally · Push to Live Web once online',
+      subtitle: repo.isCloudPaired
+          ? 'Synced across Counter PC, waiter phones & Web Menu'
+          : 'Saved locally on this terminal',
       dedupeKey: 'prebook_set_${table.id}',
     );
     return true;
@@ -118,114 +117,139 @@ Future<bool> runToggleTablePreBookedFlow(
 Future<PreBookDialogInput?> showPreBookTableDialog(
   BuildContext context, {
   required TableModel table,
-}) async {
-  final guestCtrl = TextEditingController(text: table.preBookedGuestName);
-  final timeCtrl = TextEditingController(text: table.preBookedTime);
-  final noteCtrl = TextEditingController(text: table.preBookedNote);
-
-  final result = await showDialog<PreBookDialogInput>(
+}) {
+  return showDialog<PreBookDialogInput>(
     context: context,
-    builder: (ctx) {
-      final tokens = ctx.pgTokens;
-      return AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: const Color(0xFFAF52DE).withValues(alpha: 0.14),
-                borderRadius: AppRadius.controlBorder,
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                LucideIcons.calendarClock,
-                size: 18,
-                color: Color(0xFFAF52DE),
-              ),
+    builder: (ctx) => _PreBookTableDialog(table: table),
+  );
+}
+
+class _PreBookTableDialog extends StatefulWidget {
+  const _PreBookTableDialog({required this.table});
+
+  final TableModel table;
+
+  @override
+  State<_PreBookTableDialog> createState() => _PreBookTableDialogState();
+}
+
+class _PreBookTableDialogState extends State<_PreBookTableDialog> {
+  late final TextEditingController _guestCtrl;
+  late final TextEditingController _timeCtrl;
+  late final TextEditingController _noteCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _guestCtrl = TextEditingController(text: widget.table.preBookedGuestName);
+    _timeCtrl = TextEditingController(text: widget.table.preBookedTime);
+    _noteCtrl = TextEditingController(text: widget.table.preBookedNote);
+  }
+
+  @override
+  void dispose() {
+    _guestCtrl.dispose();
+    _timeCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return AlertDialog(
+      title: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: const Color(0xFFAF52DE).withValues(alpha: 0.14),
+              borderRadius: AppRadius.controlBorder,
             ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                'Pre-Book Table ${table.code}',
-                style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
-              ),
-            ),
-          ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Customers scanning Table ${table.code}\'s QR on your live hosted web menu will immediately see an "Already Booked" notice.',
-                  style: AppTextStyles.caption.copyWith(
-                    color: tokens.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.md),
-                TextField(
-                  key: const Key('prebook_guest_field'),
-                  controller: guestCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Guest Name (Optional, staff only)',
-                    hintText: 'e.g., Rahul Sharma',
-                    prefixIcon: Icon(LucideIcons.user, size: 16),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                TextField(
-                  key: const Key('prebook_time_field'),
-                  controller: timeCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Reserved Time (Optional)',
-                    hintText: 'e.g., 8:00 PM',
-                    prefixIcon: Icon(LucideIcons.clock, size: 16),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm + 2),
-                TextField(
-                  key: const Key('prebook_note_field'),
-                  controller: noteCtrl,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                    labelText: 'Booking Note (Optional)',
-                    hintText: 'e.g., Window seat, birthday setup',
-                    prefixIcon: Icon(LucideIcons.messageSquare, size: 16),
-                  ),
-                ),
-              ],
+            alignment: Alignment.center,
+            child: const Icon(
+              LucideIcons.calendarClock,
+              size: 18,
+              color: Color(0xFFAF52DE),
             ),
           ),
-        ),
-        actions: [
-          PgButton(
-            label: 'Cancel',
-            variant: PgButtonVariant.outline,
-            onPressed: () => Navigator.of(ctx).pop(null),
-          ),
-          PgButton(
-            key: const Key('prebook_confirm_btn'),
-            label: 'Mark Pre-Booked',
-            icon: LucideIcons.calendarCheck,
-            onPressed: () => Navigator.of(ctx).pop(
-              PreBookDialogInput(
-                guestName: guestCtrl.text.trim(),
-                bookingTime: timeCtrl.text.trim(),
-                note: noteCtrl.text.trim(),
-              ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              'Pre-Book Table ${widget.table.code}',
+              style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
             ),
           ),
         ],
-      );
-    },
-  );
-
-  guestCtrl.dispose();
-  timeCtrl.dispose();
-  noteCtrl.dispose();
-  return result;
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Customers scanning Table ${widget.table.code}\'s QR on your live hosted web menu will immediately see an "Already Booked" notice.',
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                key: const Key('prebook_guest_field'),
+                controller: _guestCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Guest Name (Optional, staff only)',
+                  hintText: 'e.g., Rahul Sharma',
+                  prefixIcon: Icon(LucideIcons.user, size: 16),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm + 2),
+              TextField(
+                key: const Key('prebook_time_field'),
+                controller: _timeCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Reserved Time (Optional)',
+                  hintText: 'e.g., 8:00 PM',
+                  prefixIcon: Icon(LucideIcons.clock, size: 16),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.sm + 2),
+              TextField(
+                key: const Key('prebook_note_field'),
+                controller: _noteCtrl,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                  labelText: 'Booking Note (Optional)',
+                  hintText: 'e.g., Window seat, birthday setup',
+                  prefixIcon: Icon(LucideIcons.messageSquare, size: 16),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        PgButton(
+          label: 'Cancel',
+          variant: PgButtonVariant.outline,
+          onPressed: () => Navigator.of(context).pop(null),
+        ),
+        PgButton(
+          key: const Key('prebook_confirm_btn'),
+          label: 'Mark Pre-Booked',
+          icon: LucideIcons.calendarCheck,
+          onPressed: () => Navigator.of(context).pop(
+            PreBookDialogInput(
+              guestName: _guestCtrl.text.trim(),
+              bookingTime: _timeCtrl.text.trim(),
+              note: _noteCtrl.text.trim(),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

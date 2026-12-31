@@ -556,11 +556,9 @@ class _FloorPlanScreenState extends ConsumerState<FloorPlanScreen> {
 
     try {
       final repo = ref.read(appDataProvider.notifier);
-      await repo.upsertTable(
-        snapshot.table.copyWith(
-          status: TableStatus.billPrinted,
-          currentSessionId: session?.sessionId ?? snapshot.table.currentSessionId,
-        ),
+      await repo.markTableBillPrinted(
+        tableId: snapshot.table.id,
+        sessionId: session?.sessionId ?? snapshot.table.currentSessionId,
       );
       if (!repo.isCloudPaired) {
         await repo.logEvent(

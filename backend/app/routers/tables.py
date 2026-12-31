@@ -39,6 +39,7 @@ from app.schemas.catalog import TableUpsertRequest
 from app.schemas.orders import (
     CloseSessionRequest,
     OpenTableRequest,
+    PreBookTableRequest,
     RotatePinRequest,
     TransferTableRequest,
 )
@@ -368,6 +369,11 @@ async def open_table_session(
         table.status = "activeSession"
         table.current_session_id = session_id
         table.last_pin_hmac = tbl_hmac
+        table.pre_booked_guest_name = ""
+        table.pre_booked_time = ""
+        table.pre_booked_note = ""
+        table.pre_booked_by = ""
+        table.pre_booked_at = None
         await db.flush()
 
         sess_payload = serialize_session_for_staff(sess, settings, include_pin=True)
@@ -523,6 +529,108 @@ async def rotate_table_pin(
     return sess_payload
 
 
+@router.post("/tables/{table_id}/mark-bill-printed")
+async def mark_table_bill_printed(
+    table_id: uuid.UUID,
+    request: Request,
+    staff: StaffPrincipal = Depends(get_current_staff),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    _require_non_kitchen(staff)
+    session_maker = get_session_maker(request)
+    table_payload: dict[str, Any] = {}
+    sess_payload: dict[str, Any] = {}
+    ev_tbl_seq: int | None = None
+    ev_sess_seq: int | None = None
+
+    async with with_tenant(session_maker, staff.restaurant_id) as db:
+        rest = (
+            await db.execute(select(Restaurant).where(Restaurant.id == staff.restaurant_id))
+        ).scalar_one()
+        table = (
+            await db.execute(
+                select(RestaurantTable).where(RestaurantTable.id == table_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if table is None:
+            raise HTTPException(status_code=404, detail="Table not found.")
+
+        sess = (
+            await db.execute(
+                select(TableSession)
+                .where(
+                    TableSession.table_id == table.id,
+                    TableSession.status != "closed",
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if sess is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Table {table.code} has no open dining session.",
+            )
+
+        table.status = "billPrinted"
+        table.current_session_id = sess.session_id
+        sess.status = "billing"
+        await db.flush()
+
+        table_payload = serialize_table(table, rest, settings)
+        sess_payload = serialize_session_for_staff(sess, settings, include_pin=True)
+
+        await append_audit_log(
+            db,
+            restaurant_id=staff.restaurant_id,
+            category="billing",
+            action="TABLE_BILL_PRINTED",
+            message=f"{staff.display_name} printed interim bill for table {table.code}.",
+            user_id=str(staff.user_id),
+            user_name=staff.display_name,
+            user_role=staff.role,
+            device_id=staff.device_id or "cloud",
+            metadata={
+                "tableId": str(table.id),
+                "code": table.code,
+                "sessionId": str(sess.session_id),
+            },
+        )
+        ev_tbl = await record_sync_event(
+            db,
+            restaurant_id=staff.restaurant_id,
+            event_type="TABLE_UPDATED",
+            audience="all_tenant",
+            payload=table_payload,
+        )
+        ev_sess = await record_sync_event(
+            db,
+            restaurant_id=staff.restaurant_id,
+            event_type="SESSION_UPDATED",
+            audience="staff",
+            payload=sess_payload,
+        )
+        ev_tbl_seq = ev_tbl.event_seq
+        ev_sess_seq = ev_sess.event_seq
+
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="TABLE_UPDATED",
+        payload=table_payload,
+        audience="all_tenant",
+        event_seq=ev_tbl_seq,
+        guest_payload={"table_id": str(table_id), "table_state": "billing"},
+        guest_table_id=str(table_id),
+    )
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="SESSION_UPDATED",
+        payload=sess_payload,
+        audience="staff",
+        event_seq=ev_sess_seq,
+    )
+    return {"table": table_payload, "session": sess_payload}
+
+
 @router.post("/tables/{table_id}/transfer")
 async def transfer_table_session(
     table_id: uuid.UUID,
@@ -619,6 +727,7 @@ async def transfer_table_session(
             payload={},
         )
         ev_seq = ev.event_seq
+        src_session_id = src_sess.session_id
 
     await ws_hub.publish_tenant_event(
         restaurant_id=staff.restaurant_id,
@@ -626,6 +735,12 @@ async def transfer_table_session(
         payload={},
         audience="all_tenant",
         event_seq=ev_seq,
+    )
+    await ws_hub.disconnect_guests_for_session(
+        staff.restaurant_id,
+        src_session_id,
+        code=4003,
+        reason="Table transferred — please scan the new table QR",
     )
     return {"session": sess_payload, "source_table": src_payload, "target_table": dst_payload}
 
@@ -927,6 +1042,177 @@ async def reject_pending_qr_order(
         guest_session_id=session_id_str,
     )
     return order_payload
+
+
+@router.post("/tables/{table_id}/prebook")
+async def prebook_table(
+    table_id: uuid.UUID,
+    body: PreBookTableRequest,
+    request: Request,
+    staff: StaffPrincipal = Depends(get_current_staff),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    _require_non_kitchen(staff)
+    session_maker = get_session_maker(request)
+    table_payload: dict[str, Any] = {}
+    event_seq: int | None = None
+
+    async with with_tenant(session_maker, staff.restaurant_id) as db:
+        rest = (
+            await db.execute(select(Restaurant).where(Restaurant.id == staff.restaurant_id))
+        ).scalar_one()
+        table = (
+            await db.execute(
+                select(RestaurantTable).where(RestaurantTable.id == table_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if table is None:
+            raise HTTPException(status_code=404, detail="Table not found.")
+
+        open_sess = (
+            await db.execute(
+                select(TableSession).where(
+                    TableSession.table_id == table.id,
+                    TableSession.status != "closed",
+                )
+            )
+        ).scalar_one_or_none()
+        if open_sess is not None or table.status in {"activeSession", "billPrinted"}:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Table {table.code} has an active open session and cannot be pre-booked.",
+            )
+
+        now = datetime.now(UTC)
+        table.status = "preBooked"
+        table.pre_booked_guest_name = body.guest_name.strip()
+        table.pre_booked_time = body.booking_time.strip()
+        table.pre_booked_note = body.note.strip()
+        table.pre_booked_by = staff.display_name
+        table.pre_booked_at = now
+        await db.flush()
+
+        table_payload = serialize_table(table, rest, settings)
+        await append_audit_log(
+            db,
+            restaurant_id=staff.restaurant_id,
+            category="tables",
+            action="TABLE_PREBOOKED",
+            message=f"{staff.display_name} pre-booked table {table.code}.",
+            user_id=str(staff.user_id),
+            user_name=staff.display_name,
+            user_role=staff.role,
+            device_id=staff.device_id or "cloud",
+            metadata={
+                "tableId": str(table.id),
+                "code": table.code,
+                "bookingTime": table.pre_booked_time,
+            },
+        )
+        ev = await record_sync_event(
+            db,
+            restaurant_id=staff.restaurant_id,
+            event_type="TABLE_UPDATED",
+            audience="all_tenant",
+            payload=table_payload,
+        )
+        event_seq = ev.event_seq
+
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="TABLE_UPDATED",
+        payload=table_payload,
+        audience="all_tenant",
+        event_seq=event_seq,
+        guest_payload={
+            "table_id": str(table_id),
+            "table_state": "preBooked",
+            "pre_booked_time": table_payload.get("pre_booked_time", ""),
+        },
+        guest_table_id=str(table_id),
+    )
+    return table_payload
+
+
+@router.post("/tables/{table_id}/prebook/clear")
+async def clear_prebook_table(
+    table_id: uuid.UUID,
+    request: Request,
+    staff: StaffPrincipal = Depends(get_current_staff),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    _require_non_kitchen(staff)
+    session_maker = get_session_maker(request)
+    table_payload: dict[str, Any] = {}
+    event_seq: int | None = None
+
+    async with with_tenant(session_maker, staff.restaurant_id) as db:
+        rest = (
+            await db.execute(select(Restaurant).where(Restaurant.id == staff.restaurant_id))
+        ).scalar_one()
+        table = (
+            await db.execute(
+                select(RestaurantTable).where(RestaurantTable.id == table_id).with_for_update()
+            )
+        ).scalar_one_or_none()
+        if table is None:
+            raise HTTPException(status_code=404, detail="Table not found.")
+
+        open_sess = (
+            await db.execute(
+                select(TableSession).where(
+                    TableSession.table_id == table.id,
+                    TableSession.status != "closed",
+                )
+            )
+        ).scalar_one_or_none()
+        if open_sess is not None or table.status in {"activeSession", "billPrinted"}:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Table {table.code} has an active open session.",
+            )
+
+        if table.status == "preBooked":
+            table.status = "free"
+        table.pre_booked_guest_name = ""
+        table.pre_booked_time = ""
+        table.pre_booked_note = ""
+        table.pre_booked_by = ""
+        table.pre_booked_at = None
+        await db.flush()
+
+        table_payload = serialize_table(table, rest, settings)
+        await append_audit_log(
+            db,
+            restaurant_id=staff.restaurant_id,
+            category="tables",
+            action="TABLE_PREBOOK_CLEARED",
+            message=f"{staff.display_name} cleared pre-booking on table {table.code}.",
+            user_id=str(staff.user_id),
+            user_name=staff.display_name,
+            user_role=staff.role,
+            device_id=staff.device_id or "cloud",
+            metadata={"tableId": str(table.id), "code": table.code},
+        )
+        ev = await record_sync_event(
+            db,
+            restaurant_id=staff.restaurant_id,
+            event_type="TABLE_UPDATED",
+            audience="all_tenant",
+            payload=table_payload,
+        )
+        event_seq = ev.event_seq
+
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="TABLE_UPDATED",
+        payload=table_payload,
+        audience="all_tenant",
+        event_seq=event_seq,
+        guest_payload={"table_id": str(table_id), "table_state": "free"},
+        guest_table_id=str(table_id),
+    )
+    return table_payload
 
 
 # Guard unused KotWorkflowError import lint

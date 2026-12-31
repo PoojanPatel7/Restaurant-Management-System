@@ -567,6 +567,9 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
     final bills = ref.watch(billsProvider);
     final config = ref.watch(restaurantConfigProvider);
     final currentUser = ref.watch(currentUserProvider);
+    final cloudStatus = ref.watch(cloudStatusProvider);
+    final isCloudHybrid =
+        cloudStatus.isPaired || config.cloudApiBaseUrl.trim().isNotEmpty;
     final webMenuState = ref.watch(webMenuBackupsControllerProvider);
     final canEditMenu = _canEditMenu(currentUser);
 
@@ -627,6 +630,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
             pendingChangesCount: config.pendingMenuChanges.length,
             isPushingMenu: webMenuState.isPushingMenu,
             onPushMenu: _pushAllChangesToLiveWeb,
+            isCloudHybrid: isCloudHybrid,
           );
 
           final liveSyncBanner = MenuLiveSyncBanner(
@@ -640,6 +644,7 @@ class _MenuManagerScreenState extends ConsumerState<MenuManagerScreen> {
             canEditMenu: canEditMenu,
             onPushAllChanges: _pushAllChangesToLiveWeb,
             onToggleHideUnavailable: _toggleHideUnavailableOnWeb,
+            isCloudHybrid: isCloudHybrid,
           );
 
           final bulkBar = MenuBulkActionBar(

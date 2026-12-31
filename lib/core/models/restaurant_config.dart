@@ -20,11 +20,11 @@ enum PrinterPaperSize {
   }
 }
 
-/// Default live Firebase Hosting & Firestore configuration for Dawatos Web Menu.
+/// Legacy web menu defaults (empty in Cloud Hybrid mode; legacy backups still parse cleanly).
 abstract final class DefaultCloudMenuConfig {
-  static const String hostedMenuUrl = 'https://plategrid-live-menu-2026.web.app';
-  static const String firebaseProjectId = 'plategrid-live-menu-2026';
-  static const String cloudSyncKey = 'pg-sync-7f4e9c2a8b1d6e3f5a9c4b2d8e1f6a3c';
+  static const String hostedMenuUrl = '';
+  static const String firebaseProjectId = '';
+  static const String cloudSyncKey = '';
 }
 
 /// Restaurant profile, branding logo, GST defaults, cloud endpoints,
@@ -70,6 +70,7 @@ class RestaurantConfig {
     this.qrShowTableBadge,
     this.requireWaiterQrApproval = false,
     this.highTicketVerifyThreshold = 1500.0,
+    this.enableCustomerSelfOrder = true,
     this.hideMenuWhenClosed = false,
     this.subscriptionStatus = 'active',
     this.backupSigningSecret = '',
@@ -122,6 +123,7 @@ class RestaurantConfig {
   final bool? qrShowTableBadge;
   final bool requireWaiterQrApproval;
   final double highTicketVerifyThreshold;
+  final bool enableCustomerSelfOrder;
   final bool hideMenuWhenClosed;
   final String subscriptionStatus;
   final String backupSigningSecret;
@@ -135,7 +137,6 @@ class RestaurantConfig {
   final DateTime updatedAt;
 
   String get hostDeviceName => terminalName;
-  bool get enableCustomerSelfOrder => !hideMenuWhenClosed;
 
   bool get hasLogo => logoBase64 != null && logoBase64!.trim().isNotEmpty;
 
@@ -149,8 +150,12 @@ class RestaurantConfig {
   /// Normalized public menu base URL without trailing slash.
   String get normalizedHostedMenuUrl {
     final trimmed = hostedMenuUrl.trim();
-    if (trimmed.isEmpty) return DefaultCloudMenuConfig.hostedMenuUrl;
-    return trimmed.replaceAll(RegExp(r'/+$'), '');
+    if (trimmed.isNotEmpty) return trimmed.replaceAll(RegExp(r'/+$'), '');
+    final custom = (customMenuUrl ?? '').trim();
+    if (custom.isNotEmpty) return custom.replaceAll(RegExp(r'/+$'), '');
+    final pub = publicOrderBaseUrl.trim();
+    if (pub.isNotEmpty) return pub.replaceAll(RegExp(r'/+$'), '');
+    return 'https://order.plategrid.in';
   }
 
   RestaurantConfig copyWith({
@@ -195,6 +200,7 @@ class RestaurantConfig {
     bool? qrShowTableBadge,
     bool? requireWaiterQrApproval,
     double? highTicketVerifyThreshold,
+    bool? enableCustomerSelfOrder,
     bool? hideMenuWhenClosed,
     String? subscriptionStatus,
     String? backupSigningSecret,
@@ -253,6 +259,8 @@ class RestaurantConfig {
           requireWaiterQrApproval ?? this.requireWaiterQrApproval,
       highTicketVerifyThreshold:
           highTicketVerifyThreshold ?? this.highTicketVerifyThreshold,
+      enableCustomerSelfOrder:
+          enableCustomerSelfOrder ?? this.enableCustomerSelfOrder,
       hideMenuWhenClosed: hideMenuWhenClosed ?? this.hideMenuWhenClosed,
       subscriptionStatus: subscriptionStatus ?? this.subscriptionStatus,
       backupSigningSecret: backupSigningSecret ?? this.backupSigningSecret,
@@ -363,6 +371,7 @@ class RestaurantConfig {
     if (qrShowTableBadge != null) 'qrShowTableBadge': qrShowTableBadge,
     'requireWaiterQrApproval': requireWaiterQrApproval,
     'highTicketVerifyThreshold': highTicketVerifyThreshold,
+    'enableCustomerSelfOrder': enableCustomerSelfOrder,
     'hideMenuWhenClosed': hideMenuWhenClosed,
     'subscriptionStatus': subscriptionStatus,
     'backupSigningSecret': backupSigningSecret,
@@ -393,7 +402,8 @@ class RestaurantConfig {
     final rawUrl = (json['hostedMenuUrl'] ?? '').toString().trim();
     final rawProject = (json['firebaseProjectId'] ?? '').toString().trim();
     final rawKey = (json['cloudSyncKey'] ?? '').toString().trim();
-    final rawLogo = json['logoBase64']?.toString().trim();
+    final rawLogo =
+        (json['logoBase64'] ?? json['logo_base64'])?.toString().trim();
 
     final rawCustomMenu =
         (json['customMenuUrl'] ?? json['custom_menu_url'])?.toString().trim();
@@ -442,7 +452,7 @@ class RestaurantConfig {
       planTier: rawPlanTier.isNotEmpty ? rawPlanTier : 'trial',
       name: (json['name'] ?? 'Dawatos Bistro & Cafe').toString(),
       tagline: (json['tagline'] ?? '').toString(),
-      ownerName: (json['ownerName'] ?? '').toString(),
+      ownerName: (json['ownerName'] ?? json['owner_name'] ?? '').toString(),
       address: (json['address'] ?? '').toString(),
       phone: (json['phone'] ?? '').toString(),
       email: (json['email'] ?? '').toString(),
@@ -519,6 +529,11 @@ class RestaurantConfig {
               as num?)
               ?.toDouble() ??
           1500.0,
+      enableCustomerSelfOrder:
+          (json['enableCustomerSelfOrder'] ??
+                  json['enable_customer_self_order'])
+              as bool? ??
+          true,
       hideMenuWhenClosed:
           (json['hideMenuWhenClosed'] ?? json['hide_menu_when_closed'])
               as bool? ??
@@ -567,6 +582,8 @@ class RestaurantConfig {
     final merged = Map<String, dynamic>.from(base.toJson());
     const snakeToCamel = <String, String>{
       'owner_email': 'ownerEmail',
+      'owner_name': 'ownerName',
+      'logo_base64': 'logoBase64',
       'state_code': 'stateCode',
       'custom_menu_url': 'customMenuUrl',
       'menu_url_mode': 'menuUrlMode',

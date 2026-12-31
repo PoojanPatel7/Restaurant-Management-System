@@ -140,6 +140,7 @@ class _ExpenseFormDialogState extends State<ExpenseFormDialog> {
       createdByName:
           existing?.createdByName ?? widget.actor?.displayName ?? 'System',
       createdAt: existing?.createdAt ?? DateTime.now().toUtc(),
+      idempotencyKey: existing?.idempotencyKey,
     );
     Navigator.of(context).pop(item);
   }

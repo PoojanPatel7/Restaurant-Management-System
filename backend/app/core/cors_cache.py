@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Sequence
 
 from fastapi import FastAPI
+from redis.asyncio import Redis
 from sqlalchemy import select
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
@@ -16,18 +18,42 @@ from app.core.url_validation import extract_origin
 from app.db.models import Restaurant
 from app.db.session import with_public_lookup
 
+CORS_INVALIDATE_CHANNEL = "platform:cors"
+logger = logging.getLogger(__name__)
+
 
 class DynamicCorsOriginCache:
     """Short-TTL in-memory cache of tenant `allowed_menu_origins` for dynamic CORS."""
 
-    def __init__(self, ttl_seconds: float = 60.0) -> None:
-        self._ttl_seconds = ttl_seconds
+    def __init__(self, ttl_seconds: float = 20.0) -> None:
+        self._base_ttl_seconds = ttl_seconds
+        self._redis_ttl_seconds = 60.0
         self._origins: set[str] = set()
         self._expires_at: float = 0.0
         self._lock = asyncio.Lock()
+        self._redis: Redis | None = None
+
+    def set_redis(self, redis_client: Redis | None) -> None:
+        self._redis = redis_client
+
+    @property
+    def ttl_seconds(self) -> float:
+        return self._redis_ttl_seconds if self._redis is not None else self._base_ttl_seconds
 
     def invalidate(self) -> None:
         self._expires_at = 0.0
+
+    async def invalidate_all(self) -> None:
+        """Invalidate local CORS cache and broadcast `CORS_INVALIDATE` across workers."""
+        self.invalidate()
+        if self._redis is not None:
+            try:
+                await self._redis.publish(
+                    CORS_INVALIDATE_CHANNEL,
+                    json.dumps({"type": "CORS_INVALIDATE"}),
+                )
+            except Exception:
+                logger.warning("Redis CORS_INVALIDATE publish failed; local cache invalidated.")
 
     @staticmethod
     def _static_origins(settings: Settings) -> set[str]:
@@ -78,11 +104,11 @@ class DynamicCorsOriginCache:
                         if clean:
                             loaded.add(clean)
             self._origins = loaded
-            self._expires_at = time.monotonic() + self._ttl_seconds
+            self._expires_at = time.monotonic() + self.ttl_seconds
             return normalized in self._origins
 
 
-dynamic_cors_cache = DynamicCorsOriginCache(ttl_seconds=60.0)
+dynamic_cors_cache = DynamicCorsOriginCache(ttl_seconds=20.0)
 
 
 class DynamicCORSMiddleware:

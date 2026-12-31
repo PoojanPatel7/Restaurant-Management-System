@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -10,8 +11,25 @@ from sqlalchemy import select
 
 from app.core.cors_cache import dynamic_cors_cache
 from app.core.rate_limit import rate_limiter
-from app.db.models import KotOrder, PairedDevice, Restaurant, TenantSubscription
+from app.core.security import (
+    hash_secret_async,
+    verify_dummy_secret_async,
+    verify_secret_async,
+)
+from app.db.models import (
+    AuditLog,
+    Expense,
+    KotOrder,
+    PairedDevice,
+    Restaurant,
+    SyncEvent,
+    TenantSubscription,
+    User,
+)
 from app.db.session import with_tenant
+from app.routers import auth as auth_router
+from app.seed import seed_demo_restaurant
+from app.ws.hub import GuestWsClient, StaffWsClient, ws_hub
 
 
 @pytest.mark.asyncio
@@ -585,5 +603,583 @@ async def test_platform_admin_endpoints(
         assert sub_data["restaurant"]["plan_tier"] == "starter"
         assert sub_data["subscription"]["plan_code"] == "starter_yearly"
         assert sub_data["subscription"]["amount_inr"] == 7999.0
+
+        # Single restaurant fetch + status update endpoint + FULL_RELOAD on menu-url change
+        get_one = await client.get(f"/api/v1/platform/restaurants/{rid}", headers=admin_hdr)
+        assert get_one.status_code == 200
+        assert get_one.json()["id"] == rid
+
+        status_resp = await client.patch(
+            f"/api/v1/platform/restaurants/{rid}/status",
+            headers=admin_hdr,
+            json={"status": "grace", "grace_days": 5, "notes": "Waiting on NEFT"},
+        )
+        assert status_resp.status_code == 200, status_resp.text
+        assert status_resp.json()["subscription_status"] == "grace"
+
+        async with with_tenant(app_instance.state.session_maker, uuid.UUID(rid)) as db:
+            reload_events = (
+                await db.execute(
+                    select(SyncEvent).where(SyncEvent.event_type == "FULL_RELOAD")
+                )
+            ).scalars().all()
+            assert len(reload_events) >= 2
     finally:
         settings.platform_admin_api_key = prev_key
+
+
+@pytest.mark.asyncio
+async def test_async_argon2_and_owner_login_constant_time() -> None:
+    from app.config import get_settings
+
+    settings = get_settings()
+    hashed = await hash_secret_async("SuperSecret#2026", settings)
+    assert await verify_secret_async("SuperSecret#2026", hashed, settings) is True
+    assert await verify_secret_async("WrongPass", hashed, settings) is False
+    await verify_dummy_secret_async("SomeAttempt", settings)
+
+
+@pytest.mark.asyncio
+async def test_unknown_owner_email_runs_dummy_verify(
+    client: AsyncClient,
+) -> None:
+    await rate_limiter.clear_staff_failures(["owner:nonexistent@example.in"])
+    with patch.object(
+        auth_router,
+        "verify_dummy_secret_async",
+        new=AsyncMock(return_value=None),
+    ) as mocked_dummy:
+        resp = await client.post(
+            "/api/v1/auth/owner-login",
+            json={
+                "email": f"missing.{uuid.uuid4().hex[:6]}@example.in",
+                "password": "SomePassword#2026",
+                "device_id": f"pc-{uuid.uuid4().hex[:6]}",
+                "device_name": "Counter PC",
+                "platform": "windows",
+            },
+        )
+        assert resp.status_code == 401
+        mocked_dummy.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_suspended_grace_enforcement_archive_access_and_guest_block(
+    client: AsyncClient,
+    app_instance: Any,
+) -> None:
+    suffix = uuid.uuid4().hex[:6]
+    email = f"grace.{suffix}@example.in"
+    reg = (
+        await client.post(
+            "/api/v1/public/register",
+            json={
+                "restaurant_name": f"Grace Kitchen {suffix}",
+                "owner_name": "Neha Shah",
+                "email": email,
+                "phone": "+919825011122",
+                "password": "GracePassword#2026",
+                "pin": "4927",
+                "city": "Ahmedabad",
+            },
+        )
+    ).json()
+    rid = uuid.UUID(reg["restaurant"]["id"])
+    slug = reg["restaurant"]["slug"]
+    hdr = {"Authorization": f"Bearer {reg['access_token']}"}
+
+    # Add menu item & open guest session before expiring grace
+    menu = (await client.get("/api/v1/menu", headers=hdr)).json()
+    item = (
+        await client.post(
+            "/api/v1/menu",
+            headers=hdr,
+            json={
+                "category_id": menu["categories"][0]["id"],
+                "name": "Dhokla",
+                "price": 120.0,
+                "gst_percent": 5.0,
+                "dietary_type": "veg",
+            },
+        )
+    ).json()
+    tables = (await client.get("/api/v1/tables", headers=hdr)).json()
+    t = tables[0]
+    opened = (
+        await client.post(
+            f"/api/v1/tables/{t['id']}/open",
+            headers=hdr,
+            json={"guest_count": 2},
+        )
+    ).json()["session"]
+    join_resp = await client.post(
+        f"/api/v1/public/r/{slug}/t/{t['code']}/join",
+        json={"sig": t["qr_sig"], "pin": opened["table_pin"], "guest_count": 2},
+    )
+    assert join_resp.status_code == 200
+    guest_tok = join_resp.json()["guest_token"]
+    session_id = opened["session_id"]
+
+    # Expire grace_until -> treated as suspended automatically even if column is 'trial'
+    async with with_tenant(app_instance.state.session_maker, rid) as db:
+        rest_row = (await db.execute(select(Restaurant).where(Restaurant.id == rid))).scalar_one()
+        rest_row.subscription_expires_at = datetime.now(UTC) - timedelta(days=10)
+        rest_row.grace_until = datetime.now(UTC) - timedelta(hours=1)
+        await db.flush()
+
+    # Existing staff token blocked from mutations/normal endpoints (403)
+    blocked_cfg = await client.put(
+        "/api/v1/config",
+        headers=hdr,
+        json={"name": "Blocked Edit"},
+    )
+    assert blocked_cfg.status_code == 403
+
+    # Guest order blocked while suspended (403)
+    blocked_guest_order = await client.post(
+        f"/api/v1/public/sessions/{session_id}/orders",
+        headers={"Authorization": f"Bearer {guest_tok}"},
+        json={
+            "idempotency_key": str(uuid.uuid4()),
+            "items": [{"menuItemId": item["id"], "qty": 1}],
+        },
+    )
+    assert blocked_guest_order.status_code == 403
+
+    # Owner direct login still succeeds when suspended and can export archive
+    owner_login = await client.post(
+        "/api/v1/auth/owner-login",
+        json={
+            "email": email,
+            "password": "GracePassword#2026",
+            "device_id": f"pc-arch-{suffix}",
+            "device_name": "Archive PC",
+            "platform": "windows",
+        },
+    )
+    assert owner_login.status_code == 200, owner_login.text
+    owner_data = owner_login.json()
+    assert owner_data["subscription_status"] == "suspended"
+    assert owner_data["restaurant"]["subscription_status"] == "suspended"
+
+    archive_resp = await client.get(
+        "/api/v1/backups/archive.json",
+        headers={"Authorization": f"Bearer {owner_data['access_token']}"},
+    )
+    assert archive_resp.status_code == 200, archive_resp.text
+
+
+@pytest.mark.asyncio
+async def test_config_secret_scoping_and_ws_strip(
+    client: AsyncClient,
+    app_instance: Any,
+) -> None:
+    suffix = uuid.uuid4().hex[:6]
+    reg = (
+        await client.post(
+            "/api/v1/public/register",
+            json={
+                "restaurant_name": f"Config Scope {suffix}",
+                "owner_name": "Amit Desai",
+                "email": f"amit.{suffix}@example.in",
+                "phone": "+919825022233",
+                "password": "ConfigSecret#2026",
+                "pin": "6482",
+            },
+        )
+    ).json()
+    rid = uuid.UUID(reg["restaurant"]["id"])
+    admin_hdr = {"Authorization": f"Bearer {reg['access_token']}"}
+
+    # Admin sees pairing_code
+    admin_cfg = (await client.get("/api/v1/config", headers=admin_hdr)).json()
+    assert admin_cfg["pairing_code"] == reg["pairing_code"]
+
+    # Create waiter and log in as waiter
+    waiter_create = await client.post(
+        "/api/v1/accounts",
+        headers=admin_hdr,
+        json={
+            "username": f"waiter_{suffix}",
+            "display_name": "Waiter One",
+            "role": "waiter",
+            "pin": "7391",
+            "password": "WaiterPass#2026",
+            "permissions": {},
+        },
+    )
+    assert waiter_create.status_code == 200, waiter_create.text
+    waiter_login = await client.post(
+        "/api/v1/auth/pin",
+        json={
+            "restaurant_id": str(rid),
+            "username": f"waiter_{suffix}",
+            "pin": "7391",
+            "device_id": f"waiter-dev-{suffix}",
+            "device_name": "Waiter Phone",
+            "platform": "android",
+        },
+    )
+    assert waiter_login.status_code == 200, waiter_login.text
+    waiter_hdr = {"Authorization": f"Bearer {waiter_login.json()['access_token']}"}
+
+    waiter_cfg = (await client.get("/api/v1/config", headers=waiter_hdr)).json()
+    assert "pairing_code" not in waiter_cfg
+
+    # Updating custom_menu_url strips pairing_code from CONFIG_UPDATED & emits FULL_RELOAD
+    upd = await client.put(
+        "/api/v1/config",
+        headers=admin_hdr,
+        json={
+            "custom_menu_url": f"https://scope-{suffix}.pages.dev",
+            "menu_url_mode": "custom_cloudflare",
+        },
+    )
+    assert upd.status_code == 200
+    assert upd.json()["pairing_code"] == reg["pairing_code"]
+
+    async with with_tenant(app_instance.state.session_maker, rid) as db:
+        cfg_ev = (
+            await db.execute(
+                select(SyncEvent)
+                .where(SyncEvent.event_type == "CONFIG_UPDATED")
+                .order_by(SyncEvent.event_seq.desc())
+                .limit(1)
+            )
+        ).scalar_one()
+        assert "pairing_code" not in cfg_ev.payload
+        full_reload_ev = (
+            await db.execute(
+                select(SyncEvent)
+                .where(SyncEvent.event_type == "FULL_RELOAD")
+                .order_by(SyncEvent.event_seq.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        assert full_reload_ev is not None
+
+
+@pytest.mark.asyncio
+async def test_guest_bearer_precedence_and_cookie_fallback(
+    client: AsyncClient,
+) -> None:
+    suffix = uuid.uuid4().hex[:6]
+    reg = (
+        await client.post(
+            "/api/v1/public/register",
+            json={
+                "restaurant_name": f"Precedence {suffix}",
+                "owner_name": "Meera Nair",
+                "email": f"meera.{suffix}@example.in",
+                "phone": "+919825033344",
+                "password": "PrecSecret#2026",
+                "pin": "5829",
+            },
+        )
+    ).json()
+    hdr = {"Authorization": f"Bearer {reg['access_token']}"}
+    slug = reg["restaurant"]["slug"]
+    tables = (await client.get("/api/v1/tables", headers=hdr)).json()
+    t1, t2 = tables[0], tables[1]
+
+    s1 = (
+        await client.post(f"/api/v1/tables/{t1['id']}/open", headers=hdr, json={})
+    ).json()["session"]
+    s2 = (
+        await client.post(f"/api/v1/tables/{t2['id']}/open", headers=hdr, json={})
+    ).json()["session"]
+
+    j1 = (
+        await client.post(
+            f"/api/v1/public/r/{slug}/t/{t1['code']}/join",
+            json={"sig": t1["qr_sig"], "pin": s1["table_pin"], "guest_count": 1},
+        )
+    ).json()
+    j2 = (
+        await client.post(
+            f"/api/v1/public/r/{slug}/t/{t2['code']}/join",
+            json={"sig": t2["qr_sig"], "pin": s2["table_pin"], "guest_count": 1},
+        )
+    ).json()
+
+    # Valid Bearer (session 2) takes precedence over cookie (session 1)
+    transport = client._transport
+    async with AsyncClient(transport=transport, base_url="http://testserver") as gclient:
+        gclient.cookies.set("pg_guest_session", j1["guest_token"])
+        r_s2 = await gclient.get(
+            f"/api/v1/public/sessions/{s2['session_id']}",
+            headers={"Authorization": f"Bearer {j2['guest_token']}"},
+        )
+        assert r_s2.status_code == 200
+
+        # Invalid Bearer falls back to valid cookie (session 1)
+        r_s1 = await gclient.get(
+            f"/api/v1/public/sessions/{s1['session_id']}",
+            headers={"Authorization": "Bearer invalid.jwt.token"},
+        )
+        assert r_s1.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_signup_turnstile_enforcement_and_ws_redis_disconnect_control(
+    client: AsyncClient,
+    app_instance: Any,
+) -> None:
+    settings = app_instance.state.settings
+    prev_secret = settings.turnstile_secret_key
+    settings.turnstile_secret_key = "1x0000000000000000000000000000000AA"
+    try:
+        suffix = uuid.uuid4().hex[:6]
+        no_tok = await client.post(
+            "/api/v1/public/register",
+            json={
+                "restaurant_name": f"Turnstile {suffix}",
+                "owner_name": "Raj Patel",
+                "email": f"raj.{suffix}@example.in",
+                "phone": "+919825044455",
+                "password": "TurnstilePass#2026",
+                "pin": "9361",
+            },
+        )
+        assert no_tok.status_code == 403
+
+        with patch("app.core.turnstile.httpx.AsyncClient") as mock_http_cls:
+            mock_resp = MagicMock()
+            mock_resp.json.return_value = {"success": True}
+            mock_client = AsyncMock()
+            mock_client.post.return_value = mock_resp
+            mock_http_cls.return_value.__aenter__.return_value = mock_client
+
+            ok_reg = await client.post(
+                "/api/v1/public/register",
+                json={
+                    "restaurant_name": f"Turnstile {suffix}",
+                    "owner_name": "Raj Patel",
+                    "email": f"raj.{suffix}@example.in",
+                    "phone": "+919825044455",
+                    "password": "TurnstilePass#2026",
+                    "pin": "9361",
+                    "turnstile_token": "valid-cf-token",
+                },
+            )
+            assert ok_reg.status_code == 201, ok_reg.text
+    finally:
+        settings.turnstile_secret_key = prev_secret
+
+    # Verify WsHub routes disconnect_* through Redis Pub/Sub control messages and executes locally
+    rid = uuid.uuid4()
+    uid = uuid.uuid4()
+    sid = uuid.uuid4()
+    published: list[tuple[str, dict[str, Any]]] = []
+
+    class FakeRedis:
+        async def publish(self, channel: str, msg: str) -> None:
+            import json
+
+            published.append((channel, json.loads(msg)))
+
+    mock_staff_ws = AsyncMock()
+    mock_guest_ws = AsyncMock()
+    staff_c = StaffWsClient(
+        conn_id="sc-1",
+        restaurant_id=str(rid),
+        user_id=str(uid),
+        device_id="dev-1",
+        role="admin",
+        permissions={},
+        jti="jti-1",
+        websocket=mock_staff_ws,
+    )
+    guest_c = GuestWsClient(
+        conn_id="gc-1",
+        restaurant_id=str(rid),
+        session_id=str(sid),
+        table_id="t-1",
+        websocket=mock_guest_ws,
+    )
+    await ws_hub.register_staff(staff_c)
+    await ws_hub.register_guest(guest_c)
+
+    prev_redis = ws_hub._redis
+    ws_hub._redis = FakeRedis()  # type: ignore[assignment]
+    try:
+        await ws_hub.disconnect_staff_by_jti(rid, "jti-1")
+        await ws_hub.disconnect_staff_by_device(rid, "dev-1")
+        await ws_hub.disconnect_staff_by_user(rid, uid)
+        await ws_hub.disconnect_guests_for_session(rid, sid, reason="Transfer")
+        assert len(published) == 4
+        assert [p[1]["target"] for p in published] == [
+            "staff_jti",
+            "staff_device",
+            "staff_user",
+            "guest_session",
+        ]
+        # Applying control messages closes local sockets cleanly
+        await ws_hub._apply_disconnect_control(str(rid), published[0][1])
+        await ws_hub._apply_disconnect_control(str(rid), published[3][1])
+        mock_staff_ws.close.assert_awaited_once()
+        mock_guest_ws.close.assert_awaited_once()
+    finally:
+        ws_hub._redis = prev_redis
+        await ws_hub.unregister_staff(str(rid), "sc-1")
+        await ws_hub.unregister_guest(str(rid), "gc-1")
+
+
+@pytest.mark.asyncio
+async def test_outbox_expense_settlement_and_table_transfer_disconnect(
+    client: AsyncClient,
+    app_instance: Any,
+) -> None:
+    suffix = uuid.uuid4().hex[:6]
+    reg = (
+        await client.post(
+            "/api/v1/public/register",
+            json={
+                "restaurant_name": f"Outbox Hub {suffix}",
+                "owner_name": "Karan Mehta",
+                "email": f"karan.{suffix}@example.in",
+                "phone": "+919825055566",
+                "password": "OutboxPass#2026",
+                "pin": "3814",
+            },
+        )
+    ).json()
+    rid = uuid.UUID(reg["restaurant"]["id"])
+    hdr = {"Authorization": f"Bearer {reg['access_token']}"}
+    tables = (await client.get("/api/v1/tables", headers=hdr)).json()
+    t1, t2 = tables[0], tables[1]
+    s1 = (
+        await client.post(f"/api/v1/tables/{t1['id']}/open", headers=hdr, json={})
+    ).json()["session"]
+
+    # 1. Table transfer disconnects source session guests
+    with patch.object(
+        ws_hub, "disconnect_guests_for_session", new=AsyncMock()
+    ) as mock_disc_transfer:
+        tr = await client.post(
+            f"/api/v1/tables/{t1['id']}/transfer",
+            headers=hdr,
+            json={"target_table_id": t2["id"]},
+        )
+        assert tr.status_code == 200, tr.text
+        mock_disc_transfer.assert_awaited_once()
+        assert mock_disc_transfer.call_args.args[1] == uuid.UUID(s1["session_id"])
+
+    # 2. Outbox expense preserves original date, writes audit_log + EXPENSE_UPDATED WS event
+    orig_date = "2026-12-01T10:15:00+00:00"
+    exp_idem = str(uuid.uuid4())
+    with patch.object(ws_hub, "publish_tenant_event", new=AsyncMock()) as mock_pub:
+        exp_sync = await client.post(
+            "/api/v1/sync/outbox",
+            headers=hdr,
+            json={
+                "items": [
+                    {
+                        "idempotency_key": exp_idem,
+                        "entity": "expense",
+                        "payload": {
+                            "title": "Gas Cylinder",
+                            "category": "Utilities",
+                            "amount": 1150,
+                            "paymentMode": "cash",
+                            "expense_date": orig_date,
+                        },
+                    }
+                ]
+            },
+        )
+        assert exp_sync.status_code == 200, exp_sync.text
+        assert exp_sync.json()["results"][0]["status"] == "synced"
+        assert any(
+            call.kwargs.get("event_type") == "EXPENSE_UPDATED"
+            and call.kwargs.get("audience") == "billing"
+            for call in mock_pub.call_args_list
+        )
+
+    async with with_tenant(app_instance.state.session_maker, rid) as db:
+        exp_row = (
+            await db.execute(select(Expense).where(Expense.idempotency_key == uuid.UUID(exp_idem)))
+        ).scalar_one()
+        assert exp_row.expense_date.year == 2026
+        assert exp_row.expense_date.month == 12
+        assert exp_row.expense_date.day == 1
+        audit_row = (
+            await db.execute(
+                select(AuditLog).where(AuditLog.action == "OFFLINE_OUTBOX_EXPENSE_SYNCED")
+            )
+        ).scalar_one_or_none()
+        assert audit_row is not None
+
+    # 3. Outbox session_settlement sets close_guest_code=4003 & calls disconnect_guests_for_session
+    menu = (await client.get("/api/v1/menu", headers=hdr)).json()
+    item = (
+        await client.post(
+            "/api/v1/menu",
+            headers=hdr,
+            json={
+                "category_id": menu["categories"][0]["id"],
+                "name": "Poha",
+                "price": 80.0,
+                "gst_percent": 5.0,
+                "dietary_type": "veg",
+            },
+        )
+    ).json()
+    with (
+        patch.object(ws_hub, "publish_tenant_event", new=AsyncMock()) as mock_pub2,
+        patch.object(ws_hub, "disconnect_guests_for_session", new=AsyncMock()) as mock_disc_settle,
+    ):
+        settle_sync = await client.post(
+            "/api/v1/sync/outbox",
+            headers=hdr,
+            json={
+                "items": [
+                    {
+                        "idempotency_key": str(uuid.uuid4()),
+                        "entity": "session_settlement",
+                        "payload": {
+                            "session_id": s1["session_id"],
+                            "bill_number": f"OFF-20261230-{suffix[:4].upper()}",
+                            "payment_mode": "cash",
+                            "items": [{"menuItemId": item["id"], "qty": 1}],
+                        },
+                    }
+                ]
+            },
+        )
+        assert settle_sync.status_code == 200, settle_sync.text
+        assert settle_sync.json()["results"][0]["status"] == "synced"
+        assert any(
+            call.kwargs.get("event_type") == "SESSION_CLOSED"
+            and call.kwargs.get("close_guest_code") == 4003
+            for call in mock_pub2.call_args_list
+        )
+        mock_disc_settle.assert_awaited_once()
+        assert mock_disc_settle.call_args.kwargs.get("code") == 4003
+
+
+@pytest.mark.asyncio
+async def test_ahmedabad_demo_seed(app_instance: Any) -> None:
+    suffix = uuid.uuid4().hex[:6]
+    slug = f"dawat-ahm-{suffix}"
+    res = await seed_demo_restaurant(
+        app_instance.state.session_maker,
+        slug=slug,
+        pairing_code=f"AHM-{suffix.upper()}",
+        settings=app_instance.state.settings,
+    )
+    assert res["seeded"] is True
+    rid = uuid.UUID(res["restaurant_id"])
+
+    async with with_tenant(app_instance.state.session_maker, rid) as db:
+        rest = (await db.execute(select(Restaurant).where(Restaurant.id == rid))).scalar_one()
+        assert rest.city == "Ahmedabad"
+        assert rest.state_code == "24"
+        assert rest.gstin.startswith("24")
+        assert rest.owner_email is not None
+
+        admin_user = (
+            await db.execute(select(User).where(User.username == "admin"))
+        ).scalar_one()
+        assert admin_user.is_owner is True
+        assert admin_user.email == rest.owner_email

@@ -50,6 +50,7 @@ TENANT_TABLES: tuple[str, ...] = (
     "expenses",
     "audit_logs",
     "sync_events",
+    "tenant_subscriptions",
 )
 
 EXPECTED_TRIGGERS: dict[str, tuple[str, ...]] = {
