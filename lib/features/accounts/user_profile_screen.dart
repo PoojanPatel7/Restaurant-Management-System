@@ -11,10 +11,10 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import '../settings/widgets/apple_settings_kit.dart';
 
-/// Personal Account & Preferences screen (`/my-profile`) accessible to every
-/// authenticated staff role directly from the PC header Profile pill or Mobile
-/// More sheet.
+/// Apple ID-style Personal Account, Credentials, Permissions & Session page
+/// (`/my-profile`), accessible to every authenticated staff role.
 class UserProfileScreen extends ConsumerStatefulWidget {
   const UserProfileScreen({super.key});
 
@@ -159,18 +159,21 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
     final tokens = context.pgTokens;
     final state = ref.watch(appDataProvider);
     final user = state.currentUser;
-    final themeMode = ref.watch(themeModeProvider);
     final cloud = state.cloudStatus;
     final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
     final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
+    const amber = Color(0xFFD97706);
 
     _syncInitialFields(user);
 
     if (user == null) {
-      return Center(
-        child: Text(
-          'Sign in to manage profile settings.',
-          style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
+      return Scaffold(
+        backgroundColor: tokens.canvas,
+        body: Center(
+          child: Text(
+            'Sign in to manage account settings.',
+            style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
+          ),
         ),
       );
     }
@@ -180,47 +183,68 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
     final canOpenRestoProfile = canAccessRoute(user, AppRoutes.profile);
     final canOpenCloud = canAccessRoute(user, AppRoutes.cloud);
 
+    final todayStart = DateTime.now();
+    final startOfDay = DateTime(todayStart.year, todayStart.month, todayStart.day);
+    final myBillsToday = state.bills.where((b) {
+      return b.createdByUserId == user.id &&
+          !b.isVoided &&
+          !b.createdAt.toLocal().isBefore(startOfDay);
+    }).length;
+    final myKotsToday = state.kots.where((k) {
+      return k.createdByUserId == user.id &&
+          k.status != KotStatus.voided &&
+          !k.createdAt.toLocal().isBefore(startOfDay);
+    }).length;
+
     final statusColor = cloud.isOnline
-        ? tokens.lanOnlineColor
-        : (cloud.isPaired ? tokens.lanWarningColor : tokens.lanOfflineColor);
+        ? tokens.success
+        : (cloud.isPaired ? amber : tokens.textSecondary);
     final cloudTitle = switch (cloud.mode) {
-      AppMode.cloudOnline => 'Cloud Sync Live',
+      AppMode.cloudOnline => 'Cloud Live',
       AppMode.offlineCounter =>
-        cloud.isPaired ? 'Offline Counter Outbox' : 'Local Standalone Mode',
-      AppMode.unpaired => 'Local Standalone Mode',
+        cloud.isPaired ? 'Offline Outbox' : 'Local Standalone',
+      AppMode.unpaired => 'Local Standalone',
     };
 
-    final permissionItems = <(String label, bool enabled)>[
-      ('Direct Counter Billing', user.role == UserRole.admin || user.permissions.canMakeDirectBill),
-      ('Apply Discounts', user.role == UserRole.admin || user.permissions.canApplyDiscount),
-      ('Void Order Items', user.role == UserRole.admin || user.permissions.canVoidItem),
-      ('Edit Menu & Pricing', user.role == UserRole.admin || user.permissions.canEditMenu),
+    final opsPerms = <(String label, bool enabled)>[
       ('Manage Floor Tables', user.role == UserRole.admin || user.permissions.canManageTables),
       ('Verify Guest QR Orders', user.role == UserRole.admin || user.permissions.canVerifyCustomerSession),
       ('Close Table Sessions', user.role == UserRole.admin || user.permissions.canCloseSession),
+      ('Void Order Items', user.role == UserRole.admin || user.permissions.canVoidItem),
+    ];
+    final billingPerms = <(String label, bool enabled)>[
+      ('Direct Counter Billing', user.role == UserRole.admin || user.permissions.canMakeDirectBill),
+      ('Apply Discounts', user.role == UserRole.admin || user.permissions.canApplyDiscount),
+      ('Edit Menu & Pricing', user.role == UserRole.admin || user.permissions.canEditMenu),
       ('Reports & P&L', user.role == UserRole.admin || user.permissions.canAccessReports),
+    ];
+    final adminPerms = <(String label, bool enabled)>[
       ('Staff & RBAC Admin', user.role == UserRole.admin || user.permissions.canManageAccounts),
       ('Backups & Cloud Ops', user.role == UserRole.admin || user.permissions.canManageWebMenuAndBackups),
     ];
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final isWide = constraints.maxWidth >= 900;
-        final pad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
+    return Scaffold(
+      key: const Key('user_profile_screen'),
+      backgroundColor: tokens.canvas,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= 920;
+            final pad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
 
-        final identityCard = _ProfileSurfaceCard(
-          child: Row(
-            children: [
-              Container(
-                width: 68,
-                height: 68,
+            final identityHero = AppleSettingsHeroCard(
+              icon: LucideIcons.user,
+              accentColor: agave,
+              customLeading: Container(
+                width: 66,
+                height: 66,
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                     colors: [
-                      agave.withValues(alpha: tokens.isDark ? 0.28 : 0.18),
-                      brass.withValues(alpha: tokens.isDark ? 0.22 : 0.14),
+                      agave.withValues(alpha: tokens.isDark ? 0.30 : 0.18),
+                      brass.withValues(alpha: tokens.isDark ? 0.22 : 0.12),
                     ],
                   ),
                   shape: BoxShape.circle,
@@ -233,620 +257,474 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> {
                 child: Text(
                   _initials(user.displayName),
                   style: AppTextStyles.display.copyWith(
-                    fontSize: 24,
+                    fontSize: 23,
                     color: agave,
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              title: user.displayName,
+              subtitle:
+                  '@${user.username} · ${state.config.name} · ${state.config.terminalName}',
+              badges: [
+                AppleStatusPill(
+                  label: user.role.label,
+                  color: agave,
+                ),
+                AppleStatusPill(
+                  label: 'Active',
+                  color: tokens.success,
+                  showDot: true,
+                ),
+                AppleStatusPill(
+                  label: user.hasAcceptedAllLegal
+                      ? 'Policies Accepted'
+                      : '${user.pendingLegalCount} Policy Pending',
+                  color: user.hasAcceptedAllLegal ? tokens.success : amber,
+                  icon: user.hasAcceptedAllLegal
+                      ? LucideIcons.checkCircle2
+                      : LucideIcons.alertCircle,
+                ),
+              ],
+            );
+
+            final shiftMetricsStrip = LayoutBuilder(
+              builder: (ctx, c) {
+                final cols = c.maxWidth >= 700 ? 4 : 2;
+                final tileW = (c.maxWidth - (12 * (cols - 1))) / cols;
+                return Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
                   children: [
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          user.displayName,
-                          style: AppTextStyles.h1.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                        ),
-                        PgBadge(
-                          label: user.role.label,
-                          tone: PgBadgeTone.brand,
-                        ),
-                        PgBadge(
-                          label: user.isActive ? 'Active Session' : 'Inactive',
-                          tone: user.isActive
-                              ? PgBadgeTone.success
-                              : PgBadgeTone.danger,
-                        ),
-                      ],
+                    SizedBox(
+                      width: tileW,
+                      child: AppleSettingsMetricTile(
+                        label: 'Bills Today',
+                        value: '$myBillsToday',
+                        icon: LucideIcons.receipt,
+                        accentColor: const Color(0xFF007AFF),
+                        subtitle: 'Settled by you',
+                      ),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '@${user.username} · ${state.config.name} · Member since ${PgFormatters.date(user.createdAt)}',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
+                    SizedBox(
+                      width: tileW,
+                      child: AppleSettingsMetricTile(
+                        label: 'KOTs Today',
+                        value: '$myKotsToday',
+                        icon: LucideIcons.chefHat,
+                        accentColor: const Color(0xFFFF9500),
+                        subtitle: 'Fired to kitchen',
+                      ),
+                    ),
+                    SizedBox(
+                      width: tileW,
+                      child: AppleSettingsMetricTile(
+                        label: 'Terminal Mode',
+                        value: cloudTitle,
+                        icon: LucideIcons.cloud,
+                        accentColor: statusColor,
+                        subtitle: 'Auto-lock 15m',
+                      ),
+                    ),
+                    SizedBox(
+                      width: tileW,
+                      child: AppleSettingsMetricTile(
+                        label: 'Legal Status',
+                        value: user.hasAcceptedAllLegal ? 'Verified' : 'Action',
+                        icon: LucideIcons.shieldCheck,
+                        accentColor:
+                            user.hasAcceptedAllLegal ? tokens.success : amber,
+                        subtitle: user.hasAcceptedAllLegal
+                            ? 'Privacy & Terms OK'
+                            : '${user.pendingLegalCount} unmarked',
                       ),
                     ),
                   ],
-                ),
-              ),
-            ],
-          ),
-        );
+                );
+              },
+            );
 
-        final appearanceCard = _ProfileSurfaceCard(
-          title: 'Appearance & Theme',
-          subtitle:
-              'Switch smoothly between Light, Dark, and System mode with the Agave Teal & Antique Brass liquid reveal.',
-          icon: LucideIcons.sparkles,
-          iconColor: brass,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _ProfileThemeModeSelector(
-                key: const Key('profile_theme_mode_selector'),
-                currentMode: themeMode,
-                onSelect: (mode) {
-                  ref.read(themeModeProvider.notifier).setThemeMode(mode);
-                },
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Row(
-                children: [
-                  Icon(LucideIcons.monitor, size: 14, color: tokens.textMuted),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      'Saved locally on this terminal · Active palette: ${tokens.isDark ? 'Dark Obsidian' : 'Light Alabaster'}',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
+            final credentialsGroup = AppleSettingsGroup(
+              title: 'Account Identity & Security',
+              footer: canEditOwnAccount
+                  ? 'PINs and passwords are stored as salted SHA-256 hashes — plaintext credentials are never persisted.'
+                  : 'Contact an Admin to update your display name or reset your login credentials.',
+              showDividers: false,
+              padding: const EdgeInsets.all(18),
+              children: [
+                TextField(
+                  key: const Key('profile_display_name_field'),
+                  controller: _displayNameCtrl,
+                  enabled: canEditOwnAccount,
+                  decoration: const InputDecoration(
+                    labelText: 'Display Name',
+                    prefixIcon: Icon(LucideIcons.user, size: 16),
                   ),
-                ],
-              ),
-            ],
-          ),
-        );
-
-        final accountSettingsCard = _ProfileSurfaceCard(
-          title: 'Account & Security Settings',
-          subtitle: canEditOwnAccount
-              ? 'Update your display name, quick-unlock PIN, or account password.'
-              : 'Account identity & credentials are managed by your restaurant Admin.',
-          icon: LucideIcons.shieldCheck,
-          iconColor: agave,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Display Name',
-                style: AppTextStyles.label.copyWith(
-                  color: tokens.textSecondary,
                 ),
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      key: const Key('profile_display_name_field'),
-                      controller: _displayNameCtrl,
-                      enabled: canEditOwnAccount && !_savingProfile,
-                      decoration: const InputDecoration(
-                        hintText: 'Your display name',
-                      ),
-                    ),
-                  ),
-                  if (canEditOwnAccount) ...[
-                    const SizedBox(width: AppSpacing.sm),
-                    PgButton(
-                      label: 'Save Name',
+                if (canEditOwnAccount) ...[
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: PgButton(
+                      label: 'Save Display Name',
                       icon: LucideIcons.check,
+                      compact: true,
                       isLoading: _savingProfile,
                       onPressed: () => _saveDisplayName(user),
                     ),
-                  ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    child: Divider(height: 1, color: tokens.hairlineBorder),
+                  ),
+                  Text(
+                    'Update Quick PIN or Password',
+                    style: AppTextStyles.bodyMedium.copyWith(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const Key('profile_new_pin_field'),
+                    controller: _newPinCtrl,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: 'New Quick PIN (4–6 digits)',
+                      counterText: '',
+                      prefixIcon: Icon(LucideIcons.keyRound, size: 16),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    key: const Key('profile_new_password_field'),
+                    controller: _newPasswordCtrl,
+                    obscureText: _obscurePassword,
+                    decoration: InputDecoration(
+                      labelText: 'New Account Password',
+                      prefixIcon: const Icon(LucideIcons.lock, size: 16),
+                      suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? 'Show password'
+                            : 'Hide password',
+                        onPressed: () => setState(
+                          () => _obscurePassword = !_obscurePassword,
+                        ),
+                        icon: Icon(
+                          _obscurePassword
+                              ? LucideIcons.eye
+                              : LucideIcons.eyeOff,
+                          size: 16,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: PgButton(
+                      label: 'Update Credentials',
+                      icon: LucideIcons.shieldCheck,
+                      variant: PgButtonVariant.outline,
+                      compact: true,
+                      isLoading: _savingCredentials,
+                      onPressed: () => _saveCredentials(user),
+                    ),
+                  ),
                 ],
-              ),
-              if (canEditOwnAccount) ...[
-                const SizedBox(height: AppSpacing.lg),
-                Divider(color: tokens.hairlineBorder),
-                const SizedBox(height: AppSpacing.md),
-                Text(
-                  'Rotate Quick PIN or Password',
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    color: tokens.textPrimary,
+              ],
+            );
+
+            final legalComplianceGroup = AppleSettingsGroup(
+              title: 'Legal & Compliance Status',
+              footer: user.hasAcceptedAllLegal
+                  ? 'Thank you — both Privacy Policy and Terms & Conditions (v${LegalPolicyVersions.privacyVersion}) are marked accepted.'
+                  : 'Tap any pending document below to read and mark your acknowledgment.',
+              children: [
+                AppleSettingsLinkTile(
+                  key: const Key('account_privacy_link'),
+                  icon: LucideIcons.shield,
+                  iconBg: const Color(0xFF008771),
+                  title: 'Privacy Policy',
+                  subtitle: user.hasAcceptedPrivacy &&
+                          user.acceptedPrivacyAt != null
+                      ? 'Accepted on ${PgFormatters.dateTime(user.acceptedPrivacyAt!)}'
+                      : 'Not yet marked accepted by ${user.displayName}',
+                  showAttentionDot: !user.hasAcceptedPrivacy,
+                  trailingBadge: AppleStatusPill(
+                    label: user.hasAcceptedPrivacy ? 'Accepted' : 'Not Accepted',
+                    color: user.hasAcceptedPrivacy ? tokens.success : amber,
+                    icon: user.hasAcceptedPrivacy
+                        ? LucideIcons.check
+                        : LucideIcons.alertCircle,
                   ),
+                  onTap: () => GoRouter.maybeOf(context)?.go(AppRoutes.privacy),
                 ),
-                const SizedBox(height: AppSpacing.sm),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        key: const Key('profile_new_pin_field'),
-                        controller: _newPinCtrl,
-                        enabled: !_savingCredentials,
-                        keyboardType: TextInputType.number,
-                        obscureText: true,
-                        maxLength: 6,
-                        decoration: const InputDecoration(
-                          labelText: 'New PIN (4–6 digits)',
-                          counterText: '',
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: TextField(
-                        key: const Key('profile_new_password_field'),
-                        controller: _newPasswordCtrl,
-                        enabled: !_savingCredentials,
-                        obscureText: _obscurePassword,
-                        decoration: InputDecoration(
-                          labelText: 'New Password (optional)',
-                          suffixIcon: IconButton(
-                            onPressed: () => setState(
-                              () => _obscurePassword = !_obscurePassword,
-                            ),
-                            icon: Icon(
-                              _obscurePassword
-                                  ? LucideIcons.eye
-                                  : LucideIcons.eyeOff,
-                              size: 16,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.md),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: PgButton(
-                    label: 'Update Credentials',
-                    icon: LucideIcons.keyRound,
-                    variant: PgButtonVariant.outline,
-                    isLoading: _savingCredentials,
-                    onPressed: () => _saveCredentials(user),
+                AppleSettingsLinkTile(
+                  key: const Key('account_terms_link'),
+                  icon: LucideIcons.fileCheck2,
+                  iconBg: const Color(0xFF0A84FF),
+                  title: 'Terms & Conditions',
+                  subtitle:
+                      user.hasAcceptedTerms && user.acceptedTermsAt != null
+                          ? 'Accepted on ${PgFormatters.dateTime(user.acceptedTermsAt!)}'
+                          : 'Not yet marked accepted by ${user.displayName}',
+                  showAttentionDot: !user.hasAcceptedTerms,
+                  trailingBadge: AppleStatusPill(
+                    label: user.hasAcceptedTerms ? 'Accepted' : 'Not Accepted',
+                    color: user.hasAcceptedTerms ? tokens.success : amber,
+                    icon: user.hasAcceptedTerms
+                        ? LucideIcons.check
+                        : LucideIcons.alertCircle,
                   ),
+                  onTap: () => GoRouter.maybeOf(context)?.go(AppRoutes.terms),
                 ),
               ],
-            ],
-          ),
-        );
+            );
 
-        final permissionsCard = _ProfileSurfaceCard(
-          title: 'Role Access & Permissions',
-          subtitle: 'Effective capabilities for ${user.role.label} on this terminal.',
-          icon: LucideIcons.badgeCheck,
-          iconColor: tokens.primary,
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final perm in permissionItems)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
+            final sessionGroup = AppleSettingsGroup(
+              title: 'Terminal & Session Controls',
+              children: [
+                if (canOpenRestoProfile)
+                  AppleSettingsLinkTile(
+                    icon: LucideIcons.store,
+                    iconBg: const Color(0xFF008771),
+                    title: 'Restaurant & Billing',
+                    subtitle: 'Manage logo, GSTIN, FSSAI & receipt footer',
+                    onTap: () =>
+                        GoRouter.maybeOf(context)?.go(AppRoutes.profile),
                   ),
-                  decoration: BoxDecoration(
-                    color: perm.$2
-                        ? tokens.successTint
-                        : tokens.surfaceLowest,
-                    borderRadius: AppRadius.pillBorder,
-                    border: Border.all(
-                      color: perm.$2
-                          ? tokens.success.withValues(alpha: 0.35)
-                          : tokens.border,
+                if (canOpenCloud)
+                  AppleSettingsLinkTile(
+                    icon: LucideIcons.cloud,
+                    iconBg: const Color(0xFF007AFF),
+                    title: 'Cloud & Sync',
+                    subtitle: cloud.displayEndpoint,
+                    trailingBadge: AppleStatusPill(
+                      label: cloudTitle,
+                      color: statusColor,
+                      showDot: true,
                     ),
+                    onTap: () => GoRouter.maybeOf(context)?.go(AppRoutes.cloud),
                   ),
+                Padding(
+                  padding: const EdgeInsets.all(16),
                   child: Row(
-                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        perm.$2 ? LucideIcons.checkCircle2 : LucideIcons.minusCircle,
-                        size: 13,
-                        color: perm.$2 ? tokens.success : tokens.textMuted,
+                      Expanded(
+                        child: PgButton(
+                          key: const Key('profile_lock_terminal_btn'),
+                          label: 'Lock Terminal',
+                          icon: LucideIcons.lock,
+                          variant: PgButtonVariant.outline,
+                          onPressed: () async {
+                            final confirmed = await PgConfirmDialog.show(
+                              context,
+                              title: 'Lock Terminal?',
+                              message:
+                                  'Lock this terminal and return to the quick PIN screen? Active tables and KOTs stay preserved.',
+                              confirmLabel: 'Lock Terminal',
+                            );
+                            if (!confirmed || !context.mounted) return;
+                            await ref
+                                .read(appDataProvider.notifier)
+                                .lockSession();
+                            if (context.mounted) {
+                              GoRouter.maybeOf(context)?.go(AppRoutes.login);
+                            }
+                          },
+                        ),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        perm.$1,
-                        style: AppTextStyles.caption.copyWith(
-                          color: perm.$2
-                              ? tokens.textPrimary
-                              : tokens.textMuted,
-                          fontWeight:
-                              perm.$2 ? FontWeight.w600 : FontWeight.w500,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: PgButton(
+                          key: const Key('profile_sign_out_btn'),
+                          label: 'Sign Out',
+                          icon: LucideIcons.logOut,
+                          variant: PgButtonVariant.danger,
+                          onPressed: () async {
+                            final confirmed = await PgConfirmDialog.show(
+                              context,
+                              title: 'Sign Out of Dawatos?',
+                              message:
+                                  'End your current session as ${user.displayName}? You will need to sign in again to continue.',
+                              confirmLabel: 'Sign Out',
+                              isDestructive: true,
+                            );
+                            if (!confirmed || !context.mounted) return;
+                            await ref.read(appDataProvider.notifier).logout();
+                            if (context.mounted) {
+                              GoRouter.maybeOf(context)?.go(AppRoutes.login);
+                            }
+                          },
                         ),
                       ),
                     ],
                   ),
                 ),
-            ],
-          ),
-        );
+              ],
+            );
 
-        final terminalSessionCard = _ProfileSurfaceCard(
-          title: 'Terminal, Cloud & Session',
-          subtitle: 'Live connectivity and quick session actions.',
-          icon: LucideIcons.cloud,
-          iconColor: statusColor,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+            final permissionsGroup = AppleSettingsGroup(
+              title: 'My Role & Access Permissions',
+              showDividers: false,
+              padding: const EdgeInsets.all(18),
+              children: [
+                _PermissionCategorySection(
+                  title: 'Floor & Orders',
+                  items: opsPerms,
+                ),
+                const SizedBox(height: 14),
+                _PermissionCategorySection(
+                  title: 'Billing, Menu & Reports',
+                  items: billingPerms,
+                ),
+                const SizedBox(height: 14),
+                _PermissionCategorySection(
+                  title: 'Administration',
+                  items: adminPerms,
+                ),
+              ],
+            );
+
+            return SingleChildScrollView(
+              padding: pad.copyWith(top: 14, bottom: 44),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const AppleSettingsBackBar(
+                        currentTitle: 'My Account & Session',
+                      ),
+                      const SizedBox(height: 14),
+                      identityHero,
+                      const SizedBox(height: 18),
+                      shiftMetricsStrip,
+                      const SizedBox(height: 22),
+                      if (isWide)
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  credentialsGroup,
+                                  const SizedBox(height: 20),
+                                  legalComplianceGroup,
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 22),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  sessionGroup,
+                                  const SizedBox(height: 20),
+                                  permissionsGroup,
+                                ],
+                              ),
+                            ),
+                          ],
+                        )
+                      else ...[
+                        legalComplianceGroup,
+                        const SizedBox(height: 20),
+                        credentialsGroup,
+                        const SizedBox(height: 20),
+                        sessionGroup,
+                        const SizedBox(height: 20),
+                        permissionsGroup,
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _PermissionCategorySection extends StatelessWidget {
+  const _PermissionCategorySection({
+    required this.title,
+    required this.items,
+  });
+
+  final String title;
+  final List<(String label, bool enabled)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: AppTextStyles.caption.copyWith(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: tokens.textSecondary,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final perm in items)
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 7,
+                ),
                 decoration: BoxDecoration(
-                  color: tokens.surfaceLowest,
-                  borderRadius: AppRadius.controlBorder,
-                  border: Border.all(color: tokens.border),
+                  color: perm.$2
+                      ? tokens.primary.withValues(
+                          alpha: tokens.isDark ? 0.16 : 0.09,
+                        )
+                      : tokens.surfaceLowest,
+                  borderRadius: AppRadius.pillBorder,
+                  border: Border.all(
+                    color: perm.$2
+                        ? tokens.primary.withValues(alpha: 0.32)
+                        : tokens.hairlineBorder,
+                  ),
                 ),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 10,
-                      height: 10,
-                      decoration: BoxDecoration(
-                        color: statusColor,
-                        shape: BoxShape.circle,
+                    Icon(
+                      perm.$2 ? LucideIcons.check : LucideIcons.lock,
+                      size: 12.5,
+                      color: perm.$2 ? tokens.primary : tokens.textMuted,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      perm.$1,
+                      style: AppTextStyles.caption.copyWith(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: perm.$2
+                            ? tokens.textPrimary
+                            : tokens.textMuted,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            cloudTitle,
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                          Text(
-                            cloud.displayEndpoint,
-                            style: AppTextStyles.monoSmall.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (canOpenCloud)
-                      PgButton(
-                        label: 'Cloud Hub',
-                        variant: PgButtonVariant.outline,
-                        onPressed: () => context.go(AppRoutes.cloud),
-                      ),
                   ],
                 ),
               ),
-              if (canOpenRestoProfile) ...[
-                const SizedBox(height: AppSpacing.md),
-                PgButton(
-                  label: 'Open Restaurant Profile & Branding',
-                  icon: LucideIcons.store,
-                  variant: PgButtonVariant.outline,
-                  onPressed: () => context.go(AppRoutes.profile),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.lg),
-              Row(
-                children: [
-                  Expanded(
-                    child: PgButton(
-                      key: const Key('profile_lock_terminal_btn'),
-                      label: 'Lock Terminal',
-                      icon: LucideIcons.lock,
-                      variant: PgButtonVariant.outline,
-                      onPressed: () async {
-                        final confirmed =
-                            await PgConfirmDialog.confirmLockTerminal(
-                              context,
-                              userName: user.displayName,
-                            );
-                        if (!confirmed || !context.mounted) return;
-                        await ref.read(appDataProvider.notifier).lockSession();
-                        if (context.mounted) {
-                          context.go(AppRoutes.login);
-                        }
-                      },
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: PgButton(
-                      key: const Key('profile_sign_out_btn'),
-                      label: 'Sign Out',
-                      icon: LucideIcons.logOut,
-                      variant: PgButtonVariant.danger,
-                      onPressed: () async {
-                        final confirmed = await PgConfirmDialog.confirmLogout(
-                          context,
-                          userName: user.displayName,
-                        );
-                        if (!confirmed || !context.mounted) return;
-                        await ref.read(appDataProvider.notifier).logout();
-                        if (context.mounted) {
-                          context.go(AppRoutes.login);
-                        }
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        );
-
-        return SingleChildScrollView(
-          padding: pad.copyWith(bottom: pad.bottom + 36),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  identityCard,
-                  const SizedBox(height: AppSpacing.lg),
-                  if (isWide)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(
-                          flex: 6,
-                          child: Column(
-                            children: [
-                              accountSettingsCard,
-                              const SizedBox(height: AppSpacing.lg),
-                              permissionsCard,
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.lg),
-                        Expanded(
-                          flex: 5,
-                          child: Column(
-                            children: [
-                              appearanceCard,
-                              const SizedBox(height: AppSpacing.lg),
-                              terminalSessionCard,
-                            ],
-                          ),
-                        ),
-                      ],
-                    )
-                  else ...[
-                    appearanceCard,
-                    const SizedBox(height: AppSpacing.lg),
-                    accountSettingsCard,
-                    const SizedBox(height: AppSpacing.lg),
-                    permissionsCard,
-                    const SizedBox(height: AppSpacing.lg),
-                    terminalSessionCard,
-                  ],
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _ProfileSurfaceCard extends StatelessWidget {
-  const _ProfileSurfaceCard({
-    required this.child,
-    this.title,
-    this.subtitle,
-    this.icon,
-    this.iconColor,
-  });
-
-  final Widget child;
-  final String? title;
-  final String? subtitle;
-  final IconData? icon;
-  final Color? iconColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      decoration: BoxDecoration(
-        color: tokens.surfaceCard,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: tokens.border),
-        boxShadow: tokens.cardShadow(reducedMotion: PgMotion.reduced(context)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (title != null) ...[
-            Row(
-              children: [
-                if (icon != null) ...[
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: (iconColor ?? tokens.primary).withValues(
-                        alpha: tokens.isDark ? 0.18 : 0.11,
-                      ),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      icon,
-                      size: 17,
-                      color: iconColor ?? tokens.primary,
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title!,
-                        style: AppTextStyles.h3.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle!,
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.lg),
           ],
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-class _ProfileThemeModeSelector extends StatelessWidget {
-  const _ProfileThemeModeSelector({
-    super.key,
-    required this.currentMode,
-    required this.onSelect,
-  });
-
-  final ThemeMode currentMode;
-  final ValueChanged<ThemeMode> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    const options = <(ThemeMode mode, String label, IconData icon)>[
-      (ThemeMode.light, 'Light', LucideIcons.sun),
-      (ThemeMode.dark, 'Dark', LucideIcons.moon),
-      (ThemeMode.system, 'Auto', LucideIcons.laptop),
-    ];
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLowest,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: tokens.border),
-      ),
-      child: Row(
-        children: [
-          for (final opt in options)
-            Expanded(
-              child: Builder(
-                builder: (segCtx) {
-                  final selected = currentMode == opt.$1;
-                  final accent = opt.$1 == ThemeMode.light
-                      ? PgThemeRevealPalette.brassFor(isDark: tokens.isDark)
-                      : PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-                  return PgAsyncInkWell(
-                    onTap: () {
-                      final targetBrightness = switch (opt.$1) {
-                        ThemeMode.dark => Brightness.dark,
-                        ThemeMode.light => Brightness.light,
-                        ThemeMode.system =>
-                          MediaQuery.platformBrightnessOf(segCtx),
-                      };
-                      if (Theme.of(segCtx).brightness == targetBrightness) {
-                        onSelect(opt.$1);
-                        return;
-                      }
-                      PgThemeReveal.trigger(
-                        segCtx,
-                        targetBrightness: targetBrightness,
-                        onSwitchTheme: () => onSelect(opt.$1),
-                      );
-                    },
-                    debounceCooldown: Duration.zero,
-                    borderRadius: BorderRadius.circular(10),
-                    showProgressBar: false,
-                    child: AnimatedContainer(
-                      duration: PgMotion.duration(context, PgMotion.fast),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selected
-                            ? (tokens.isDark
-                                  ? tokens.surfaceElevated
-                                  : tokens.surfaceCard)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        border: selected
-                            ? Border.all(
-                                color: accent.withValues(
-                                  alpha: tokens.isDark ? 0.45 : 0.34,
-                                ),
-                              )
-                            : null,
-                        boxShadow: selected
-                            ? [
-                                BoxShadow(
-                                  color: Colors.black.withValues(
-                                    alpha: tokens.isDark ? 0.32 : 0.08,
-                                  ),
-                                  blurRadius: 6,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            opt.$3,
-                            size: 15,
-                            color: selected ? accent : tokens.textMuted,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            opt.$2,
-                            style: AppTextStyles.caption.copyWith(
-                              color: selected
-                                  ? tokens.textPrimary
-                                  : tokens.textSecondary,
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

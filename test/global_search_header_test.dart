@@ -778,8 +778,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Owner Admin'), findsWidgets);
-        expect(find.text('Appearance & Theme'), findsOneWidget);
-        expect(find.byKey(const Key('profile_theme_mode_selector')), findsOneWidget);
+        // Duplicate theme controls removed from UserProfileScreen (header owns Dark/Light mode).
+        expect(find.text('Appearance & Theme'), findsNothing);
+        expect(find.byKey(const Key('profile_theme_mode_selector')), findsNothing);
         expect(find.byKey(const Key('profile_display_name_field')), findsOneWidget);
         expect(find.byKey(const Key('profile_lock_terminal_btn')), findsOneWidget);
         expect(find.byKey(const Key('profile_sign_out_btn')), findsOneWidget);
@@ -876,7 +877,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('profile_menu_logout_btn')));
         await tester.pumpAndSettle();
-        expect(find.text('Sign Out of Terminal?'), findsOneWidget);
+        expect(find.byKey(const Key('pg_apple_confirm_dialog')), findsOneWidget);
+        expect(find.text('Sign Out of Dawatos?'), findsOneWidget);
         await tester.tap(find.text('Cancel'));
         await tester.pumpAndSettle();
         expect(logoutCount, 0);
@@ -941,10 +943,10 @@ void main() {
           findsOneWidget,
         );
 
-        // Only Scan & Order should have Agave Teal active tint (matching collapsed rail); Waiter POS must be transparent.
+        // Only Scan & Order should have Apple System Blue active tint (matching collapsed rail); Waiter POS must be transparent.
         final tokens = tester.element(find.byType(AdaptiveShell)).pgTokens;
-        final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-        final expectedActiveBg = agave.withValues(
+        final accent = tokens.primary;
+        final expectedActiveBg = accent.withValues(
           alpha: tokens.isDark ? 0.20 : 0.13,
         );
         final scanTileContainer = tester
@@ -990,7 +992,7 @@ void main() {
             .first;
         expect(
           (hoveredWaiterContainer.decoration as BoxDecoration?)?.color,
-          agave.withValues(alpha: tokens.isDark ? 0.14 : 0.09),
+          accent.withValues(alpha: tokens.isDark ? 0.14 : 0.09),
         );
         await hover.moveTo(const Offset(900, 500));
         await tester.pumpAndSettle();

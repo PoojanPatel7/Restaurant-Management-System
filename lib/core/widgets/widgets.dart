@@ -7,6 +7,7 @@ export 'pg_confirm_dialog.dart';
 export 'pg_empty_state.dart';
 export 'pg_global_search_bar.dart';
 export 'pg_motion_widgets.dart';
+export 'pg_notifications_panel.dart';
 export 'pg_responsive_layout.dart';
 export 'pg_search_field.dart';
 export 'pg_stat_tile.dart';

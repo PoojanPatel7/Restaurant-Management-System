@@ -4,18 +4,22 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../core/models/models.dart';
+import '../../core/navigation/app_router.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import '../settings/widgets/apple_settings_kit.dart';
 import '../tables/qr_pdf_service.dart';
 
-/// Dedicated Restaurant / Cafe Profile Page for managing business logo,
-/// brand identity, owner/contact details, GST settings, and bill footer.
+/// Apple-style Restaurant & Billing Profile page (`/profile`) managing brand
+/// logo, outlet identity, GSTIN/FSSAI/tax preferences, Guest QR rules, and
+/// live Cloudflare hosted menu URL.
 class RestaurantProfileScreen extends ConsumerStatefulWidget {
   const RestaurantProfileScreen({super.key});
 
@@ -26,7 +30,7 @@ class RestaurantProfileScreen extends ConsumerStatefulWidget {
 
 class _RestaurantProfileScreenState
     extends ConsumerState<RestaurantProfileScreen> {
-  static const int _maxLogoBytes = 300 * 1024; // 300 KB (keeps web menu loading fast)
+  static const int _maxLogoBytes = 300 * 1024;
 
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
@@ -36,7 +40,10 @@ class _RestaurantProfileScreenState
   final _emailCtrl = TextEditingController();
   final _websiteCtrl = TextEditingController();
   final _addressCtrl = TextEditingController();
+  final _cityCtrl = TextEditingController();
   final _gstinCtrl = TextEditingController();
+  final _fssaiCtrl = TextEditingController();
+  final _billPrefixCtrl = TextEditingController();
   final _gstPercentCtrl = TextEditingController();
   final _currencyCtrl = TextEditingController();
   final _footerNoteCtrl = TextEditingController();
@@ -45,6 +52,10 @@ class _RestaurantProfileScreenState
 
   bool _hydrated = false;
   bool _gstEnabled = true;
+  bool _roundOffTotal = true;
+  bool _enableSelfOrder = true;
+  bool _requireWaiterApproval = false;
+  bool _hideUnavailableOnWeb = false;
   bool _useCustomMenuUrl = false;
   bool _verifyingMenuUrl = false;
   bool _savingMenuUrl = false;
@@ -64,7 +75,10 @@ class _RestaurantProfileScreenState
     _emailCtrl.dispose();
     _websiteCtrl.dispose();
     _addressCtrl.dispose();
+    _cityCtrl.dispose();
     _gstinCtrl.dispose();
+    _fssaiCtrl.dispose();
+    _billPrefixCtrl.dispose();
     _gstPercentCtrl.dispose();
     _currencyCtrl.dispose();
     _footerNoteCtrl.dispose();
@@ -83,7 +97,10 @@ class _RestaurantProfileScreenState
     _emailCtrl.text = config.email;
     _websiteCtrl.text = config.website;
     _addressCtrl.text = config.address;
+    _cityCtrl.text = config.city;
     _gstinCtrl.text = config.gstin;
+    _fssaiCtrl.text = config.fssaiNumber;
+    _billPrefixCtrl.text = config.billPrefix;
     _gstPercentCtrl.text = config.defaultGstPercent.toStringAsFixed(
       config.defaultGstPercent % 1 == 0 ? 0 : 1,
     );
@@ -95,6 +112,10 @@ class _RestaurantProfileScreenState
         config.menuUrlMode == 'custom_cloudflare' &&
         (config.customMenuUrl?.trim().isNotEmpty ?? false);
     _gstEnabled = config.gstEnabledByDefault;
+    _roundOffTotal = config.roundOffBillTotal;
+    _enableSelfOrder = config.enableCustomerSelfOrder;
+    _requireWaiterApproval = config.requireWaiterQrApproval;
+    _hideUnavailableOnWeb = config.hideUnavailableOnWebMenu;
     _paperSize = config.printerPaperSize;
     _logoBase64 = config.logoBase64;
     _logoBytes = QrPdfService.decodeLogoBytes(config.logoBase64);
@@ -188,11 +209,13 @@ class _RestaurantProfileScreenState
       final next = current.copyWith(
         customMenuUrl: _useCustomMenuUrl ? raw : null,
         clearCustomMenuUrl: !_useCustomMenuUrl,
-        menuUrlMode: _useCustomMenuUrl ? 'custom_cloudflare' : 'platform_default',
+        menuUrlMode:
+            _useCustomMenuUrl ? 'custom_cloudflare' : 'platform_default',
       );
       await repo.updateConfig(
         next,
-        markMenuPendingIfWebFacingChanged: !ref.read(cloudStatusProvider).isPaired &&
+        markMenuPendingIfWebFacingChanged:
+            !ref.read(cloudStatusProvider).isPaired &&
             next.cloudApiBaseUrl.trim().isEmpty,
       );
       await repo.logEvent(
@@ -304,6 +327,10 @@ class _RestaurantProfileScreenState
     try {
       final repo = ref.read(appDataProvider.notifier);
       final current = ref.read(restaurantConfigProvider);
+      final cleanPrefix = _billPrefixCtrl.text
+          .trim()
+          .toUpperCase()
+          .replaceAll(RegExp(r'[^A-Z0-9-]'), '');
       final next = current.copyWith(
         name: name,
         tagline: _taglineCtrl.text.trim(),
@@ -312,7 +339,13 @@ class _RestaurantProfileScreenState
         email: _emailCtrl.text.trim(),
         website: _websiteCtrl.text.trim(),
         address: _addressCtrl.text.trim(),
+        city: _cityCtrl.text.trim().isEmpty
+            ? current.city
+            : _cityCtrl.text.trim(),
         gstin: _gstinCtrl.text.trim().toUpperCase(),
+        fssaiNumber: _fssaiCtrl.text.trim(),
+        billPrefix: cleanPrefix.isEmpty ? 'INV' : cleanPrefix,
+        roundOffBillTotal: _roundOffTotal,
         gstEnabledByDefault: _gstEnabled,
         defaultGstPercent: gstPct,
         currencySymbol: _currencyCtrl.text.trim().isEmpty
@@ -325,6 +358,9 @@ class _RestaurantProfileScreenState
         terminalName: _terminalNameCtrl.text.trim().isEmpty
             ? 'Dawatos Counter PC'
             : _terminalNameCtrl.text.trim(),
+        enableCustomerSelfOrder: _enableSelfOrder,
+        requireWaiterQrApproval: _requireWaiterApproval,
+        hideUnavailableOnWebMenu: _hideUnavailableOnWeb,
         logoBase64: _logoBase64,
         clearLogoBase64: _logoBase64 == null || _logoBase64!.trim().isEmpty,
       );
@@ -342,6 +378,8 @@ class _RestaurantProfileScreenState
           'hasLogo': next.hasLogo,
           'gstEnabled': next.gstEnabledByDefault,
           'defaultGstPercent': next.defaultGstPercent,
+          'fssaiNumber': next.fssaiNumber,
+          'billPrefix': next.billPrefix,
         },
       );
 
@@ -400,109 +438,133 @@ class _RestaurantProfileScreenState
     return Scaffold(
       backgroundColor: tokens.canvas,
       body: SafeArea(
-        child: PgContentContainer(
-          maxWidth: 1120,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isCompact = constraints.maxWidth < 720;
-              final busy = _saving;
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isCompact = constraints.maxWidth < 740;
+            final pad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
+            final busy = _saving;
 
-              return Form(
-                key: _formKey,
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.only(bottom: AppSpacing.xxl),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Page Header
-                      Wrap(
-                        alignment: WrapAlignment.spaceBetween,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: AppSpacing.md,
-                        runSpacing: AppSpacing.sm,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Restaurant Profile',
-                                style: AppTextStyles.display.copyWith(
-                                  fontSize: isCompact ? 22 : 26,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.6,
-                                  color: tokens.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                'Manage your logo, restaurant info, GST details & live web branding in Dawatos.',
-                                style: AppTextStyles.caption.copyWith(
-                                  color: tokens.textSecondary,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
+            return Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: EdgeInsets.fromLTRB(pad.left, 14, pad.right, 10),
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1080),
+                        child: AppleSettingsBackBar(
+                          currentTitle: 'Restaurant & Billing',
+                          trailing: PgButton(
+                            key: const Key('profile_save_btn'),
+                            label: 'Save Profile',
+                            icon: LucideIcons.save,
+                            compact: true,
+                            isLoading: _saving,
+                            onPressed: busy ? null : _saveProfile,
                           ),
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.sm,
-                            children: [
-                              PgButton(
-                                key: const Key('profile_save_btn'),
-                                label: 'Save Profile',
-                                icon: LucideIcons.save,
-                                variant: PgButtonVariant.primary,
-                                isLoading: _saving,
-                                onPressed: busy ? null : _saveProfile,
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-
-                      // Brand Identity & Logo Card
-                      PgCard(
-                        padding: EdgeInsets.all(
-                          isCompact ? AppSpacing.lg : AppSpacing.xl,
                         ),
-                        child: isCompact
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: pad.copyWith(top: 4, bottom: 44),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1080),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+
+                        // Brand Studio Hero Card (preserves 'Restaurant Profile' heading)
+                        Container(
+                          padding: EdgeInsets.all(isCompact ? 18 : 24),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceCard,
+                            borderRadius: BorderRadius.circular(24),
+                            border: Border.all(color: tokens.hairlineBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
                                 children: [
-                                  _buildLogoSection(tokens),
-                                  const SizedBox(height: AppSpacing.lg),
-                                  _buildIdentityPreview(tokens),
-                                ],
-                              )
-                            : Row(
-                                crossAxisAlignment: CrossAxisAlignment.center,
-                                children: [
-                                  _buildLogoSection(tokens),
-                                  const SizedBox(width: AppSpacing.xl),
                                   Expanded(
-                                    child: _buildIdentityPreview(tokens),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Restaurant Profile',
+                                          style: AppTextStyles.display.copyWith(
+                                            fontSize: isCompact ? 22 : 26,
+                                            fontWeight: FontWeight.w700,
+                                            letterSpacing: -0.6,
+                                            color: tokens.textPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Text(
+                                          'Customize your brand mark, outlet details, GST/FSSAI billing rules & live guest QR menu.',
+                                          style: AppTextStyles.caption.copyWith(
+                                            fontSize: 13,
+                                            color: tokens.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ],
                               ),
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
-
-                      // Business & Personal Info Card
-                      PgCard(
-                        padding: EdgeInsets.all(
-                          isCompact ? AppSpacing.lg : AppSpacing.xl,
+                              const SizedBox(height: 20),
+                              Container(
+                                padding: const EdgeInsets.all(18),
+                                decoration: BoxDecoration(
+                                  color: tokens.surfaceLowest,
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(
+                                    color: tokens.hairlineBorder,
+                                  ),
+                                ),
+                                child: isCompact
+                                    ? Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.stretch,
+                                        children: [
+                                          _buildLogoSection(tokens),
+                                          const SizedBox(height: 18),
+                                          _buildIdentityPreview(tokens),
+                                        ],
+                                      )
+                                    : Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.center,
+                                        children: [
+                                          _buildLogoSection(tokens),
+                                          const SizedBox(width: 24),
+                                          Expanded(
+                                            child: _buildIdentityPreview(
+                                              tokens,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                              ),
+                            ],
+                          ),
                         ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        const SizedBox(height: 22),
+
+                        // Business & Contact Group
+                        AppleSettingsGroup(
+                          title: 'Business & Contact Information',
+                          footer:
+                              'Shown on customer bills, Table QR standees, Sign-In screen, and your Live Web Menu.',
+                          showDividers: false,
+                          padding: const EdgeInsets.all(18),
                           children: [
-                            _SectionHeading(
-                              icon: LucideIcons.store,
-                              title: 'Business & Contact Information',
-                              subtitle:
-                                  'Displayed on your Live Hosted Web Menu, Table QR standees, and customer receipts.',
-                            ),
-                            const SizedBox(height: AppSpacing.lg),
                             _ResponsiveFieldGrid(
                               isCompact: isCompact,
                               children: [
@@ -511,8 +573,11 @@ class _RestaurantProfileScreenState
                                   controller: _nameCtrl,
                                   decoration: const InputDecoration(
                                     labelText: 'Restaurant / Cafe Name *',
-                                    hintText: 'e.g., Dawatos Bistro & Cafe',
-                                    prefixIcon: Icon(LucideIcons.store, size: 16),
+                                    hintText: 'e.g., Gulmohar Bistro',
+                                    prefixIcon: Icon(
+                                      LucideIcons.store,
+                                      size: 16,
+                                    ),
                                   ),
                                   validator: (v) =>
                                       (v == null || v.trim().isEmpty)
@@ -525,7 +590,8 @@ class _RestaurantProfileScreenState
                                   controller: _taglineCtrl,
                                   decoration: const InputDecoration(
                                     labelText: 'Tagline / Cuisine Subtitle',
-                                    hintText: 'e.g., Specialty Coffee & Fine Dining',
+                                    hintText:
+                                        'e.g., Specialty Coffee & Fine Dining',
                                     prefixIcon: Icon(
                                       LucideIcons.sparkles,
                                       size: 16,
@@ -539,7 +605,10 @@ class _RestaurantProfileScreenState
                                   decoration: const InputDecoration(
                                     labelText: 'Owner / Manager Name',
                                     hintText: 'e.g., Poojan Panchasara',
-                                    prefixIcon: Icon(LucideIcons.user, size: 16),
+                                    prefixIcon: Icon(
+                                      LucideIcons.user,
+                                      size: 16,
+                                    ),
                                   ),
                                 ),
                                 TextFormField(
@@ -549,7 +618,10 @@ class _RestaurantProfileScreenState
                                   decoration: const InputDecoration(
                                     labelText: 'Mobile / Phone Number',
                                     hintText: '+91 98765 43210',
-                                    prefixIcon: Icon(LucideIcons.phone, size: 16),
+                                    prefixIcon: Icon(
+                                      LucideIcons.phone,
+                                      size: 16,
+                                    ),
                                   ),
                                   onChanged: (_) => setState(() {}),
                                 ),
@@ -560,7 +632,10 @@ class _RestaurantProfileScreenState
                                   decoration: const InputDecoration(
                                     labelText: 'Business Email',
                                     hintText: 'hello@yourcafe.com',
-                                    prefixIcon: Icon(LucideIcons.mail, size: 16),
+                                    prefixIcon: Icon(
+                                      LucideIcons.mail,
+                                      size: 16,
+                                    ),
                                   ),
                                 ),
                                 TextFormField(
@@ -569,12 +644,38 @@ class _RestaurantProfileScreenState
                                   decoration: const InputDecoration(
                                     labelText: 'Website / Instagram',
                                     hintText: '@dawatos.cafe',
-                                    prefixIcon: Icon(LucideIcons.globe, size: 16),
+                                    prefixIcon: Icon(
+                                      LucideIcons.globe,
+                                      size: 16,
+                                    ),
+                                  ),
+                                ),
+                                TextFormField(
+                                  key: const Key('profile_city_field'),
+                                  controller: _cityCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'City',
+                                    hintText: 'Ahmedabad',
+                                    prefixIcon: Icon(
+                                      LucideIcons.building2,
+                                      size: 16,
+                                    ),
+                                  ),
+                                ),
+                                TextFormField(
+                                  controller: _terminalNameCtrl,
+                                  decoration: const InputDecoration(
+                                    labelText: 'POS Terminal Label',
+                                    hintText: 'Dawatos Counter PC',
+                                    prefixIcon: Icon(
+                                      LucideIcons.monitor,
+                                      size: 16,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: AppSpacing.md),
+                            const SizedBox(height: 14),
                             TextFormField(
                               key: const Key('profile_address_field'),
                               controller: _addressCtrl,
@@ -589,24 +690,16 @@ class _RestaurantProfileScreenState
                             ),
                           ],
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.lg),
+                        const SizedBox(height: 22),
 
-                      // Tax, GST & Billing Preferences Card
-                      PgCard(
-                        padding: EdgeInsets.all(
-                          isCompact ? AppSpacing.lg : AppSpacing.xl,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        // GST, FSSAI & Billing Rules Group
+                        AppleSettingsGroup(
+                          title: 'GST, FSSAI & Billing Rules',
+                          footer:
+                              'Next invoice will format as ${_billPrefixCtrl.text.trim().isEmpty ? 'INV' : _billPrefixCtrl.text.trim().toUpperCase()}-${config.nextBillSeq.toString().padLeft(4, '0')}.',
+                          showDividers: false,
+                          padding: const EdgeInsets.all(18),
                           children: [
-                            _SectionHeading(
-                              icon: LucideIcons.receipt,
-                              title: 'GST, Tax & Receipt Settings',
-                              subtitle:
-                                  'Applied automatically across Bills, Direct Billing, and Web Menu estimates.',
-                            ),
-                            const SizedBox(height: AppSpacing.lg),
                             _ResponsiveFieldGrid(
                               isCompact: isCompact,
                               children: [
@@ -620,6 +713,20 @@ class _RestaurantProfileScreenState
                                     hintText: '24AABCU9603R1ZM',
                                     prefixIcon: Icon(
                                       LucideIcons.fileCheck2,
+                                      size: 16,
+                                    ),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                ),
+                                TextFormField(
+                                  key: const Key('profile_fssai_field'),
+                                  controller: _fssaiCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'FSSAI License Number',
+                                    hintText: '10724001000123',
+                                    prefixIcon: Icon(
+                                      LucideIcons.shieldCheck,
                                       size: 16,
                                     ),
                                   ),
@@ -653,45 +760,25 @@ class _RestaurantProfileScreenState
                                     ),
                                   ),
                                 ),
-                                DropdownButtonFormField<PrinterPaperSize>(
-                                  initialValue: _paperSize,
-                                  isExpanded: true,
-                                  decoration: const InputDecoration(
-                                    labelText: 'Default Receipt Paper Size',
-                                    prefixIcon: Icon(
-                                      LucideIcons.printer,
-                                      size: 16,
-                                    ),
-                                  ),
-                                  items: PrinterPaperSize.values
-                                      .map(
-                                        (p) => DropdownMenuItem(
-                                          value: p,
-                                          child: Text(p.label),
-                                        ),
-                                      )
-                                      .toList(),
-                                  onChanged: (v) {
-                                    if (v != null) {
-                                      setState(() => _paperSize = v);
-                                    }
-                                  },
-                                ),
                                 TextFormField(
-                                  controller: _terminalNameCtrl,
+                                  key: const Key('profile_bill_prefix_field'),
+                                  controller: _billPrefixCtrl,
+                                  textCapitalization:
+                                      TextCapitalization.characters,
                                   decoration: const InputDecoration(
-                                    labelText: 'POS Terminal Label',
-                                    hintText: 'Dawatos Counter PC',
+                                    labelText: 'Invoice Number Prefix',
+                                    hintText: 'INV',
                                     prefixIcon: Icon(
-                                      LucideIcons.monitor,
+                                      LucideIcons.hash,
                                       size: 16,
                                     ),
                                   ),
+                                  onChanged: (_) => setState(() {}),
                                 ),
                                 TextFormField(
                                   controller: _footerNoteCtrl,
                                   decoration: const InputDecoration(
-                                    labelText: 'Bill Footer Thank-You Note',
+                                    labelText: 'Receipt Footer Note',
                                     hintText:
                                         'Thank you for dining with us! Visit again.',
                                     prefixIcon: Icon(
@@ -702,64 +789,121 @@ class _RestaurantProfileScreenState
                                 ),
                               ],
                             ),
-                            const SizedBox(height: AppSpacing.md),
+                            const SizedBox(height: 16),
                             Container(
                               decoration: BoxDecoration(
-                                color: tokens.surfaceLow,
-                                borderRadius: AppRadius.controlBorder,
-                                border: Border.all(color: tokens.hairlineBorder),
+                                color: tokens.surfaceLowest,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: tokens.hairlineBorder,
+                                ),
                               ),
                               clipBehavior: Clip.antiAlias,
-                              child: Material(
-                                type: MaterialType.transparency,
-                                child: SwitchListTile.adaptive(
-                                  value: _gstEnabled,
-                                  activeThumbColor: tokens.primary,
-                                  title: Text(
-                                    'Enable GST Calculation by Default',
-                                    style: AppTextStyles.bodyMedium.copyWith(
-                                      color: tokens.textPrimary,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                              child: Column(
+                                children: [
+                                  AppleSettingsSwitchRow(
+                                    icon: LucideIcons.percent,
+                                    iconColor: const Color(0xFF008771),
+                                    title: 'Enable GST Calculation by Default',
+                                    subtitle:
+                                        'Apply default GST on dine-in settlements, direct bills & guest QR totals.',
+                                    value: _gstEnabled,
+                                    onChanged: (v) =>
+                                        setState(() => _gstEnabled = v),
                                   ),
-                                  subtitle: Text(
-                                    'Automatically applies GST on dine-in settlements, takeaway bills, and live web cart estimates.',
-                                    style: AppTextStyles.caption.copyWith(
-                                      color: tokens.textSecondary,
-                                    ),
+                                  Divider(
+                                    height: 1,
+                                    indent: 58,
+                                    color: tokens.hairlineBorder,
                                   ),
-                                  onChanged: (v) =>
-                                      setState(() => _gstEnabled = v),
+                                  AppleSettingsSwitchRow(
+                                    icon: LucideIcons.calculator,
+                                    iconColor: const Color(0xFF007AFF),
+                                    title: 'Auto Round-Off Grand Totals',
+                                    subtitle:
+                                        'Round fractional paise to nearest whole rupee on final settlement.',
+                                    value: _roundOffTotal,
+                                    onChanged: (v) =>
+                                        setState(() => _roundOffTotal = v),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            Container(
+                              decoration: BoxDecoration(
+                                color: tokens.surfaceLowest,
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: tokens.hairlineBorder,
                                 ),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: AppleSettingsLinkTile(
+                                icon: LucideIcons.printer,
+                                iconBg: const Color(0xFF5856D6),
+                                title: 'Thermal Printer & Paper Setup',
+                                subtitle:
+                                    'Change 58mm/80mm/A4 layout, auto-print KOTs & print test slip',
+                                trailingValue: _paperSize.label,
+                                onTap: () => GoRouter.maybeOf(context)
+                                    ?.go(AppRoutes.printers),
                               ),
                             ),
                           ],
                         ),
-                      ),
+                        const SizedBox(height: 22),
 
-                      const SizedBox(height: AppSpacing.lg),
-
-                      // Hosted Menu URL (Cloudflare) Card
-                      PgCard(
-                        padding: EdgeInsets.all(
-                          isCompact ? AppSpacing.lg : AppSpacing.xl,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                        // Guest QR & Live Menu Controls
+                        AppleSettingsGroup(
+                          title: 'Guest QR Ordering Preferences',
                           children: [
-                            _SectionHeading(
-                              icon: LucideIcons.globe,
-                              title: 'Hosted Menu URL (Cloudflare)',
+                            AppleSettingsSwitchRow(
+                              icon: LucideIcons.qrCode,
+                              iconColor: const Color(0xFF34C759),
+                              title: 'Enable Guest Table QR Self-Ordering',
                               subtitle:
-                                  'Point your Table QRs and printed PDFs to your dedicated Cloudflare Pages menu URL.',
+                                  'Allow diners to browse your live menu and build carts from their table QR.',
+                              value: _enableSelfOrder,
+                              onChanged: (v) =>
+                                  setState(() => _enableSelfOrder = v),
                             ),
-                            const SizedBox(height: AppSpacing.md),
+                            AppleSettingsSwitchRow(
+                              icon: LucideIcons.userCheck,
+                              iconColor: const Color(0xFFFF9500),
+                              title: 'Require Waiter Verification for QR Orders',
+                              subtitle:
+                                  'Waiter reviews and confirms guest carts before tickets fire to Kitchen KDS.',
+                              value: _requireWaiterApproval,
+                              onChanged: (v) =>
+                                  setState(() => _requireWaiterApproval = v),
+                            ),
+                            AppleSettingsSwitchRow(
+                              icon: LucideIcons.eyeOff,
+                              iconColor: const Color(0xFF8E8E93),
+                              title: 'Hide Out-of-Stock Dishes on Web Menu',
+                              subtitle:
+                                  'Automatically conceal unavailable items when guests scan table QRs.',
+                              value: _hideUnavailableOnWeb,
+                              onChanged: (v) =>
+                                  setState(() => _hideUnavailableOnWeb = v),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 22),
+
+                        // Hosted Menu URL (Cloudflare) Group
+                        AppleSettingsGroup(
+                          title: 'Hosted Menu URL (Cloudflare)',
+                          footer:
+                              'Point Table QR codes and printed standees to your custom HTTPS Cloudflare Pages menu domain.',
+                          showDividers: false,
+                          padding: const EdgeInsets.all(18),
+                          children: [
                             Container(
                               decoration: BoxDecoration(
-                                color: tokens.surfaceElevated.withValues(
-                                  alpha: 0.6,
-                                ),
-                                borderRadius: AppRadius.controlBorder,
+                                color: tokens.surfaceLowest,
+                                borderRadius: BorderRadius.circular(16),
                                 border: Border.all(
                                   color: tokens.hairlineBorder,
                                 ),
@@ -769,7 +913,7 @@ class _RestaurantProfileScreenState
                                 child: SwitchListTile.adaptive(
                                   key: const Key('profile_custom_menu_toggle'),
                                   value: _useCustomMenuUrl,
-                                  activeThumbColor: tokens.primary,
+                                  activeTrackColor: tokens.primary,
                                   title: Text(
                                     'Use Custom Cloudflare Menu URL',
                                     style: AppTextStyles.bodyMedium.copyWith(
@@ -778,7 +922,7 @@ class _RestaurantProfileScreenState
                                     ),
                                   ),
                                   subtitle: Text(
-                                    'When enabled, QR Studio & PDF standees generate signed links to your custom hosted menu.',
+                                    'When enabled, QR Studio & PDF standees generate signed links to your custom domain.',
                                     style: AppTextStyles.caption.copyWith(
                                       color: tokens.textSecondary,
                                     ),
@@ -790,16 +934,16 @@ class _RestaurantProfileScreenState
                                 ),
                               ),
                             ),
-                            const SizedBox(height: AppSpacing.md),
+                            const SizedBox(height: 14),
                             TextFormField(
                               key: const Key('profile_custom_menu_url_field'),
                               controller: _customMenuUrlCtrl,
                               enabled: _useCustomMenuUrl && !_savingMenuUrl,
                               keyboardType: TextInputType.url,
-                              decoration: InputDecoration(
+                              decoration: const InputDecoration(
                                 labelText: 'Custom Menu HTTPS URL',
                                 hintText: 'https://menu.yourrestaurant.in',
-                                prefixIcon: const Icon(LucideIcons.link),
+                                prefixIcon: Icon(LucideIcons.link, size: 16),
                                 helperText:
                                     'Paste the HTTPS domain provided by Dawatos (no query parameters).',
                               ),
@@ -810,11 +954,11 @@ class _RestaurantProfileScreenState
                               },
                             ),
                             if (_menuUrlCheckMessage != null) ...[
-                              const SizedBox(height: AppSpacing.sm),
+                              const SizedBox(height: 10),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.md,
-                                  vertical: AppSpacing.sm,
+                                  horizontal: 14,
+                                  vertical: 10,
                                 ),
                                 decoration: BoxDecoration(
                                   color: _menuUrlCheckOk
@@ -822,7 +966,7 @@ class _RestaurantProfileScreenState
                                       : tokens.danger.withValues(
                                           alpha: tokens.isDark ? 0.16 : 0.10,
                                         ),
-                                  borderRadius: AppRadius.controlBorder,
+                                  borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
                                     color: _menuUrlCheckOk
                                         ? tokens.success.withValues(alpha: 0.4)
@@ -840,7 +984,7 @@ class _RestaurantProfileScreenState
                                           ? tokens.success
                                           : tokens.danger,
                                     ),
-                                    const SizedBox(width: AppSpacing.sm),
+                                    const SizedBox(width: 10),
                                     Expanded(
                                       child: Text(
                                         _menuUrlCheckMessage!,
@@ -856,10 +1000,10 @@ class _RestaurantProfileScreenState
                                 ),
                               ),
                             ],
-                            const SizedBox(height: AppSpacing.md),
+                            const SizedBox(height: 14),
                             Wrap(
-                              spacing: AppSpacing.sm,
-                              runSpacing: AppSpacing.sm,
+                              spacing: 10,
+                              runSpacing: 10,
                               alignment: WrapAlignment.end,
                               children: [
                                 PgButton(
@@ -868,7 +1012,8 @@ class _RestaurantProfileScreenState
                                   ),
                                   label: 'Verify URL',
                                   icon: LucideIcons.shieldCheck,
-                                  variant: PgButtonVariant.secondary,
+                                  variant: PgButtonVariant.outline,
+                                  compact: true,
                                   isLoading: _verifyingMenuUrl,
                                   onPressed:
                                       (!_useCustomMenuUrl ||
@@ -881,7 +1026,7 @@ class _RestaurantProfileScreenState
                                   key: const Key('profile_save_menu_url_btn'),
                                   label: 'Save Menu URL',
                                   icon: LucideIcons.save,
-                                  variant: PgButtonVariant.primary,
+                                  compact: true,
                                   isLoading: _savingMenuUrl,
                                   onPressed: _savingMenuUrl
                                       ? null
@@ -891,13 +1036,16 @@ class _RestaurantProfileScreenState
                             ),
                           ],
                         ),
+                            ],
+                          ),
+                        ),
                       ),
-                    ],
+                    ),
                   ),
-                ),
-              );
-            },
-          ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );
@@ -918,10 +1066,6 @@ class _RestaurantProfileScreenState
                   ? tokens.borderStrong
                   : tokens.primary.withValues(alpha: 0.35),
               width: 1.5,
-            ),
-            boxShadow: tokens.cardShadow(
-              elevated: false,
-              reducedMotion: PgMotion.reduced(context),
             ),
           ),
           clipBehavior: Clip.antiAlias,
@@ -953,10 +1097,10 @@ class _RestaurantProfileScreenState
                   ],
                 ),
         ),
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: 12),
         Wrap(
-          spacing: AppSpacing.xs,
-          runSpacing: AppSpacing.xs,
+          spacing: 8,
+          runSpacing: 8,
           alignment: WrapAlignment.center,
           children: [
             PgButton(
@@ -987,35 +1131,40 @@ class _RestaurantProfileScreenState
         ? 'Your Restaurant Name'
         : _nameCtrl.text.trim();
     final displayTagline = _taglineCtrl.text.trim().isEmpty
-        ? 'Powered by Dawatos • Live QR Menu & POS'
+        ? 'Powered by Dawatos · Live QR Menu & POS'
         : _taglineCtrl.text.trim();
     final phone = _phoneCtrl.text.trim();
     final gstin = _gstinCtrl.text.trim().toUpperCase();
+    final fssai = _fssaiCtrl.text.trim();
     final address = _addressCtrl.text.trim();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const PgBadge(
-          label: 'DAWATOS BRAND PREVIEW',
-          tone: PgBadgeTone.brand,
+        AppleStatusPill(
+          label: 'Live Brand Preview',
+          color: tokens.primary,
           icon: LucideIcons.sparkles,
         ),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: 10),
         Text(
           displayName,
           style: AppTextStyles.h1.copyWith(
             color: tokens.textPrimary,
             fontSize: 22,
+            fontWeight: FontWeight.w700,
           ),
         ),
         const SizedBox(height: 3),
         Text(
           displayTagline,
-          style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
+          style: AppTextStyles.body.copyWith(
+            fontSize: 13.5,
+            color: tokens.textSecondary,
+          ),
         ),
         if (address.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: 8),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -1039,81 +1188,32 @@ class _RestaurantProfileScreenState
             ],
           ),
         ],
-        const SizedBox(height: AppSpacing.md),
+        const SizedBox(height: 12),
         Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.xs,
+          spacing: 8,
+          runSpacing: 6,
           children: [
             if (phone.isNotEmpty)
-              PgBadge(
+              AppleStatusPill(
                 label: phone,
-                tone: PgBadgeTone.neutral,
+                color: tokens.textSecondary,
                 icon: LucideIcons.phone,
               ),
             if (gstin.isNotEmpty)
-              PgBadge(
+              AppleStatusPill(
                 label: 'GSTIN: $gstin',
-                tone: PgBadgeTone.info,
-                monospace: true,
+                color: const Color(0xFF007AFF),
               ),
-            PgBadge(
-              label: _logoBytes != null ? 'Logo Ready' : 'Default Icon',
-              tone: _logoBytes != null
-                  ? PgBadgeTone.success
-                  : PgBadgeTone.neutral,
+            if (fssai.isNotEmpty)
+              AppleStatusPill(
+                label: 'FSSAI: $fssai',
+                color: const Color(0xFF34C759),
+              ),
+            AppleStatusPill(
+              label: _logoBytes != null ? 'Logo Active' : 'Default Mark',
+              color: _logoBytes != null ? tokens.success : tokens.textMuted,
             ),
           ],
-        ),
-      ],
-    );
-  }
-}
-
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 36,
-          height: 36,
-          decoration: BoxDecoration(
-            color: tokens.primaryTint,
-            borderRadius: AppRadius.controlBorder,
-          ),
-          alignment: Alignment.center,
-          child: Icon(icon, size: 17, color: tokens.primary),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textSecondary,
-                ),
-              ),
-            ],
-          ),
         ),
       ],
     );
@@ -1137,7 +1237,7 @@ class _ResponsiveFieldGrid extends StatelessWidget {
         children: [
           for (var i = 0; i < children.length; i++) ...[
             children[i],
-            if (i < children.length - 1) const SizedBox(height: AppSpacing.md),
+            if (i < children.length - 1) const SizedBox(height: 14),
           ],
         ],
       );
@@ -1147,13 +1247,13 @@ class _ResponsiveFieldGrid extends StatelessWidget {
     for (var i = 0; i < children.length; i += 2) {
       final left = children[i];
       final right = i + 1 < children.length ? children[i + 1] : null;
-      if (rows.isNotEmpty) rows.add(const SizedBox(height: AppSpacing.md));
+      if (rows.isNotEmpty) rows.add(const SizedBox(height: 14));
       rows.add(
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(child: left),
-            const SizedBox(width: AppSpacing.md),
+            const SizedBox(width: 14),
             Expanded(child: right ?? const SizedBox.shrink()),
           ],
         ),

@@ -130,7 +130,7 @@ class _DashboardOverviewScreenState
         ),
       if (canReports)
         DashboardQuickAction(
-          label: 'Reports & P&L',
+          label: 'Reports',
           subtitle: PgFormatters.inrCompact(
             snapshot.todayNetSales,
             symbol: currency,

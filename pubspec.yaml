@@ -53,6 +53,8 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   drift: ^2.36.0
   sqlite3: ^3.9.4
+  flutter_animate: ^4.5.2
+  visibility_detector: ^0.4.0+2
 
 hooks:
   user_defines:

@@ -9,6 +9,7 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import '../settings/widgets/apple_settings_kit.dart';
 import 'account_form_dialog.dart';
 import 'login_screen.dart';
 
@@ -309,6 +310,10 @@ class _AccountsManagementScreenState
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const AppleSettingsBackBar(
+                    currentTitle: 'Staff & Permissions',
+                  ),
+                  const SizedBox(height: 14),
                   // 1. Calm borderless Apple header
                   if (isCompactHeader)
                     Column(

@@ -77,6 +77,7 @@ class PlateGridState {
     this.authToken,
     this.authLockoutUntil,
     this.cloudStatus = const CloudSyncStatus(),
+    this.isLocalRestoreMode = false,
     this.latestQrScanAlert,
     this.latestWaiterCallAlert,
     this.activeWaiterCalls = const [],
@@ -101,6 +102,7 @@ class PlateGridState {
   final String? authToken;
   final DateTime? authLockoutUntil;
   final CloudSyncStatus cloudStatus;
+  final bool isLocalRestoreMode;
   final TableQrScanAlert? latestQrScanAlert;
   final WaiterCallAlert? latestWaiterCallAlert;
   final List<WaiterCallAlert> activeWaiterCalls;
@@ -164,6 +166,7 @@ class PlateGridState {
     DateTime? authLockoutUntil,
     bool clearAuthLockout = false,
     CloudSyncStatus? cloudStatus,
+    bool? isLocalRestoreMode,
     TableQrScanAlert? latestQrScanAlert,
     bool clearLatestQrScanAlert = false,
     WaiterCallAlert? latestWaiterCallAlert,
@@ -194,6 +197,7 @@ class PlateGridState {
           ? null
           : (authLockoutUntil ?? this.authLockoutUntil),
       cloudStatus: cloudStatus ?? this.cloudStatus,
+      isLocalRestoreMode: isLocalRestoreMode ?? this.isLocalRestoreMode,
       latestQrScanAlert: clearLatestQrScanAlert
           ? null
           : (latestQrScanAlert ?? this.latestQrScanAlert),
@@ -235,6 +239,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   final String deviceId;
   SyncDelegate? _syncDelegate;
   Future<void> Function()? _onRemoteLogout;
+  Future<void> Function()? _onLocalRestorePauseCloud;
+  Future<void> Function()? _onResumeCloudSync;
   final List<DateTime> _failedAuthTimestamps = <DateTime>[];
   int _lockoutEscalationCount = 0;
 
@@ -249,15 +255,21 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   /// `true` when this terminal is paired to a cloud restaurant backend.
   bool get isCloudPaired => state.cloudStatus.isPaired;
 
-  /// `true` when paired AND connected to the cloud API.
+  /// `true` when paired AND connected to the cloud API (and not paused in local restore mode).
   bool get isCloudOnline =>
-      state.cloudStatus.isOnline && _syncDelegate != null;
+      !state.isLocalRestoreMode &&
+      state.cloudStatus.isOnline &&
+      _syncDelegate != null;
 
   bool get _shouldDelegateToCloud =>
-      state.cloudStatus.isOnline && _syncDelegate != null;
+      !state.isLocalRestoreMode &&
+      state.cloudStatus.isOnline &&
+      _syncDelegate != null;
 
   bool get _isPairedOffline =>
-      state.cloudStatus.isPaired && !state.cloudStatus.isOnline;
+      !state.isLocalRestoreMode &&
+      state.cloudStatus.isPaired &&
+      !state.cloudStatus.isOnline;
 
   Future<Map<String, dynamic>?> _forwardOrThrow({
     required String method,
@@ -336,6 +348,35 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   /// Registers an async logout hook (revoking cloud JWT/refresh session).
   void registerLogoutHook(Future<void> Function()? hook) {
     _onRemoteLogout = hook;
+  }
+
+  /// Registers hooks for pausing/resuming Cloud Live sync during local backup restore.
+  void registerLocalRestoreHooks({
+    Future<void> Function()? onPauseCloudForRestore,
+    Future<void> Function()? onResumeCloudSync,
+  }) {
+    _onLocalRestorePauseCloud = onPauseCloudForRestore;
+    _onResumeCloudSync = onResumeCloudSync;
+  }
+
+  /// Toggles whether local restored backup data takes precedence over cloud writes.
+  void setLocalRestoreMode(bool active) {
+    if (!mounted || state.isLocalRestoreMode == active) return;
+    state = state.copyWith(isLocalRestoreMode: active);
+  }
+
+  /// Clears local restore hold and resumes Cloud Live synchronization.
+  Future<void> resumeCloudSyncFromLocalRestore() async {
+    await _db.setMetaValue('local_restore_hold', '0');
+    if (mounted) {
+      state = state.copyWith(isLocalRestoreMode: false);
+    }
+    final hook = _onResumeCloudSync;
+    if (hook != null) {
+      await hook();
+    } else if (_syncDelegate != null) {
+      await _syncDelegate!.refreshBootstrap();
+    }
   }
 
   /// Stores or clears the active cloud Bearer access token without logging it.
@@ -481,19 +522,111 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   /// Reloads all 9 collections + SQLite outbox/conflicts from disk into reactive state.
-  Future<void> reloadFromDatabase() async {
+  ///
+  /// When [preserveActiveSession] is `true` (such as right after restoring a
+  /// JSON backup), the currently authenticated operator is NEVER logged out even
+  /// if the restored backup came from another device or uses different user IDs.
+  Future<void> reloadFromDatabase({bool preserveActiveSession = false}) async {
     await _db.reload();
     final pendingCount = await _db.countPendingOutbox();
     final conflicts = await _db.listConflicts();
     if (!mounted) return;
-    final currentId = state.currentUser?.id;
-    final refreshedUser = currentId == null
-        ? null
-        : _db.accounts.where((a) => a.id == currentId).firstOrNull;
-    final keepUser = refreshedUser != null && refreshedUser.isActive;
+
+    final previousUser = state.currentUser;
+    final previousConfig = state.config;
+    var nextAccounts = _db.accounts;
+    var nextConfig = _db.config;
+
+    UserAccount? resolvedUser;
+    if (previousUser != null) {
+      final byId = nextAccounts
+          .where((a) => a.id == previousUser.id && a.isActive)
+          .firstOrNull;
+      if (byId != null) {
+        resolvedUser = _preserveLocalLegalAcceptance(byId, previousUser);
+      } else if (preserveActiveSession) {
+        final normalizedUsername = previousUser.username.trim().toLowerCase();
+        final byUsernameIdx = nextAccounts.indexWhere(
+          (a) =>
+              a.isActive &&
+              a.username.trim().toLowerCase() == normalizedUsername,
+        );
+        if (byUsernameIdx >= 0) {
+          final matched = nextAccounts[byUsernameIdx];
+          final merged = matched.copyWith(
+            id: previousUser.id,
+            displayName: previousUser.displayName.isNotEmpty
+                ? previousUser.displayName
+                : matched.displayName,
+            role: previousUser.role,
+            permissions: previousUser.permissions,
+            pinSalt: matched.pinSalt.isNotEmpty
+                ? matched.pinSalt
+                : previousUser.pinSalt,
+            pinHash: matched.pinHash.isNotEmpty
+                ? matched.pinHash
+                : previousUser.pinHash,
+            passwordSalt: matched.passwordSalt.isNotEmpty
+                ? matched.passwordSalt
+                : previousUser.passwordSalt,
+            passwordHash: matched.passwordHash.isNotEmpty
+                ? matched.passwordHash
+                : previousUser.passwordHash,
+            isActive: true,
+          );
+          resolvedUser = _preserveLocalLegalAcceptance(merged, previousUser);
+          final updated = List<UserAccount>.from(nextAccounts);
+          updated[byUsernameIdx] = resolvedUser;
+          nextAccounts = updated;
+          await _db.saveAccounts(nextAccounts);
+        } else {
+          resolvedUser = _preserveLocalLegalAcceptance(
+            previousUser,
+            previousUser,
+          );
+          nextAccounts = [resolvedUser, ...nextAccounts];
+          await _db.saveAccounts(nextAccounts);
+        }
+      }
+    }
+
+    if (preserveActiveSession) {
+      final needsCloudMetaPatch =
+          (nextConfig.cloudApiBaseUrl.trim().isEmpty &&
+              previousConfig.cloudApiBaseUrl.trim().isNotEmpty) ||
+          (nextConfig.pairingCode.trim().isEmpty &&
+              previousConfig.pairingCode.trim().isNotEmpty) ||
+          ((nextConfig.ownerEmail?.trim().isEmpty ?? true) &&
+              (previousConfig.ownerEmail?.trim().isNotEmpty ?? false)) ||
+          ((nextConfig.customMenuUrl?.trim().isEmpty ?? true) &&
+              (previousConfig.customMenuUrl?.trim().isNotEmpty ?? false));
+      if (needsCloudMetaPatch) {
+        nextConfig = nextConfig.copyWith(
+          cloudApiBaseUrl: nextConfig.cloudApiBaseUrl.trim().isNotEmpty
+              ? nextConfig.cloudApiBaseUrl
+              : previousConfig.cloudApiBaseUrl,
+          pairingCode: nextConfig.pairingCode.trim().isNotEmpty
+              ? nextConfig.pairingCode
+              : previousConfig.pairingCode,
+          ownerEmail: (nextConfig.ownerEmail?.trim().isNotEmpty ?? false)
+              ? nextConfig.ownerEmail
+              : previousConfig.ownerEmail,
+          customMenuUrl: (nextConfig.customMenuUrl?.trim().isNotEmpty ?? false)
+              ? nextConfig.customMenuUrl
+              : previousConfig.customMenuUrl,
+          menuUrlMode: (nextConfig.customMenuUrl?.trim().isNotEmpty ?? false)
+              ? nextConfig.menuUrlMode
+              : previousConfig.menuUrlMode,
+        );
+        await _db.saveConfig(nextConfig);
+      }
+    }
+
+    if (!mounted) return;
+    final keepUser = resolvedUser != null && resolvedUser.isActive;
     state = state.copyWith(
-      config: _db.config,
-      accounts: _db.accounts,
+      config: nextConfig,
+      accounts: nextAccounts,
       menuCategories: _db.menuCategories,
       menuItems: _db.menuItems,
       tables: _db.tables,
@@ -504,11 +637,13 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       logs: _db.logs,
       reconciliationConflicts: conflicts,
       cloudStatus: state.cloudStatus.copyWith(
+        restaurantName: nextConfig.name,
+        publicOrderBaseUrl: nextConfig.publicOrderBaseUrl,
         pendingOutboxCount: pendingCount,
         conflictCount: conflicts.length,
       ),
-      currentUser: keepUser ? refreshedUser : null,
-      clearCurrentUser: currentId != null && !keepUser,
+      currentUser: keepUser ? resolvedUser : null,
+      clearCurrentUser: previousUser != null && !keepUser,
       clearError: true,
     );
   }
@@ -670,15 +805,36 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   }
 
   /// Explicitly sets the active authenticated user and optional cloud token.
+  UserAccount _preserveLocalLegalAcceptance(
+    UserAccount incoming,
+    UserAccount? previous,
+  ) {
+    final fallback =
+        previous ??
+        state.accounts.where((a) => a.id == incoming.id).firstOrNull ??
+        _db.accounts.where((a) => a.id == incoming.id).firstOrNull;
+    if (fallback == null) return incoming;
+    return incoming.copyWith(
+      acceptedPrivacyVersion:
+          incoming.acceptedPrivacyVersion ?? fallback.acceptedPrivacyVersion,
+      acceptedPrivacyAt:
+          incoming.acceptedPrivacyAt ?? fallback.acceptedPrivacyAt,
+      acceptedTermsVersion:
+          incoming.acceptedTermsVersion ?? fallback.acceptedTermsVersion,
+      acceptedTermsAt: incoming.acceptedTermsAt ?? fallback.acceptedTermsAt,
+    );
+  }
+
   void setCurrentUser(UserAccount? user, {String? authToken}) {
     if (!mounted) return;
     if (user == null || !user.isActive) {
       state = state.copyWith(clearCurrentUser: true, clearAuthToken: true);
     } else {
       clearAuthLockout();
+      final hydratedUser = _preserveLocalLegalAcceptance(user, null);
       final cleanToken = authToken?.trim();
       state = state.copyWith(
-        currentUser: user,
+        currentUser: hydratedUser,
         authToken: (cleanToken != null && cleanToken.isNotEmpty)
             ? cleanToken
             : null,
@@ -828,6 +984,32 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     }
   }
 
+  /// Persists terminal-local printer & receipt preferences immediately (works
+  /// seamlessly offline and in Cloud Live mode without disrupting local state)
+  /// and best-effort syncs paper size to cloud when online.
+  Future<void> updateLocalPrinterConfig(RestaurantConfig next) async {
+    final prevPaper = state.config.printerPaperSize;
+    final stamped = next.copyWith(updatedAt: DateTime.now().toUtc());
+    await _db.saveConfig(stamped);
+    if (mounted) {
+      state = state.copyWith(config: stamped);
+    }
+    if (_shouldDelegateToCloud && prevPaper != stamped.printerPaperSize) {
+      try {
+        await _forwardOrThrow(
+          method: 'PUT',
+          path: '/api/v1/config',
+          body: {
+            'name': stamped.name,
+            'printer_paper_size': stamped.printerPaperSize.cloudWireValue,
+          },
+        );
+      } catch (_) {
+        // Local terminal preference is already saved; cloud sync is best-effort.
+      }
+    }
+  }
+
   // --- Accounts ---
 
   bool _isLastActiveAdminInList(List<UserAccount> accounts, UserAccount target) {
@@ -879,7 +1061,21 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         body: payload,
       );
       if (resp != null && (resp['id'] ?? '').toString().isNotEmpty && mounted) {
-        final hydrated = UserAccount.fromJson(resp);
+        final parsed = UserAccount.fromJson(resp);
+        final hydrated = existing != null
+            ? parsed.copyWith(
+                acceptedPrivacyVersion:
+                    parsed.acceptedPrivacyVersion ??
+                    existing.acceptedPrivacyVersion,
+                acceptedPrivacyAt:
+                    parsed.acceptedPrivacyAt ?? existing.acceptedPrivacyAt,
+                acceptedTermsVersion:
+                    parsed.acceptedTermsVersion ??
+                    existing.acceptedTermsVersion,
+                acceptedTermsAt:
+                    parsed.acceptedTermsAt ?? existing.acceptedTermsAt,
+              )
+            : parsed;
         final next = _upsertById(state.accounts, hydrated, (a) => a.id);
         await _db.saveAccounts(next);
         final isCurrentUser = state.currentUser?.id == hydrated.id;
@@ -908,6 +1104,45 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           ? updated
           : state.currentUser,
       clearCurrentUser: isCurrentUser && !updated.isActive,
+    );
+  }
+
+  /// Marks the currently signed-in user as having accepted the Dawatos
+  /// Privacy Policy and/or Terms & Conditions (persisted locally for every
+  /// staff role, both offline and cloud-paired, and logged to the audit trail).
+  Future<void> acceptLegalPolicy({
+    bool privacy = false,
+    bool terms = false,
+  }) async {
+    final current = state.currentUser;
+    if (current == null || (!privacy && !terms)) return;
+    final now = DateTime.now().toUtc();
+    final updated = current.copyWith(
+      acceptedPrivacyVersion:
+          privacy ? LegalPolicyVersions.privacyVersion : null,
+      acceptedPrivacyAt: privacy ? now : null,
+      acceptedTermsVersion: terms ? LegalPolicyVersions.termsVersion : null,
+      acceptedTermsAt: terms ? now : null,
+      updatedAt: now,
+    );
+    final next = _upsertById(state.accounts, updated, (a) => a.id);
+    await _db.saveAccounts(next);
+    if (!mounted) return;
+    state = state.copyWith(accounts: next, currentUser: updated);
+    final acceptedLabels = <String>[
+      if (privacy) 'Privacy Policy v${LegalPolicyVersions.privacyVersion}',
+      if (terms) 'Terms & Conditions v${LegalPolicyVersions.termsVersion}',
+    ];
+    await logEvent(
+      category: AuditCategory.accounts,
+      action: 'LEGAL_POLICY_ACCEPTED',
+      message:
+          '${updated.displayName} (${updated.role.label}) accepted ${acceptedLabels.join(' & ')}.',
+      metadata: {
+        'userId': updated.id,
+        'privacyVersion': updated.acceptedPrivacyVersion,
+        'termsVersion': updated.acceptedTermsVersion,
+      },
     );
   }
 
@@ -2298,7 +2533,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       if (bill.tableId != null) 'table_id': bill.tableId,
       if (bill.tableCode != null) 'table_code': bill.tableCode,
       if (bill.billNumber.startsWith('OFF-')) 'bill_number': bill.billNumber,
-      if (cachedKotIds != null) 'cached_kot_ids': cachedKotIds,
+      'cached_kot_ids': ?cachedKotIds,
       'items': bill.items
           .map(
             (i) => {
@@ -2832,15 +3067,28 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
 
   Future<List<BackupSnapshot>> listSnapshots() => _db.listSnapshots();
 
-  Future<BackupSnapshot> restoreFromBackupJson(String jsonContent) async {
+  Future<BackupSnapshot> restoreFromBackupJson(
+    String jsonContent, {
+    String? passphrase,
+  }) async {
     final actor = state.currentUser;
     final safety = await _db.restoreFromBackupJson(
       jsonContent,
       actorUserId: actor?.id ?? 'system',
       actorUserName: actor?.displayName ?? 'System',
       actorUserRole: actor?.role.wireValue ?? 'admin',
+      passphrase: passphrase,
     );
-    await reloadFromDatabase();
+    await reloadFromDatabase(preserveActiveSession: true);
+    if (state.cloudStatus.isPaired) {
+      await _db.setMetaValue('local_restore_hold', '1');
+      if (mounted) {
+        state = state.copyWith(isLocalRestoreMode: true);
+      }
+      try {
+        await _onLocalRestorePauseCloud?.call();
+      } catch (_) {}
+    }
     return safety;
   }
 
@@ -2867,27 +3115,35 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final existingById = {for (final a in state.accounts) a.id: a};
 
     final nextConfig = configRaw is Map
-        ? RestaurantConfig.fromJson({
-            'cloudApiBaseUrl': state.config.cloudApiBaseUrl,
-            'pairingCode': state.config.pairingCode,
-            'publicOrderBaseUrl': state.config.publicOrderBaseUrl,
-            ...Map<String, dynamic>.from(configRaw),
-          })
+        ? RestaurantConfig.mergeServerResponse(
+            state.config,
+            Map<String, dynamic>.from(configRaw),
+          ).copyWith(
+            cloudApiBaseUrl: state.config.cloudApiBaseUrl.isNotEmpty
+                ? state.config.cloudApiBaseUrl
+                : null,
+            pairingCode: state.config.pairingCode.isNotEmpty
+                ? state.config.pairingCode
+                : null,
+            publicOrderBaseUrl: state.config.publicOrderBaseUrl.isNotEmpty
+                ? state.config.publicOrderBaseUrl
+                : null,
+          )
         : state.config;
 
     final nextAccounts = accountsRaw is List
         ? accountsRaw.whereType<Map>().map((m) {
             final parsed = UserAccount.fromJson(Map<String, dynamic>.from(m));
             final prev = existingById[parsed.id];
-            if (prev != null && parsed.pinHash.isEmpty) {
-              return parsed.copyWith(
-                pinSalt: prev.pinSalt,
-                pinHash: prev.pinHash,
-                passwordSalt: prev.passwordSalt,
-                passwordHash: prev.passwordHash,
-              );
-            }
-            return parsed;
+            final withCreds = (prev != null && parsed.pinHash.isEmpty)
+                ? parsed.copyWith(
+                    pinSalt: prev.pinSalt,
+                    pinHash: prev.pinHash,
+                    passwordSalt: prev.passwordSalt,
+                    passwordHash: prev.passwordHash,
+                  )
+                : parsed;
+            return _preserveLocalLegalAcceptance(withCreds, prev);
           }).toList()
         : state.accounts;
 
@@ -3341,7 +3597,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
           final prev = state.accounts
               .where((a) => a.id == incoming.id)
               .firstOrNull;
-          final merged = (prev != null && incoming.pinHash.isEmpty)
+          final withCreds = (prev != null && incoming.pinHash.isEmpty)
               ? incoming.copyWith(
                   pinSalt: prev.pinSalt,
                   pinHash: prev.pinHash,
@@ -3349,6 +3605,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
                   passwordHash: prev.passwordHash,
                 )
               : incoming;
+          final merged = _preserveLocalLegalAcceptance(withCreds, prev);
           if (merged.id.isNotEmpty) {
             final next = _upsertById(state.accounts, merged, (a) => a.id);
             await _db.saveAccounts(next);

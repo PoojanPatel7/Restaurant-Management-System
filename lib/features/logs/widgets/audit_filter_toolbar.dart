@@ -18,8 +18,8 @@ class AuditStaffOption {
   final String label;
 }
 
-/// Unified filter toolbar containing search, 5 semantic category pills,
-/// date range dropdown, staff actor dropdown, and guarded reset action.
+/// Clean Apple-style filter bar containing search, category pills, date range
+/// dropdown, staff dropdown, and guarded reset action.
 class AuditFilterToolbar extends StatelessWidget {
   const AuditFilterToolbar({
     super.key,
@@ -54,7 +54,7 @@ class AuditFilterToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
     final isWide = availableWidth >= 1120;
     final isMobile = availableWidth < 740;
 
@@ -67,19 +67,28 @@ class AuditFilterToolbar extends StatelessWidget {
       onChanged: onSearchChanged,
     );
 
-    final categoryPills = Wrap(
-      spacing: AppSpacing.xs + 2,
-      runSpacing: AppSpacing.xs + 2,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      children: [
-        for (final cat in AuditEventCategory.filterPills)
-          _CategoryFilterPill(
-            key: Key('logs_category_${cat.name}'),
-            label: cat.label,
-            selected: activeCategory == cat,
-            onTap: () => onCategorySelected(cat),
-          ),
-      ],
+    final categoryPills = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Container(
+        padding: const EdgeInsets.all(3),
+        decoration: BoxDecoration(
+          color: tokens.surfaceLowest,
+          borderRadius: AppRadius.pillBorder,
+          border: Border.all(color: tokens.hairlineBorder),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final cat in AuditEventCategory.filterPills)
+              _CategoryFilterPill(
+                key: Key('logs_category_${cat.name}'),
+                label: cat.label,
+                selected: activeCategory == cat,
+                onTap: () => onCategorySelected(cat),
+              ),
+          ],
+        ),
+      ),
     );
 
     final dateDropdown = _CompactDropdownPill<AuditDatePreset>(
@@ -145,27 +154,24 @@ class AuditFilterToolbar extends StatelessWidget {
         : null;
 
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.outlineVariant),
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: isWide
           ? Row(
               children: [
-                SizedBox(
-                  width: 248,
-                  child: searchField,
-                ),
-                const SizedBox(width: AppSpacing.md),
+                SizedBox(width: 248, child: searchField),
+                const SizedBox(width: 14),
                 Expanded(child: categoryPills),
-                const SizedBox(width: AppSpacing.md),
-                SizedBox(width: 146, child: dateDropdown),
-                const SizedBox(width: AppSpacing.sm),
-                SizedBox(width: 172, child: staffDropdown),
+                const SizedBox(width: 14),
+                SizedBox(width: 148, child: dateDropdown),
+                const SizedBox(width: 8),
+                SizedBox(width: 174, child: staffDropdown),
                 if (clearBtn != null) ...[
-                  const SizedBox(width: AppSpacing.xs),
+                  const SizedBox(width: 6),
                   clearBtn,
                 ],
               ],
@@ -175,7 +181,7 @@ class AuditFilterToolbar extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 searchField,
-                const SizedBox(height: AppSpacing.sm + 2),
+                const SizedBox(height: 10),
                 SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -187,21 +193,21 @@ class AuditFilterToolbar extends StatelessWidget {
                           selected: activeCategory == cat,
                           onTap: () => onCategorySelected(cat),
                         ),
-                        const SizedBox(width: AppSpacing.xs + 2),
+                        const SizedBox(width: 6),
                       ],
                     ],
                   ),
                 ),
-                const SizedBox(height: AppSpacing.sm + 2),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(child: dateDropdown),
-                    const SizedBox(width: AppSpacing.sm),
+                    const SizedBox(width: 8),
                     Expanded(child: staffDropdown),
                   ],
                 ),
                 if (clearBtn != null) ...[
-                  const SizedBox(height: AppSpacing.xs),
+                  const SizedBox(height: 6),
                   Align(alignment: Alignment.centerRight, child: clearBtn),
                 ],
               ],
@@ -212,17 +218,17 @@ class AuditFilterToolbar extends StatelessWidget {
                 Row(
                   children: [
                     Expanded(flex: 3, child: searchField),
-                    const SizedBox(width: AppSpacing.sm),
-                    SizedBox(width: 146, child: dateDropdown),
-                    const SizedBox(width: AppSpacing.sm),
-                    SizedBox(width: 172, child: staffDropdown),
+                    const SizedBox(width: 8),
+                    SizedBox(width: 148, child: dateDropdown),
+                    const SizedBox(width: 8),
+                    SizedBox(width: 174, child: staffDropdown),
                     if (clearBtn != null) ...[
-                      const SizedBox(width: AppSpacing.xs),
+                      const SizedBox(width: 6),
                       clearBtn,
                     ],
                   ],
                 ),
-                const SizedBox(height: AppSpacing.sm + 2),
+                const SizedBox(height: 10),
                 categoryPills,
               ],
             ),
@@ -244,7 +250,7 @@ class _CategoryFilterPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
     final animDuration = PgMotion.duration(context, PgMotion.fast);
 
     return PgAsyncInkWell(
@@ -254,25 +260,20 @@ class _CategoryFilterPill extends StatelessWidget {
       debounceCooldown: Duration.zero,
       child: AnimatedContainer(
         duration: animDuration,
-        curve: PgMotion.standardEasing,
-        constraints: const BoxConstraints(minHeight: 40),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.md + 2,
-          vertical: AppSpacing.xs + 2,
-        ),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? colors.primary : colors.surfaceContainerHigh,
+          color: selected ? tokens.primary : Colors.transparent,
           borderRadius: AppRadius.pillBorder,
-          border: Border.all(
-            color: selected ? colors.primary : colors.outlineVariant,
-          ),
         ),
-        alignment: Alignment.center,
         child: Text(
           label,
+          maxLines: 1,
+          softWrap: false,
           style: AppTextStyles.caption.copyWith(
-            color: selected ? colors.onPrimary : colors.onSurfaceVariant,
-            fontWeight: FontWeight.w700,
+            fontSize: 12.5,
+            color: selected ? tokens.onPrimary : tokens.textSecondary,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
           ),
         ),
       ),
@@ -297,41 +298,41 @@ class _CompactDropdownPill<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
 
     return Container(
-      constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm + 2),
+      constraints: const BoxConstraints(minHeight: 40),
+      padding: const EdgeInsets.symmetric(horizontal: 11),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: colors.outlineVariant),
+        color: tokens.surfaceLowest,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<T>(
           key: dropdownKey,
           value: value,
           isExpanded: true,
-          dropdownColor: colors.surfaceContainerHigh,
+          dropdownColor: tokens.surfaceCard,
           icon: Icon(
             LucideIcons.chevronDown,
-            size: 16,
-            color: colors.onSurfaceVariant,
+            size: 15,
+            color: tokens.textMuted,
           ),
           style: AppTextStyles.caption.copyWith(
-            color: colors.onSurface,
+            color: tokens.textPrimary,
             fontWeight: FontWeight.w600,
           ),
           selectedItemBuilder: (context) {
             return items.map((item) {
               return Row(
                 children: [
-                  Icon(icon, size: 14, color: colors.onSurfaceVariant),
-                  const SizedBox(width: AppSpacing.xs + 2),
+                  Icon(icon, size: 14, color: tokens.textMuted),
+                  const SizedBox(width: 6),
                   Expanded(
                     child: DefaultTextStyle.merge(
                       style: AppTextStyles.caption.copyWith(
-                        color: colors.onSurface,
+                        color: tokens.textPrimary,
                         fontWeight: FontWeight.w600,
                       ),
                       child: item.child,

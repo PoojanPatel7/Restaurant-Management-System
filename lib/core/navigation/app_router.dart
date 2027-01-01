@@ -10,10 +10,12 @@ import '../../features/billing/billing.dart';
 import '../../features/cloud_sync/cloud_sync.dart';
 import '../../features/customer_qr/customer_qr.dart';
 import '../../features/kds/kds.dart';
+import '../../features/landing/landing.dart';
 import '../../features/logs/logs.dart';
 import '../../features/menu/menu.dart';
 import '../../features/profile/profile.dart';
 import '../../features/reports/reports.dart';
+import '../../features/settings/settings.dart';
 import '../../features/tables/tables.dart';
 import '../../features/waiter_orders/waiter_orders.dart';
 import '../../features/web_menu_backups/web_menu_backups.dart';
@@ -134,6 +136,7 @@ class PgSharedAxisPageRoute<T> extends PageRouteBuilder<T> {
 
 /// Canonical route constants for every screen in Dawatos POS.
 abstract final class AppRoutes {
+  static const String landing = '/landing';
   static const String login = '/login';
   static const String dashboard = '/dashboard';
   static const String tables = '/tables';
@@ -148,15 +151,26 @@ abstract final class AppRoutes {
   static const String logs = '/logs';
   static const String cloud = '/cloud';
   static const String lan = '/lan';
+  static const String printers = '/printers';
   static const String webMenu = '/web-menu';
   static const String profile = '/profile';
   static const String userProfile = '/my-profile';
+  static const String settings = '/settings';
+  static const String privacy = '/privacy';
+  static const String terms = '/terms';
   static const String reports = '/reports';
+  static const String reportsSales = '/reports/sales';
+  static const String reportsExpenses = '/reports/expenses';
+  static const String reportsGst = '/reports/gst';
+  static const String reportsTables = '/reports/tables';
+  static const String reportsStock = '/reports/stock';
+  static const String reportsMenu = '/reports/menu';
+  static const String reportsPnl = '/reports/pnl';
 }
 
 /// Canonical single-source-of-truth RBAC check for every route in [AppRoutes].
 bool canAccessRoute(UserAccount? user, String route) {
-  if (route == AppRoutes.login) return true;
+  if (route == AppRoutes.login || route == AppRoutes.landing) return true;
   if (user == null || !user.isActive) return false;
   final p = user.permissions;
   return switch (route) {
@@ -189,7 +203,15 @@ bool canAccessRoute(UserAccount? user, String route) {
           p.canAccessReports,
     AppRoutes.menu => user.role == UserRole.admin || p.canEditMenu,
     AppRoutes.qrStudio => user.role == UserRole.admin || p.canManageTables,
-    AppRoutes.reports => user.role == UserRole.admin || p.canAccessReports,
+    AppRoutes.reports ||
+    AppRoutes.reportsSales ||
+    AppRoutes.reportsExpenses ||
+    AppRoutes.reportsGst ||
+    AppRoutes.reportsTables ||
+    AppRoutes.reportsStock ||
+    AppRoutes.reportsMenu ||
+    AppRoutes.reportsPnl =>
+      user.role == UserRole.admin || p.canAccessReports,
     AppRoutes.accounts => user.role == UserRole.admin || p.canManageAccounts,
     AppRoutes.logs =>
       user.role == UserRole.admin || user.role == UserRole.manager,
@@ -197,11 +219,20 @@ bool canAccessRoute(UserAccount? user, String route) {
       user.role == UserRole.admin ||
           user.role == UserRole.manager ||
           p.canManageWebMenuAndBackups,
+    AppRoutes.printers =>
+      user.role == UserRole.admin ||
+          user.role == UserRole.manager ||
+          user.role == UserRole.cashier ||
+          p.canManageWebMenuAndBackups ||
+          p.canMakeDirectBill,
     AppRoutes.webMenu =>
       user.role == UserRole.admin || p.canManageWebMenuAndBackups,
     AppRoutes.profile =>
       user.role == UserRole.admin || user.role == UserRole.manager,
     AppRoutes.userProfile => true,
+    AppRoutes.settings => true,
+    AppRoutes.privacy => true,
+    AppRoutes.terms => true,
     _ => false,
   };
 }
@@ -280,9 +311,16 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
     ),
     PgNavItem(
       route: AppRoutes.reports,
-      label: 'Reports & P&L',
+      label: 'Reports',
       icon: LucideIcons.barChart3,
       canAccess: (u) => canAccessRoute(u, AppRoutes.reports),
+    ),
+    PgNavItem(
+      route: AppRoutes.settings,
+      label: 'Settings',
+      icon: LucideIcons.settings,
+      badgeCount: state.currentUser?.pendingLegalCount ?? 0,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.settings),
     ),
     PgNavItem(
       route: AppRoutes.accounts,
@@ -298,10 +336,16 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
     ),
     PgNavItem(
       route: AppRoutes.cloud,
-      label: 'Cloud & Print',
+      label: 'Cloud & Sync',
       icon: LucideIcons.cloud,
       badgeCount: state.cloudStatus.conflictCount,
       canAccess: (u) => canAccessRoute(u, AppRoutes.cloud),
+    ),
+    PgNavItem(
+      route: AppRoutes.printers,
+      label: 'Printers',
+      icon: LucideIcons.printer,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.printers),
     ),
     PgNavItem(
       route: AppRoutes.profile,
@@ -380,8 +424,18 @@ class _AuthRefreshNotifier extends ChangeNotifier {
   void trigger() => notifyListeners();
 }
 
+/// Initial unauthenticated route for [appRouterProvider].
+///
+/// Overridden to [AppRoutes.landing] by [DawatosBootstrapApp] so users opening
+/// the app experience the 5-second white-theme intro -> Apple-style Dawatos
+/// Landing Page -> "Login to your Resto" -> Sign-In flow.
+final initialUnauthenticatedRouteProvider = Provider<String>(
+  (ref) => AppRoutes.login,
+);
+
 /// Central `go_router` configuration wired to all PlateGrid screens.
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final initialRoute = ref.watch(initialUnauthenticatedRouteProvider);
   final refreshNotifier = _AuthRefreshNotifier();
   ref.listen<UserAccount?>(currentUserProvider, (prev, next) {
     if (!_sameUserAuthSignature(prev, next)) {
@@ -391,16 +445,18 @@ final appRouterProvider = Provider<GoRouter>((ref) {
   ref.onDispose(refreshNotifier.dispose);
 
   return GoRouter(
-    initialLocation: AppRoutes.login,
+    initialLocation: initialRoute,
     refreshListenable: refreshNotifier,
     redirect: (context, state) {
       final appState = ref.read(appDataProvider);
       final user = appState.currentUser;
-      final isLoggingIn = state.matchedLocation == AppRoutes.login;
+      final isPublicRoute =
+          state.matchedLocation == AppRoutes.login ||
+          state.matchedLocation == AppRoutes.landing;
       if (user == null || !user.isActive) {
-        return isLoggingIn ? null : AppRoutes.login;
+        return isPublicRoute ? null : AppRoutes.login;
       }
-      if (isLoggingIn) {
+      if (isPublicRoute) {
         return defaultRouteForUser(user);
       }
       if (!canAccessRoute(user, state.matchedLocation)) {
@@ -411,6 +467,17 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(
+        path: AppRoutes.landing,
+        pageBuilder: (context, state) => PgSharedAxisPage(
+          key: state.pageKey,
+          context: context,
+          axis: Axis.vertical,
+          child: DawatosLandingPage(
+            onLoginToResto: () => context.go(AppRoutes.login),
+          ),
+        ),
+      ),
+      GoRoute(
         path: AppRoutes.login,
         pageBuilder: (context, state) => PgSharedAxisPage(
           key: state.pageKey,
@@ -418,6 +485,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           axis: Axis.vertical,
           child: LoginScreen(
             onLoginSuccess: (user) => context.go(defaultRouteForUser(user)),
+            onOpenLanding: () => context.go(AppRoutes.landing),
           ),
         ),
       ),
@@ -618,6 +686,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: AppRoutes.printers,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const PrintersSetupScreen(),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.webMenu,
             pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
@@ -645,12 +722,104 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ),
           ),
           GoRoute(
+            path: AppRoutes.settings,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: SettingsHubScreen(
+                initialTab: state.uri.queryParameters['tab'],
+              ),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.privacy,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const PrivacyPolicyScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.terms,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const TermsConditionsScreen(),
+            ),
+          ),
+          GoRoute(
             path: AppRoutes.reports,
             pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
               context: context,
               axis: Axis.vertical,
-              child: const ReportsScreen(),
+              child: const ReportsHubScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reportsSales,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const SalesReportScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reportsExpenses,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const ExpenseReportScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reportsGst,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const GstReportScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reportsTables,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const TableReportScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reportsStock,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const StockReportScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reportsMenu,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const MenuReportScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reportsPnl,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const PnlReportScreen(),
             ),
           ),
         ],
@@ -671,6 +840,7 @@ class _ShellHost extends ConsumerStatefulWidget {
 
 class _ShellHostState extends ConsumerState<_ShellHost> {
   Set<String> _knownReadySignatures = <String>{};
+  final Set<String> _dismissedNotificationIds = <String>{};
   String? _lastQrScanAlertId;
   String? _lastWaiterCallAlertId;
 
@@ -874,10 +1044,43 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     String? shellTitle;
     String? shellSubtitle;
     if (widget.currentRoute == AppRoutes.userProfile) {
-      shellTitle = 'Profile & Settings';
+      shellTitle = 'My Account';
       shellSubtitle = user != null
           ? '${user.displayName} · ${user.role.label}'
           : 'Account Preferences';
+    } else if (widget.currentRoute == AppRoutes.privacy) {
+      shellTitle = 'Privacy Policy';
+      shellSubtitle = 'Dawatos v${LegalPolicyVersions.privacyVersion}';
+    } else if (widget.currentRoute == AppRoutes.terms) {
+      shellTitle = 'Terms & Conditions';
+      shellSubtitle = 'Dawatos v${LegalPolicyVersions.termsVersion}';
+    } else if (widget.currentRoute == AppRoutes.printers) {
+      shellTitle = 'Printers & Receipt Setup';
+      shellSubtitle = config.printerPaperSize.label;
+    } else if (widget.currentRoute == AppRoutes.reports) {
+      shellTitle = 'Reports';
+      shellSubtitle = '7 Dedicated Analytics Suites';
+    } else if (widget.currentRoute == AppRoutes.reportsSales) {
+      shellTitle = 'Sales Report';
+      shellSubtitle = 'Revenue, Peak Windows & Payment Mix';
+    } else if (widget.currentRoute == AppRoutes.reportsExpenses) {
+      shellTitle = 'Expense Report';
+      shellSubtitle = 'Operating Costs & Burn Rate';
+    } else if (widget.currentRoute == AppRoutes.reportsGst) {
+      shellTitle = 'GST Report';
+      shellSubtitle = 'GSTR-1 Tax Slabs & Invoice Register';
+    } else if (widget.currentRoute == AppRoutes.reportsTables) {
+      shellTitle = 'All Tables Report';
+      shellSubtitle = 'Floor & Zone Occupancy Intelligence';
+    } else if (widget.currentRoute == AppRoutes.reportsStock) {
+      shellTitle = 'Stock Report';
+      shellSubtitle = 'Consumption Velocity & 7-Day Prep Forecast';
+    } else if (widget.currentRoute == AppRoutes.reportsMenu) {
+      shellTitle = 'Menu Report';
+      shellSubtitle = 'BCG Matrix, Stars & Dish Engineering';
+    } else if (widget.currentRoute == AppRoutes.reportsPnl) {
+      shellTitle = 'Profit & Loss';
+      shellSubtitle = 'Income Statement & Margin Health';
     } else if (widget.currentRoute == AppRoutes.tables ||
         widget.currentRoute.startsWith('${AppRoutes.tables}/')) {
       shellTitle = 'Live Floor Plan';
@@ -897,14 +1100,80 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
             badgeCount: item.badgeCount,
             isPrimary: item.isPrimary,
           ),
-      if (user != null)
+      if (user != null) ...[
         const PgSearchNavTarget(
           route: AppRoutes.userProfile,
-          label: 'Profile & Settings',
+          label: 'My Account & Session',
           icon: LucideIcons.userCog,
-          subtitle: 'Account, theme, PIN & session settings',
-          keywords: ['profile', 'account', 'settings', 'theme', 'pin', 'password', 'logout'],
+          subtitle: 'Account, PIN, password & session controls',
+          keywords: ['profile', 'account', 'pin', 'password', 'logout', 'lock'],
         ),
+        const PgSearchNavTarget(
+          route: AppRoutes.privacy,
+          label: 'Privacy Policy',
+          icon: LucideIcons.shield,
+          subtitle: 'Data protection, encryption & user consent',
+          keywords: ['privacy', 'policy', 'data', 'encryption', 'legal', 'consent'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.terms,
+          label: 'Terms & Conditions',
+          icon: LucideIcons.fileCheck2,
+          subtitle: 'License, GST compliance & staff terms',
+          keywords: ['terms', 'conditions', 'agreement', 'legal', 'license'],
+        ),
+      ],
+      if (canAccessRoute(user, AppRoutes.reports)) ...[
+        const PgSearchNavTarget(
+          route: AppRoutes.reportsSales,
+          label: 'Sales Report',
+          icon: LucideIcons.trendingUp,
+          subtitle: 'Revenue trends, AOV, payment modes & peak hours',
+          keywords: ['sales', 'sell', 'revenue', 'turnover', 'reports'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.reportsExpenses,
+          label: 'Expense Report',
+          icon: LucideIcons.wallet,
+          subtitle: 'Category spend, burn rate & vendor outflows',
+          keywords: ['expense', 'expance', 'cost', 'spend', 'bills', 'reports'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.reportsGst,
+          label: 'GST Report',
+          icon: LucideIcons.landmark,
+          subtitle: 'GSTR-1 tax slabs, CGST/SGST & invoice register',
+          keywords: ['gst', 'tax', 'cgst', 'sgst', 'gstr', 'ca', 'reports'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.reportsTables,
+          label: 'All Tables Report',
+          icon: LucideIcons.grid,
+          subtitle: 'Table & zone revenue, dining turns & seat yield',
+          keywords: ['table', 'floor', 'zone', 'seating', 'occupancy', 'reports'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.reportsStock,
+          label: 'Stock Report',
+          icon: LucideIcons.package,
+          subtitle: 'SKU availability, consumption velocity & 7-day prep',
+          keywords: ['stock', 'inventory', 'prep', 'cogs', 'out of stock', 'reports'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.reportsMenu,
+          label: 'Menu Report',
+          icon: LucideIcons.utensils,
+          subtitle: 'BCG Matrix: Stars, Plowhorses, Puzzles & Dogs',
+          keywords: ['menu', 'dishes', 'stars', 'bestseller', 'engineering', 'reports'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.reportsPnl,
+          label: 'Profit & Loss Report',
+          icon: LucideIcons.pieChart,
+          subtitle: 'Income statement, Gross/Net margin & break-even',
+          keywords: ['profit', 'loss', 'pnl', 'p&l', 'margin', 'ebitda', 'reports'],
+        ),
+      ],
     ];
     final globalSearchIndex = searchCache.getOrBuild(
       userId: user?.id,
@@ -977,6 +1246,145 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
             ],
           );
 
+    final notifications = <PgNotificationItem>[];
+    if (receivesWaiterAlerts) {
+      for (final alert in readyAlerts) {
+        final id = 'ready_${alert.signature}';
+        if (_dismissedNotificationIds.contains(id)) continue;
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.readyPickup,
+            title: '${alert.tableLabel} · Ready to Serve',
+            subtitle:
+                '${alert.readyItemsSummary} (${alert.kot.kotNumber})',
+            timestamp: alert.readySince,
+            isUrgent: true,
+            actionLabel: 'Mark Served',
+            onTap: () => router.go(AppRoutes.waiter),
+            onAction: () async {
+              try {
+                await ref
+                    .read(appDataProvider.notifier)
+                    .serveReadyItemsForKot(alert.kot.id);
+              } on SyncMutationException catch (e) {
+                if (context.mounted) PgToast.error(context, e.message);
+              }
+            },
+          ),
+        );
+      }
+    }
+    if (canAccessRoute(user, AppRoutes.waiterVerify)) {
+      for (final pending in state.pendingQrOrders.where((o) => o.isPending)) {
+        final id = 'qr_${pending.id}';
+        if (_dismissedNotificationIds.contains(id)) continue;
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.guestQr,
+            title: 'Table ${pending.tableCode} · Guest QR Order',
+            subtitle:
+                '${pending.items.length} item(s) waiting for waiter confirmation.',
+            timestamp: pending.createdAt,
+            isUrgent: true,
+            onTap: () => router.go(AppRoutes.waiterVerify),
+          ),
+        );
+      }
+      for (final call in state.activeWaiterCalls) {
+        final id = 'call_${call.id}';
+        if (_dismissedNotificationIds.contains(id)) continue;
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.guestQr,
+            title: 'Table ${call.tableCode} · Waiter Called',
+            subtitle: call.isPreBookedHelp
+                ? 'Guest requested seating assistance at pre-booked table.'
+                : 'Guest requested table assistance / Order QR scan.',
+            timestamp: call.calledAt,
+            isUrgent: true,
+            onTap: () => router.go(AppRoutes.waiterVerify),
+          ),
+        );
+      }
+    }
+    if (canManageCloud) {
+      for (final conflict in conflicts) {
+        final id = 'conflict_${conflict.idempotencyKey}';
+        if (_dismissedNotificationIds.contains(id)) continue;
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.syncAlert,
+            title: 'Cloud Sync Reconciliation Needed',
+            subtitle: conflict.reason,
+            timestamp: DateTime.now(),
+            isUrgent: true,
+            onTap: () => router.go(AppRoutes.cloud),
+          ),
+        );
+      }
+    }
+    if (user != null && !user.hasAcceptedPrivacy) {
+      const id = 'legal_privacy';
+      if (!_dismissedNotificationIds.contains(id)) {
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.legalReminder,
+            title: 'Review Privacy Policy',
+            subtitle:
+                'Mark v${LegalPolicyVersions.privacyVersion} accepted for ${user.displayName}.',
+            timestamp: user.updatedAt,
+            onTap: () => router.go(AppRoutes.privacy),
+          ),
+        );
+      }
+    }
+    if (user != null && !user.hasAcceptedTerms) {
+      const id = 'legal_terms';
+      if (!_dismissedNotificationIds.contains(id)) {
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.legalReminder,
+            title: 'Review Terms & Conditions',
+            subtitle:
+                'Mark v${LegalPolicyVersions.termsVersion} accepted for ${user.displayName}.',
+            timestamp: user.updatedAt,
+            onTap: () => router.go(AppRoutes.terms),
+          ),
+        );
+      }
+    }
+    if (canAccessRoute(user, AppRoutes.logs)) {
+      final todayCutoff = DateTime.now().subtract(const Duration(hours: 24));
+      final recentAlerts = state.logs
+          .where(
+            (l) =>
+                (l.severity == AuditSeverity.critical ||
+                    l.severity == AuditSeverity.warning) &&
+                l.timestamp.toLocal().isAfter(todayCutoff),
+          )
+          .take(3);
+      for (final log in recentAlerts) {
+        final id = 'audit_${log.id}';
+        if (_dismissedNotificationIds.contains(id)) continue;
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.auditSecurity,
+            title: log.action.replaceAll('_', ' '),
+            subtitle: log.message,
+            timestamp: log.timestamp,
+            onTap: () => router.go(AppRoutes.logs),
+          ),
+        );
+      }
+    }
+
     return AdaptiveShell(
       currentRoute: widget.currentRoute,
       title: shellTitle,
@@ -989,13 +1397,12 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
       webMenuStatus: webMenuStatus,
       restaurantName: config.name,
       restaurantLogoBase64: config.logoBase64,
-      trailingActions: [
-        if (receivesWaiterAlerts && readyAlerts.isNotEmpty)
-          ShellReadyPickupBellButton(
-            alerts: readyAlerts,
-            onTap: () => unawaited(showReadyPickupDialog(context)),
-          ),
-      ],
+      notificationItems: notifications,
+      onClearNotifications: notifications.isEmpty
+          ? null
+          : () => setState(() {
+              _dismissedNotificationIds.addAll(notifications.map((n) => n.id));
+            }),
       onNavigate: (route) {
         if (canAccessRoute(user, route)) {
           router.go(route);

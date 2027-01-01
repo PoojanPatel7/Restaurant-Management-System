@@ -6,8 +6,7 @@ import '../../../core/widgets/widgets.dart';
 import 'held_bills_sheet.dart';
 
 /// Top header bar for Direct Bill featuring live next-bill numbering,
-/// `Takeaway / Counter / Delivery` segmented switch, `Held (n)` trigger, and
-/// [PgThemeToggleButton].
+/// `Takeaway / Counter / Delivery` segmented switch, and `Held (n)` trigger.
 class DirectBillHeader extends StatelessWidget {
   const DirectBillHeader({
     super.key,
@@ -87,13 +86,7 @@ class DirectBillHeader extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    Expanded(child: titleBlock),
-                    const SizedBox(width: AppSpacing.sm),
-                    const PgThemeToggleButton(),
-                  ],
-                ),
+                titleBlock,
                 const SizedBox(height: AppSpacing.sm),
                 Row(
                   children: [
@@ -111,8 +104,6 @@ class DirectBillHeader extends StatelessWidget {
                 channelSwitch,
                 const SizedBox(width: AppSpacing.sm),
                 heldButton,
-                const SizedBox(width: AppSpacing.sm),
-                const PgThemeToggleButton(),
               ],
             ),
     );

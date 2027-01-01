@@ -10,8 +10,9 @@ import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 import 'audit_log_classifier.dart';
 
-/// Virtualized 68%-pane audit ledger table (desktop/tablet) and single-column
-/// timeline card list (mobile) with Agave Teal selection and arrow-key stepping.
+/// Clean Apple-style Activity & Security Ledger table (desktop/tablet) and
+/// spacious timeline cards (mobile) with staff avatars, clear human-readable
+/// event badges, and keyboard arrow stepping.
 class AuditLedgerTable extends StatefulWidget {
   const AuditLedgerTable({
     super.key,
@@ -53,14 +54,14 @@ class _AuditLedgerTableState extends State<AuditLedgerTable> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
 
     if (widget.events.isEmpty) {
       return Container(
         decoration: BoxDecoration(
-          color: colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.outlineVariant),
+          color: tokens.surfaceCard,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: tokens.hairlineBorder),
         ),
         child: PgEmptyState(
           icon: LucideIcons.searchX,
@@ -78,16 +79,16 @@ class _AuditLedgerTableState extends State<AuditLedgerTable> {
     if (widget.isMobile) {
       return Container(
         decoration: BoxDecoration(
-          color: colors.surfaceContainer,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.outlineVariant),
+          color: tokens.surfaceCard,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: tokens.hairlineBorder),
         ),
         clipBehavior: Clip.antiAlias,
         child: ListView.separated(
           key: const Key('logs_mobile_list'),
-          padding: const EdgeInsets.all(AppSpacing.sm),
+          padding: const EdgeInsets.all(10),
           itemCount: widget.events.length,
-          separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.sm),
+          separatorBuilder: (_, _) => const SizedBox(height: 8),
           itemBuilder: (context, index) {
             final item = widget.events[index];
             final selected = item.entry.id == widget.selectedId;
@@ -106,74 +107,69 @@ class _AuditLedgerTableState extends State<AuditLedgerTable> {
 
     final tableContent = Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainer,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.outlineVariant),
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.lg,
-              vertical: AppSpacing.md,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
             decoration: BoxDecoration(
-              color: colors.surfaceContainerHigh,
-              border: Border(
-                bottom: BorderSide(color: colors.outlineVariant),
-              ),
+              color: tokens.surfaceLowest,
+              border: Border(bottom: BorderSide(color: tokens.hairlineBorder)),
             ),
             child: Row(
               children: [
                 SizedBox(
-                  width: 96,
+                  width: 108,
                   child: Text(
                     'TIME',
                     style: AppTextStyles.label.copyWith(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: colors.onSurfaceVariant,
+                      letterSpacing: 0.75,
+                      color: tokens.textMuted,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.md),
+                const SizedBox(width: 12),
                 SizedBox(
-                  width: 132,
+                  width: 150,
                   child: Text(
                     'STAFF',
                     style: AppTextStyles.label.copyWith(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: colors.onSurfaceVariant,
+                      letterSpacing: 0.75,
+                      color: tokens.textMuted,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.md),
+                const SizedBox(width: 12),
                 SizedBox(
-                  width: 124,
+                  width: 128,
                   child: Text(
                     'EVENT',
                     style: AppTextStyles.label.copyWith(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: colors.onSurfaceVariant,
+                      letterSpacing: 0.75,
+                      color: tokens.textMuted,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.md),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Text(
-                    'DETAILS',
+                    'WHAT HAPPENED',
                     style: AppTextStyles.label.copyWith(
                       fontSize: 11,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
-                      color: colors.onSurfaceVariant,
+                      letterSpacing: 0.75,
+                      color: tokens.textMuted,
                     ),
                   ),
                 ),
@@ -186,7 +182,9 @@ class _AuditLedgerTableState extends State<AuditLedgerTable> {
               itemCount: widget.events.length,
               separatorBuilder: (_, _) => Divider(
                 height: 1,
-                color: colors.outlineVariant,
+                indent: 18,
+                endIndent: 18,
+                color: tokens.hairlineBorder,
               ),
               itemBuilder: (context, index) {
                 final item = widget.events[index];
@@ -213,11 +211,20 @@ class _AuditLedgerTableState extends State<AuditLedgerTable> {
         const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
             widget.onStepSelection(1),
       },
-      child: Focus(
-        child: tableContent,
-      ),
+      child: Focus(child: tableContent),
     );
   }
+}
+
+String _actorInitials(String name) {
+  final parts = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((p) => p.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return '?';
+  if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+  return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
 }
 
 class _DesktopLedgerRow extends StatefulWidget {
@@ -245,17 +252,19 @@ class _DesktopLedgerRowState extends State<_DesktopLedgerRow> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
     final duration = PgMotion.duration(
       context,
-      const Duration(milliseconds: 160),
+      const Duration(milliseconds: 140),
     );
 
     final bgColor = widget.selected
-        ? colors.primary.withValues(alpha: 0.10)
+        ? tokens.primary.withValues(alpha: tokens.isDark ? 0.18 : 0.09)
         : (_hovered
-              ? colors.surfaceContainerHigh.withValues(alpha: 0.6)
-              : colors.surfaceContainer);
+              ? tokens.surfaceLowest.withValues(
+                  alpha: tokens.isDark ? 0.72 : 0.9,
+                )
+              : Colors.transparent);
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -266,26 +275,23 @@ class _DesktopLedgerRowState extends State<_DesktopLedgerRow> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: duration,
-          curve: PgMotion.standardEasing,
-          constraints: const BoxConstraints(minHeight: 54),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.lg,
-            vertical: AppSpacing.sm + 2,
-          ),
+          curve: Curves.easeOutCubic,
+          constraints: const BoxConstraints(minHeight: 60),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           decoration: BoxDecoration(
             color: bgColor,
-            border: widget.selected
-                ? Border.all(color: colors.primary, width: 1.5)
-                : Border.all(
-                    color: colors.surfaceContainer.withValues(alpha: 0),
-                    width: 1.5,
-                  ),
+            border: Border(
+              left: BorderSide(
+                color: widget.selected ? tokens.primary : Colors.transparent,
+                width: 3,
+              ),
+            ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               SizedBox(
-                width: 96,
+                width: 108,
                 child: Text(
                   widget.formattedTime,
                   maxLines: 2,
@@ -293,31 +299,57 @@ class _DesktopLedgerRowState extends State<_DesktopLedgerRow> {
                   style: AppTextStyles.monoSmall.copyWith(
                     fontSize: 11.5,
                     color: widget.selected
-                        ? colors.onSurface
-                        : colors.onSurfaceVariant,
+                        ? tokens.textPrimary
+                        : tokens.textSecondary,
                     fontWeight:
                         widget.selected ? FontWeight.w600 : FontWeight.w500,
                     fontFeatures: AppTextStyles.tabular,
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
+              const SizedBox(width: 12),
               SizedBox(
-                width: 132,
-                child: Text(
-                  widget.event.entry.userName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTextStyles.bodyMedium.copyWith(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: colors.onSurface,
-                  ),
+                width: 150,
+                child: Row(
+                  children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: tokens.primary.withValues(
+                          alpha: tokens.isDark ? 0.22 : 0.12,
+                        ),
+                        shape: BoxShape.circle,
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        _actorInitials(widget.event.entry.userName),
+                        style: AppTextStyles.label.copyWith(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        widget.event.entry.userName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.bodyMedium.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
+              const SizedBox(width: 12),
               SizedBox(
-                width: 124,
+                width: 128,
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: _SemanticEventPill(
@@ -326,7 +358,7 @@ class _DesktopLedgerRowState extends State<_DesktopLedgerRow> {
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.md),
+              const SizedBox(width: 12),
               Expanded(
                 child: Row(
                   children: [
@@ -334,9 +366,9 @@ class _DesktopLedgerRowState extends State<_DesktopLedgerRow> {
                       Icon(
                         LucideIcons.shieldAlert,
                         size: 14,
-                        color: colors.error,
+                        color: tokens.danger,
                       ),
-                      const SizedBox(width: AppSpacing.xs + 2),
+                      const SizedBox(width: 6),
                     ],
                     Expanded(
                       child: Text(
@@ -345,9 +377,17 @@ class _DesktopLedgerRowState extends State<_DesktopLedgerRow> {
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.body.copyWith(
                           fontSize: 13.5,
-                          color: colors.onSurface,
+                          color: tokens.textPrimary,
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      LucideIcons.chevronRight,
+                      size: 14,
+                      color: widget.selected
+                          ? tokens.primary
+                          : tokens.textMuted.withValues(alpha: 0.6),
                     ),
                   ],
                 ),
@@ -378,10 +418,10 @@ class _MobileTimelineCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
     final duration = PgMotion.duration(
       context,
-      const Duration(milliseconds: 160),
+      const Duration(milliseconds: 140),
     );
 
     return GestureDetector(
@@ -389,15 +429,15 @@ class _MobileTimelineCard extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: duration,
-        curve: PgMotion.standardEasing,
-        padding: const EdgeInsets.all(AppSpacing.md),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: selected
-              ? colors.primary.withValues(alpha: 0.10)
-              : colors.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
+              ? tokens.primary.withValues(alpha: tokens.isDark ? 0.18 : 0.09)
+              : tokens.surfaceLowest,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: selected ? colors.primary : colors.outlineVariant,
+            color: selected ? tokens.primary : tokens.hairlineBorder,
             width: selected ? 1.5 : 1,
           ),
         ),
@@ -413,19 +453,15 @@ class _MobileTimelineCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: AppTextStyles.monoSmall.copyWith(
                       fontSize: 11.5,
-                      color: colors.onSurfaceVariant,
+                      color: tokens.textMuted,
                       fontFeatures: AppTextStyles.tabular,
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpacing.sm),
+                const SizedBox(width: 8),
                 if (flagged) ...[
-                  Icon(
-                    LucideIcons.shieldAlert,
-                    size: 14,
-                    color: colors.error,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
+                  Icon(LucideIcons.shieldAlert, size: 14, color: tokens.danger),
+                  const SizedBox(width: 6),
                 ],
                 _SemanticEventPill(
                   label: event.pillLabel,
@@ -433,35 +469,26 @@ class _MobileTimelineCard extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.xs + 2),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  event.entry.userName,
-                  style: AppTextStyles.caption.copyWith(
-                    color: colors.onSurface,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                Text(
-                  ' • ',
-                  style: AppTextStyles.caption.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-                Expanded(
-                  child: Text(
-                    event.entry.message,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.body.copyWith(
-                      fontSize: 13,
-                      color: colors.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              ],
+            const SizedBox(height: 8),
+            Text(
+              event.headline,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.bodyMedium.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: tokens.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${event.entry.userName} · ${event.entry.message}',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 12.5,
+                color: tokens.textSecondary,
+              ),
             ),
           ],
         ),
@@ -481,20 +508,22 @@ class _SemanticEventPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
     final tintColor = switch (tone) {
-      AuditPillTone.crimson => colors.error,
-      AuditPillTone.brass => colors.secondary,
-      AuditPillTone.teal => colors.primary,
-      AuditPillTone.steelBlue => colors.tertiary,
+      AuditPillTone.crimson => tokens.danger,
+      AuditPillTone.brass => const Color(0xFFD97706),
+      AuditPillTone.teal => tokens.primary,
+      AuditPillTone.steelBlue => const Color(0xFF007AFF),
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: tintColor.withValues(alpha: 0.14),
+        color: tintColor.withValues(alpha: tokens.isDark ? 0.22 : 0.12),
         borderRadius: AppRadius.pillBorder,
-        border: Border.all(color: tintColor.withValues(alpha: 0.45)),
+        border: Border.all(
+          color: tintColor.withValues(alpha: tokens.isDark ? 0.45 : 0.32),
+        ),
       ),
       child: Text(
         label,
@@ -503,7 +532,7 @@ class _SemanticEventPill extends StatelessWidget {
         style: AppTextStyles.label.copyWith(
           fontSize: 10.5,
           fontWeight: FontWeight.w700,
-          letterSpacing: 0.5,
+          letterSpacing: 0.4,
           color: tintColor,
         ),
       ),

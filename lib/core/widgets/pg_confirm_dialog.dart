@@ -6,9 +6,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../theme/plategrid_theme.dart';
 import 'pg_button.dart';
 import 'pg_motion_widgets.dart';
-import 'pg_theme_reveal.dart';
 
-/// Confirmation dialog for destructive or guarded actions (voids, deletes, restores).
+/// Refined Apple-style confirmation popup for guarded & destructive actions
+/// (Lock Terminal, Sign Out, Voids, Deletes, Restores).
 class PgConfirmDialog extends StatefulWidget {
   const PgConfirmDialog({
     super.key,
@@ -59,12 +59,11 @@ class PgConfirmDialog extends StatefulWidget {
     return result ?? false;
   }
 
-  /// Displays a confirmation dialog before locking the terminal session.
+  /// Displays an Apple-style confirmation popup before locking the terminal.
   static Future<bool> confirmLockTerminal(
     BuildContext context, {
     String? userName,
   }) {
-    final isDark = context.pgTokens.isDark;
     final who = (userName != null && userName.trim().isNotEmpty)
         ? "${userName.trim()}'s"
         : 'Your';
@@ -72,16 +71,16 @@ class PgConfirmDialog extends StatefulWidget {
       context,
       title: 'Lock Terminal?',
       message:
-          '$who active session will be locked and staff PIN entry will be required to resume. Open carts and tables remain preserved.',
+          '$who session will pause and require a staff PIN to resume. All open tables, KOTs, and carts stay safely preserved.',
       confirmLabel: 'Lock Terminal',
       cancelLabel: 'Stay Active',
       isDestructive: false,
       icon: LucideIcons.lock,
-      accentColor: PgThemeRevealPalette.brassFor(isDark: isDark),
+      accentColor: context.pgTokens.primary,
     );
   }
 
-  /// Displays a confirmation dialog before signing out of the terminal.
+  /// Displays an Apple-style confirmation popup before signing out.
   static Future<bool> confirmLogout(
     BuildContext context, {
     String? userName,
@@ -91,9 +90,9 @@ class PgConfirmDialog extends StatefulWidget {
         : '';
     return show(
       context,
-      title: 'Sign Out of Terminal?',
+      title: 'Sign Out of Dawatos?',
       message:
-          'Are you sure you want to sign out$who? You will need to sign in again to access POS billing and floor operations.',
+          'You will sign out$who and return to the Staff Sign In screen. Active outlet data remains saved.',
       confirmLabel: 'Sign Out',
       cancelLabel: 'Cancel',
       isDestructive: true,
@@ -159,63 +158,104 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
 
     return PopScope(
       canPop: !_isBusy,
-      child: AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                widget.icon ??
-                    (widget.isDestructive
-                        ? LucideIcons.alertTriangle
-                        : LucideIcons.shieldCheck),
-                size: 18,
-                color: accent,
-              ),
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 368),
+          child: Container(
+            key: const Key('pg_apple_confirm_dialog'),
+            padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
+            decoration: BoxDecoration(
+              color: tokens.surfaceCard,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: tokens.hairlineBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: tokens.isDark ? 0.56 : 0.16,
+                  ),
+                  blurRadius: 36,
+                  offset: const Offset(0, 18),
+                ),
+              ],
             ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                widget.title,
-                style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 54,
+                    height: 54,
+                    decoration: BoxDecoration(
+                      color: accent.withValues(
+                        alpha: tokens.isDark ? 0.20 : 0.11,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      widget.icon ??
+                          (widget.isDestructive
+                              ? LucideIcons.alertTriangle
+                              : LucideIcons.shieldCheck),
+                      size: 24,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  widget.title,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.h2.copyWith(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.35,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  widget.message,
+                  textAlign: TextAlign.center,
+                  style: AppTextStyles.body.copyWith(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 22),
+                Row(
+                  children: [
+                    Expanded(
+                      child: PgButton(
+                        label: widget.cancelLabel,
+                        variant: PgButtonVariant.outline,
+                        onPressed: _isBusy
+                            ? null
+                            : () => Navigator.of(context).pop(false),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: PgButton(
+                        label: widget.confirmLabel,
+                        variant: widget.isDestructive
+                            ? PgButtonVariant.danger
+                            : PgButtonVariant.primary,
+                        isLoading: _isBusy,
+                        onPressed: _handleConfirm,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Text(
-            widget.message,
-            style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
           ),
         ),
-        actionsPadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          0,
-          AppSpacing.xl,
-          AppSpacing.lg,
-        ),
-        actions: [
-          PgButton(
-            label: widget.cancelLabel,
-            variant: PgButtonVariant.outline,
-            onPressed: _isBusy ? null : () => Navigator.of(context).pop(false),
-          ),
-          PgButton(
-            label: widget.confirmLabel,
-            variant: widget.isDestructive
-                ? PgButtonVariant.danger
-                : PgButtonVariant.primary,
-            isLoading: _isBusy,
-            onPressed: _handleConfirm,
-          ),
-        ],
       ),
     );
   }
@@ -257,20 +297,23 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
 
   Future<void> _submit() async {
     if (_isBusy) return;
-    final value = _controller.text.trim();
-    if (value.isEmpty) {
-      setState(() => _error = 'Please enter a reason');
+    final trimmed = _controller.text.trim();
+    if (trimmed.length < 3) {
+      setState(() => _error = 'Please enter at least 3 characters.');
       return;
     }
     final asyncCb = widget.onConfirmAsync;
     if (asyncCb == null) {
-      Navigator.of(context).pop(value);
+      Navigator.of(context).pop(trimmed);
       return;
     }
-    setState(() => _isBusy = true);
+    setState(() {
+      _isBusy = true;
+      _error = null;
+    });
     try {
-      await asyncCb(value);
-      if (mounted) Navigator.of(context).pop(value);
+      await asyncCb(trimmed);
+      if (mounted) Navigator.of(context).pop(trimmed);
     } catch (_) {
       if (mounted) setState(() => _isBusy = false);
       rethrow;
@@ -284,82 +327,117 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
 
     return PopScope(
       canPop: !_isBusy,
-      child: AlertDialog(
-        title: Row(
-          children: [
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: accent.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: Icon(
-                widget.isDestructive
-                    ? LucideIcons.alertTriangle
-                    : LucideIcons.shieldCheck,
-                size: 18,
-                color: accent,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Text(
-                widget.title,
-                style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
-              ),
-            ),
-          ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                widget.message,
-                style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              TextField(
-                controller: _controller,
-                autofocus: true,
-                enabled: !_isBusy,
-                maxLines: 2,
-                onChanged: (_) {
-                  if (_error != null) setState(() => _error = null);
-                },
-                decoration: InputDecoration(
-                  hintText: widget.hintText,
-                  errorText: _error,
+      child: Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 20),
+            decoration: BoxDecoration(
+              color: tokens.surfaceCard,
+              borderRadius: BorderRadius.circular(24),
+              border: Border.all(color: tokens.hairlineBorder),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: tokens.isDark ? 0.56 : 0.16,
+                  ),
+                  blurRadius: 36,
+                  offset: const Offset(0, 18),
                 ),
-              ),
-            ],
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(
+                          alpha: tokens.isDark ? 0.20 : 0.11,
+                        ),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        widget.isDestructive
+                            ? LucideIcons.alertTriangle
+                            : LucideIcons.shieldCheck,
+                        size: 18,
+                        color: accent,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        style: AppTextStyles.h2.copyWith(
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  widget.message,
+                  style: AppTextStyles.body.copyWith(
+                    fontSize: 13.5,
+                    height: 1.45,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _controller,
+                  autofocus: true,
+                  enabled: !_isBusy,
+                  maxLines: 2,
+                  minLines: 1,
+                  style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
+                  decoration: InputDecoration(
+                    hintText: widget.hintText,
+                    errorText: _error,
+                  ),
+                  onSubmitted: (_) => _submit(),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    Expanded(
+                      child: PgButton(
+                        label: widget.cancelLabel,
+                        variant: PgButtonVariant.outline,
+                        onPressed: _isBusy
+                            ? null
+                            : () => Navigator.of(context).pop(null),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: PgButton(
+                        label: widget.confirmLabel,
+                        variant: widget.isDestructive
+                            ? PgButtonVariant.danger
+                            : PgButtonVariant.primary,
+                        isLoading: _isBusy,
+                        onPressed: _submit,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
-        actionsPadding: const EdgeInsets.fromLTRB(
-          AppSpacing.xl,
-          0,
-          AppSpacing.xl,
-          AppSpacing.lg,
-        ),
-        actions: [
-          PgButton(
-            label: widget.cancelLabel,
-            variant: PgButtonVariant.outline,
-            onPressed: _isBusy ? null : () => Navigator.of(context).pop(null),
-          ),
-          PgButton(
-            label: widget.confirmLabel,
-            variant: widget.isDestructive
-                ? PgButtonVariant.danger
-                : PgButtonVariant.primary,
-            isLoading: _isBusy,
-            onPressed: _submit,
-          ),
-        ],
       ),
     );
   }

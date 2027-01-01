@@ -272,9 +272,9 @@ class LoginAppleBrandLockup extends StatelessWidget {
 }
 
 /// Restaurant identity header placed at the top of the Sign-In panel: displays
-/// the restaurant's custom logo (if configured) or a clean flat monogram badge,
-/// paired with the prominent restaurant name.
-class LoginAppleRestaurantHeader extends StatelessWidget {
+/// the restaurant's custom logo image (if configured via [logoBase64]) or a
+/// clean flat monogram badge, paired with the prominent restaurant name.
+class LoginAppleRestaurantHeader extends StatefulWidget {
   const LoginAppleRestaurantHeader({
     super.key,
     required this.restaurantName,
@@ -282,6 +282,7 @@ class LoginAppleRestaurantHeader extends StatelessWidget {
     required this.titleFontSize,
     this.logoBase64,
     this.gap = 12.0,
+    this.horizontal = false,
   });
 
   final String restaurantName;
@@ -289,15 +290,46 @@ class LoginAppleRestaurantHeader extends StatelessWidget {
   final double badgeSize;
   final double titleFontSize;
   final double gap;
+  final bool horizontal;
 
-  Uint8List? _decodeLogo() {
-    final raw = logoBase64?.trim();
-    if (raw == null || raw.isEmpty) return null;
+  @override
+  State<LoginAppleRestaurantHeader> createState() =>
+      _LoginAppleRestaurantHeaderState();
+}
+
+class _LoginAppleRestaurantHeaderState
+    extends State<LoginAppleRestaurantHeader> {
+  String? _cachedRaw;
+  Uint8List? _cachedBytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncDecodedLogo();
+  }
+
+  @override
+  void didUpdateWidget(covariant LoginAppleRestaurantHeader oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.logoBase64 != widget.logoBase64) {
+      _syncDecodedLogo();
+    }
+  }
+
+  void _syncDecodedLogo() {
+    final raw = widget.logoBase64?.trim();
+    if (raw == _cachedRaw) return;
+    _cachedRaw = raw;
+    if (raw == null || raw.isEmpty) {
+      _cachedBytes = null;
+      return;
+    }
     try {
-      final clean = raw.contains(',') ? raw.split(',').last : raw;
-      return base64Decode(clean);
+      final clean = raw.contains(',') ? raw.split(',').last.trim() : raw;
+      final decoded = base64Decode(clean);
+      _cachedBytes = decoded.isNotEmpty ? decoded : null;
     } catch (_) {
-      return null;
+      _cachedBytes = null;
     }
   }
 
@@ -319,20 +351,29 @@ class LoginAppleRestaurantHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = LoginAppleTokens.of(context);
-    final bytes = _decodeLogo();
-    final radius = badgeSize * 0.25;
-    final resolvedName =
-        restaurantName.trim().isEmpty ? 'Dawatos Bistro' : restaurantName.trim();
+    final bytes = _cachedBytes;
+    final radius = widget.badgeSize * 0.24;
+    final resolvedName = widget.restaurantName.trim().isEmpty
+        ? 'Dawatos Bistro'
+        : widget.restaurantName.trim();
 
     Widget emblem;
     if (bytes != null && bytes.isNotEmpty) {
-      emblem = ClipRRect(
-        borderRadius: BorderRadius.circular(radius),
+      emblem = Container(
+        key: const Key('login_restaurant_logo_image'),
+        width: widget.badgeSize,
+        height: widget.badgeSize,
+        decoration: BoxDecoration(
+          color: t.fill,
+          borderRadius: BorderRadius.circular(radius),
+          border: Border.all(color: t.hairline),
+        ),
+        clipBehavior: Clip.antiAlias,
         child: Image.memory(
           bytes,
-          width: badgeSize,
-          height: badgeSize,
-          fit: BoxFit.contain,
+          width: widget.badgeSize,
+          height: widget.badgeSize,
+          fit: BoxFit.cover,
           filterQuality: FilterQuality.high,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => _fallbackBadge(t, radius, resolvedName),
@@ -342,34 +383,48 @@ class LoginAppleRestaurantHeader extends StatelessWidget {
       emblem = _fallbackBadge(t, radius, resolvedName);
     }
 
+    final titleWidget = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        resolvedName,
+        textAlign: widget.horizontal ? TextAlign.left : TextAlign.center,
+        maxLines: 1,
+        style: t.style(
+          size: widget.titleFontSize,
+          weight: FontWeight.w700,
+          height: 1.12,
+          letterSpacing: -0.8,
+        ),
+      ),
+    );
+
+    if (widget.horizontal) {
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          emblem,
+          SizedBox(width: widget.gap),
+          Flexible(child: titleWidget),
+        ],
+      );
+    }
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         emblem,
-        SizedBox(height: gap),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            resolvedName,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            style: t.style(
-              size: titleFontSize,
-              weight: FontWeight.w700,
-              height: 1.12,
-              letterSpacing: -0.8,
-            ),
-          ),
-        ),
+        SizedBox(height: widget.gap),
+        titleWidget,
       ],
     );
   }
 
   Widget _fallbackBadge(LoginAppleTokens t, double radius, String name) {
     return Container(
-      width: badgeSize,
-      height: badgeSize,
+      width: widget.badgeSize,
+      height: widget.badgeSize,
       decoration: BoxDecoration(
         color: t.fill,
         borderRadius: BorderRadius.circular(radius),
@@ -379,7 +434,7 @@ class LoginAppleRestaurantHeader extends StatelessWidget {
       child: Text(
         _initials(name),
         style: t.style(
-          size: (badgeSize * 0.36).clamp(18.0, 34.0),
+          size: (widget.badgeSize * 0.36).clamp(18.0, 42.0),
           weight: FontWeight.w700,
           letterSpacing: -0.6,
           color: t.text,
@@ -670,8 +725,11 @@ class LoginAppleMetricCard extends StatelessWidget {
   }
 }
 
-/// Flat 3-segment Apple control (`PIN` / `Password` / `Owner`).
-class LoginAppleSegmentedControl extends StatelessWidget {
+/// Flat 3-segment Apple control (`PIN` / `Password` / `Owner`) powered by a
+/// spring-driven magnetic sliding pill that glides smoothly between tabs,
+/// subtly stretches during transit, leans gently toward pointer hover, and
+/// supports horizontal drag-to-snap.
+class LoginAppleSegmentedControl extends StatefulWidget {
   const LoginAppleSegmentedControl({
     super.key,
     required this.selectedIndex,
@@ -688,54 +746,316 @@ class LoginAppleSegmentedControl extends StatelessWidget {
   ];
 
   @override
+  State<LoginAppleSegmentedControl> createState() =>
+      _LoginAppleSegmentedControlState();
+}
+
+class _LoginAppleSegmentedControlState extends State<LoginAppleSegmentedControl>
+    with SingleTickerProviderStateMixin {
+  // Subtle magnetic spring-overshoot easing that terminates deterministically.
+  static const Cubic _magneticCurve = Cubic(0.22, 1.16, 0.36, 1.0);
+
+  late final AnimationController _slideCtrl;
+  double _fromPos = 0.0;
+  double _toPos = 0.0;
+  double _dragPos = 0.0;
+  double _hoverPullPx = 0.0;
+  int? _hoveredIndex;
+  bool _isDragging = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromPos = widget.selectedIndex.toDouble();
+    _toPos = _fromPos;
+    _dragPos = _fromPos;
+    _slideCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+      value: 1.0,
+    );
+  }
+
+  double get _currentPos {
+    if (_isDragging) return _dragPos;
+    final t = _magneticCurve.transform(_slideCtrl.value.clamp(0.0, 1.0));
+    return _fromPos + (_toPos - _fromPos) * t;
+  }
+
+  @override
+  void didUpdateWidget(covariant LoginAppleSegmentedControl oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex && !_isDragging) {
+      _animateToIndex(widget.selectedIndex);
+    }
+  }
+
+  void _animateToIndex(int index) {
+    final target = index.toDouble().clamp(
+      0.0,
+      (LoginAppleSegmentedControl._segments.length - 1).toDouble(),
+    );
+    if (PgMotion.reduced(context)) {
+      _slideCtrl.stop();
+      _fromPos = target;
+      _toPos = target;
+      _slideCtrl.value = 1.0;
+      return;
+    }
+    _fromPos = _currentPos;
+    _toPos = target;
+    _slideCtrl.forward(from: 0.0);
+  }
+
+  @override
+  void dispose() {
+    _slideCtrl.dispose();
+    super.dispose();
+  }
+
+  void _updateHover(Offset localPosition, double totalWidth) {
+    if (totalWidth <= 0 || PgMotion.reduced(context)) return;
+    final count = LoginAppleSegmentedControl._segments.length;
+    final segW = totalWidth / count;
+    final activeCenter = (widget.selectedIndex + 0.5) * segW;
+    final rawDelta = localPosition.dx - activeCenter;
+    // Gentle magnetic pull (±4.5px max) toward the cursor position.
+    final nextPull = (rawDelta / segW).clamp(-1.0, 1.0) * 4.5;
+    final nextHovered = (localPosition.dx / segW).floor().clamp(0, count - 1);
+    if ((nextPull - _hoverPullPx).abs() > 0.2 || nextHovered != _hoveredIndex) {
+      setState(() {
+        _hoverPullPx = nextPull;
+        _hoveredIndex = nextHovered;
+      });
+    }
+  }
+
+  void _clearHover() {
+    if (_hoverPullPx != 0.0 || _hoveredIndex != null) {
+      setState(() {
+        _hoverPullPx = 0.0;
+        _hoveredIndex = null;
+      });
+    }
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details, double totalWidth) {
+    if (totalWidth <= 0) return;
+    final count = LoginAppleSegmentedControl._segments.length;
+    final segW = totalWidth / count;
+    setState(() {
+      _dragPos = (_dragPos + details.delta.dx / segW).clamp(
+        -0.08,
+        (count - 1) + 0.08,
+      );
+    });
+  }
+
+  void _handleDragEnd(DragEndDetails details) {
+    final count = LoginAppleSegmentedControl._segments.length;
+    final target = _dragPos.round().clamp(0, count - 1);
+    setState(() {
+      _fromPos = _dragPos;
+      _toPos = target.toDouble();
+      _isDragging = false;
+    });
+    if (PgMotion.reduced(context)) {
+      _slideCtrl.value = 1.0;
+    } else {
+      _slideCtrl.forward(from: 0.0);
+    }
+    if (target != widget.selectedIndex) {
+      HapticFeedback.selectionClick();
+      widget.onSelect(target);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = LoginAppleTokens.of(context);
+    final reduced = PgMotion.reduced(context);
+    final count = LoginAppleSegmentedControl._segments.length;
     final dur = _appleThemeSafeDuration(context, LoginAppleTokens.fastDuration);
 
     return Container(
-      height: 46,
-      padding: const EdgeInsets.all(3),
+      key: const Key('login_magnetic_segmented_control'),
+      height: 48,
+      padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
         color: t.fill,
-        borderRadius: BorderRadius.circular(LoginAppleTokens.radiusControl),
+        borderRadius: BorderRadius.circular(LoginAppleTokens.radiusControl + 2),
       ),
-      child: Row(
-        children: [
-          for (var i = 0; i < _segments.length; i++)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: selectedIndex == i,
-                label: '${_segments[i].label} sign in tab',
-                child: _AppleFocusTap(
-                  key: _segments[i].key,
-                  borderRadius: BorderRadius.circular(11),
-                  onTap: () => onSelect(i),
-                  child: AnimatedContainer(
-                    duration: dur,
-                    curve: LoginAppleTokens.easeOut,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: selectedIndex == i ? t.card : Colors.transparent,
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Text(
-                      _segments[i].label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: t.style(
-                        size: 14,
-                        weight: selectedIndex == i
-                            ? FontWeight.w600
-                            : FontWeight.w500,
-                        color: selectedIndex == i ? t.text : t.textSecondary,
-                      ),
-                    ),
-                  ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final innerW = constraints.maxWidth;
+          final innerH = constraints.maxHeight;
+          final segW = innerW / count;
+
+          return MouseRegion(
+            onHover: (e) => _updateHover(e.localPosition, innerW),
+            onExit: (_) => _clearHover(),
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragStart: (_) {
+                _dragPos = _currentPos;
+                _isDragging = true;
+                _slideCtrl.stop();
+              },
+              onHorizontalDragUpdate: (d) => _handleDragUpdate(d, innerW),
+              onHorizontalDragEnd: _handleDragEnd,
+              onHorizontalDragCancel: () {
+                _isDragging = false;
+                _animateToIndex(widget.selectedIndex);
+              },
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _slideCtrl,
+                  builder: (context, _) {
+                    final pos = _currentPos.clamp(-0.08, (count - 1) + 0.08);
+                    final travelDist = (_toPos - _fromPos).abs();
+                    final midWave = _slideCtrl.isAnimating
+                        ? math.sin(_slideCtrl.value * math.pi) *
+                              travelDist.clamp(0.0, 1.5)
+                        : 0.0;
+                    // Liquid horizontal stretch while gliding between segments.
+                    final stretch = reduced
+                        ? 0.0
+                        : (midWave * 0.055).clamp(0.0, 0.075);
+                    final magneticOffset =
+                        (_isDragging || reduced || _slideCtrl.isAnimating)
+                        ? 0.0
+                        : _hoverPullPx;
+                    final pillLeft = (pos * segW + magneticOffset)
+                        .clamp(0.0, math.max(0.0, innerW - segW))
+                        .toDouble();
+
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        // Subtle magnetic hover ghost highlight under hovered inactive tab
+                        if (_hoveredIndex != null &&
+                            _hoveredIndex != widget.selectedIndex &&
+                            !_isDragging)
+                          AnimatedPositioned(
+                            duration: dur,
+                            curve: LoginAppleTokens.easeOut,
+                            left: _hoveredIndex! * segW,
+                            top: 0,
+                            width: segW,
+                            height: innerH,
+                            child: IgnorePointer(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: t.text.withValues(
+                                    alpha: t.isDark ? 0.06 : 0.04,
+                                  ),
+                                  borderRadius: BorderRadius.circular(11),
+                                ),
+                              ),
+                            ),
+                          ),
+
+                        // Magnetic sliding active pill
+                        Positioned(
+                          left: pillLeft,
+                          top: 0,
+                          width: segW,
+                          height: innerH,
+                          child: IgnorePointer(
+                            child: Transform.scale(
+                              scaleX: 1.0 + stretch,
+                              scaleY: 1.0 - (stretch * 0.35),
+                              child: Container(
+                                key: const Key('login_magnetic_pill'),
+                                decoration: BoxDecoration(
+                                  color: t.card,
+                                  borderRadius: BorderRadius.circular(11),
+                                  border: Border.all(
+                                    color: t.hairline,
+                                    width: 0.8,
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: t.isDark ? 0.28 : 0.07,
+                                      ),
+                                      blurRadius: 8,
+                                      offset: const Offset(0, 2),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+
+                        // Interactive tab labels
+                        Row(
+                          children: [
+                            for (var i = 0; i < count; i++)
+                              Expanded(
+                                child: Semantics(
+                                  button: true,
+                                  selected: widget.selectedIndex == i,
+                                  label:
+                                      '${LoginAppleSegmentedControl._segments[i].label} sign in tab',
+                                  child: _AppleFocusTap(
+                                    key: LoginAppleSegmentedControl
+                                        ._segments[i]
+                                        .key,
+                                    borderRadius: BorderRadius.circular(11),
+                                    onTap: () {
+                                      HapticFeedback.selectionClick();
+                                      widget.onSelect(i);
+                                    },
+                                    child: Center(
+                                      child: Builder(
+                                        builder: (context) {
+                                          final closeness =
+                                              (1.0 - (pos - i).abs()).clamp(
+                                                0.0,
+                                                1.0,
+                                              );
+                                          final labelColor = Color.lerp(
+                                            t.textSecondary,
+                                            t.text,
+                                            closeness,
+                                          )!;
+                                          final labelScale =
+                                              0.97 + (0.03 * closeness);
+                                          return Transform.scale(
+                                            scale: reduced ? 1.0 : labelScale,
+                                            child: Text(
+                                              LoginAppleSegmentedControl
+                                                  ._segments[i]
+                                                  .label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: t.style(
+                                                size: 14,
+                                                weight: closeness > 0.5
+                                                    ? FontWeight.w600
+                                                    : FontWeight.w500,
+                                                color: labelColor,
+                                              ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
-        ],
+          );
+        },
       ),
     );
   }

@@ -20,6 +20,86 @@ enum PrinterPaperSize {
   }
 }
 
+/// Visual layout template for printed thermal & A4 customer bills.
+enum ReceiptPrintStyle {
+  classic('classic', 'Classic Thermal', 'Traditional centered POS layout'),
+  modern('modern', 'Modern Minimal', 'Clean Apple-inspired typography & spacing'),
+  compact('compact', 'Compact Saver', 'Tight spacing · saves ~30% paper roll'),
+  detailedGst('detailedGst', 'Detailed GST', 'Tax invoice with HSN/GST split box');
+
+  const ReceiptPrintStyle(this.wireValue, this.label, this.subtitle);
+
+  final String wireValue;
+  final String label;
+  final String subtitle;
+
+  static ReceiptPrintStyle fromWire(String? value) {
+    return ReceiptPrintStyle.values.firstWhere(
+      (e) => e.wireValue == value || e.name == value,
+      orElse: () => ReceiptPrintStyle.modern,
+    );
+  }
+}
+
+/// Text scale applied to thermal customer bills.
+enum ReceiptFontSize {
+  small('small', 'Compact'),
+  medium('medium', 'Normal'),
+  large('large', 'Large');
+
+  const ReceiptFontSize(this.wireValue, this.label);
+
+  final String wireValue;
+  final String label;
+
+  static ReceiptFontSize fromWire(String? value) {
+    return ReceiptFontSize.values.firstWhere(
+      (e) => e.wireValue == value || e.name == value,
+      orElse: () => ReceiptFontSize.medium,
+    );
+  }
+}
+
+/// Rule/separator style between receipt sections.
+enum ReceiptDividerStyle {
+  dashed('dashed', 'Dashed'),
+  solid('solid', 'Solid'),
+  dotted('dotted', 'Dotted'),
+  minimal('minimal', 'Minimal');
+
+  const ReceiptDividerStyle(this.wireValue, this.label);
+
+  final String wireValue;
+  final String label;
+
+  static ReceiptDividerStyle fromWire(String? value) {
+    return ReceiptDividerStyle.values.firstWhere(
+      (e) => e.wireValue == value || e.name == value,
+      orElse: () => ReceiptDividerStyle.dashed,
+    );
+  }
+}
+
+/// Content source encoded into the custom QR code printed at the bottom of bills.
+enum ReceiptQrMode {
+  upiPayment('upiPayment', 'UPI Pay'),
+  webMenu('webMenu', 'Web Menu'),
+  feedbackUrl('feedbackUrl', 'Feedback'),
+  customText('customText', 'Custom');
+
+  const ReceiptQrMode(this.wireValue, this.label);
+
+  final String wireValue;
+  final String label;
+
+  static ReceiptQrMode fromWire(String? value) {
+    return ReceiptQrMode.values.firstWhere(
+      (e) => e.wireValue == value || e.name == value,
+      orElse: () => ReceiptQrMode.upiPayment,
+    );
+  }
+}
+
 /// Legacy web menu defaults (empty in Cloud Hybrid mode; legacy backups still parse cleanly).
 abstract final class DefaultCloudMenuConfig {
   static const String hostedMenuUrl = '';
@@ -52,10 +132,37 @@ class RestaurantConfig {
     this.website = '',
     this.logoBase64,
     this.gstin = '',
+    this.fssaiNumber = '',
+    this.billPrefix = 'INV',
+    this.roundOffBillTotal = true,
     this.gstEnabledByDefault = true,
     this.defaultGstPercent = 5.0,
     this.autoBackupIntervalMinutes = 30,
     this.printerPaperSize = PrinterPaperSize.mm80,
+    this.preferredPrinterName = '',
+    this.kitchenPrinterName = '',
+    this.barPrinterName = '',
+    this.dessertPrinterName = '',
+    this.directSilentPrint = false,
+    this.autoRouteKotToKitchen = true,
+    this.categoryPrinterRoutes = const {},
+    this.kotPrintCopies = 1,
+    this.billPrintCopies = 1,
+    this.printLogoOnReceipt = true,
+    this.printGstBreakdown = true,
+    this.printQrOnReceipt = true,
+    this.receiptStyle = ReceiptPrintStyle.modern,
+    this.receiptFontSize = ReceiptFontSize.medium,
+    this.receiptDividerStyle = ReceiptDividerStyle.dashed,
+    this.receiptHeaderText = '',
+    this.receiptPromoText = '',
+    this.receiptQrMode = ReceiptQrMode.upiPayment,
+    this.customReceiptQrData = '',
+    this.customReceiptQrLabel = 'Scan to Pay or Review',
+    this.showItemNotesOnBill = true,
+    this.showTableAndStaffOnBill = true,
+    this.showOrderTimeOnBill = true,
+    this.boldGrandTotalOnBill = true,
     this.wifiSsid = '',
     this.currencySymbol = '₹',
     this.billFooterNote = 'Thank you for dining with us!',
@@ -105,10 +212,37 @@ class RestaurantConfig {
   final String website;
   final String? logoBase64;
   final String gstin;
+  final String fssaiNumber;
+  final String billPrefix;
+  final bool roundOffBillTotal;
   final bool gstEnabledByDefault;
   final double defaultGstPercent;
   final int autoBackupIntervalMinutes;
   final PrinterPaperSize printerPaperSize;
+  final String preferredPrinterName;
+  final String kitchenPrinterName;
+  final String barPrinterName;
+  final String dessertPrinterName;
+  final bool directSilentPrint;
+  final bool autoRouteKotToKitchen;
+  final Map<String, String> categoryPrinterRoutes;
+  final int kotPrintCopies;
+  final int billPrintCopies;
+  final bool printLogoOnReceipt;
+  final bool printGstBreakdown;
+  final bool printQrOnReceipt;
+  final ReceiptPrintStyle receiptStyle;
+  final ReceiptFontSize receiptFontSize;
+  final ReceiptDividerStyle receiptDividerStyle;
+  final String receiptHeaderText;
+  final String receiptPromoText;
+  final ReceiptQrMode receiptQrMode;
+  final String customReceiptQrData;
+  final String customReceiptQrLabel;
+  final bool showItemNotesOnBill;
+  final bool showTableAndStaffOnBill;
+  final bool showOrderTimeOnBill;
+  final bool boldGrandTotalOnBill;
   final String wifiSsid;
   final String currencySymbol;
   final String billFooterNote;
@@ -158,6 +292,58 @@ class RestaurantConfig {
     return 'https://order.plategrid.in';
   }
 
+  /// Resolves the payload string encoded into the custom QR code printed on bills.
+  String resolvedReceiptQrPayload({double? billAmount, String? billNumber}) {
+    final raw = customReceiptQrData.trim();
+    switch (receiptQrMode) {
+      case ReceiptQrMode.upiPayment:
+        if (raw.isEmpty) {
+          return normalizedHostedMenuUrl;
+        }
+        if (raw.toLowerCase().startsWith('upi://')) return raw;
+        if (raw.contains('@')) {
+          final params = <String, String>{
+            'pa': raw,
+            'pn': name.trim().isEmpty ? 'Dawatos' : name.trim(),
+            'cu': 'INR',
+            if (billAmount != null && billAmount > 0)
+              'am': billAmount.toStringAsFixed(2),
+            if (billNumber != null && billNumber.trim().isNotEmpty)
+              'tn': 'Bill ${billNumber.trim()}',
+          };
+          return Uri(scheme: 'upi', host: 'pay', queryParameters: params)
+              .toString();
+        }
+        return raw;
+      case ReceiptQrMode.webMenu:
+        return raw.isNotEmpty ? raw : normalizedHostedMenuUrl;
+      case ReceiptQrMode.feedbackUrl:
+        if (raw.isNotEmpty) return raw;
+        if (website.trim().isNotEmpty) return website.trim();
+        return normalizedHostedMenuUrl;
+      case ReceiptQrMode.customText:
+        return raw.isNotEmpty ? raw : (name.trim().isNotEmpty ? name.trim() : 'Dawatos');
+    }
+  }
+
+  /// Resolves which OS printer name should receive a KOT for [stationKey] (`kitchen`, `bar`, `dessert`, `counter`).
+  String resolvedPrinterForStation(String stationKey) {
+    final clean = stationKey.trim().toLowerCase();
+    if (clean == 'bar' && barPrinterName.trim().isNotEmpty) {
+      return barPrinterName.trim();
+    }
+    if (clean == 'dessert' && dessertPrinterName.trim().isNotEmpty) {
+      return dessertPrinterName.trim();
+    }
+    if (clean == 'counter' && preferredPrinterName.trim().isNotEmpty) {
+      return preferredPrinterName.trim();
+    }
+    if (kitchenPrinterName.trim().isNotEmpty) {
+      return kitchenPrinterName.trim();
+    }
+    return preferredPrinterName.trim();
+  }
+
   RestaurantConfig copyWith({
     String? restaurantId,
     String? slug,
@@ -182,10 +368,37 @@ class RestaurantConfig {
     String? logoBase64,
     bool clearLogoBase64 = false,
     String? gstin,
+    String? fssaiNumber,
+    String? billPrefix,
+    bool? roundOffBillTotal,
     bool? gstEnabledByDefault,
     double? defaultGstPercent,
     int? autoBackupIntervalMinutes,
     PrinterPaperSize? printerPaperSize,
+    String? preferredPrinterName,
+    String? kitchenPrinterName,
+    String? barPrinterName,
+    String? dessertPrinterName,
+    bool? directSilentPrint,
+    bool? autoRouteKotToKitchen,
+    Map<String, String>? categoryPrinterRoutes,
+    int? kotPrintCopies,
+    int? billPrintCopies,
+    bool? printLogoOnReceipt,
+    bool? printGstBreakdown,
+    bool? printQrOnReceipt,
+    ReceiptPrintStyle? receiptStyle,
+    ReceiptFontSize? receiptFontSize,
+    ReceiptDividerStyle? receiptDividerStyle,
+    String? receiptHeaderText,
+    String? receiptPromoText,
+    ReceiptQrMode? receiptQrMode,
+    String? customReceiptQrData,
+    String? customReceiptQrLabel,
+    bool? showItemNotesOnBill,
+    bool? showTableAndStaffOnBill,
+    bool? showOrderTimeOnBill,
+    bool? boldGrandTotalOnBill,
     String? wifiSsid,
     String? currencySymbol,
     String? billFooterNote,
@@ -238,11 +451,41 @@ class RestaurantConfig {
       website: website ?? this.website,
       logoBase64: clearLogoBase64 ? null : (logoBase64 ?? this.logoBase64),
       gstin: gstin ?? this.gstin,
+      fssaiNumber: fssaiNumber ?? this.fssaiNumber,
+      billPrefix: billPrefix ?? this.billPrefix,
+      roundOffBillTotal: roundOffBillTotal ?? this.roundOffBillTotal,
       gstEnabledByDefault: gstEnabledByDefault ?? this.gstEnabledByDefault,
       defaultGstPercent: defaultGstPercent ?? this.defaultGstPercent,
       autoBackupIntervalMinutes:
           autoBackupIntervalMinutes ?? this.autoBackupIntervalMinutes,
       printerPaperSize: printerPaperSize ?? this.printerPaperSize,
+      preferredPrinterName: preferredPrinterName ?? this.preferredPrinterName,
+      kitchenPrinterName: kitchenPrinterName ?? this.kitchenPrinterName,
+      barPrinterName: barPrinterName ?? this.barPrinterName,
+      dessertPrinterName: dessertPrinterName ?? this.dessertPrinterName,
+      directSilentPrint: directSilentPrint ?? this.directSilentPrint,
+      autoRouteKotToKitchen:
+          autoRouteKotToKitchen ?? this.autoRouteKotToKitchen,
+      categoryPrinterRoutes:
+          categoryPrinterRoutes ?? this.categoryPrinterRoutes,
+      kotPrintCopies: (kotPrintCopies ?? this.kotPrintCopies).clamp(1, 5),
+      billPrintCopies: (billPrintCopies ?? this.billPrintCopies).clamp(1, 5),
+      printLogoOnReceipt: printLogoOnReceipt ?? this.printLogoOnReceipt,
+      printGstBreakdown: printGstBreakdown ?? this.printGstBreakdown,
+      printQrOnReceipt: printQrOnReceipt ?? this.printQrOnReceipt,
+      receiptStyle: receiptStyle ?? this.receiptStyle,
+      receiptFontSize: receiptFontSize ?? this.receiptFontSize,
+      receiptDividerStyle: receiptDividerStyle ?? this.receiptDividerStyle,
+      receiptHeaderText: receiptHeaderText ?? this.receiptHeaderText,
+      receiptPromoText: receiptPromoText ?? this.receiptPromoText,
+      receiptQrMode: receiptQrMode ?? this.receiptQrMode,
+      customReceiptQrData: customReceiptQrData ?? this.customReceiptQrData,
+      customReceiptQrLabel: customReceiptQrLabel ?? this.customReceiptQrLabel,
+      showItemNotesOnBill: showItemNotesOnBill ?? this.showItemNotesOnBill,
+      showTableAndStaffOnBill:
+          showTableAndStaffOnBill ?? this.showTableAndStaffOnBill,
+      showOrderTimeOnBill: showOrderTimeOnBill ?? this.showOrderTimeOnBill,
+      boldGrandTotalOnBill: boldGrandTotalOnBill ?? this.boldGrandTotalOnBill,
       wifiSsid: wifiSsid ?? this.wifiSsid,
       currencySymbol: currencySymbol ?? this.currencySymbol,
       billFooterNote: billFooterNote ?? this.billFooterNote,
@@ -304,10 +547,38 @@ class RestaurantConfig {
     if (logoBase64 != null && logoBase64!.trim().isNotEmpty)
       'logoBase64': logoBase64,
     'gstin': gstin,
+    'fssaiNumber': fssaiNumber,
+    'billPrefix': billPrefix,
+    'roundOffBillTotal': roundOffBillTotal,
     'gstEnabledByDefault': gstEnabledByDefault,
     'defaultGstPercent': defaultGstPercent,
     'autoBackupIntervalMinutes': autoBackupIntervalMinutes,
     'printerPaperSize': printerPaperSize.wireValue,
+    'preferredPrinterName': preferredPrinterName,
+    'kitchenPrinterName': kitchenPrinterName,
+    'barPrinterName': barPrinterName,
+    'dessertPrinterName': dessertPrinterName,
+    'directSilentPrint': directSilentPrint,
+    'autoRouteKotToKitchen': autoRouteKotToKitchen,
+    if (categoryPrinterRoutes.isNotEmpty)
+      'categoryPrinterRoutes': categoryPrinterRoutes,
+    'kotPrintCopies': kotPrintCopies,
+    'billPrintCopies': billPrintCopies,
+    'printLogoOnReceipt': printLogoOnReceipt,
+    'printGstBreakdown': printGstBreakdown,
+    'printQrOnReceipt': printQrOnReceipt,
+    'receiptStyle': receiptStyle.wireValue,
+    'receiptFontSize': receiptFontSize.wireValue,
+    'receiptDividerStyle': receiptDividerStyle.wireValue,
+    'receiptHeaderText': receiptHeaderText,
+    'receiptPromoText': receiptPromoText,
+    'receiptQrMode': receiptQrMode.wireValue,
+    'customReceiptQrData': customReceiptQrData,
+    'customReceiptQrLabel': customReceiptQrLabel,
+    'showItemNotesOnBill': showItemNotesOnBill,
+    'showTableAndStaffOnBill': showTableAndStaffOnBill,
+    'showOrderTimeOnBill': showOrderTimeOnBill,
+    'boldGrandTotalOnBill': boldGrandTotalOnBill,
     'wifiSsid': wifiSsid,
     'currencySymbol': currencySymbol,
     'billFooterNote': billFooterNote,
@@ -353,10 +624,38 @@ class RestaurantConfig {
     if (logoBase64 != null && logoBase64!.trim().isNotEmpty)
       'logoBase64': logoBase64,
     'gstin': gstin,
+    'fssaiNumber': fssaiNumber,
+    'billPrefix': billPrefix,
+    'roundOffBillTotal': roundOffBillTotal,
     'gstEnabledByDefault': gstEnabledByDefault,
     'defaultGstPercent': defaultGstPercent,
     'autoBackupIntervalMinutes': autoBackupIntervalMinutes,
     'printerPaperSize': printerPaperSize.wireValue,
+    'preferredPrinterName': preferredPrinterName,
+    'kitchenPrinterName': kitchenPrinterName,
+    'barPrinterName': barPrinterName,
+    'dessertPrinterName': dessertPrinterName,
+    'directSilentPrint': directSilentPrint,
+    'autoRouteKotToKitchen': autoRouteKotToKitchen,
+    if (categoryPrinterRoutes.isNotEmpty)
+      'categoryPrinterRoutes': categoryPrinterRoutes,
+    'kotPrintCopies': kotPrintCopies,
+    'billPrintCopies': billPrintCopies,
+    'printLogoOnReceipt': printLogoOnReceipt,
+    'printGstBreakdown': printGstBreakdown,
+    'printQrOnReceipt': printQrOnReceipt,
+    'receiptStyle': receiptStyle.wireValue,
+    'receiptFontSize': receiptFontSize.wireValue,
+    'receiptDividerStyle': receiptDividerStyle.wireValue,
+    'receiptHeaderText': receiptHeaderText,
+    'receiptPromoText': receiptPromoText,
+    'receiptQrMode': receiptQrMode.wireValue,
+    'customReceiptQrData': customReceiptQrData,
+    'customReceiptQrLabel': customReceiptQrLabel,
+    'showItemNotesOnBill': showItemNotesOnBill,
+    'showTableAndStaffOnBill': showTableAndStaffOnBill,
+    'showOrderTimeOnBill': showOrderTimeOnBill,
+    'boldGrandTotalOnBill': boldGrandTotalOnBill,
     'wifiSsid': wifiSsid,
     'currencySymbol': currencySymbol,
     'billFooterNote': billFooterNote,
@@ -459,6 +758,20 @@ class RestaurantConfig {
       website: (json['website'] ?? '').toString(),
       logoBase64: rawLogo != null && rawLogo.isNotEmpty ? rawLogo : null,
       gstin: (json['gstin'] ?? '').toString(),
+      fssaiNumber:
+          (json['fssaiNumber'] ?? json['fssai_number'] ?? '').toString(),
+      billPrefix: (json['billPrefix'] ?? json['bill_prefix'] ?? 'INV')
+          .toString()
+          .trim()
+          .isEmpty
+          ? 'INV'
+          : (json['billPrefix'] ?? json['bill_prefix'] ?? 'INV')
+                .toString()
+                .trim(),
+      roundOffBillTotal:
+          (json['roundOffBillTotal'] ?? json['round_off_bill_total'])
+              as bool? ??
+          true,
       gstEnabledByDefault:
           (json['gstEnabledByDefault'] ?? json['gst_enabled_default'])
               as bool? ??
@@ -476,6 +789,93 @@ class RestaurantConfig {
       printerPaperSize: PrinterPaperSize.fromWire(
         (json['printerPaperSize'] ?? json['printer_paper_size'])?.toString(),
       ),
+      preferredPrinterName:
+          (json['preferredPrinterName'] ?? json['preferred_printer_name'] ?? '')
+              .toString(),
+      kitchenPrinterName:
+          (json['kitchenPrinterName'] ?? json['kitchen_printer_name'] ?? '')
+              .toString(),
+      barPrinterName:
+          (json['barPrinterName'] ?? json['bar_printer_name'] ?? '').toString(),
+      dessertPrinterName:
+          (json['dessertPrinterName'] ?? json['dessert_printer_name'] ?? '')
+              .toString(),
+      directSilentPrint:
+          (json['directSilentPrint'] ?? json['direct_silent_print']) as bool? ??
+          false,
+      autoRouteKotToKitchen:
+          (json['autoRouteKotToKitchen'] ?? json['auto_route_kot_to_kitchen'])
+              as bool? ??
+          true,
+      categoryPrinterRoutes: (json['categoryPrinterRoutes'] is Map)
+          ? (json['categoryPrinterRoutes'] as Map).map(
+              (k, v) => MapEntry(k.toString(), v.toString()),
+            )
+          : const {},
+      kotPrintCopies:
+          (((json['kotPrintCopies'] ?? json['kot_print_copies']) as num?)
+                  ?.toInt() ??
+              1)
+              .clamp(1, 5),
+      billPrintCopies:
+          (((json['billPrintCopies'] ?? json['bill_print_copies']) as num?)
+                  ?.toInt() ??
+              1)
+              .clamp(1, 5),
+      printLogoOnReceipt:
+          (json['printLogoOnReceipt'] ?? json['print_logo_on_receipt'])
+              as bool? ??
+          true,
+      printGstBreakdown:
+          (json['printGstBreakdown'] ?? json['print_gst_breakdown']) as bool? ??
+          true,
+      printQrOnReceipt:
+          (json['printQrOnReceipt'] ?? json['print_qr_on_receipt']) as bool? ??
+          true,
+      receiptStyle: ReceiptPrintStyle.fromWire(
+        (json['receiptStyle'] ?? json['receipt_style'])?.toString(),
+      ),
+      receiptFontSize: ReceiptFontSize.fromWire(
+        (json['receiptFontSize'] ?? json['receipt_font_size'])?.toString(),
+      ),
+      receiptDividerStyle: ReceiptDividerStyle.fromWire(
+        (json['receiptDividerStyle'] ?? json['receipt_divider_style'])
+            ?.toString(),
+      ),
+      receiptHeaderText:
+          (json['receiptHeaderText'] ?? json['receipt_header_text'] ?? '')
+              .toString(),
+      receiptPromoText:
+          (json['receiptPromoText'] ?? json['receipt_promo_text'] ?? '')
+              .toString(),
+      receiptQrMode: ReceiptQrMode.fromWire(
+        (json['receiptQrMode'] ?? json['receipt_qr_mode'])?.toString(),
+      ),
+      customReceiptQrData:
+          (json['customReceiptQrData'] ?? json['custom_receipt_qr_data'] ?? '')
+              .toString(),
+      customReceiptQrLabel:
+          (json['customReceiptQrLabel'] ??
+                  json['custom_receipt_qr_label'] ??
+                  'Scan to Pay or Review')
+              .toString(),
+      showItemNotesOnBill:
+          (json['showItemNotesOnBill'] ?? json['show_item_notes_on_bill'])
+              as bool? ??
+          true,
+      showTableAndStaffOnBill:
+          (json['showTableAndStaffOnBill'] ??
+                  json['show_table_and_staff_on_bill'])
+              as bool? ??
+          true,
+      showOrderTimeOnBill:
+          (json['showOrderTimeOnBill'] ?? json['show_order_time_on_bill'])
+              as bool? ??
+          true,
+      boldGrandTotalOnBill:
+          (json['boldGrandTotalOnBill'] ?? json['bold_grand_total_on_bill'])
+              as bool? ??
+          true,
       wifiSsid: (json['wifiSsid'] ?? json['wifi_ssid'] ?? '').toString(),
       currencySymbol:
           (json['currencySymbol'] ?? json['currency_symbol'] ?? '₹')

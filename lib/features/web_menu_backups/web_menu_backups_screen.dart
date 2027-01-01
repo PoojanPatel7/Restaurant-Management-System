@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -7,10 +8,12 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import '../settings/widgets/apple_settings_kit.dart';
 import 'backup_utils.dart';
 import 'web_menu_backups_providers.dart';
 
-/// Local JSON Backup, Auto-Backup Scheduler & Verified Restore Control Center.
+/// Apple Time Machine-style Local Backups, Auto-Scheduler & Verified Recovery
+/// page (`/web-menu`).
 class WebMenuBackupsScreen extends ConsumerStatefulWidget {
   const WebMenuBackupsScreen({super.key});
 
@@ -20,6 +23,8 @@ class WebMenuBackupsScreen extends ConsumerStatefulWidget {
 }
 
 class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
+  bool _copyingJson = false;
+
   @override
   void initState() {
     super.initState();
@@ -42,11 +47,29 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
         );
   }
 
-  Future<void> _startRestoreFlow() async {
-    final ctrl = ref.read(webMenuBackupsControllerProvider.notifier);
-    final picked = await ctrl.pickAndValidateBackup();
-    if (picked == null || !mounted) return;
+  Future<void> _copyChecksummedJson() async {
+    if (_copyingJson) return;
+    setState(() => _copyingJson = true);
+    try {
+      final raw = await ref
+          .read(appDataProvider.notifier)
+          .exportFullBackupJson(reason: 'clipboard_backups_page');
+      await Clipboard.setData(ClipboardData(text: raw));
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'Copied Checksummed Backup JSON',
+        subtitle:
+            '${BackupUtils.formatBytes(raw.length)} ready to paste into your vault or email.',
+      );
+    } catch (e) {
+      if (mounted) PgToast.error(context, 'Copy failed: $e');
+    } finally {
+      if (mounted) setState(() => _copyingJson = false);
+    }
+  }
 
+  Future<void> _confirmAndRestorePicked(PickedBackupFile picked) async {
     if (!picked.preview.isValid) {
       await showDialog<void>(
         context: context,
@@ -111,10 +134,38 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
       return;
     }
 
-    await ctrl.restoreFromBackupJson(
+    final ctrl = ref.read(webMenuBackupsControllerProvider.notifier);
+    final safety = await ctrl.restoreFromBackupJson(
       picked.rawJson,
       passphrase: restoreDecision.passphrase,
     );
+    if (!mounted) return;
+    if (safety != null) {
+      final restored = ref.read(appDataProvider);
+      PgToast.success(
+        context,
+        'Backup Restored Successfully',
+        subtitle:
+            '${restored.bills.length} bills · ${restored.expenses.length} expenses · ${restored.menuItems.length} dishes loaded',
+      );
+    } else {
+      final err = ref.read(webMenuBackupsControllerProvider).errorMessage;
+      if (err != null) PgToast.error(context, err);
+    }
+  }
+
+  Future<void> _startRestoreFlow() async {
+    final ctrl = ref.read(webMenuBackupsControllerProvider.notifier);
+    final picked = await ctrl.pickAndValidateBackup();
+    if (picked == null || !mounted) return;
+    await _confirmAndRestorePicked(picked);
+  }
+
+  Future<void> _startSnapshotRestoreFlow(BackupSnapshot snap) async {
+    final ctrl = ref.read(webMenuBackupsControllerProvider.notifier);
+    final picked = await ctrl.loadSnapshotForRestore(snap);
+    if (picked == null || !mounted) return;
+    await _confirmAndRestorePicked(picked);
   }
 
   @override
@@ -123,6 +174,7 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
     final appState = ref.watch(appDataProvider);
     final uiState = ref.watch(webMenuBackupsControllerProvider);
     final config = appState.config;
+    final ctrl = ref.read(webMenuBackupsControllerProvider.notifier);
 
     final user = appState.currentUser;
     final canManage =
@@ -131,9 +183,9 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
             user.permissions.canManageWebMenuAndBackups);
 
     if (!canManage) {
-      return ColoredBox(
-        color: tokens.canvas,
-        child: Center(
+      return Scaffold(
+        backgroundColor: tokens.canvas,
+        body: Center(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.xl),
             child: ConstrainedBox(
@@ -153,84 +205,439 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
       );
     }
 
-    return ColoredBox(
-      color: tokens.canvas,
-      child: SingleChildScrollView(
-        child: PgContentContainer(
-          maxWidth: 1440,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final breakpoint = PgBreakpoints.ofWidth(constraints.maxWidth);
-              final isPhone = breakpoint == PgBreakpoint.phone;
+    final totalBytes = uiState.snapshots.fold<int>(
+      0,
+      (sum, s) => sum + s.sizeBytes,
+    );
+    final latestSnap = uiState.snapshots.isNotEmpty
+        ? uiState.snapshots.first
+        : null;
+    final autoOn = config.autoBackupIntervalMinutes > 0;
+    final totalRecordsNow =
+        appState.bills.length +
+        appState.menuItems.length +
+        appState.tables.length +
+        appState.kots.length +
+        appState.accounts.length +
+        appState.expenses.length +
+        appState.logs.length;
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(tokens, config, uiState),
-                  if (uiState.noticeMessage != null ||
-                      uiState.errorMessage != null) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    _buildBanner(tokens, uiState),
-                  ],
-                  const SizedBox(height: AppSpacing.lg),
-                  _buildBackupPanel(tokens, appState, uiState, isPhone),
-                  const SizedBox(height: AppSpacing.xl),
-                ],
-              );
-            },
-          ),
+    return Scaffold(
+      key: const Key('backups_screen'),
+      backgroundColor: tokens.canvas,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final pad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
+            final isCompact = constraints.maxWidth < 720;
+
+            return SingleChildScrollView(
+              padding: pad.copyWith(top: 14, bottom: 44),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1120),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const AppleSettingsBackBar(
+                        currentTitle: 'Backups & Data Safety',
+                      ),
+                      const SizedBox(height: 14),
+
+                      // Hero Data Protection Banner
+                      AppleSettingsHeroCard(
+                        icon: LucideIcons.databaseBackup,
+                        accentColor: const Color(0xFF34C759),
+                        title: 'Backups & Data Safety',
+                        subtitle:
+                            'Atomic local JSON snapshots with SHA-256 verification, optional HMAC passphrases, and pre-restore safety shields.',
+                        badges: [
+                          AppleStatusPill(
+                            label: autoOn
+                                ? 'Auto: ${AutoBackupScheduler.labelForInterval(config.autoBackupIntervalMinutes)}'
+                                : 'Manual Only',
+                            color: autoOn
+                                ? tokens.success
+                                : const Color(0xFFD97706),
+                            showDot: true,
+                          ),
+                          AppleStatusPill(
+                            label: '${uiState.snapshots.length} / 14 Snapshots',
+                            color: tokens.primary,
+                            icon: LucideIcons.archive,
+                          ),
+                        ],
+                        actions: [
+                          PgButton(
+                            key: const Key('backups_now_btn'),
+                            label: 'Backup Now',
+                            icon: LucideIcons.save,
+                            isLoading: uiState.isBackupBusy,
+                            onPressed: ctrl.backupNow,
+                          ),
+                        ],
+                      ),
+
+                      if (appState.isLocalRestoreMode &&
+                          appState.cloudStatus.isPaired) ...[
+                        const SizedBox(height: 14),
+                        _buildLocalRestoreModeBanner(tokens, ctrl, uiState),
+                      ],
+                      if (uiState.noticeMessage != null ||
+                          uiState.errorMessage != null) ...[
+                        const SizedBox(height: 14),
+                        _buildBanner(tokens, uiState),
+                      ],
+                      const SizedBox(height: 18),
+
+                      // Protection Telemetry Strip
+                      LayoutBuilder(
+                        builder: (ctx, c) {
+                          final cols = c.maxWidth >= 820 ? 4 : 2;
+                          final tileW = (c.maxWidth - (12 * (cols - 1))) / cols;
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Latest Snapshot',
+                                  value: latestSnap != null
+                                      ? PgFormatters.time(
+                                          latestSnap.createdAt.toLocal(),
+                                        )
+                                      : 'None yet',
+                                  icon: LucideIcons.clock,
+                                  accentColor: const Color(0xFF34C759),
+                                  subtitle: latestSnap != null
+                                      ? PgFormatters.date(
+                                          latestSnap.createdAt.toLocal(),
+                                        )
+                                      : 'Tap Backup Now',
+                                ),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Protected Records',
+                                  value: '$totalRecordsNow',
+                                  icon: LucideIcons.layers,
+                                  accentColor: const Color(0xFF007AFF),
+                                  subtitle: 'Across 9 collections',
+                                ),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Storage Used',
+                                  value: BackupUtils.formatBytes(totalBytes),
+                                  icon: LucideIcons.hardDrive,
+                                  accentColor: const Color(0xFF5856D6),
+                                  subtitle: '25 MB safety cap',
+                                ),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Integrity Shield',
+                                  value: 'HMAC-256',
+                                  icon: LucideIcons.shieldCheck,
+                                  accentColor: const Color(0xFF008771),
+                                  subtitle: 'Pre-restore backup on',
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 22),
+
+                      // Primary Action Cards Trio
+                      LayoutBuilder(
+                        builder: (ctx, c) {
+                          final cards = [
+                            _BackupActionCard(
+                              key: const Key('backup_action_export'),
+                              icon: LucideIcons.download,
+                              accent: const Color(0xFF007AFF),
+                              title: 'Export Signed .json',
+                              subtitle:
+                                  'Save an off-device copy with optional HMAC passphrase protection.',
+                              buttonLabel: 'Export .json',
+                              enabled: !uiState.isBackupBusy,
+                              onTap: _startExportFlow,
+                            ),
+                            _BackupActionCard(
+                              key: const Key('backup_action_restore'),
+                              icon: LucideIcons.upload,
+                              accent: const Color(0xFFFF9500),
+                              title: 'Verified Restore',
+                              subtitle:
+                                  'Preview record counts & auto-save a safety backup before restoring.',
+                              buttonLabel: 'Restore from .json',
+                              enabled: !uiState.isBackupBusy,
+                              onTap: _startRestoreFlow,
+                            ),
+                            _BackupActionCard(
+                              key: const Key('backup_action_copy'),
+                              icon: LucideIcons.copy,
+                              accent: const Color(0xFF008771),
+                              title: 'Quick Clipboard JSON',
+                              subtitle:
+                                  'Copy checksummed full POS state directly to your clipboard.',
+                              buttonLabel: _copyingJson
+                                  ? 'Copying...'
+                                  : 'Copy JSON',
+                              enabled: !uiState.isBackupBusy && !_copyingJson,
+                              onTap: _copyChecksummedJson,
+                            ),
+                          ];
+                          if (c.maxWidth < 740) {
+                            return Column(
+                              children: [
+                                for (var i = 0; i < cards.length; i++) ...[
+                                  cards[i],
+                                  if (i < cards.length - 1)
+                                    const SizedBox(height: 12),
+                                ],
+                              ],
+                            );
+                          }
+                          return Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              for (var i = 0; i < cards.length; i++) ...[
+                                Expanded(child: cards[i]),
+                                if (i < cards.length - 1)
+                                  const SizedBox(width: 14),
+                              ],
+                            ],
+                          );
+                        },
+                      ),
+                      const SizedBox(height: 22),
+
+                      // Auto-Backup Schedule + Live Collection Breakdown
+                      AppleSettingsGroup(
+                        title: 'Automatic Backup Schedule',
+                        footer:
+                            'Keeps the latest 14 rolling snapshots automatically so storage stays lightweight while every shift is protected.',
+                        showDividers: false,
+                        padding: const EdgeInsets.all(18),
+                        children: [
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final mins
+                                  in AutoBackupScheduler
+                                      .supportedIntervalsMinutes)
+                                _ScheduleSegmentPill(
+                                  label: AutoBackupScheduler.labelForInterval(
+                                    mins,
+                                  ),
+                                  selected:
+                                      config.autoBackupIntervalMinutes == mins,
+                                  onTap: () => ctrl.setAutoBackupInterval(mins),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          Divider(height: 1, color: tokens.hairlineBorder),
+                          const SizedBox(height: 14),
+                          Text(
+                            'What is Included in Every Snapshot',
+                            style: AppTextStyles.caption.copyWith(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              _CollectionCountPill(
+                                'Bills',
+                                appState.bills.length,
+                              ),
+                              _CollectionCountPill(
+                                'Menu Items',
+                                appState.menuItems.length,
+                              ),
+                              _CollectionCountPill(
+                                'Tables',
+                                appState.tables.length,
+                              ),
+                              _CollectionCountPill(
+                                'KOTs',
+                                appState.kots.length,
+                              ),
+                              _CollectionCountPill(
+                                'Staff',
+                                appState.accounts.length,
+                              ),
+                              _CollectionCountPill(
+                                'Expenses',
+                                appState.expenses.length,
+                              ),
+                              _CollectionCountPill(
+                                'Audit Logs',
+                                appState.logs.length,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 22),
+
+                      // Snapshot History Grouped List
+                      AppleSettingsGroup(
+                        title:
+                            'Snapshot History (${uiState.snapshots.length} / 14)',
+                        trailing: PgPressable(
+                          onTap: ctrl.refreshSnapshots,
+                          borderRadius: AppRadius.pillBorder,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  LucideIcons.refreshCw,
+                                  size: 13,
+                                  color: tokens.primary,
+                                ),
+                                const SizedBox(width: 5),
+                                Text(
+                                  'Refresh',
+                                  style: AppTextStyles.caption.copyWith(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        showDividers: uiState.snapshots.isNotEmpty,
+                        dividerIndent: isCompact ? 16 : 64,
+                        children: uiState.snapshots.isEmpty
+                            ? [
+                                const Padding(
+                                  padding: EdgeInsets.all(24),
+                                  child: PgEmptyState(
+                                    icon: LucideIcons.archive,
+                                    title: 'No snapshots saved yet',
+                                    message:
+                                        'Tap "Backup Now" above to create your first checksummed snapshot before your next shift.',
+                                  ),
+                                ),
+                              ]
+                            : [
+                                for (final snap in uiState.snapshots)
+                                  _SnapshotRow(
+                                    snapshot: snap,
+                                    onRestore: () =>
+                                        _startSnapshotRestoreFlow(snap),
+                                    onShare: () =>
+                                        ctrl.shareBackupSnapshot(snap),
+                                  ),
+                              ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );
   }
 
-  Widget _buildHeader(
+  Widget _buildLocalRestoreModeBanner(
     PgDesignTokens tokens,
-    RestaurantConfig config,
+    WebMenuBackupsController ctrl,
     WebMenuBackupsState uiState,
   ) {
-    return Wrap(
-      spacing: AppSpacing.md,
-      runSpacing: AppSpacing.sm,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      alignment: WrapAlignment.spaceBetween,
+    const accent = Color(0xFF007AFF);
+    final infoRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Local Backups & Recovery',
-              style: AppTextStyles.h1.copyWith(color: tokens.textPrimary),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'Safeguard local POS records with scheduled JSON snapshots, encrypted exports, and verified restores.',
-              style: AppTextStyles.body.copyWith(color: tokens.textSecondary),
-            ),
-          ],
+        const Padding(
+          padding: EdgeInsets.only(top: 2),
+          child: Icon(LucideIcons.hardDrive, color: accent, size: 18),
         ),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.sm,
-          children: [
-            PgBadge(
-              label:
-                  'Auto: ${AutoBackupScheduler.labelForInterval(config.autoBackupIntervalMinutes)}',
-              tone: config.autoBackupIntervalMinutes > 0
-                  ? PgBadgeTone.success
-                  : PgBadgeTone.neutral,
-              showDot: config.autoBackupIntervalMinutes > 0,
-              monospace: true,
-            ),
-            PgBadge(
-              label: '${uiState.snapshots.length} Snapshots',
-              tone: PgBadgeTone.brand,
-              icon: LucideIcons.databaseBackup,
-              monospace: true,
-            ),
-          ],
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Restored Local Backup Active',
+                style: AppTextStyles.bodyMedium.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Cloud auto-overwrite is paused so your restored records stay intact across all reports and screens.',
+                style: AppTextStyles.caption.copyWith(
+                  color: tokens.textSecondary,
+                ),
+              ),
+            ],
+          ),
         ),
       ],
+    );
+    final resumeBtn = PgButton(
+      key: const Key('backups_resume_cloud_btn'),
+      label: 'Resume Cloud Sync',
+      icon: LucideIcons.cloud,
+      variant: PgButtonVariant.outline,
+      compact: true,
+      isLoading: uiState.isBackupBusy,
+      onPressed: ctrl.resumeCloudSync,
+    );
+
+    return Container(
+      key: const Key('backups_local_restore_banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: tokens.isDark ? 0.16 : 0.08),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: 0.32)),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth < 620) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                infoRow,
+                const SizedBox(height: 12),
+                Align(alignment: Alignment.centerLeft, child: resumeBtn),
+              ],
+            );
+          }
+          return Row(
+            children: [
+              Expanded(child: infoRow),
+              const SizedBox(width: 16),
+              resumeBtn,
+            ],
+          );
+        },
+      ),
     );
   }
 
@@ -240,14 +647,11 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
     final msg = uiState.errorMessage ?? uiState.noticeMessage ?? '';
 
     return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.lg,
-        vertical: AppSpacing.md,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: fg.withValues(alpha: 0.14),
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: fg.withValues(alpha: 0.42)),
+        color: fg.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: fg.withValues(alpha: 0.38)),
       ),
       child: Row(
         children: [
@@ -256,301 +660,127 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
             color: fg,
             size: 18,
           ),
-          const SizedBox(width: AppSpacing.md),
+          const SizedBox(width: 12),
           Expanded(
             child: Text(
               msg,
-              style: AppTextStyles.bodyMedium.copyWith(color: fg),
+              style: AppTextStyles.bodyMedium.copyWith(
+                fontSize: 13.5,
+                color: tokens.textPrimary,
+              ),
             ),
           ),
           PgAsyncIconButton(
             tooltip: 'Dismiss',
             showSuccessFeedback: false,
-            onPressed: () =>
-                ref.read(webMenuBackupsControllerProvider.notifier).clearMessages(),
-            icon: Icon(LucideIcons.x, size: 18, color: fg),
+            onPressed: () => ref
+                .read(webMenuBackupsControllerProvider.notifier)
+                .clearMessages(),
+            icon: Icon(LucideIcons.x, size: 16, color: fg),
           ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildBackupPanel(
-    PgDesignTokens tokens,
-    PlateGridState appState,
-    WebMenuBackupsState uiState,
-    bool isPhone,
-  ) {
-    final currentInterval = appState.config.autoBackupIntervalMinutes;
-    final ctrl = ref.read(webMenuBackupsControllerProvider.notifier);
+class _BackupActionCard extends StatelessWidget {
+  const _BackupActionCard({
+    super.key,
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
+    required this.buttonLabel,
+    required this.enabled,
+    required this.onTap,
+  });
 
-    return PgCard(
-      padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final String subtitle;
+  final String buttonLabel;
+  final bool enabled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: tokens.hairlineBorder),
+      ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(
-                LucideIcons.databaseBackup,
-                size: 20,
-                color: tokens.primary,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'JSON Backup & Restore',
-                  style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            'All 9 local collections stored atomically with SHA-256 checksums, optional HMAC passphrase protection, 25 MB safety cap, and 14 rolling snapshots.',
-            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.sm,
-            children: [
-              PgButton(
-                label: 'Backup Now (.json)',
-                icon: LucideIcons.save,
-                isLoading: uiState.isBackupBusy,
-                onPressed: ctrl.backupNow,
-              ),
-              PgButton(
-                label: 'Export .json',
-                icon: LucideIcons.download,
-                variant: PgButtonVariant.secondary,
-                onPressed: uiState.isBackupBusy ? null : _startExportFlow,
-              ),
-              PgButton(
-                label: 'Restore from .json',
-                icon: LucideIcons.upload,
-                variant: PgButtonVariant.outline,
-                onPressed: uiState.isBackupBusy ? null : _startRestoreFlow,
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Divider(color: tokens.hairlineBorder),
-          const SizedBox(height: AppSpacing.lg),
-          Wrap(
-            spacing: AppSpacing.md,
-            runSpacing: AppSpacing.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Auto-Backup Schedule:',
-                style: AppTextStyles.bodyMedium.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              for (final mins in AutoBackupScheduler.supportedIntervalsMinutes)
-                _buildScheduleChip(
-                  tokens,
-                  label: AutoBackupScheduler.labelForInterval(mins),
-                  selected: currentInterval == mins,
-                  onTap: () => ctrl.setAutoBackupInterval(mins),
-                ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          Wrap(
-            spacing: AppSpacing.sm,
-            runSpacing: AppSpacing.xs,
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Wrap(
-                spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.xs,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Text(
-                    'Snapshot History',
-                    style: AppTextStyles.h3.copyWith(color: tokens.textPrimary),
-                  ),
-                  PgBadge(
-                    label: '${uiState.snapshots.length} / 14',
-                    monospace: true,
-                  ),
-                ],
-              ),
-              PgAsyncInkWell(
-                onTap: ctrl.refreshSnapshots,
-                borderRadius: AppRadius.controlBorder,
-                showProgressBar: false,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: AppSpacing.xs,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        LucideIcons.refreshCw,
-                        size: 16,
-                        color: tokens.primary,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        'Refresh',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.primary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (uiState.snapshots.isEmpty)
-            const PgEmptyState(
-              icon: LucideIcons.archive,
-              title: 'No snapshots saved yet',
-              message:
-                  'Tap "Backup Now (.json)" to create a checksummed snapshot before your next shift.',
-            )
-          else
-            ListView.separated(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: uiState.snapshots.length,
-              separatorBuilder: (_, _) => Divider(
-                height: AppSpacing.md,
-                color: tokens.hairlineBorder,
-              ),
-              itemBuilder: (context, index) {
-                final snap = uiState.snapshots[index];
-                final totalRecords = snap.counts.values.fold<int>(
-                  0,
-                  (sum, v) => sum + v,
-                );
-                final checksumShort = snap.checksumSha256.length >= 10
-                    ? snap.checksumSha256.substring(0, 10)
-                    : snap.checksumSha256;
-                final isSafety = snap.reason.contains('safety');
-
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: isSafety
-                            ? tokens.secondaryTint
-                            : tokens.surfaceHigh,
-                        borderRadius: AppRadius.controlBorder,
-                        border: Border.all(
-                          color: isSafety
-                              ? tokens.secondary.withValues(alpha: 0.4)
-                              : tokens.hairlineBorder,
-                        ),
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        isSafety
-                            ? LucideIcons.shieldCheck
-                            : LucideIcons.fileJson,
-                        size: 18,
-                        color: isSafety
-                            ? tokens.secondary
-                            : tokens.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            snap.filename,
-                            style: AppTextStyles.monoSmall.copyWith(
-                              color: tokens.textPrimary,
-                              fontWeight: FontWeight.w600,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 4),
-                          Wrap(
-                            spacing: AppSpacing.sm,
-                            runSpacing: AppSpacing.xs,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              PgBadge(
-                                label: snap.reason,
-                                tone: isSafety
-                                    ? PgBadgeTone.warning
-                                    : PgBadgeTone.neutral,
-                              ),
-                              Text(
-                                PgFormatters.dateTime(snap.createdAt),
-                                style: AppTextStyles.caption.copyWith(
-                                  color: tokens.textMuted,
-                                ),
-                              ),
-                              Text(
-                                '${BackupUtils.formatBytes(snap.sizeBytes)} · $totalRecords records · sha256:$checksumShort',
-                                style: AppTextStyles.monoSmall.copyWith(
-                                  color: tokens.textMuted,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    PgAsyncIconButton(
-                      tooltip: 'Share snapshot',
-                      showSuccessFeedback: false,
-                      onPressed: () => ctrl.shareBackupSnapshot(snap),
-                      icon: Icon(
-                        LucideIcons.share2,
-                        size: 18,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                );
-              },
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: tokens.isDark ? 0.22 : 0.12),
+              borderRadius: BorderRadius.circular(11),
             ),
+            alignment: Alignment.center,
+            child: Icon(icon, size: 18, color: accent),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            title,
+            style: AppTextStyles.h3.copyWith(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: tokens.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: AppTextStyles.caption.copyWith(
+              fontSize: 12.2,
+              color: tokens.textSecondary,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 14),
+          PgButton(
+            label: buttonLabel,
+            variant: PgButtonVariant.outline,
+            compact: true,
+            expand: true,
+            onPressed: enabled ? onTap : null,
+          ),
         ],
       ),
     );
   }
+}
 
-  Widget _buildScheduleChip(
-    PgDesignTokens tokens, {
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final selectedFg = tokens.onPrimary;
-    return PgAsyncInkWell(
+class _ScheduleSegmentPill extends StatelessWidget {
+  const _ScheduleSegmentPill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return PgPressable(
       onTap: onTap,
       borderRadius: AppRadius.pillBorder,
-      showProgressBar: false,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: AppSpacing.minTouchTarget),
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.lg,
-          vertical: AppSpacing.sm,
-        ),
-        alignment: Alignment.center,
+      child: AnimatedContainer(
+        duration: PgMotion.duration(context, const Duration(milliseconds: 160)),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
-          color: selected ? tokens.primary : tokens.surfaceHigh,
+          color: selected ? tokens.primary : tokens.surfaceLowest,
           borderRadius: AppRadius.pillBorder,
           border: Border.all(
             color: selected ? tokens.primary : tokens.hairlineBorder,
@@ -558,11 +788,153 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
         ),
         child: Text(
           label,
-          style: AppTextStyles.monoSmall.copyWith(
-            color: selected ? selectedFg : tokens.textSecondary,
-            fontWeight: FontWeight.w600,
+          style: AppTextStyles.caption.copyWith(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: selected ? tokens.onPrimary : tokens.textSecondary,
+            fontFeatures: AppTextStyles.tabular,
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _CollectionCountPill extends StatelessWidget {
+  const _CollectionCountPill(this.label, this.count);
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: tokens.surfaceLowest,
+        borderRadius: AppRadius.pillBorder,
+        border: Border.all(color: tokens.hairlineBorder),
+      ),
+      child: Text(
+        '$label: $count',
+        style: AppTextStyles.caption.copyWith(
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+          color: tokens.textPrimary,
+          fontFeatures: AppTextStyles.tabular,
+        ),
+      ),
+    );
+  }
+}
+
+class _SnapshotRow extends StatelessWidget {
+  const _SnapshotRow({
+    required this.snapshot,
+    required this.onRestore,
+    required this.onShare,
+  });
+
+  final BackupSnapshot snapshot;
+  final VoidCallback onRestore;
+  final VoidCallback onShare;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final totalRecords = snapshot.counts.values.fold<int>(0, (s, v) => s + v);
+    final checksumShort = snapshot.checksumSha256.length >= 10
+        ? snapshot.checksumSha256.substring(0, 10)
+        : snapshot.checksumSha256;
+    final isSafety = snapshot.reason.contains('safety');
+    final accent = isSafety ? const Color(0xFFD97706) : tokens.primary;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: tokens.isDark ? 0.22 : 0.12),
+              borderRadius: BorderRadius.circular(11),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              isSafety ? LucideIcons.shieldCheck : LucideIcons.fileJson,
+              size: 18,
+              color: accent,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  snapshot.filename,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.monoSmall.copyWith(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    AppleStatusPill(
+                      label: snapshot.reason,
+                      color: accent,
+                    ),
+                    Text(
+                      PgFormatters.dateTime(snapshot.createdAt),
+                      style: AppTextStyles.caption.copyWith(
+                        fontSize: 12,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    Text(
+                      '${BackupUtils.formatBytes(snapshot.sizeBytes)} · $totalRecords records · sha256:$checksumShort',
+                      style: AppTextStyles.monoSmall.copyWith(
+                        fontSize: 11,
+                        color: tokens.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          PgAsyncIconButton(
+            tooltip: 'Restore snapshot',
+            showSuccessFeedback: false,
+            onPressed: onRestore,
+            icon: Icon(
+              LucideIcons.rotateCcw,
+              size: 17,
+              color: tokens.primary,
+            ),
+          ),
+          PgAsyncIconButton(
+            tooltip: 'Share snapshot',
+            showSuccessFeedback: false,
+            onPressed: onShare,
+            icon: Icon(
+              LucideIcons.share2,
+              size: 17,
+              color: tokens.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }

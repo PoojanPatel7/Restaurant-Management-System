@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -140,15 +141,76 @@ abstract final class BillPrinterService {
     return doc.save();
   }
 
-  /// Sends the formatted invoice PDF directly to the OS print dialog.
+  /// Decodes a safe PDF image from `config.logoBase64` when logo printing is enabled.
+  static pw.MemoryImage? _tryDecodeLogo(RestaurantConfig config) {
+    if (!config.printLogoOnReceipt) return null;
+    final raw = config.logoBase64?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final clean = raw.contains(',') ? raw.split(',').last : raw;
+      final bytes = base64Decode(clean);
+      if (bytes.isEmpty) return null;
+      return pw.MemoryImage(bytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Resolves an OS-connected printer by exact or case-insensitive name.
+  static Future<Printer?> findConnectedPrinter(String preferredName) async {
+    final target = preferredName.trim().toLowerCase();
+    if (target.isEmpty) return null;
+    try {
+      final printers = await Printing.listPrinters();
+      for (final p in printers) {
+        if (p.name.trim().toLowerCase() == target) return p;
+      }
+      for (final p in printers) {
+        if (p.name.trim().toLowerCase().contains(target)) return p;
+      }
+    } catch (_) {
+      // Platform does not expose direct printer enumeration.
+    }
+    return null;
+  }
+
+  /// Sends the formatted invoice PDF to the assigned Counter/Bill printer
+  /// (silently when [RestaurantConfig.directSilentPrint] is enabled & matched)
+  /// or opens the native OS print dialog.
   static Future<bool> printBill(
     BillModel bill,
     RestaurantConfig config, {
     PrinterPaperSize? paperSize,
     bool isInterim = false,
-  }) {
+    String? overridePrinterName,
+  }) async {
     final effectiveSize = paperSize ?? config.printerPaperSize;
     final safeName = sanitizePdfFilename(bill.billNumber);
+    final copies = config.billPrintCopies.clamp(1, 5);
+    final targetName =
+        (overridePrinterName ?? config.preferredPrinterName).trim();
+
+    if (config.directSilentPrint && targetName.isNotEmpty) {
+      final matched = await findConnectedPrinter(targetName);
+      if (matched != null) {
+        var allOk = true;
+        for (var i = 0; i < copies; i++) {
+          final ok = await Printing.directPrintPdf(
+            printer: matched,
+            name: '${safeName}_${effectiveSize.wireValue}.pdf',
+            onLayout: (_) => buildReceiptPdf(
+              bill,
+              config,
+              paperSize: effectiveSize,
+              isInterim: isInterim,
+            ),
+          );
+          if (!ok) allOk = false;
+        }
+        return allOk;
+      }
+    }
+
     return Printing.layoutPdf(
       name: '${safeName}_${effectiveSize.wireValue}.pdf',
       onLayout: (_) => buildReceiptPdf(
@@ -186,6 +248,7 @@ abstract final class BillPrinterService {
     required List<KotOrder> kots,
     required TableModel table,
     required RestaurantConfig config,
+    String stationLabel = 'KITCHEN',
   }) async {
     final doc = pw.Document(
       title: 'KOT ${table.code}',
@@ -196,13 +259,27 @@ abstract final class BillPrinterService {
     final monoBold = pw.Font.courierBold();
     final is58 = config.printerPaperSize == PrinterPaperSize.mm58;
     final widthMm = is58 ? 58.0 : 80.0;
-    final bodyStyle = pw.TextStyle(font: mono, fontSize: is58 ? 7.2 : 8.4);
-    final boldStyle = pw.TextStyle(font: monoBold, fontSize: is58 ? 7.5 : 8.8);
-    final smallStyle = pw.TextStyle(font: mono, fontSize: is58 ? 6.2 : 7.2);
+    final scaleDelta = switch (config.receiptFontSize) {
+      ReceiptFontSize.small => -0.6,
+      ReceiptFontSize.medium => 0.0,
+      ReceiptFontSize.large => 0.9,
+    };
+    final bodyStyle = pw.TextStyle(
+      font: mono,
+      fontSize: (is58 ? 7.4 : 8.6) + scaleDelta,
+    );
+    final boldStyle = pw.TextStyle(
+      font: monoBold,
+      fontSize: (is58 ? 7.8 : 9.0) + scaleDelta,
+    );
+    final smallStyle = pw.TextStyle(
+      font: mono,
+      fontSize: (is58 ? 6.4 : 7.4) + scaleDelta * 0.6,
+    );
 
-    var estMm = 68.0 + (kots.length * 16.0);
+    var estMm = 74.0 + (kots.length * 16.0);
     for (final k in kots) {
-      estMm += k.items.where((i) => !i.isVoided).length * 9.0;
+      estMm += k.items.where((i) => !i.isVoided).length * 9.5;
     }
 
     doc.addPage(
@@ -217,10 +294,16 @@ abstract final class BillPrinterService {
           mainAxisSize: pw.MainAxisSize.min,
           children: [
             pw.Text(
-              'KITCHEN ORDER TICKET',
+              '${sanitizePdfText(stationLabel.toUpperCase())} ORDER TICKET',
               textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(font: monoBold, fontSize: is58 ? 9 : 11),
+              style: pw.TextStyle(font: monoBold, fontSize: is58 ? 9.5 : 11.5),
             ),
+            if (config.name.trim().isNotEmpty)
+              pw.Text(
+                sanitizePdfText(config.name),
+                textAlign: pw.TextAlign.center,
+                style: smallStyle,
+              ),
             pw.SizedBox(height: 2),
             pw.Text(
               'TABLE ${sanitizePdfText(table.code)} (${sanitizePdfText(table.zone)})',
@@ -228,7 +311,7 @@ abstract final class BillPrinterService {
               style: boldStyle,
             ),
             pw.SizedBox(height: 4),
-            _dashedRule(),
+            _styleRule(config.receiptDividerStyle),
             for (final kot in kots) ...[
               pw.SizedBox(height: 4),
               pw.Row(
@@ -249,7 +332,7 @@ abstract final class BillPrinterService {
               for (final item in kot.items.where((i) => !i.isVoided)) ...[
                 pw.Text(
                   '${item.qty}x ${sanitizePdfText(item.name)}',
-                  style: bodyStyle,
+                  style: boldStyle,
                 ),
                 if (item.variantName != null && item.variantName!.isNotEmpty)
                   pw.Text(
@@ -259,7 +342,7 @@ abstract final class BillPrinterService {
                 if (item.notes.trim().isNotEmpty)
                   pw.Text(
                     '   Note: ${sanitizePdfText(item.notes)}',
-                    style: smallStyle,
+                    style: bodyStyle,
                   ),
               ],
               if (kot.notes.trim().isNotEmpty)
@@ -268,7 +351,7 @@ abstract final class BillPrinterService {
                   style: smallStyle,
                 ),
               pw.SizedBox(height: 4),
-              _dashedRule(),
+              _styleRule(config.receiptDividerStyle),
             ],
           ],
         ),
@@ -277,16 +360,57 @@ abstract final class BillPrinterService {
     return doc.save();
   }
 
-  /// Sends a thermal KOT ticket PDF to the OS print dialog.
+  /// Sends a thermal KOT ticket PDF directly to the assigned Kitchen / Station
+  /// printer when configured & connected, otherwise opens the OS print dialog.
   static Future<bool> printKotTickets({
     required List<KotOrder> kots,
     required TableModel table,
     required RestaurantConfig config,
-  }) {
+    String stationKey = 'kitchen',
+    String? overridePrinterName,
+  }) async {
     final safeName = sanitizePdfFilename('KOT_${table.code}');
+    final stationLabel = switch (stationKey.trim().toLowerCase()) {
+      'bar' => 'BAR',
+      'dessert' => 'DESSERT / BAKERY',
+      'counter' => 'COUNTER',
+      _ => 'KITCHEN',
+    };
+    final targetName =
+        (overridePrinterName ?? config.resolvedPrinterForStation(stationKey))
+            .trim();
+    final copies = config.kotPrintCopies.clamp(1, 5);
+
+    if ((config.autoRouteKotToKitchen || config.directSilentPrint) &&
+        targetName.isNotEmpty) {
+      final matched = await findConnectedPrinter(targetName);
+      if (matched != null) {
+        var allOk = true;
+        for (var i = 0; i < copies; i++) {
+          final ok = await Printing.directPrintPdf(
+            printer: matched,
+            name: '$safeName.pdf',
+            onLayout: (_) => buildKotPdf(
+              kots: kots,
+              table: table,
+              config: config,
+              stationLabel: stationLabel,
+            ),
+          );
+          if (!ok) allOk = false;
+        }
+        return allOk;
+      }
+    }
+
     return Printing.layoutPdf(
       name: '$safeName.pdf',
-      onLayout: (_) => buildKotPdf(kots: kots, table: table, config: config),
+      onLayout: (_) => buildKotPdf(
+        kots: kots,
+        table: table,
+        config: config,
+        stationLabel: stationLabel,
+      ),
     );
   }
 
@@ -308,11 +432,18 @@ abstract final class BillPrinterService {
   }) {
     final lineHeight = is58mm ? 4.4 : 4.2;
     final charsPerLine = is58mm ? 24 : 34;
-    var estimatedMm = 104.0;
+    var estimatedMm = 114.0;
+    if (config.printLogoOnReceipt && config.hasLogo) estimatedMm += 18.0;
     estimatedMm += _wrappedLineCount(config.name, is58mm ? 16 : 22) * 5.0;
+    estimatedMm +=
+        _wrappedLineCount(config.receiptHeaderText, charsPerLine) * lineHeight;
     estimatedMm += _wrappedLineCount(config.address, charsPerLine) * lineHeight;
+    if (config.fssaiNumber.trim().isNotEmpty) estimatedMm += 5.0;
+    estimatedMm +=
+        _wrappedLineCount(config.receiptPromoText, charsPerLine) * lineHeight;
     estimatedMm +=
         _wrappedLineCount(config.billFooterNote, charsPerLine) * lineHeight;
+    if (config.printQrOnReceipt) estimatedMm += 36.0;
     if (isInterim) estimatedMm += 12.0;
     if (bill.isVoided) {
       estimatedMm += 18.0 +
@@ -359,20 +490,44 @@ abstract final class BillPrinterService {
     required bool is58mm,
     required bool isInterim,
   }) {
-    final mono = pw.Font.courier();
+    final isModern = config.receiptStyle == ReceiptPrintStyle.modern;
+    final isCompact = config.receiptStyle == ReceiptPrintStyle.compact;
+    final isDetailedGst = config.receiptStyle == ReceiptPrintStyle.detailedGst;
+    final primaryFont = isModern ? pw.Font.helvetica() : pw.Font.courier();
+    final primaryBold =
+        isModern ? pw.Font.helveticaBold() : pw.Font.courierBold();
     final monoBold = pw.Font.courierBold();
-    final bodySize = is58mm ? 6.6 : 7.8;
-    final smallSize = is58mm ? 5.8 : 6.8;
-    final titleSize = is58mm ? 9.5 : 11.5;
 
-    final bodyStyle = pw.TextStyle(font: mono, fontSize: bodySize);
-    final boldStyle = pw.TextStyle(font: monoBold, fontSize: bodySize);
-    final smallStyle = pw.TextStyle(font: mono, fontSize: smallSize);
+    final sizeOffset = switch (config.receiptFontSize) {
+      ReceiptFontSize.small => -0.6,
+      ReceiptFontSize.medium => 0.0,
+      ReceiptFontSize.large => 0.85,
+    };
+    final bodySize = (is58mm ? 6.6 : 7.8) + sizeOffset + (isCompact ? -0.3 : 0);
+    final smallSize =
+        (is58mm ? 5.8 : 6.8) + sizeOffset * 0.7 + (isCompact ? -0.25 : 0);
+    final titleSize =
+        (is58mm ? 9.5 : 11.5) + sizeOffset + (isModern ? 0.8 : 0.0);
+
+    final bodyStyle = pw.TextStyle(font: primaryFont, fontSize: bodySize);
+    final boldStyle = pw.TextStyle(font: primaryBold, fontSize: bodySize);
+    final smallStyle = pw.TextStyle(font: primaryFont, fontSize: smallSize);
 
     final activeItems = bill.items.where((i) => !i.isVoided).toList();
     final docTitle = isInterim
         ? 'INTERIM BILL (UNSETTLED)'
-        : (bill.gstEnabled ? 'TAX INVOICE' : 'BILL OF SUPPLY');
+        : (bill.gstEnabled
+              ? (isDetailedGst ? 'GST TAX INVOICE' : 'TAX INVOICE')
+              : 'BILL OF SUPPLY');
+    final logoImage = _tryDecodeLogo(config);
+    final rule = _styleRule(config.receiptDividerStyle);
+    final gap = isCompact ? 1.5 : 3.0;
+    final qrPayload = config.printQrOnReceipt
+        ? config.resolvedReceiptQrPayload(
+            billAmount: bill.grandTotal,
+            billNumber: bill.billNumber,
+          )
+        : '';
 
     return pw.Stack(
       children: [
@@ -380,11 +535,30 @@ abstract final class BillPrinterService {
           crossAxisAlignment: pw.CrossAxisAlignment.stretch,
           mainAxisSize: pw.MainAxisSize.min,
           children: [
+            if (logoImage != null) ...[
+              pw.Center(
+                child: pw.Image(
+                  logoImage,
+                  width: is58mm ? 26 : 34,
+                  height: is58mm ? 26 : 34,
+                  fit: pw.BoxFit.contain,
+                ),
+              ),
+              pw.SizedBox(height: 3),
+            ],
             pw.Text(
               sanitizePdfText(config.name.toUpperCase()),
               textAlign: pw.TextAlign.center,
-              style: pw.TextStyle(font: monoBold, fontSize: titleSize),
+              style: pw.TextStyle(font: primaryBold, fontSize: titleSize),
             ),
+            if (config.receiptHeaderText.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 1.5),
+              pw.Text(
+                sanitizePdfText(config.receiptHeaderText.trim()),
+                textAlign: pw.TextAlign.center,
+                style: smallStyle,
+              ),
+            ],
             if (config.address.trim().isNotEmpty) ...[
               pw.SizedBox(height: 1.5),
               pw.Text(
@@ -406,12 +580,20 @@ abstract final class BillPrinterService {
               pw.Text(
                 'GSTIN: ${sanitizePdfText(config.gstin.toUpperCase())}',
                 textAlign: pw.TextAlign.center,
-                style: pw.TextStyle(font: monoBold, fontSize: smallSize),
+                style: pw.TextStyle(font: primaryBold, fontSize: smallSize),
               ),
             ],
-            pw.SizedBox(height: 3),
-            _dashedRule(),
-            pw.SizedBox(height: 2.5),
+            if (config.fssaiNumber.trim().isNotEmpty) ...[
+              pw.SizedBox(height: 1),
+              pw.Text(
+                'FSSAI: ${sanitizePdfText(config.fssaiNumber)}',
+                textAlign: pw.TextAlign.center,
+                style: smallStyle,
+              ),
+            ],
+            pw.SizedBox(height: gap),
+            rule,
+            pw.SizedBox(height: gap * 0.8),
             pw.Text(
               docTitle,
               textAlign: pw.TextAlign.center,
@@ -444,35 +626,38 @@ abstract final class BillPrinterService {
                 ),
               ),
             ],
-            pw.SizedBox(height: 2.5),
+            pw.SizedBox(height: gap * 0.8),
             _metaRow(
               'Bill #',
               sanitizePdfText(bill.billNumber),
               smallStyle,
               boldStyle,
             ),
-            _metaRow(
-              'Date',
-              sanitizePdfText(PgFormatters.dateTime(bill.createdAt)),
-              smallStyle,
-              smallStyle,
-            ),
-            _metaRow(
-              'Type',
-              sanitizePdfText(
-                bill.tableCode != null && bill.tableCode!.isNotEmpty
-                    ? '${bill.orderType.label} (${bill.tableCode})'
-                    : bill.orderType.label,
+            if (config.showOrderTimeOnBill)
+              _metaRow(
+                'Date',
+                sanitizePdfText(PgFormatters.dateTime(bill.createdAt)),
+                smallStyle,
+                smallStyle,
               ),
-              smallStyle,
-              smallStyle,
-            ),
-            _metaRow(
-              'Cashier',
-              sanitizePdfText(bill.createdByName),
-              smallStyle,
-              smallStyle,
-            ),
+            if (config.showTableAndStaffOnBill) ...[
+              _metaRow(
+                'Type',
+                sanitizePdfText(
+                  bill.tableCode != null && bill.tableCode!.isNotEmpty
+                      ? '${bill.orderType.label} (${bill.tableCode})'
+                      : bill.orderType.label,
+                ),
+                smallStyle,
+                smallStyle,
+              ),
+              _metaRow(
+                'Cashier',
+                sanitizePdfText(bill.createdByName),
+                smallStyle,
+                smallStyle,
+              ),
+            ],
             if (bill.customerName.trim().isNotEmpty)
               _metaRow(
                 'Customer',
@@ -487,8 +672,8 @@ abstract final class BillPrinterService {
                 smallStyle,
                 smallStyle,
               ),
-            pw.SizedBox(height: 3),
-            _dashedRule(),
+            pw.SizedBox(height: gap),
+            rule,
             pw.SizedBox(height: 2),
             pw.Row(
               children: [
@@ -515,7 +700,7 @@ abstract final class BillPrinterService {
               ],
             ),
             pw.SizedBox(height: 2),
-            _dashedRule(),
+            rule,
             pw.SizedBox(height: 2),
             for (final item in activeItems) ...[
               pw.Row(
@@ -562,15 +747,16 @@ abstract final class BillPrinterService {
                     style: smallStyle,
                   ),
                 ),
-              pw.Padding(
-                padding: const pw.EdgeInsets.only(left: 4),
-                child: pw.Text(
-                  '@ ${pdfMoney(item.effectiveUnitPrice)}'
-                  '${bill.gstEnabled ? ' (GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%)' : ''}',
-                  style: smallStyle,
+              if (!isCompact || isDetailedGst)
+                pw.Padding(
+                  padding: const pw.EdgeInsets.only(left: 4),
+                  child: pw.Text(
+                    '@ ${pdfMoney(item.effectiveUnitPrice)}'
+                    '${bill.gstEnabled && config.printGstBreakdown ? ' (GST ${item.gstPercent.toStringAsFixed(item.gstPercent % 1 == 0 ? 0 : 1)}%)' : ''}',
+                    style: smallStyle,
+                  ),
                 ),
-              ),
-              if (item.notes.trim().isNotEmpty)
+              if (config.showItemNotesOnBill && item.notes.trim().isNotEmpty)
                 pw.Padding(
                   padding: const pw.EdgeInsets.only(left: 4),
                   child: pw.Text(
@@ -578,9 +764,9 @@ abstract final class BillPrinterService {
                     style: smallStyle,
                   ),
                 ),
-              pw.SizedBox(height: 2.5),
+              pw.SizedBox(height: isCompact ? 1.2 : 2.5),
             ],
-            _dashedRule(),
+            rule,
             pw.SizedBox(height: 2),
             _amountRow('Subtotal', pdfMoney(bill.subtotal), bodyStyle),
             if (bill.discountAmount > 0) ...[
@@ -592,16 +778,18 @@ abstract final class BillPrinterService {
                 bodyStyle,
               ),
             ],
-            if (bill.gstEnabled) ...[
-              if (bill.discountAmount > 0)
+            if (bill.gstEnabled && config.printGstBreakdown) ...[
+              if (bill.discountAmount > 0 || isDetailedGst)
                 _amountRow(
                   'Taxable Value',
-                  pdfMoney(PgFormatters.roundMoney(bill.subtotal - bill.discountAmount)),
+                  pdfMoney(
+                    PgFormatters.roundMoney(bill.subtotal - bill.discountAmount),
+                  ),
                   smallStyle,
                 ),
               _amountRow('CGST', pdfMoney(bill.cgstAmount), bodyStyle),
               _amountRow('SGST', pdfMoney(bill.sgstAmount), bodyStyle),
-            ] else
+            ] else if (!bill.gstEnabled)
               pw.Text(
                 'Tax-Exempt / Non-GST Bill',
                 style: smallStyle,
@@ -609,18 +797,43 @@ abstract final class BillPrinterService {
             pw.SizedBox(height: 2),
             _solidRule(),
             pw.SizedBox(height: 2.5),
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text(
-                  'GRAND TOTAL',
-                  style: pw.TextStyle(font: monoBold, fontSize: bodySize + 1.2),
-                ),
-                pw.Text(
-                  pdfMoney(bill.grandTotal),
-                  style: pw.TextStyle(font: monoBold, fontSize: bodySize + 1.2),
-                ),
-              ],
+            pw.Container(
+              padding: isModern
+                  ? const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5)
+                  : pw.EdgeInsets.zero,
+              decoration: isModern
+                  ? pw.BoxDecoration(
+                      color: PdfColor.fromInt(0xFFF3F4F6),
+                      borderRadius: const pw.BorderRadius.all(
+                        pw.Radius.circular(3),
+                      ),
+                    )
+                  : null,
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  pw.Text(
+                    'GRAND TOTAL',
+                    style: pw.TextStyle(
+                      font: config.boldGrandTotalOnBill
+                          ? primaryBold
+                          : primaryFont,
+                      fontSize:
+                          bodySize + (config.boldGrandTotalOnBill ? 1.5 : 0.4),
+                    ),
+                  ),
+                  pw.Text(
+                    pdfMoney(bill.grandTotal),
+                    style: pw.TextStyle(
+                      font: config.boldGrandTotalOnBill
+                          ? primaryBold
+                          : primaryFont,
+                      fontSize:
+                          bodySize + (config.boldGrandTotalOnBill ? 1.5 : 0.4),
+                    ),
+                  ),
+                ],
+              ),
             ),
             pw.SizedBox(height: 2.5),
             _solidRule(),
@@ -633,7 +846,11 @@ abstract final class BillPrinterService {
                 boldStyle,
               ),
               if (bill.paymentMode == PaymentMode.cash) ...[
-                _amountRow('Cash Tendered', pdfMoney(bill.cashReceived), smallStyle),
+                _amountRow(
+                  'Cash Tendered',
+                  pdfMoney(bill.cashReceived),
+                  smallStyle,
+                ),
                 _amountRow('Change Due', pdfMoney(bill.changeDue), boldStyle),
               ] else if (bill.paymentMode == PaymentMode.split) ...[
                 for (final entry in bill.paymentBreakdown.entries)
@@ -657,9 +874,38 @@ abstract final class BillPrinterService {
                 style: smallStyle,
               ),
             ],
+            if (qrPayload.isNotEmpty) ...[
+              pw.SizedBox(height: 6),
+              rule,
+              pw.SizedBox(height: 5),
+              if (config.customReceiptQrLabel.trim().isNotEmpty) ...[
+                pw.Text(
+                  sanitizePdfText(config.customReceiptQrLabel.trim()),
+                  textAlign: pw.TextAlign.center,
+                  style: boldStyle,
+                ),
+                pw.SizedBox(height: 3),
+              ],
+              pw.Center(
+                child: pw.BarcodeWidget(
+                  barcode: pw.Barcode.qrCode(),
+                  data: qrPayload,
+                  width: is58mm ? 52 : 66,
+                  height: is58mm ? 52 : 66,
+                ),
+              ),
+            ],
             pw.SizedBox(height: 5),
-            _dashedRule(),
+            rule,
             pw.SizedBox(height: 3),
+            if (config.receiptPromoText.trim().isNotEmpty) ...[
+              pw.Text(
+                sanitizePdfText(config.receiptPromoText.trim()),
+                textAlign: pw.TextAlign.center,
+                style: smallStyle,
+              ),
+              pw.SizedBox(height: 2.5),
+            ],
             if (config.billFooterNote.trim().isNotEmpty)
               pw.Text(
                 sanitizePdfText(config.billFooterNote),
@@ -668,7 +914,7 @@ abstract final class BillPrinterService {
               ),
             pw.SizedBox(height: 2),
             pw.Text(
-              'Powered by PlateGrid Local',
+              'Powered by Dawatos POS',
               textAlign: pw.TextAlign.center,
               style: smallStyle,
             ),
@@ -713,6 +959,13 @@ abstract final class BillPrinterService {
     final docHeading = isInterim
         ? 'INTERIM BILL'
         : (bill.gstEnabled ? 'TAX INVOICE' : 'BILL OF SUPPLY');
+    final logoImage = _tryDecodeLogo(config);
+    final qrPayload = config.printQrOnReceipt
+        ? config.resolvedReceiptQrPayload(
+            billAmount: bill.grandTotal,
+            billNumber: bill.billNumber,
+          )
+        : '';
 
     return [
       if (bill.isVoided)
@@ -740,34 +993,64 @@ abstract final class BillPrinterService {
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Expanded(
-            child: pw.Column(
+            child: pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text(
-                  sanitizePdfText(config.name),
-                  style: pw.TextStyle(font: bold, fontSize: 20, color: slate),
+                if (logoImage != null) ...[
+                  pw.Image(
+                    logoImage,
+                    width: 42,
+                    height: 42,
+                    fit: pw.BoxFit.contain,
+                  ),
+                  pw.SizedBox(width: 10),
+                ],
+                pw.Expanded(
+                  child: pw.Column(
+                    crossAxisAlignment: pw.CrossAxisAlignment.start,
+                    children: [
+                      pw.Text(
+                        sanitizePdfText(config.name),
+                        style: pw.TextStyle(font: bold, fontSize: 20, color: slate),
+                      ),
+                      if (config.receiptHeaderText.trim().isNotEmpty) ...[
+                        pw.SizedBox(height: 2),
+                        pw.Text(
+                          sanitizePdfText(config.receiptHeaderText.trim()),
+                          style: pw.TextStyle(fontSize: 9.5, color: muted),
+                        ),
+                      ],
+                      if (config.address.trim().isNotEmpty) ...[
+                        pw.SizedBox(height: 3),
+                        pw.Text(
+                          sanitizePdfText(config.address),
+                          style: pw.TextStyle(fontSize: 10, color: muted),
+                        ),
+                      ],
+                      if (config.phone.trim().isNotEmpty) ...[
+                        pw.SizedBox(height: 2),
+                        pw.Text(
+                          'Phone: ${sanitizePdfText(config.phone)}',
+                          style: pw.TextStyle(fontSize: 9.5, color: muted),
+                        ),
+                      ],
+                      if (config.fssaiNumber.trim().isNotEmpty) ...[
+                        pw.SizedBox(height: 2),
+                        pw.Text(
+                          'FSSAI: ${sanitizePdfText(config.fssaiNumber)}',
+                          style: pw.TextStyle(fontSize: 9, color: muted),
+                        ),
+                      ],
+                      if (bill.gstEnabled && config.gstin.trim().isNotEmpty) ...[
+                        pw.SizedBox(height: 2),
+                        pw.Text(
+                          'GSTIN: ${sanitizePdfText(config.gstin.toUpperCase())}',
+                          style: pw.TextStyle(font: monoBold, fontSize: 10, color: slate),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
-                if (config.address.trim().isNotEmpty) ...[
-                  pw.SizedBox(height: 3),
-                  pw.Text(
-                    sanitizePdfText(config.address),
-                    style: pw.TextStyle(fontSize: 10, color: muted),
-                  ),
-                ],
-                if (config.phone.trim().isNotEmpty) ...[
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    'Phone: ${sanitizePdfText(config.phone)}',
-                    style: pw.TextStyle(fontSize: 10, color: muted),
-                  ),
-                ],
-                if (bill.gstEnabled && config.gstin.trim().isNotEmpty) ...[
-                  pw.SizedBox(height: 2),
-                  pw.Text(
-                    'GSTIN: ${sanitizePdfText(config.gstin.toUpperCase())}',
-                    style: pw.TextStyle(font: monoBold, fontSize: 10, color: slate),
-                  ),
-                ],
               ],
             ),
           ),
@@ -1077,27 +1360,87 @@ abstract final class BillPrinterService {
           ),
         ],
       ),
-      pw.SizedBox(height: 28),
+      pw.SizedBox(height: 22),
       pw.Divider(color: border),
-      pw.SizedBox(height: 6),
+      pw.SizedBox(height: 8),
       pw.Row(
+        crossAxisAlignment: pw.CrossAxisAlignment.center,
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text(
-            sanitizePdfText(
-              config.billFooterNote.trim().isNotEmpty
-                  ? config.billFooterNote
-                  : 'Thank you for dining with us!',
+          pw.Expanded(
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.start,
+              children: [
+                pw.Text(
+                  sanitizePdfText(
+                    config.billFooterNote.trim().isNotEmpty
+                        ? config.billFooterNote
+                        : 'Thank you for dining with us!',
+                  ),
+                  style: pw.TextStyle(font: bold, fontSize: 9.5, color: slate),
+                ),
+                if (config.receiptPromoText.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 2),
+                  pw.Text(
+                    sanitizePdfText(config.receiptPromoText.trim()),
+                    style: pw.TextStyle(fontSize: 8.5, color: muted),
+                  ),
+                ],
+                pw.SizedBox(height: 2),
+                pw.Text(
+                  'Generated locally by Dawatos POS',
+                  style: pw.TextStyle(fontSize: 8.5, color: muted),
+                ),
+              ],
             ),
-            style: pw.TextStyle(font: bold, fontSize: 9.5, color: slate),
           ),
-          pw.Text(
-            'Generated locally by PlateGrid Local',
-            style: pw.TextStyle(fontSize: 8.5, color: muted),
-          ),
+          if (qrPayload.isNotEmpty) ...[
+            pw.SizedBox(width: 14),
+            pw.Column(
+              children: [
+                pw.BarcodeWidget(
+                  barcode: pw.Barcode.qrCode(),
+                  data: qrPayload,
+                  width: 58,
+                  height: 58,
+                ),
+                if (config.customReceiptQrLabel.trim().isNotEmpty) ...[
+                  pw.SizedBox(height: 3),
+                  pw.Text(
+                    sanitizePdfText(config.customReceiptQrLabel.trim()),
+                    style: pw.TextStyle(fontSize: 7.5, color: muted),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
     ];
+  }
+
+  static pw.Widget _styleRule(ReceiptDividerStyle style) {
+    return switch (style) {
+      ReceiptDividerStyle.dashed => _dashedRule(),
+      ReceiptDividerStyle.solid => _solidRule(),
+      ReceiptDividerStyle.dotted => pw.LayoutBuilder(
+        builder: (_, constraints) {
+          final count = ((constraints?.maxWidth ?? 140) / 3.5).floor();
+          return pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: List.generate(
+              count.clamp(12, 80),
+              (_) => pw.Container(
+                width: 1.2,
+                height: 0.9,
+                color: PdfColors.grey700,
+              ),
+            ),
+          );
+        },
+      ),
+      ReceiptDividerStyle.minimal => pw.SizedBox(height: 3),
+    };
   }
 
   static pw.Widget _th(String label, {pw.TextAlign align = pw.TextAlign.left}) {

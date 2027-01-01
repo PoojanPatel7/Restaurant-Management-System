@@ -157,13 +157,13 @@ class _DockButtonState extends State<_DockButton> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final e = widget.entry;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final accent = tokens.primary;
     final isCenter = widget.isCenterAccent;
     final color = isCenter
-        ? (e.selected ? Colors.white : agave)
+        ? (e.selected ? Colors.white : accent)
         : (e.selected ? tokens.primary : tokens.textSecondary);
     final labelColor = isCenter
-        ? agave
+        ? accent
         : (e.selected ? tokens.primary : tokens.textSecondary);
     final fast = PgMotion.duration(context, PgMotion.fast);
 
@@ -229,15 +229,15 @@ class _DockButtonState extends State<_DockButton> {
                 decoration: BoxDecoration(
                   color: isCenter
                       ? (e.selected
-                            ? agave
-                            : agave.withValues(
+                            ? accent
+                            : accent.withValues(
                                 alpha: tokens.isDark ? 0.18 : 0.13,
                               ))
                       : (e.selected ? tokens.primaryTint : Colors.transparent),
                   borderRadius: BorderRadius.circular(16),
                   border: isCenter && !e.selected
                       ? Border.all(
-                          color: agave.withValues(
+                          color: accent.withValues(
                             alpha: tokens.isDark ? 0.42 : 0.30,
                           ),
                         )
@@ -570,6 +570,8 @@ class _MobileFloatingHeader extends StatelessWidget {
     this.activeTablesCount = 0,
     this.totalTablesCount = 0,
     this.onQuickTablesTap,
+    this.notificationItems = const <PgNotificationItem>[],
+    this.onClearNotifications,
   });
 
   final double scrollProgress;
@@ -585,11 +587,11 @@ class _MobileFloatingHeader extends StatelessWidget {
   final int activeTablesCount;
   final int totalTablesCount;
   final VoidCallback? onQuickTablesTap;
+  final List<PgNotificationItem> notificationItems;
+  final VoidCallback? onClearNotifications;
 
   Widget _buildProfileLogoButton(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
     final initials = currentUser != null
         ? _shellUserInitials(currentUser!.displayName)
         : null;
@@ -602,30 +604,19 @@ class _MobileFloatingHeader extends StatelessWidget {
         key: const Key('mobile_header_profile_btn'),
         onTap: onProfileTap,
         borderRadius: AppRadius.pillBorder,
-        hoverColor: agave.withValues(alpha: 0.12),
+        hoverColor: tokens.surfaceLowest,
         showProgressBar: false,
         child: Container(
           width: 36,
           height: 36,
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                agave.withValues(
-                  alpha: isProfileActive
-                      ? (tokens.isDark ? 0.34 : 0.24)
-                      : (tokens.isDark ? 0.22 : 0.14),
-                ),
-                brass.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
-              ],
-            ),
+            color: isProfileActive ? tokens.surfaceElevated : tokens.surfaceCard,
             shape: BoxShape.circle,
             border: Border.all(
               color: isProfileActive
-                  ? agave.withValues(alpha: 0.72)
-                  : agave.withValues(alpha: tokens.isDark ? 0.42 : 0.30),
-              width: isProfileActive ? 1.5 : 1.0,
+                  ? tokens.borderStrong
+                  : tokens.hairlineBorder,
+              width: isProfileActive ? 1.4 : 1.0,
             ),
           ),
           alignment: Alignment.center,
@@ -634,12 +625,12 @@ class _MobileFloatingHeader extends StatelessWidget {
                   initials,
                   style: AppTextStyles.label.copyWith(
                     fontSize: 11.5,
-                    color: agave,
+                    color: tokens.textPrimary,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 0,
                   ),
                 )
-              : Icon(LucideIcons.user, size: 16, color: agave),
+              : Icon(LucideIcons.user, size: 16, color: tokens.textPrimary),
         ),
       ),
     );
@@ -666,18 +657,16 @@ class _MobileFloatingHeader extends StatelessWidget {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: PgThemeRevealPalette.iconBadgeTintFor(
-                isDark: tokens.isDark,
-              ),
+              color: tokens.surfaceCard,
               shape: BoxShape.circle,
-              border: Border.all(
-                color: PgThemeRevealPalette.borderTintFor(
-                  isDark: tokens.isDark,
-                ),
-              ),
+              border: Border.all(color: tokens.hairlineBorder),
             ),
             alignment: Alignment.center,
-            child: PgThemeToggleIcon(isDark: tokens.isDark, size: 16),
+            child: Icon(
+              tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
+              size: 16,
+              color: tokens.textSecondary,
+            ),
           ),
         ),
       ),
@@ -686,7 +675,6 @@ class _MobileFloatingHeader extends StatelessWidget {
 
   Widget _buildMobileSearchIconButton(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
     return Tooltip(
       message: 'Search across system',
       child: PgAsyncInkWell(
@@ -696,20 +684,22 @@ class _MobileFloatingHeader extends StatelessWidget {
           onSearchTap();
         },
         borderRadius: AppRadius.pillBorder,
-        hoverColor: agave.withValues(alpha: 0.12),
+        hoverColor: tokens.surfaceLowest,
         showProgressBar: false,
         child: Container(
           width: 36,
           height: 36,
           decoration: BoxDecoration(
-            color: agave.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
+            color: tokens.surfaceCard,
             shape: BoxShape.circle,
-            border: Border.all(
-              color: agave.withValues(alpha: tokens.isDark ? 0.40 : 0.28),
-            ),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           alignment: Alignment.center,
-          child: Icon(LucideIcons.search, size: 16, color: agave),
+          child: Icon(
+            LucideIcons.search,
+            size: 16,
+            color: tokens.textSecondary,
+          ),
         ),
       ),
     );
@@ -718,7 +708,6 @@ class _MobileFloatingHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
     final t = scrollProgress.clamp(0.0, 1.0);
     final isFloating = t > 0.25;
     final radius = ui.lerpDouble(0.0, 24.0, t)!;
@@ -743,7 +732,7 @@ class _MobileFloatingHeader extends StatelessWidget {
                 // Center: Clean restaurant / page title
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: title != null && title!.trim().isNotEmpty
                         ? Text(
                             title!,
@@ -759,7 +748,14 @@ class _MobileFloatingHeader extends StatelessWidget {
                         : const SizedBox.shrink(),
                   ),
                 ),
-                // Top Right: Search button
+                // Top Right: Notifications Bell + Search button
+                PgHeaderNotificationButton(
+                  items: notificationItems,
+                  onClearAll: onClearNotifications,
+                  useBottomSheet: true,
+                  size: 36,
+                ),
+                const SizedBox(width: 8),
                 _buildMobileSearchIconButton(context),
               ],
             );
@@ -803,10 +799,8 @@ class _MobileFloatingHeader extends StatelessWidget {
                         'Floor Plan ($activeTablesCount/$totalTablesCount active)',
                     icon: LucideIcons.grid,
                     label: '$activeTablesCount/$totalTablesCount',
-                    accentColor: activeTablesCount > 0
-                        ? tokens.success
-                        : tokens.textSecondary,
-                    highlight: activeTablesCount > 0,
+                    accentColor: tokens.textSecondary,
+                    dotColor: activeTablesCount > 0 ? tokens.success : null,
                     onTap: onQuickTablesTap!,
                   ),
                 ],
@@ -818,32 +812,33 @@ class _MobileFloatingHeader extends StatelessWidget {
                       key: const Key('mobile_quick_bill_btn'),
                       onTap: onQuickBillTap,
                       borderRadius: AppRadius.pillBorder,
-                      hoverColor: agave.withValues(alpha: 0.12),
+                      hoverColor: tokens.surfaceLowest,
                       showProgressBar: false,
                       child: Container(
                         width: 36,
                         height: 36,
                         decoration: BoxDecoration(
-                          color: agave.withValues(
-                            alpha: tokens.isDark ? 0.18 : 0.11,
-                          ),
+                          color: tokens.surfaceCard,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: agave.withValues(
-                              alpha: tokens.isDark ? 0.40 : 0.28,
-                            ),
-                          ),
+                          border: Border.all(color: tokens.hairlineBorder),
                         ),
                         alignment: Alignment.center,
                         child: Icon(
                           LucideIcons.receipt,
                           size: 16,
-                          color: agave,
+                          color: tokens.textSecondary,
                         ),
                       ),
                     ),
                   ),
                 ],
+                const SizedBox(width: 8),
+                PgHeaderNotificationButton(
+                  items: notificationItems,
+                  onClearAll: onClearNotifications,
+                  useBottomSheet: true,
+                  size: 36,
+                ),
                 if (onToggleTheme != null) ...[
                   const SizedBox(width: 8),
                   _buildThemeButton(context),
@@ -1095,6 +1090,8 @@ extension on _AdaptiveShellState {
                             _openMobileSearchSheet(context, visible),
                         onQuickBillTap: widget.onDirectBillShortcut,
                         onToggleTheme: widget.onToggleTheme,
+                        notificationItems: widget.notificationItems,
+                        onClearNotifications: widget.onClearNotifications,
                       ),
                     ),
                   if (showBar)
@@ -1189,6 +1186,8 @@ extension on _AdaptiveShellState {
                               activeTablesCount: widget.activeTablesCount,
                               totalTablesCount: widget.totalTablesCount,
                               onQuickTablesTap: widget.onQuickTablesTap,
+                              notificationItems: widget.notificationItems,
+                              onClearNotifications: widget.onClearNotifications,
                             ),
                           ),
                       ],
@@ -1462,23 +1461,6 @@ class _MoreSheet extends StatelessWidget {
                                 () => onNavigate(item.route),
                               ),
                             ),
-                        ],
-                      ),
-                    ],
-
-                    // Appearance
-                    if (themeMode != null && onSelectThemeMode != null) ...[
-                      const _GroupHeader('APPEARANCE'),
-                      _InsetGroup(
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.all(12),
-                            child: _ThemeModeSegmentedPill(
-                              key: const Key('shell_theme_mode_selector'),
-                              currentMode: themeMode!,
-                              onSelect: onSelectThemeMode!,
-                            ),
-                          ),
                         ],
                       ),
                     ],

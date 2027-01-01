@@ -48,6 +48,7 @@ class LoginScreen extends ConsumerStatefulWidget {
     this.onLoginSuccess,
     this.onOpenCloudSettings,
     this.onOpenLanSettings,
+    this.onOpenLanding,
   });
 
   /// Optional callback invoked after sign-in succeeds.
@@ -59,6 +60,9 @@ class LoginScreen extends ConsumerStatefulWidget {
 
   /// Deprecated alias retained for routing backwards compatibility.
   final VoidCallback? onOpenLanSettings;
+
+  /// Optional callback to return to the Apple-style Dawatos landing page.
+  final VoidCallback? onOpenLanding;
 
   @override
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
@@ -83,6 +87,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   late final AnimationController _errorShakeCtrl;
 
   _AuthMode _authMode = _AuthMode.pin;
+  _AuthMode _previousAuthMode = _AuthMode.pin;
   String _pin = '';
   bool _obscurePassword = true;
   bool _ownerObscurePassword = true;
@@ -198,6 +203,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   void _switchMode(_AuthMode mode) {
     if (_authMode == mode) return;
     setState(() {
+      _previousAuthMode = _authMode;
       _authMode = mode;
       _errorMessage = null;
     });
@@ -206,6 +212,61 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         if (mounted) _pinFocusNode.requestFocus();
       });
     }
+  }
+
+  Widget _buildAuthModeSwitcher(
+    BuildContext context, {
+    required Widget child,
+    bool animateSize = false,
+  }) {
+    final reduced = PgMotion.reduced(context);
+    final dir = _authMode.index >= _previousAuthMode.index ? 1.0 : -1.0;
+
+    final switcher = AnimatedSwitcher(
+      duration: reduced
+          ? Duration.zero
+          : const Duration(milliseconds: 260),
+      reverseDuration: reduced
+          ? Duration.zero
+          : const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeOutCubic,
+      layoutBuilder: (currentChild, previousChildren) {
+        return Stack(
+          alignment: Alignment.topCenter,
+          children: [
+            ...previousChildren,
+            ?currentChild,
+          ],
+        );
+      },
+      transitionBuilder: (widget, animation) {
+        if (reduced) return widget;
+        final isIncoming = widget.key == child.key;
+        final beginOffset = Offset(isIncoming ? 0.08 * dir : -0.08 * dir, 0);
+        final slide = Tween<Offset>(
+          begin: beginOffset,
+          end: Offset.zero,
+        ).animate(animation);
+        final scale = Tween<double>(begin: 0.975, end: 1.0).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: slide,
+            child: ScaleTransition(scale: scale, child: widget),
+          ),
+        );
+      },
+      child: child,
+    );
+
+    if (!animateSize || reduced) return switcher;
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      alignment: Alignment.topCenter,
+      child: switcher,
+    );
   }
 
   void _appendDigit(String digit) {
@@ -414,9 +475,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       _errorMessage = null;
     });
 
+    final isLocalRestore = ref.read(appDataProvider).isLocalRestoreMode;
     UserAccount? authed;
     String? cloudError;
-    if (cloudStatus.isPaired) {
+    if (cloudStatus.isPaired && !isLocalRestore) {
       try {
         authed = await ref.read(cloudSyncServiceProvider).signIn(pin: _pin);
       } on SyncMutationException catch (e) {
@@ -432,6 +494,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
       } catch (_) {
         cloudError = 'Unable to reach server. Check your connection.';
+      }
+    } else if (isLocalRestore && cloudStatus.isPaired) {
+      authed = await ref.read(appDataProvider.notifier).loginByPinOnly(_pin);
+      if (authed == null) {
+        try {
+          authed = await ref.read(cloudSyncServiceProvider).signIn(pin: _pin);
+        } catch (_) {}
       }
     } else {
       authed = await ref.read(appDataProvider.notifier).loginByPinOnly(_pin);
@@ -475,9 +544,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       _errorMessage = null;
     });
 
+    final isLocalRestore = ref.read(appDataProvider).isLocalRestoreMode;
     UserAccount? authed;
     String? cloudError;
-    if (cloudStatus.isPaired) {
+    if (cloudStatus.isPaired && !isLocalRestore) {
       try {
         authed = await ref.read(cloudSyncServiceProvider).signIn(
               username: username,
@@ -494,6 +564,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
       } catch (_) {
         cloudError = 'Unable to reach server. Check your connection.';
+      }
+    } else if (isLocalRestore && cloudStatus.isPaired) {
+      authed = await ref
+          .read(appDataProvider.notifier)
+          .loginWithPassword(username: username, password: password);
+      if (authed == null) {
+        try {
+          authed = await ref.read(cloudSyncServiceProvider).signIn(
+                username: username,
+                password: password,
+              );
+        } catch (_) {}
       }
     } else {
       authed = await ref
@@ -803,6 +885,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               width: w,
               height: h,
               restaurantName: config.name,
+              logoBase64: config.logoBase64,
               cloudStatus: cloudStatus,
               lockoutSecondsLeft: lockoutSecondsLeft,
             );
@@ -846,12 +929,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       clockSize = 88.0;
     }
 
-    final double logoSize = isRoomy ? 96.0 : (isCompactHeight ? 64.0 : 80.0);
-    final double brandFontSize = isRoomy ? 36.0 : (isCompactHeight ? 28.0 : 32.0);
+    final double logoSize = isRoomy ? 128.0 : (isCompactHeight ? 84.0 : 108.0);
+    final double brandFontSize = isRoomy ? 36.0 : (isCompactHeight ? 26.0 : 32.0);
     final double keyHeight = isRoomy
-        ? 72.0
-        : (isCompactHeight ? 54.0 : 64.0);
-    final double keyGap = isCompactHeight ? 8.0 : 12.0;
+        ? 70.0
+        : (isCompactHeight ? 52.0 : 62.0);
+    final double keyGap = isCompactHeight ? 8.0 : 11.0;
     final double buttonHeight = isCompactHeight ? 48.0 : 54.0;
 
     return Padding(
@@ -865,18 +948,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                // Top: Full transparent Dawatos sidebar logo & Station
+                // Top: Prominent transparent Dawatos logo & Station
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    LoginAppleBrandLockup(
-                      key: const Key('login_brand_lockup'),
-                      emblemWidth: isCompactHeight ? 46 : 54,
-                      wordmarkHeight: isCompactHeight ? 24 : 29,
-                      gap: 11,
+                    MouseRegion(
+                      cursor: widget.onOpenLanding != null
+                          ? SystemMouseCursors.click
+                          : SystemMouseCursors.basic,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.onOpenLanding,
+                        child: LoginAppleBrandLockup(
+                          key: const Key('login_brand_lockup'),
+                          emblemWidth: isRoomy
+                              ? 96
+                              : (isCompactHeight ? 72 : 84),
+                          wordmarkHeight: isRoomy
+                              ? 52
+                              : (isCompactHeight ? 38 : 44),
+                          gap: 14,
+                        ),
+                      ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 8),
                     Text(
                       stationLabel,
                       maxLines: 1,
@@ -980,6 +1076,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       showLabel: true,
                       onToggle: _toggleTheme,
                     ),
+                    if (widget.onOpenLanding != null) ...[
+                      const SizedBox(width: 12),
+                      LoginAppleUtilityButton(
+                        key: const Key('login_open_landing_btn'),
+                        icon: LucideIcons.sparkles,
+                        label: 'Overview',
+                        onTap: widget.onOpenLanding!,
+                      ),
+                    ],
                   ],
                 ),
               ],
@@ -1068,9 +1173,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           children: [
                             const LoginAppleBrandLockup(
                               key: Key('login_brand_lockup'),
-                              emblemWidth: 38,
-                              wordmarkHeight: 20,
-                              gap: 8,
+                              emblemWidth: 62,
+                              wordmarkHeight: 33,
+                              gap: 11,
                             ),
                             const SizedBox(height: 4),
                             Text(
@@ -1156,7 +1261,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                       context,
                       restaurantName: restaurantName,
                       logoBase64: logoBase64,
-                      logoSize: isShort ? 72 : 88,
+                      logoSize: isShort ? 92 : 112,
                       brandFontSize: isShort ? 28 : 32,
                       keyHeight: isShort ? 60 : 68,
                       keyGap: 10,
@@ -1184,6 +1289,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     required double width,
     required double height,
     required String restaurantName,
+    String? logoBase64,
     required CloudSyncStatus cloudStatus,
     required int lockoutSecondsLeft,
   }) {
@@ -1197,15 +1303,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     // and smoothly reduces on short phones so nothing is ever cut off.
     final double keyHeight;
     if (height >= 790) {
-      keyHeight = 68.0;
+      keyHeight = 66.0;
     } else if (height >= 700) {
-      keyHeight = 60.0;
+      keyHeight = 58.0;
     } else if (height >= 620) {
-      keyHeight = 52.0;
+      keyHeight = 50.0;
     } else {
-      keyHeight = 46.0;
+      keyHeight = 45.0;
     }
     final double keyGap = isShortPhone ? 8.0 : 10.0;
+    final hasCustomLogo = logoBase64 != null && logoBase64.trim().isNotEmpty;
 
     return SizedBox(
       width: width,
@@ -1215,7 +1322,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // 1. Mobile Top Bar: Full transparent Dawatos logo, time & date, theme button
+            // 1. Mobile Top Bar: Prominent transparent Dawatos logo, time & date, theme button
             Row(
               children: [
                 Expanded(
@@ -1225,11 +1332,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const LoginAppleBrandLockup(
-                            key: Key('login_brand_lockup'),
-                            emblemWidth: 34,
-                            wordmarkHeight: 18,
-                            gap: 7,
+                          LoginAppleBrandLockup(
+                            key: const Key('login_brand_lockup'),
+                            emblemWidth: isTinyPhone ? 42 : 52,
+                            wordmarkHeight: isTinyPhone ? 22 : 28,
+                            gap: 9,
                           ),
                           const SizedBox(height: 3),
                           Text(
@@ -1271,22 +1378,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
             ),
             SizedBox(height: isTinyPhone ? 10 : 14),
 
-            // 3. Segmented control (PIN / Password / Owner)
+            // 3. Magnetic slider segmented control (PIN / Password / Owner)
             LoginAppleSegmentedControl(
               selectedIndex: _authMode.index,
               onSelect: (i) => _switchMode(_AuthMode.values[i]),
             ),
-            SizedBox(height: isTinyPhone ? 8 : 16),
+            SizedBox(height: isTinyPhone ? 8 : 14),
 
             // 4. Auth Body (fills remaining 100dvh, keypad anchored for thumb reach)
             Expanded(
-              child: AnimatedSwitcher(
-                duration: PgMotion.duration(
-                  context,
-                  LoginAppleTokens.normalDuration,
-                ),
-                switchInCurve: LoginAppleTokens.easeOut,
-                switchOutCurve: LoginAppleTokens.easeOut,
+              child: _buildAuthModeSwitcher(
+                context,
                 child: _authMode == _AuthMode.pin
                     ? Focus(
                         key: const ValueKey('mobile_pin_tab'),
@@ -1296,18 +1398,29 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             const Spacer(),
-                            Text(
-                              restaurantName,
-                              key: const Key('login_restaurant_header'),
-                              textAlign: TextAlign.center,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: t.style(
-                                size: isTinyPhone ? 18 : 22,
-                                weight: FontWeight.w700,
-                                letterSpacing: -0.5,
+                            if (hasCustomLogo)
+                              LoginAppleRestaurantHeader(
+                                key: const Key('login_restaurant_header'),
+                                restaurantName: restaurantName,
+                                logoBase64: logoBase64,
+                                badgeSize: isTinyPhone ? 34 : 46,
+                                titleFontSize: isTinyPhone ? 18 : 22,
+                                gap: isTinyPhone ? 8 : 10,
+                                horizontal: isTinyPhone,
+                              )
+                            else
+                              Text(
+                                restaurantName,
+                                key: const Key('login_restaurant_header'),
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.style(
+                                  size: isTinyPhone ? 18 : 22,
+                                  weight: FontWeight.w700,
+                                  letterSpacing: -0.5,
+                                ),
                               ),
-                            ),
                             SizedBox(height: isTinyPhone ? 2 : 4),
                             Text(
                               'Enter your PIN',
@@ -1515,10 +1628,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           onSelect: (i) => _switchMode(_AuthMode.values[i]),
         ),
         SizedBox(height: verticalGap),
-        AnimatedSwitcher(
-          duration: PgMotion.duration(context, LoginAppleTokens.normalDuration),
-          switchInCurve: LoginAppleTokens.easeOut,
-          switchOutCurve: LoginAppleTokens.easeOut,
+        _buildAuthModeSwitcher(
+          context,
+          animateSize: true,
           child: authBody,
         ),
         SizedBox(height: verticalGap * 0.85),

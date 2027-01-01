@@ -1,22 +1,28 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../core/models/models.dart';
+import '../../core/navigation/app_router.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
+import '../settings/widgets/apple_settings_kit.dart';
 import 'cloud_sync_providers.dart';
 import 'cloud_sync_service.dart';
 
-/// Repurposed Cloud, Devices & Print Hub (`/cloud` + `/lan` alias).
+/// Dedicated Apple-style Cloud, Sync & Terminals page (`/cloud` + `/lan`).
 ///
-/// Manages terminal pairing, cloud WSS sync & delta telemetry, Counter PC
-/// offline SQLite WAL outbox & reconciliation conflicts, Counter Auto-Print
-/// host toggles, paired device revocation, and encrypted JSON backup snapshots.
+/// Printing settings live on the separate `/printers` page so Cloud Sync stays
+/// focused on pairing, real-time WSS sync, offline outbox health, connected
+/// terminals, latency diagnostics, and security key rotations.
 class CloudHubScreen extends ConsumerStatefulWidget {
   const CloudHubScreen({super.key});
 
@@ -28,15 +34,13 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
   final TextEditingController _apiUrlCtrl = TextEditingController();
   final TextEditingController _pairingCodeCtrl = TextEditingController();
   final TextEditingController _deviceNameCtrl = TextEditingController();
+
   bool _initialized = false;
   bool _busy = false;
-  List<BackupSnapshot> _snapshots = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadSnapshots();
-  }
+  bool _testingLatency = false;
+  int? _lastLatencyMs;
+  String? _latencyMessage;
+  bool _latencyOk = false;
 
   @override
   void dispose() {
@@ -61,11 +65,48 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
         : state.config.hostDeviceName;
   }
 
-  Future<void> _loadSnapshots() async {
+  Future<void> _testCloudLatency() async {
+    if (_testingLatency) return;
+    final raw = _apiUrlCtrl.text.trim().replaceAll(RegExp(r'/+$'), '');
+    final err = PgValidators.cloudUrl(raw);
+    if (err != null) {
+      setState(() {
+        _latencyOk = false;
+        _lastLatencyMs = null;
+        _latencyMessage = err;
+      });
+      return;
+    }
+    setState(() {
+      _testingLatency = true;
+      _latencyMessage = null;
+    });
+    final sw = Stopwatch()..start();
     try {
-      final list = await ref.read(appDataProvider.notifier).listSnapshots();
-      if (mounted) setState(() => _snapshots = list);
-    } catch (_) {}
+      final uri = Uri.parse('$raw/health');
+      final resp = await http.get(uri).timeout(const Duration(seconds: 6));
+      sw.stop();
+      if (!mounted) return;
+      final ok = resp.statusCode >= 200 && resp.statusCode < 500;
+      setState(() {
+        _testingLatency = false;
+        _latencyOk = ok;
+        _lastLatencyMs = sw.elapsedMilliseconds;
+        _latencyMessage = ok
+            ? 'Cloud reachable in ${sw.elapsedMilliseconds} ms (HTTP ${resp.statusCode})'
+            : 'Server returned HTTP ${resp.statusCode} after ${sw.elapsedMilliseconds} ms';
+      });
+    } catch (_) {
+      sw.stop();
+      if (!mounted) return;
+      setState(() {
+        _testingLatency = false;
+        _latencyOk = false;
+        _lastLatencyMs = null;
+        _latencyMessage =
+            'Could not reach server. Terminal continues safely in Offline Counter Mode.';
+      });
+    }
   }
 
   Future<void> _handlePair() async {
@@ -87,7 +128,7 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
       PgToast.success(
         context,
         'Terminal paired with ${info.restaurantName}',
-        subtitle: 'Slug: ${info.restaurantSlug} • Device: ${info.deviceName}',
+        subtitle: 'Slug: ${info.restaurantSlug} · Device: ${info.deviceName}',
       );
     } on SyncMutationException catch (e) {
       if (mounted) PgToast.error(context, e.message);
@@ -96,45 +137,67 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
     }
   }
 
+  Future<void> _handleUnpair(CloudSyncService syncSvc) async {
+    final confirmed = await PgConfirmDialog.show(
+      context,
+      title: 'Unpair This Terminal?',
+      message:
+          'Cloud sync will stop on this device until you re-pair with your restaurant pairing code. Local POS data remains safe.',
+      confirmLabel: 'Unpair Device',
+      isDestructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    await syncSvc.unpairTerminal();
+    if (mounted) {
+      PgToast.info(context, 'Terminal unpaired.');
+    }
+  }
+
   Future<void> _handleScanPairingQr() async {
     String? scanned;
     await showPgModalDialog<void>(
       context: context,
       builder: (ctx) => Dialog(
-        backgroundColor: ctx.pgColors.surfaceContainer,
+        backgroundColor: ctx.pgTokens.surfaceCard,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         child: SizedBox(
-          width: 380,
-          height: 400,
+          width: 390,
+          height: 420,
           child: Column(
             children: [
-                Padding(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          'Scan Terminal Pairing QR',
-                          style: AppTextStyles.h3,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 14, 10, 10),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Scan Terminal Pairing QR',
+                        style: AppTextStyles.h3.copyWith(
+                          color: ctx.pgTokens.textPrimary,
                         ),
                       ),
-                      IconButton(
-                        onPressed: () => Navigator.of(ctx).pop(),
-                        icon: const Icon(LucideIcons.x),
-                      ),
-                    ],
-                  ),
+                    ),
+                    IconButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(LucideIcons.x),
+                    ),
+                  ],
                 ),
+              ),
               Expanded(
-                child: ClipRRect(
-                  borderRadius: AppRadius.cardBorder,
-                  child: MobileScanner(
-                    onDetect: (capture) {
-                      final code = capture.barcodes.firstOrNull?.rawValue;
-                      if (code != null && code.trim().isNotEmpty) {
-                        scanned = code;
-                        Navigator.of(ctx).pop();
-                      }
-                    },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: MobileScanner(
+                      onDetect: (capture) {
+                        final code = capture.barcodes.firstOrNull?.rawValue;
+                        if (code != null && code.trim().isNotEmpty) {
+                          scanned = code;
+                          Navigator.of(ctx).pop();
+                        }
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -154,23 +217,6 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
     await _handlePair();
   }
 
-  Future<void> _saveSnapshot() async {
-    try {
-      final snap = await ref
-          .read(appDataProvider.notifier)
-          .saveSnapshot(reason: 'manual_cloud_hub');
-      await _loadSnapshots();
-      if (!mounted) return;
-      PgToast.success(
-        context,
-        'Saved backup snapshot',
-        subtitle: snap.filename,
-      );
-    } catch (e) {
-      if (mounted) PgToast.error(context, 'Snapshot failed: $e');
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
@@ -182,432 +228,568 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
     final syncSvc = ref.read(cloudSyncServiceProvider);
     _syncInitialControllers(state);
 
+    final statusColor = cloud.isOnline
+        ? tokens.success
+        : (cloud.isPaired ? const Color(0xFFD97706) : tokens.textSecondary);
+    final statusLabel = cloud.isOnline
+        ? 'Cloud Live'
+        : (cloud.isPaired ? 'Offline Outbox' : 'Local Unpaired');
+
     return Scaffold(
+      key: const Key('cloud_hub_screen'),
       backgroundColor: tokens.canvas,
-      body: PgContentContainer(
-        maxWidth: 1120,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Header
-              Wrap(
-                spacing: AppSpacing.md,
-                runSpacing: AppSpacing.sm,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Cloud, Devices & Print Hub',
-                        style: AppTextStyles.h1.copyWith(
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        cloud.isPaired
-                            ? '${cloud.restaurantName} • ${cloud.displayEndpoint} • SQLite ${state.accounts.isNotEmpty ? (ref.read(appDataProvider.notifier).database.isEncryptedSqlite ? 'SQLCipher WAL' : 'WAL') : ''}'
-                            : 'Pair this terminal with your Dawatos cloud workspace.',
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    children: [
-                      PgBadge(
-                        label: cloud.isOnline
-                            ? 'Cloud Live'
-                            : (cloud.isPaired
-                                  ? 'Offline Outbox'
-                                  : 'Unpaired'),
-                        tone: cloud.isOnline
-                            ? PgBadgeTone.success
-                            : (cloud.isPaired
-                                  ? PgBadgeTone.warning
-                                  : PgBadgeTone.neutral),
-                        showDot: true,
-                        pulseDot: cloud.isOnline,
-                      ),
-                      if (cloud.isPaired)
-                        PgButton(
-                          label: 'Sync Now',
-                          icon: LucideIcons.refreshCw,
-                          compact: true,
-                          isLoading: _busy,
-                          onPressed: () async {
-                            setState(() => _busy = true);
-                            try {
-                              await syncSvc.syncNow();
-                              if (!context.mounted) return;
-                              PgToast.success(context, 'Cloud sync completed.');
-                            } finally {
-                              if (mounted) setState(() => _busy = false);
-                            }
-                          },
-                        ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.lg),
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final pad = PgScreenMetrics.pagePaddingFor(constraints.maxWidth);
+            final isCompact = constraints.maxWidth < 720;
 
-              // Reconciliation Banner when any offline conflict exists
-              if (state.reconciliationConflicts.isNotEmpty) ...[
-                _ReconciliationConflictsBanner(
-                  conflicts: state.reconciliationConflicts,
-                  onDismiss: (key) => ref
-                      .read(appDataProvider.notifier)
-                      .dismissConflict(key),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-              ],
-
-              // Offline Outbox & Sync Telemetry
-              _SectionCard(
-                title: 'Dawatos Cloud Sync & Counter Offline Outbox',
-                icon: LucideIcons.cloud,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Wrap(
-                      spacing: AppSpacing.md,
-                      runSpacing: AppSpacing.sm,
-                      children: [
-                        _MetricTile(
-                          label: 'Last Event Seq',
-                          value: '#${cloud.lastEventSeq}',
-                        ),
-                        _MetricTile(
-                          label: 'Pending Outbox',
-                          value: '${cloud.pendingOutboxCount}',
-                        ),
-                        _MetricTile(
-                          label: 'Sync Conflicts',
-                          value: '${cloud.conflictCount}',
-                        ),
-                        _MetricTile(
-                          label: 'Active Terminals',
-                          value: '${cloud.connectedDeviceCount}',
-                        ),
-                      ],
-                    ),
-                    if (cloud.errorMessage != null &&
-                        cloud.errorMessage!.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.sm),
-                        decoration: BoxDecoration(
-                          color: tokens.lanWarningColor.withValues(alpha: 0.14),
-                          borderRadius: AppRadius.controlBorder,
-                        ),
-                        child: Text(
-                          cloud.errorMessage!,
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.lanWarningColor,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // Terminal Pairing Card
-              _SectionCard(
-                title: 'One-Time Terminal Pairing',
-                icon: LucideIcons.link2,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextField(
-                      controller: _apiUrlCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Cloud API Base URL',
-                        hintText: 'https://api.plategrid.in',
-                      ),
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    LayoutBuilder(
-                      builder: (context, fieldConstraints) {
-                        final stackVertically = fieldConstraints.maxWidth < 600;
-                        final pairingCodeField = TextField(
-                          controller: _pairingCodeCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Restaurant Pairing Code',
-                            hintText: 'DAWAT-01',
-                          ),
-                        );
-                        final deviceNameField = TextField(
-                          controller: _deviceNameCtrl,
-                          decoration: const InputDecoration(
-                            labelText: 'Terminal Name',
-                            hintText: 'Counter Master PC',
-                          ),
-                        );
-                        if (stackVertically) {
-                          return Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              pairingCodeField,
-                              const SizedBox(height: AppSpacing.md),
-                              deviceNameField,
-                            ],
-                          );
-                        }
-                        return Row(
-                          children: [
-                            Expanded(child: pairingCodeField),
-                            const SizedBox(width: AppSpacing.md),
-                            Expanded(child: deviceNameField),
-                          ],
-                        );
-                      },
-                    ),
-                    const SizedBox(height: AppSpacing.md),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: [
-                        PgButton(
-                          label: cloud.isPaired
-                              ? 'Re-Pair Terminal'
-                              : 'Pair Terminal',
-                          icon: LucideIcons.checkCircle2,
-                          isLoading: _busy,
-                          onPressed: _handlePair,
-                        ),
-                        PgButton(
-                          label: 'Scan Pairing QR',
-                          icon: LucideIcons.qrCode,
-                          variant: PgButtonVariant.outline,
-                          onPressed: _handleScanPairingQr,
-                        ),
-                        if (cloud.isPaired && isAdminOrMgr)
-                          PgButton(
-                            label: 'Unpair Device',
-                            icon: LucideIcons.unlink,
-                            variant: PgButtonVariant.outline,
-                            onPressed: () async {
-                              await syncSvc.unpairTerminal();
-                              if (mounted) {
-                                PgToast.info(context, 'Terminal unpaired.');
-                              }
-                            },
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // Counter Auto-Print & Thermal Host Toggles
-              _SectionCard(
-                title: 'Counter Auto-Print & Receipt Dispatch',
-                icon: LucideIcons.printer,
-                child: Column(
-                  children: [
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Auto-Print Incoming Cloud KOTs'),
-                      subtitle: const Text(
-                        'Automatically send incoming WSS KOT_CREATED tickets to the local thermal printer (deduplicated via SQLite).',
-                      ),
-                      value: cloud.autoPrintKots,
-                      onChanged: cloud.isPaired
-                          ? (v) => syncSvc.updateDeviceSettings(
-                              autoPrintKots: v,
-                              isPrintHost: v || cloud.autoPrintBills,
-                            )
-                          : null,
-                    ),
-                    SwitchListTile.adaptive(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Auto-Print Settled Bills'),
-                      subtitle: const Text(
-                        'Automatically trigger receipt printing on BILL_CREATED events from floor terminals.',
-                      ),
-                      value: cloud.autoPrintBills,
-                      onChanged: cloud.isPaired
-                          ? (v) => syncSvc.updateDeviceSettings(
-                              autoPrintBills: v,
-                              isPrintHost: v || cloud.autoPrintKots,
-                            )
-                          : null,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              // Paired Devices & Revocation
-              if (state.connectedDevices.isNotEmpty) ...[
-                _SectionCard(
-                  title: 'Paired Restaurant Terminals',
-                  icon: LucideIcons.monitorSmartphone,
-                  child: Column(
-                    children: [
-                      for (final dev in state.connectedDevices)
-                        ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(
-                            dev.isPrintHost
-                                ? LucideIcons.printer
-                                : LucideIcons.smartphone,
-                            color: dev.isRevoked
-                                ? tokens.danger
-                                : tokens.primary,
-                          ),
-                          title: Text(
-                            dev.name,
-                            style: TextStyle(color: tokens.textPrimary),
-                          ),
-                          subtitle: Text(
-                            '${dev.platform.toUpperCase()} • ${dev.isRevoked ? 'Revoked' : 'Active'}'
-                            '${dev.deviceId == cloud.deviceId ? ' • This Device' : ''}',
-                            style: TextStyle(color: tokens.textSecondary),
-                          ),
-                          trailing: isAdminOrMgr && !dev.isRevoked
-                              ? PgButton(
-                                  label: 'Revoke',
-                                  compact: true,
-                                  variant: PgButtonVariant.outline,
-                                  onPressed: () async {
-                                    try {
-                                      await syncSvc.revokeDevice(dev.deviceId);
-                                      if (mounted) {
-                                        PgToast.success(
-                                          context,
-                                          'Revoked ${dev.name}',
-                                        );
-                                      }
-                                    } on SyncMutationException catch (e) {
-                                      if (mounted) {
-                                        PgToast.error(context, e.message);
-                                      }
-                                    }
-                                  },
-                                )
-                              : null,
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.lg),
-              ],
-
-              // Security Controls & Local Encrypted Backup
-              if (isAdminOrMgr)
-                _SectionCard(
-                  title: 'Security Keys & Encrypted SQLite Backups',
-                  icon: LucideIcons.shieldCheck,
+            return SingleChildScrollView(
+              padding: pad.copyWith(top: 14, bottom: 44),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 1080),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
-                        children: [
-                          if (cloud.isOnline)
-                            PgButton(
-                              label: 'Rotate Table QR Key',
-                              icon: LucideIcons.keyRound,
-                              variant: PgButtonVariant.outline,
-                              onPressed: () async {
-                                try {
-                                  await syncSvc.rotateQrKey();
-                                  if (mounted) {
-                                    PgToast.success(
-                                      context,
-                                      'Rotated QR signing key & re-signed tables.',
-                                    );
-                                  }
-                                } on SyncMutationException catch (e) {
-                                  if (mounted) {
-                                    PgToast.error(context, e.message);
-                                  }
-                                }
-                              },
-                            ),
-                          if (cloud.isOnline)
-                            PgButton(
-                              label: 'Revoke All Staff Sessions',
-                              icon: LucideIcons.logOut,
-                              variant: PgButtonVariant.outline,
-                              onPressed: () async {
-                                try {
-                                  await syncSvc.revokeAllStaffTokens();
-                                  if (mounted) {
-                                    PgToast.success(
-                                      context,
-                                      'All active staff JWT tokens revoked.',
-                                    );
-                                  }
-                                } on SyncMutationException catch (e) {
-                                  if (mounted) {
-                                    PgToast.error(context, e.message);
-                                  }
-                                }
-                              },
-                            ),
-                          PgButton(
-                            label: 'Save Local Backup Snapshot',
-                            icon: LucideIcons.archive,
-                            variant: PgButtonVariant.outline,
-                            onPressed: _saveSnapshot,
+                      const AppleSettingsBackBar(currentTitle: 'Cloud & Sync'),
+                      const SizedBox(height: 14),
+
+                      // Hero Header
+                      AppleSettingsHeroCard(
+                        icon: LucideIcons.cloud,
+                        accentColor: const Color(0xFF007AFF),
+                        title: 'Cloud & Sync',
+                        subtitle: cloud.isPaired
+                            ? '${cloud.restaurantName} · ${cloud.displayEndpoint} · Encrypted local WAL outbox active'
+                            : 'Pair this Counter PC or handheld with your Dawatos Cloud workspace for live multi-device sync.',
+                        badges: [
+                          AppleStatusPill(
+                            label: statusLabel,
+                            color: statusColor,
+                            showDot: true,
                           ),
+                          if (_lastLatencyMs != null)
+                            AppleStatusPill(
+                              label: '${_lastLatencyMs}ms ping',
+                              color: _latencyOk ? tokens.success : tokens.danger,
+                              icon: LucideIcons.activity,
+                            ),
+                        ],
+                        actions: [
                           PgButton(
-                            label: 'Copy Checksummed JSON',
-                            icon: LucideIcons.copy,
+                            key: const Key('cloud_ping_btn'),
+                            label: 'Test Connection',
+                            icon: LucideIcons.activity,
                             variant: PgButtonVariant.outline,
-                            onPressed: () async {
-                              final raw = await ref
-                                  .read(appDataProvider.notifier)
-                                  .exportFullBackupJson(reason: 'clipboard');
-                              await Clipboard.setData(ClipboardData(text: raw));
-                              if (mounted) {
-                                PgToast.success(
-                                  context,
-                                  'Copied signed backup JSON.',
-                                );
-                              }
-                            },
+                            compact: true,
+                            isLoading: _testingLatency,
+                            onPressed: _testCloudLatency,
+                          ),
+                          if (cloud.isPaired)
+                            PgButton(
+                              key: const Key('cloud_sync_now_btn'),
+                              label: 'Sync Now',
+                              icon: LucideIcons.refreshCw,
+                              compact: true,
+                              isLoading: _busy,
+                              onPressed: () async {
+                                setState(() => _busy = true);
+                                try {
+                                  await syncSvc.syncNow();
+                                  if (!context.mounted) return;
+                                  PgToast.success(
+                                    context,
+                                    'Cloud sync completed.',
+                                  );
+                                } finally {
+                                  if (mounted) setState(() => _busy = false);
+                                }
+                              },
+                            ),
+                        ],
+                      ),
+
+                      if (_latencyMessage != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (_latencyOk
+                                    ? tokens.success
+                                    : const Color(0xFFD97706))
+                                .withValues(alpha: tokens.isDark ? 0.16 : 0.09),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: (_latencyOk
+                                      ? tokens.success
+                                      : const Color(0xFFD97706))
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                _latencyOk
+                                    ? LucideIcons.checkCircle2
+                                    : LucideIcons.wifiOff,
+                                size: 16,
+                                color: _latencyOk
+                                    ? tokens.success
+                                    : const Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _latencyMessage!,
+                                  style: AppTextStyles.caption.copyWith(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+
+                      // Live Telemetry Strip
+                      LayoutBuilder(
+                        builder: (ctx, c) {
+                          final cols = c.maxWidth >= 820 ? 4 : 2;
+                          final tileW = (c.maxWidth - (12 * (cols - 1))) / cols;
+                          return Wrap(
+                            spacing: 12,
+                            runSpacing: 12,
+                            children: [
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Last Event Seq',
+                                  value: '#${cloud.lastEventSeq}',
+                                  icon: LucideIcons.gitCommitHorizontal,
+                                  accentColor: const Color(0xFF007AFF),
+                                  subtitle: 'Delta sync cursor',
+                                ),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Pending Outbox',
+                                  value: '${cloud.pendingOutboxCount}',
+                                  icon: LucideIcons.uploadCloud,
+                                  accentColor: cloud.pendingOutboxCount > 0
+                                      ? const Color(0xFFD97706)
+                                      : tokens.success,
+                                  subtitle: cloud.pendingOutboxCount == 0
+                                      ? 'All synced'
+                                      : 'Waiting to upload',
+                                ),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Sync Conflicts',
+                                  value: '${cloud.conflictCount}',
+                                  icon: LucideIcons.alertTriangle,
+                                  accentColor: cloud.conflictCount > 0
+                                      ? tokens.danger
+                                      : tokens.success,
+                                  subtitle: cloud.conflictCount == 0
+                                      ? 'Zero conflicts'
+                                      : 'Review below',
+                                ),
+                              ),
+                              SizedBox(
+                                width: tileW,
+                                child: AppleSettingsMetricTile(
+                                  label: 'Active Terminals',
+                                  value: '${cloud.connectedDeviceCount}',
+                                  icon: LucideIcons.monitorSmartphone,
+                                  accentColor: const Color(0xFF008771),
+                                  subtitle: 'Paired devices',
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+
+                      if (cloud.errorMessage != null &&
+                          cloud.errorMessage!.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFD97706)
+                                .withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: const Color(0xFFD97706)
+                                  .withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                LucideIcons.info,
+                                size: 16,
+                                color: Color(0xFFD97706),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  cloud.errorMessage!,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      if (state.reconciliationConflicts.isNotEmpty) ...[
+                        const SizedBox(height: 18),
+                        _ReconciliationConflictsBanner(
+                          conflicts: state.reconciliationConflicts,
+                          onDismiss: (key) => ref
+                              .read(appDataProvider.notifier)
+                              .dismissConflict(key),
+                        ),
+                      ],
+
+                      const SizedBox(height: 22),
+
+                      // One-Time Terminal Pairing
+                      AppleSettingsGroup(
+                        title: 'Workspace Pairing',
+                        footer:
+                            'Pair once per device. Even if Wi-Fi disconnects, Dawatos queues bills safely in the offline outbox.',
+                        showDividers: false,
+                        padding: const EdgeInsets.all(18),
+                        children: [
+                          TextField(
+                            controller: _apiUrlCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Cloud API Base URL',
+                              hintText: 'https://api.plategrid.in',
+                              prefixIcon: Icon(LucideIcons.globe, size: 16),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          if (isCompact) ...[
+                            TextField(
+                              controller: _pairingCodeCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Restaurant Pairing Code',
+                                hintText: 'DAWAT-01',
+                                prefixIcon: Icon(LucideIcons.keyRound, size: 16),
+                              ),
+                            ),
+                            const SizedBox(height: 14),
+                            TextField(
+                              controller: _deviceNameCtrl,
+                              decoration: const InputDecoration(
+                                labelText: 'Terminal Name',
+                                hintText: 'Counter Master PC',
+                                prefixIcon: Icon(LucideIcons.monitor, size: 16),
+                              ),
+                            ),
+                          ] else
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _pairingCodeCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Restaurant Pairing Code',
+                                      hintText: 'DAWAT-01',
+                                      prefixIcon: Icon(
+                                        LucideIcons.keyRound,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _deviceNameCtrl,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Terminal Name',
+                                      hintText: 'Counter Master PC',
+                                      prefixIcon: Icon(
+                                        LucideIcons.monitor,
+                                        size: 16,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          const SizedBox(height: 16),
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 10,
+                            children: [
+                              PgButton(
+                                label: cloud.isPaired
+                                    ? 'Re-Pair Terminal'
+                                    : 'Pair Terminal',
+                                icon: LucideIcons.link2,
+                                isLoading: _busy,
+                                onPressed: _handlePair,
+                              ),
+                              PgButton(
+                                label: 'Scan Pairing QR',
+                                icon: LucideIcons.qrCode,
+                                variant: PgButtonVariant.outline,
+                                onPressed: _handleScanPairingQr,
+                              ),
+                              if (cloud.isPaired && isAdminOrMgr)
+                                PgButton(
+                                  label: 'Unpair Device',
+                                  icon: LucideIcons.unlink,
+                                  variant: PgButtonVariant.outline,
+                                  onPressed: () => _handleUnpair(syncSvc),
+                                ),
+                            ],
                           ),
                         ],
                       ),
-                      if (_snapshots.isNotEmpty) ...[
-                        const SizedBox(height: AppSpacing.md),
-                        Text(
-                          'Recent Local Snapshots (${_snapshots.length})',
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textSecondary,
+                      const SizedBox(height: 20),
+
+                      // Related Hardware & Safety Shortcuts (Printers + Backups separated cleanly!)
+                      AppleSettingsGroup(
+                        title: 'Related Settings',
+                        children: [
+                          AppleSettingsLinkTile(
+                            key: const Key('cloud_goto_printers_link'),
+                            icon: LucideIcons.printer,
+                            iconBg: const Color(0xFF5856D6),
+                            title: 'Printers & Receipt Setup',
+                            subtitle:
+                                'Auto-print KOT/Bills, thermal paper size, copies & test slip',
+                            trailingValue: state.config.printerPaperSize.label,
+                            onTap: () =>
+                                GoRouter.maybeOf(context)?.go(AppRoutes.printers),
                           ),
-                        ),
-                        const SizedBox(height: 6),
-                        for (final s in _snapshots.take(5))
-                          Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 2),
-                            child: Text(
-                              '• ${s.filename} (${(s.sizeBytes / 1024).toStringAsFixed(1)} KB)',
-                              style: AppTextStyles.monoSmall.copyWith(
-                                color: tokens.textSecondary,
+                          AppleSettingsLinkTile(
+                            key: const Key('cloud_goto_backups_link'),
+                            icon: LucideIcons.databaseBackup,
+                            iconBg: const Color(0xFF34C759),
+                            title: 'Backups & Data Safety',
+                            subtitle:
+                                'Create snapshots, encrypted exports & verified restores',
+                            onTap: () =>
+                                GoRouter.maybeOf(context)?.go(AppRoutes.webMenu),
+                          ),
+                        ],
+                      ),
+
+                      if (state.connectedDevices.isNotEmpty) ...[
+                        const SizedBox(height: 20),
+                        AppleSettingsGroup(
+                          title: 'Paired Restaurant Terminals',
+                          children: [
+                            for (final dev in state.connectedDevices)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: BoxDecoration(
+                                        color: (dev.isRevoked
+                                                ? tokens.danger
+                                                : tokens.primary)
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Icon(
+                                        dev.isPrintHost
+                                            ? LucideIcons.printer
+                                            : LucideIcons.smartphone,
+                                        size: 17,
+                                        color: dev.isRevoked
+                                            ? tokens.danger
+                                            : tokens.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            dev.name,
+                                            style: AppTextStyles.bodyMedium
+                                                .copyWith(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: tokens.textPrimary,
+                                                ),
+                                          ),
+                                          Text(
+                                            '${dev.platform.toUpperCase()} · ${dev.isRevoked ? 'Revoked' : 'Active'}'
+                                            '${dev.deviceId == cloud.deviceId ? ' · This Device' : ''}'
+                                            '${dev.isPrintHost ? ' · Print Host' : ''}',
+                                            style: AppTextStyles.caption
+                                                .copyWith(
+                                                  fontSize: 12,
+                                                  color: tokens.textSecondary,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (isAdminOrMgr && !dev.isRevoked)
+                                      PgButton(
+                                        label: 'Revoke',
+                                        compact: true,
+                                        variant: PgButtonVariant.outline,
+                                        onPressed: () async {
+                                      try {
+                                        await syncSvc.revokeDevice(
+                                          dev.deviceId,
+                                        );
+                                        if (context.mounted) {
+                                          PgToast.success(
+                                            context,
+                                            'Revoked ${dev.name}',
+                                          );
+                                        }
+                                      } on SyncMutationException catch (e) {
+                                        if (context.mounted) {
+                                          PgToast.error(context, e.message);
+                                        }
+                                      }
+                                        },
+                                      ),
+                                  ],
+                                ),
                               ),
+                          ],
+                        ),
+                      ],
+
+                      if (isAdminOrMgr) ...[
+                        const SizedBox(height: 20),
+                        AppleSettingsGroup(
+                          title: 'Security Keys & Session Controls',
+                          footer:
+                              'Rotating Table QR keys invalidates old printed QR standees — reprint from QR Studio after rotation.',
+                          showDividers: false,
+                          padding: const EdgeInsets.all(18),
+                          children: [
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              children: [
+                                if (cloud.isOnline)
+                                  PgButton(
+                                    label: 'Rotate Table QR Key',
+                                    icon: LucideIcons.keyRound,
+                                    variant: PgButtonVariant.outline,
+                                    onPressed: () async {
+                                      final ok = await PgConfirmDialog.show(
+                                        context,
+                                        title: 'Rotate Table QR Signing Key?',
+                                        message:
+                                            'Generates a fresh signing key and re-signs all tables. Previously printed standees will need reprinting.',
+                                        confirmLabel: 'Rotate Key',
+                                      );
+                                      if (!ok || !mounted) return;
+                                      try {
+                                        await syncSvc.rotateQrKey();
+                                        if (context.mounted) {
+                                          PgToast.success(
+                                            context,
+                                            'Rotated QR signing key & re-signed tables.',
+                                          );
+                                        }
+                                      } on SyncMutationException catch (e) {
+                                        if (context.mounted) {
+                                          PgToast.error(context, e.message);
+                                        }
+                                      }
+                                    },
+                                  ),
+                                if (cloud.isOnline)
+                                  PgButton(
+                                    label: 'Revoke All Staff Sessions',
+                                    icon: LucideIcons.logOut,
+                                    variant: PgButtonVariant.outline,
+                                    onPressed: () async {
+                                      final ok = await PgConfirmDialog.show(
+                                        context,
+                                        title: 'Revoke All Staff Sessions?',
+                                        message:
+                                            'Every paired device will prompt staff to enter their PIN again.',
+                                        confirmLabel: 'Revoke All',
+                                        isDestructive: true,
+                                      );
+                                      if (!ok || !mounted) return;
+                                      try {
+                                        await syncSvc.revokeAllStaffTokens();
+                                        if (context.mounted) {
+                                          PgToast.success(
+                                            context,
+                                            'All active staff JWT tokens revoked.',
+                                          );
+                                        }
+                                      } on SyncMutationException catch (e) {
+                                        if (context.mounted) {
+                                          PgToast.error(context, e.message);
+                                        }
+                                      }
+                                    },
+                                  ),
+                                PgButton(
+                                  label: 'Copy Signed JSON Snapshot',
+                                  icon: LucideIcons.copy,
+                                  variant: PgButtonVariant.outline,
+                                  onPressed: () async {
+                                    final raw = await ref
+                                        .read(appDataProvider.notifier)
+                                        .exportFullBackupJson(
+                                          reason: 'clipboard',
+                                        );
+                                    await Clipboard.setData(
+                                      ClipboardData(text: raw),
+                                    );
+                                    if (context.mounted) {
+                                      PgToast.success(
+                                        context,
+                                        'Copied checksummed backup JSON to clipboard.',
+                                      );
+                                    }
+                                  },
+                                ),
+                              ],
                             ),
-                          ),
+                          ],
+                        ),
                       ],
                     ],
                   ),
                 ),
-            ],
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -626,26 +808,21 @@ class _ReconciliationConflictsBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
+    const amber = Color(0xFFD97706);
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: tokens.lanWarningColor.withValues(alpha: 0.14),
-          borderRadius: AppRadius.cardBorder,
-          border: Border.all(
-            color: tokens.lanWarningColor.withValues(alpha: 0.5),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(
-                  LucideIcons.alertTriangle,
-                  size: 18,
-                  color: tokens.lanWarningColor,
-                ),
-              const SizedBox(width: AppSpacing.sm),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: amber.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: amber.withValues(alpha: 0.45)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(LucideIcons.alertTriangle, size: 18, color: amber),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Reconciliation Needed (${conflicts.length} offline conflict${conflicts.length == 1 ? '' : 's'})',
@@ -657,7 +834,7 @@ class _ReconciliationConflictsBanner extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.sm),
+          const SizedBox(height: 8),
           for (final item in conflicts)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -680,92 +857,6 @@ class _ReconciliationConflictsBanner extends StatelessWidget {
                 ],
               ),
             ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
-    required this.title,
-    required this.icon,
-    required this.child,
-  });
-
-  final String title;
-  final IconData icon;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Material(
-      color: tokens.surfaceElevated,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.cardBorder,
-        side: BorderSide(color: tokens.hairlineBorder),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 18, color: tokens.primary),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: AppTextStyles.h3.copyWith(
-                      color: tokens.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.md),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _MetricTile extends StatelessWidget {
-  const _MetricTile({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Container(
-      width: 150,
-      padding: const EdgeInsets.all(AppSpacing.sm + 2),
-      decoration: BoxDecoration(
-        color: tokens.surfaceDefault,
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.hairlineBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            value,
-            style: AppTextStyles.monoMedium.copyWith(
-              color: tokens.textPrimary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
         ],
       ),
     );

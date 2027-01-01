@@ -67,6 +67,7 @@ class JsonDatabase {
   List<ExpenseItem> _expenses = const [];
   List<AuditLog> _logs = const [];
   final List<BackupSnapshot> _snapshots = [];
+  final Map<String, String> _snapshotPayloads = <String, String>{};
   final Map<String, String> _meta = <String, String>{};
   LocalSqliteDb? _sqlite;
   String? _uiThemeMode;
@@ -364,6 +365,7 @@ class JsonDatabase {
       reason: reason,
     );
     _snapshots.insert(0, snapshot);
+    _snapshotPayloads[snapshot.path] = jsonContent;
     await pruneSnapshots(maxKeep: maxKeep);
     return snapshot;
   }
@@ -371,9 +373,16 @@ class JsonDatabase {
   Future<List<BackupSnapshot>> listSnapshots() async =>
       List.unmodifiable(_snapshots);
 
+  Future<String?> readSnapshotJson(BackupSnapshot snapshot) async =>
+      _snapshotPayloads[snapshot.path];
+
   Future<int> pruneSnapshots({int maxKeep = defaultMaxSnapshots}) async {
     if (_snapshots.length <= maxKeep) return 0;
-    final removed = _snapshots.length - maxKeep;
+    final removedSnaps = _snapshots.sublist(maxKeep);
+    for (final s in removedSnaps) {
+      _snapshotPayloads.remove(s.path);
+    }
+    final removed = removedSnaps.length;
     _snapshots.removeRange(maxKeep, _snapshots.length);
     return removed;
   }

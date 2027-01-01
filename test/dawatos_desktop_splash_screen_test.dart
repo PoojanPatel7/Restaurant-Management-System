@@ -280,6 +280,8 @@ void main() {
           DawatosBootstrapApp(
             openDatabase: () async => db,
             themeMode: ThemeMode.light,
+            forceMobileSplash: false,
+            showLandingFirst: false,
           ),
         );
         await tester.pump();
@@ -330,6 +332,7 @@ void main() {
           minDisplayDuration: Duration.zero,
           themeMode: ThemeMode.dark,
           forceMobileSplash: false,
+          showLandingFirst: false,
         ),
       );
       await tester.pumpAndSettle();

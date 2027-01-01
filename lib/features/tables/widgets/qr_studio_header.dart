@@ -99,7 +99,6 @@ class QrStudioHeader extends StatelessWidget {
           showSuccessFeedback: false,
           onPressedAsync: onRegenerateAll,
         ),
-        const PgThemeToggleButton(compact: true),
       ],
     );
 
@@ -117,13 +116,7 @@ class QrStudioHeader extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              children: [
-                Expanded(child: titleBlock),
-                const SizedBox(width: AppSpacing.sm),
-                const PgThemeToggleButton(compact: true),
-              ],
-            ),
+            titleBlock,
             const SizedBox(height: AppSpacing.sm),
             Wrap(
               spacing: AppSpacing.sm,

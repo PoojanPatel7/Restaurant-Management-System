@@ -181,6 +181,13 @@ class UserPermissions {
   }
 }
 
+/// Canonical versions for Dawatos Privacy Policy & Terms and Conditions.
+abstract final class LegalPolicyVersions {
+  static const String privacyVersion = '1.3.0';
+  static const String termsVersion = '1.3.0';
+  static const String effectiveDateLabel = 'January 1, 2027';
+}
+
 /// Local staff account with salted SHA-256 PIN and password hashes.
 class UserAccount {
   const UserAccount({
@@ -194,6 +201,10 @@ class UserAccount {
     required this.passwordHash,
     this.isActive = true,
     required this.permissions,
+    this.acceptedPrivacyVersion,
+    this.acceptedPrivacyAt,
+    this.acceptedTermsVersion,
+    this.acceptedTermsAt,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -208,8 +219,25 @@ class UserAccount {
   final String passwordHash;
   final bool isActive;
   final UserPermissions permissions;
+  final String? acceptedPrivacyVersion;
+  final DateTime? acceptedPrivacyAt;
+  final String? acceptedTermsVersion;
+  final DateTime? acceptedTermsAt;
   final DateTime createdAt;
   final DateTime updatedAt;
+
+  bool get hasAcceptedPrivacy =>
+      acceptedPrivacyVersion == LegalPolicyVersions.privacyVersion &&
+      acceptedPrivacyAt != null;
+
+  bool get hasAcceptedTerms =>
+      acceptedTermsVersion == LegalPolicyVersions.termsVersion &&
+      acceptedTermsAt != null;
+
+  bool get hasAcceptedAllLegal => hasAcceptedPrivacy && hasAcceptedTerms;
+
+  int get pendingLegalCount =>
+      (hasAcceptedPrivacy ? 0 : 1) + (hasAcceptedTerms ? 0 : 1);
 
   /// Returns a safe copy with credential hashes redacted for logs or UI payloads.
   Map<String, dynamic> toPublicJson() => {
@@ -219,6 +247,14 @@ class UserAccount {
     'role': role.wireValue,
     'isActive': isActive,
     'permissions': permissions.toJson(),
+    if (acceptedPrivacyVersion != null)
+      'acceptedPrivacyVersion': acceptedPrivacyVersion,
+    if (acceptedPrivacyAt != null)
+      'acceptedPrivacyAt': acceptedPrivacyAt!.toIso8601String(),
+    if (acceptedTermsVersion != null)
+      'acceptedTermsVersion': acceptedTermsVersion,
+    if (acceptedTermsAt != null)
+      'acceptedTermsAt': acceptedTermsAt!.toIso8601String(),
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -234,6 +270,10 @@ class UserAccount {
     String? passwordHash,
     bool? isActive,
     UserPermissions? permissions,
+    String? acceptedPrivacyVersion,
+    DateTime? acceptedPrivacyAt,
+    String? acceptedTermsVersion,
+    DateTime? acceptedTermsAt,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -248,6 +288,11 @@ class UserAccount {
       passwordHash: passwordHash ?? this.passwordHash,
       isActive: isActive ?? this.isActive,
       permissions: permissions ?? this.permissions,
+      acceptedPrivacyVersion:
+          acceptedPrivacyVersion ?? this.acceptedPrivacyVersion,
+      acceptedPrivacyAt: acceptedPrivacyAt ?? this.acceptedPrivacyAt,
+      acceptedTermsVersion: acceptedTermsVersion ?? this.acceptedTermsVersion,
+      acceptedTermsAt: acceptedTermsAt ?? this.acceptedTermsAt,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );
@@ -264,6 +309,14 @@ class UserAccount {
     'passwordHash': passwordHash,
     'isActive': isActive,
     'permissions': permissions.toJson(),
+    if (acceptedPrivacyVersion != null)
+      'acceptedPrivacyVersion': acceptedPrivacyVersion,
+    if (acceptedPrivacyAt != null)
+      'acceptedPrivacyAt': acceptedPrivacyAt!.toIso8601String(),
+    if (acceptedTermsVersion != null)
+      'acceptedTermsVersion': acceptedTermsVersion,
+    if (acceptedTermsAt != null)
+      'acceptedTermsAt': acceptedTermsAt!.toIso8601String(),
     'createdAt': createdAt.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
@@ -271,6 +324,14 @@ class UserAccount {
   factory UserAccount.fromJson(Map<String, dynamic> json) {
     final role = UserRole.fromWire(json['role']?.toString());
     final permsRaw = json['permissions'];
+    final rawPrivVer =
+        (json['acceptedPrivacyVersion'] ?? json['accepted_privacy_version'])
+            ?.toString()
+            .trim();
+    final rawTermsVer =
+        (json['acceptedTermsVersion'] ?? json['accepted_terms_version'])
+            ?.toString()
+            .trim();
     return UserAccount(
       id: (json['id'] ?? '').toString(),
       username: (json['username'] ?? '').toString(),
@@ -287,6 +348,17 @@ class UserAccount {
       permissions: permsRaw is Map
           ? UserPermissions.fromJson(Map<String, dynamic>.from(permsRaw))
           : UserPermissions.defaultsForRole(role),
+      acceptedPrivacyVersion:
+          rawPrivVer != null && rawPrivVer.isNotEmpty ? rawPrivVer : null,
+      acceptedPrivacyAt: DateTime.tryParse(
+        (json['acceptedPrivacyAt'] ?? json['accepted_privacy_at'] ?? '')
+            .toString(),
+      ),
+      acceptedTermsVersion:
+          rawTermsVer != null && rawTermsVer.isNotEmpty ? rawTermsVer : null,
+      acceptedTermsAt: DateTime.tryParse(
+        (json['acceptedTermsAt'] ?? json['accepted_terms_at'] ?? '').toString(),
+      ),
       createdAt:
           DateTime.tryParse(
             (json['createdAt'] ?? json['created_at'] ?? '').toString(),

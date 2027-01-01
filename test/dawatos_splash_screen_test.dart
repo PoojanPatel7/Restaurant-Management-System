@@ -140,6 +140,7 @@ void main() {
           minDisplayDuration: const Duration(milliseconds: 300),
           themeMode: ThemeMode.light,
           forceMobileSplash: true,
+          showLandingFirst: false,
         ),
       );
       await tester.pump();
@@ -177,6 +178,7 @@ void main() {
           minDisplayDuration: Duration.zero,
           themeMode: ThemeMode.dark,
           forceMobileSplash: true,
+          showLandingFirst: false,
         ),
       );
       await tester.pumpAndSettle();

@@ -8,9 +8,10 @@ import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/widgets/widgets.dart';
 import 'audit_log_classifier.dart';
 
-/// Right-hand 32% event inspector panel (desktop) or modal drawer content
-/// (tablet & mobile) displaying metadata, change diffs, tamper-evident hash
-/// status, and anti-double-click protected `Copy Event Details`.
+/// Clean Apple-style Event Inspector panel (desktop right rail) or bottom sheet
+/// (tablet & mobile) showing plain-English event summary, actor metadata,
+/// Before -> After change diff badges, tamper-evident hash verification, and
+/// anti-double-click `Copy Event Details`.
 class AuditEventInspector extends StatelessWidget {
   const AuditEventInspector({
     super.key,
@@ -31,36 +32,35 @@ class AuditEventInspector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final tokens = Theme.of(context).extension<PgDesignTokens>()!;
+    final tokens = context.pgTokens;
     final current = event;
 
     final containerDecoration = isSheet
         ? null
         : BoxDecoration(
-            color: colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: colors.outlineVariant),
+            color: tokens.surfaceCard,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: tokens.hairlineBorder),
           );
 
     if (current == null) {
       return Container(
         decoration: containerDecoration,
-        padding: const EdgeInsets.all(AppSpacing.xl),
+        padding: const EdgeInsets.all(24),
         child: const PgEmptyState(
           icon: LucideIcons.fileSearch,
           title: 'No Event Selected',
           message:
-              'Select an audit ledger row to inspect actor metadata, change diffs, and hash verification.',
+              'Tap any row in the ledger to inspect who performed it, exact before/after changes, and its verification hash.',
         ),
       );
     }
 
     final severityColor = switch (current.uiSeverity) {
-      AuditUiSeverity.critical => colors.error,
-      AuditUiSeverity.warning => colors.secondary,
-      AuditUiSeverity.info => colors.tertiary,
-      AuditUiSeverity.verified => colors.primary,
+      AuditUiSeverity.critical => tokens.danger,
+      AuditUiSeverity.warning => const Color(0xFFD97706),
+      AuditUiSeverity.info => const Color(0xFF007AFF),
+      AuditUiSeverity.verified => tokens.success,
     };
 
     final hasDiffs = current.diffLines.isNotEmpty;
@@ -74,32 +74,46 @@ class AuditEventInspector extends StatelessWidget {
           style: AppTextStyles.label.copyWith(
             fontSize: 11,
             fontWeight: FontWeight.w700,
-            letterSpacing: 0.9,
-            color: colors.onSurfaceVariant,
+            letterSpacing: 0.85,
+            color: tokens.textMuted,
           ),
         ),
-        const SizedBox(height: AppSpacing.xs + 2),
+        const SizedBox(height: 6),
         Text(
           current.headline,
           style: AppTextStyles.h2.copyWith(
             fontSize: 18,
             fontWeight: FontWeight.w700,
-            color: colors.onSurface,
+            color: tokens.textPrimary,
           ),
         ),
-        const SizedBox(height: AppSpacing.sm),
+        if (current.entry.message.trim().isNotEmpty &&
+            current.entry.message.trim() != current.headline.trim()) ...[
+          const SizedBox(height: 4),
+          Text(
+            current.entry.message,
+            style: AppTextStyles.body.copyWith(
+              fontSize: 13,
+              color: tokens.textSecondary,
+              height: 1.4,
+            ),
+          ),
+        ],
+        const SizedBox(height: 10),
         Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.xs,
+          spacing: 8,
+          runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
               decoration: BoxDecoration(
-                color: severityColor.withValues(alpha: 0.14),
+                color: severityColor.withValues(
+                  alpha: tokens.isDark ? 0.22 : 0.12,
+                ),
                 borderRadius: AppRadius.pillBorder,
                 border: Border.all(
-                  color: severityColor.withValues(alpha: 0.45),
+                  color: severityColor.withValues(alpha: 0.4),
                 ),
               ),
               child: Text(
@@ -115,42 +129,52 @@ class AuditEventInspector extends StatelessWidget {
               _inspectorDateTime.format(current.entry.timestamp.toLocal()),
               style: AppTextStyles.monoSmall.copyWith(
                 fontSize: 11.5,
-                color: colors.onSurfaceVariant,
+                color: tokens.textSecondary,
                 fontFeatures: AppTextStyles.tabular,
               ),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.lg),
-        _MetadataRow(
-          label: 'Actor',
-          value: current.actorDisplay,
-        ),
-        const SizedBox(height: AppSpacing.xs + 2),
-        _MetadataRow(
-          label: 'Source',
-          value: current.sourceDisplay,
-        ),
-        if (current.referenceDisplay != null) ...[
-          const SizedBox(height: AppSpacing.xs + 2),
-          _MetadataRow(
-            label: 'Reference',
-            value: current.referenceDisplay!,
-          ),
-        ],
-        const SizedBox(height: AppSpacing.xs + 2),
-        _MetadataRow(
-          label: 'Event ID',
-          value: current.entry.id,
-          monospace: true,
-        ),
-        const SizedBox(height: AppSpacing.lg),
+        const SizedBox(height: 16),
+
+        // Structured Metadata Inset Box
         Container(
-          padding: const EdgeInsets.all(AppSpacing.md),
+          padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLowest,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: colors.outlineVariant),
+            color: tokens.surfaceLowest,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairlineBorder),
+          ),
+          child: Column(
+            children: [
+              _MetadataRow(label: 'Staff', value: current.actorDisplay),
+              Divider(height: 16, color: tokens.hairlineBorder),
+              _MetadataRow(label: 'Device', value: current.sourceDisplay),
+              if (current.referenceDisplay != null) ...[
+                Divider(height: 16, color: tokens.hairlineBorder),
+                _MetadataRow(
+                  label: 'Reference',
+                  value: current.referenceDisplay!,
+                ),
+              ],
+              Divider(height: 16, color: tokens.hairlineBorder),
+              _MetadataRow(
+                label: 'Event ID',
+                value: current.entry.id,
+                monospace: true,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Change Diff / Payload Inset Box
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: tokens.surfaceLowest,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -164,15 +188,15 @@ class AuditEventInspector extends StatelessWidget {
                   color: tokens.textMuted,
                 ),
               ),
-              const SizedBox(height: AppSpacing.sm),
+              const SizedBox(height: 10),
               if (hasDiffs)
                 for (var i = 0; i < current.diffLines.length; i++) ...[
                   if (i > 0)
                     Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
                       child: Divider(
                         height: 1,
-                        color: colors.outlineVariant.withValues(alpha: 0.65),
+                        color: tokens.hairlineBorder,
                       ),
                     ),
                   _DiffLineRow(line: current.diffLines[i]),
@@ -184,7 +208,7 @@ class AuditEventInspector extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Divider(
                         height: 1,
-                        color: colors.outlineVariant.withValues(alpha: 0.65),
+                        color: tokens.hairlineBorder,
                       ),
                     ),
                   _PayloadFieldRow(field: current.payloadFields[i]),
@@ -195,16 +219,13 @@ class AuditEventInspector extends StatelessWidget {
       ],
     );
 
-    final hashColor = isFlagged ? colors.error : colors.primary;
+    final hashColor = isFlagged ? tokens.danger : tokens.success;
     final hashStrip = Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm + 1,
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
-        color: hashColor.withValues(alpha: 0.10),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: hashColor.withValues(alpha: 0.42)),
+        color: hashColor.withValues(alpha: tokens.isDark ? 0.16 : 0.09),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: hashColor.withValues(alpha: 0.38)),
       ),
       child: Row(
         children: [
@@ -213,12 +234,12 @@ class AuditEventInspector extends StatelessWidget {
             size: 16,
             color: hashColor,
           ),
-          const SizedBox(width: AppSpacing.sm),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
               isFlagged
-                  ? 'Hash Mismatch Detected • ${current.shortHash}'
-                  : 'Ledger Hash OK • ${current.shortHash}',
+                  ? 'Hash Mismatch Detected · ${current.shortHash}'
+                  : 'Ledger Hash OK · ${current.shortHash}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.monoSmall.copyWith(
@@ -244,21 +265,16 @@ class AuditEventInspector extends StatelessWidget {
     );
 
     final pinnedFooter = Container(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.lg,
-        AppSpacing.md,
-        AppSpacing.lg,
-        AppSpacing.lg,
-      ),
+      padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: colors.outlineVariant)),
+        border: Border(top: BorderSide(color: tokens.hairlineBorder)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
           hashStrip,
-          const SizedBox(height: AppSpacing.sm + 2),
+          const SizedBox(height: 10),
           copyButton,
         ],
       ),
@@ -273,12 +289,7 @@ class AuditEventInspector extends StatelessWidget {
           children: [
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.lg,
-                  AppSpacing.sm,
-                  AppSpacing.lg,
-                  AppSpacing.lg,
-                ),
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
                 child: detailBody,
               ),
             ),
@@ -297,7 +308,7 @@ class AuditEventInspector extends StatelessWidget {
         children: [
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.all(AppSpacing.lg),
+              padding: const EdgeInsets.all(18),
               child: detailBody,
             ),
           ),
@@ -321,7 +332,7 @@ class _MetadataRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,18 +342,20 @@ class _MetadataRow extends StatelessWidget {
           child: Text(
             label,
             style: AppTextStyles.caption.copyWith(
-              color: colors.onSurfaceVariant,
+              fontSize: 12,
+              color: tokens.textMuted,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
+        const SizedBox(width: 8),
         Expanded(
           child: SelectableText(
             value,
             style: (monospace ? AppTextStyles.monoSmall : AppTextStyles.caption)
                 .copyWith(
-                  color: colors.onSurface,
+                  fontSize: 12,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                   fontFeatures: monospace ? AppTextStyles.tabular : null,
                 ),
@@ -360,12 +373,12 @@ class _DiffLineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
     final afterColor = switch (line.tone) {
-      AuditPillTone.crimson => colors.error,
-      AuditPillTone.brass => colors.secondary,
-      AuditPillTone.teal => colors.primary,
-      AuditPillTone.steelBlue => colors.tertiary,
+      AuditPillTone.crimson => tokens.danger,
+      AuditPillTone.brass => const Color(0xFFD97706),
+      AuditPillTone.teal => tokens.primary,
+      AuditPillTone.steelBlue => const Color(0xFF007AFF),
     };
 
     return Column(
@@ -374,37 +387,53 @@ class _DiffLineRow extends StatelessWidget {
         Text(
           line.label,
           style: AppTextStyles.caption.copyWith(
-            fontSize: 11,
+            fontSize: 11.5,
             fontWeight: FontWeight.w600,
-            color: colors.onSurfaceVariant,
+            color: tokens.textSecondary,
           ),
         ),
-        const SizedBox(height: 2),
+        const SizedBox(height: 5),
         Wrap(
           spacing: 6,
-          runSpacing: 2,
+          runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Text(
-              line.beforeValue,
-              style: AppTextStyles.monoSmall.copyWith(
-                fontSize: 12,
-                color: colors.onSurfaceVariant,
-                fontFeatures: AppTextStyles.tabular,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: tokens.surfaceCard,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: tokens.hairlineBorder),
+              ),
+              child: Text(
+                line.beforeValue,
+                style: AppTextStyles.monoSmall.copyWith(
+                  fontSize: 11.5,
+                  color: tokens.textSecondary,
+                  fontFeatures: AppTextStyles.tabular,
+                ),
               ),
             ),
             Icon(
               LucideIcons.arrowRight,
-              size: 12,
-              color: colors.onSurfaceVariant,
+              size: 13,
+              color: tokens.textMuted,
             ),
-            Text(
-              line.afterValue,
-              style: AppTextStyles.monoSmall.copyWith(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: afterColor,
-                fontFeatures: AppTextStyles.tabular,
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: afterColor.withValues(alpha: tokens.isDark ? 0.20 : 0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: afterColor.withValues(alpha: 0.35)),
+              ),
+              child: Text(
+                line.afterValue,
+                style: AppTextStyles.monoSmall.copyWith(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: afterColor,
+                  fontFeatures: AppTextStyles.tabular,
+                ),
               ),
             ),
           ],
@@ -421,29 +450,29 @@ class _PayloadFieldRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final tokens = context.pgTokens;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SizedBox(
-          width: 94,
+          width: 96,
           child: Text(
             field.label,
             style: AppTextStyles.caption.copyWith(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: colors.onSurfaceVariant,
+              color: tokens.textSecondary,
             ),
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
+        const SizedBox(width: 8),
         Expanded(
           child: SelectableText(
             field.value,
             style: AppTextStyles.monoSmall.copyWith(
               fontSize: 11.5,
-              color: colors.onSurface,
+              color: tokens.textPrimary,
               fontFeatures: AppTextStyles.tabular,
             ),
           ),

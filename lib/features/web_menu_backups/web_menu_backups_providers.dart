@@ -237,6 +237,32 @@ class WebMenuBackupsController extends StateNotifier<WebMenuBackupsState> {
     }
   }
 
+  Future<PickedBackupFile?> loadSnapshotForRestore(
+    BackupSnapshot snapshot,
+  ) async {
+    clearMessages();
+    try {
+      final rawJson = await _repo.database.readSnapshotJson(snapshot);
+      if (rawJson == null || rawJson.trim().isEmpty) {
+        state = state.copyWith(
+          errorMessage: 'Snapshot file could not be read from local storage.',
+        );
+        return null;
+      }
+      final preview = BackupUtils.validateAndPreviewBackup(rawJson);
+      return PickedBackupFile(
+        filename: snapshot.filename,
+        rawJson: rawJson,
+        preview: preview,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        errorMessage: 'Could not open snapshot file: $e',
+      );
+      return null;
+    }
+  }
+
   Future<BackupSnapshot?> restoreFromBackupJson(
     String rawJson, {
     String? passphrase,
@@ -247,32 +273,52 @@ class WebMenuBackupsController extends StateNotifier<WebMenuBackupsState> {
       clearError: true,
     );
     try {
-      final actor = _getState().currentUser;
-      final safety = await _repo.database.restoreFromBackupJson(
+      final safety = await _repo.restoreFromBackupJson(
         rawJson,
-        actorUserId: actor?.id ?? 'system',
-        actorUserName: actor?.displayName ?? 'System',
-        actorUserRole: actor?.role.wireValue ?? 'admin',
         passphrase: passphrase,
       );
-      await _repo.reloadFromDatabase();
       final list = await _repo.listSnapshots();
+      final next = _getState();
       state = state.copyWith(
         isBackupBusy: false,
         snapshots: list,
         noticeMessage:
-            'Restore complete. Safety snapshot saved: ${safety.filename}',
+            'Restored ${next.bills.length} bills, ${next.expenses.length} expenses, '
+            '${next.tables.length} tables & ${next.menuItems.length} menu items. '
+            'Safety snapshot saved: ${safety.filename}',
       );
       return safety;
     } on BackupValidationException catch (e) {
       state = state.copyWith(isBackupBusy: false, errorMessage: e.message);
       return null;
-    } catch (_) {
+    } catch (e) {
       state = state.copyWith(
         isBackupBusy: false,
-        errorMessage: 'Restore failed due to an unexpected error.',
+        errorMessage: 'Restore failed: $e',
       );
       return null;
+    }
+  }
+
+  Future<void> resumeCloudSync() async {
+    state = state.copyWith(
+      isBackupBusy: true,
+      clearNotice: true,
+      clearError: true,
+    );
+    try {
+      await _repo.resumeCloudSyncFromLocalRestore();
+      final list = await _repo.listSnapshots();
+      state = state.copyWith(
+        isBackupBusy: false,
+        snapshots: list,
+        noticeMessage: 'Cloud Live sync resumed with latest server records.',
+      );
+    } catch (e) {
+      state = state.copyWith(
+        isBackupBusy: false,
+        errorMessage: 'Could not resume Cloud Live sync: $e',
+      );
     }
   }
 

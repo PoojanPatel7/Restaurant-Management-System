@@ -9,17 +9,16 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../search/search.dart';
 import '../theme/plategrid_theme.dart';
-import 'pg_theme_reveal.dart';
 
 Color _categoryAccent(PgSearchCategory category, PgDesignTokens tokens) {
   return switch (category) {
-    PgSearchCategory.page => PgThemeRevealPalette.agaveFor(isDark: tokens.isDark),
+    PgSearchCategory.page => tokens.primary,
     PgSearchCategory.menuItem => tokens.success,
-    PgSearchCategory.category => PgThemeRevealPalette.brassFor(isDark: tokens.isDark),
+    PgSearchCategory.category => tokens.secondary,
     PgSearchCategory.table => tokens.primary,
     PgSearchCategory.kot => tokens.secondary,
     PgSearchCategory.bill => tokens.info,
-    PgSearchCategory.staff => PgThemeRevealPalette.agaveFor(isDark: tokens.isDark),
+    PgSearchCategory.staff => tokens.primary,
     PgSearchCategory.expense => tokens.danger,
     PgSearchCategory.log => tokens.textSecondary,
   };
@@ -369,7 +368,7 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final focusAccent = tokens.primary;
     final animDur = PgMotion.duration(context, PgMotion.medium);
     final fastDur = PgMotion.duration(context, PgMotion.fast);
     final hasText = _controller.text.isNotEmpty;
@@ -429,71 +428,49 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
                           ? tokens.surfaceCard
                           : (tokens.isDark
                                 ? tokens.surfaceCard.withValues(
-                                    alpha: _isHovered ? 0.96 : 0.78,
+                                    alpha: _isHovered ? 0.98 : 0.88,
                                   )
-                                : tokens.surfaceCard.withValues(
-                                    alpha: _isHovered ? 0.99 : 0.90,
-                                  )),
+                                : tokens.surfaceCard),
                       borderRadius: AppRadius.pillBorder,
                       border: Border.all(
                         color: _isFocused
-                            ? agave.withValues(
-                                alpha: tokens.isDark ? 0.84 : 0.72,
+                            ? focusAccent.withValues(
+                                alpha: tokens.isDark ? 0.78 : 0.62,
                               )
                             : (_isHovered
-                                  ? agave.withValues(
-                                      alpha: tokens.isDark ? 0.46 : 0.36,
-                                    )
-                                  : tokens.border),
-                        width: _isFocused ? 1.6 : (_isHovered ? 1.2 : 1.0),
+                                  ? tokens.borderStrong
+                                  : tokens.hairlineBorder),
+                        width: _isFocused ? 1.5 : 1.0,
                       ),
                       boxShadow: _isFocused
                           ? [
                               BoxShadow(
-                                color: agave.withValues(
-                                  alpha: tokens.isDark ? 0.24 : 0.16,
+                                color: focusAccent.withValues(
+                                  alpha: tokens.isDark ? 0.20 : 0.12,
                                 ),
-                                blurRadius: 16,
-                                spreadRadius: 1,
-                              ),
-                              BoxShadow(
-                                color: PgThemeRevealPalette.brassFor(
-                                  isDark: tokens.isDark,
-                                ).withValues(
-                                  alpha: tokens.isDark ? 0.10 : 0.06,
-                                ),
-                                blurRadius: 8,
-                                offset: const Offset(0, 2),
+                                blurRadius: 12,
+                                spreadRadius: 0.5,
                               ),
                             ]
                           : (_isHovered
                                 ? [
                                     BoxShadow(
-                                      color: agave.withValues(
-                                        alpha: tokens.isDark ? 0.14 : 0.09,
+                                      color: Colors.black.withValues(
+                                        alpha: tokens.isDark ? 0.22 : 0.06,
                                       ),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 3),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 2),
                                     ),
                                   ]
-                                : [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: tokens.isDark ? 0.18 : 0.04,
-                                      ),
-                                      blurRadius: 6,
-                                      offset: const Offset(0, 1),
-                                    ),
-                                  ]),
+                                : const []),
                     ),
                     child: CustomPaint(
                       foregroundPainter: !PgMotion.reduced(context)
                           ? _SearchHoverSheenPainter(
                               cursorNotifier: _hoverPosNotifier,
-                              agave: agave,
-                              brass: PgThemeRevealPalette.brassFor(
-                                isDark: tokens.isDark,
-                              ),
+                              tintColor: tokens.isDark
+                                  ? Colors.white
+                                  : tokens.textPrimary,
                               isDark: tokens.isDark,
                             )
                           : null,
@@ -509,16 +486,18 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
                               curve: PgMotion.emphasizedDecelerate,
                               child: AnimatedScale(
                                 scale: _isFocused
-                                    ? 1.12
-                                    : (_isHovered ? 1.07 : 1.0),
+                                    ? 1.08
+                                    : (_isHovered ? 1.04 : 1.0),
                                 duration: fastDur,
                                 curve: PgMotion.standardEasing,
                                 child: Icon(
                                   LucideIcons.search,
                                   size: 15,
-                                  color: (_isFocused || _isHovered)
-                                      ? agave
-                                      : tokens.textSecondary,
+                                  color: _isFocused
+                                      ? focusAccent
+                                      : (_isHovered
+                                            ? tokens.textPrimary
+                                            : tokens.textSecondary),
                                 ),
                               ),
                             ),
@@ -602,7 +581,7 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
                                       fontSize: 13,
                                       color: tokens.textPrimary,
                                     ),
-                                    cursorColor: agave,
+                                    cursorColor: focusAccent,
                                     cursorWidth: 1.6,
                                     decoration: const InputDecoration(
                                       isDense: true,
@@ -646,9 +625,7 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
                                               vertical: 2,
                                             ),
                                             decoration: BoxDecoration(
-                                              color: agave.withValues(
-                                                alpha: 0.14,
-                                              ),
+                                              color: tokens.surfaceLowest,
                                               borderRadius: AppRadius.pillBorder,
                                             ),
                                             child: Text(
@@ -657,7 +634,7 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
                                                   .copyWith(
                                                     fontSize: 10,
                                                     fontWeight: FontWeight.w700,
-                                                    color: agave,
+                                                    color: tokens.textPrimary,
                                                   ),
                                             ),
                                           ),
@@ -691,19 +668,13 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
                                       ),
                                       decoration: BoxDecoration(
                                         color: _isHovered
-                                            ? agave.withValues(
-                                                alpha: tokens.isDark
-                                                    ? 0.18
-                                                    : 0.11,
-                                              )
+                                            ? tokens.surfaceHover
                                             : tokens.surfaceLowest,
                                         borderRadius: BorderRadius.circular(6),
                                         border: Border.all(
                                           color: _isHovered
-                                              ? agave.withValues(alpha: 0.48)
-                                              : tokens.border.withValues(
-                                                  alpha: 0.8,
-                                                ),
+                                              ? tokens.borderStrong
+                                              : tokens.hairlineBorder,
                                         ),
                                       ),
                                       child: Text(
@@ -712,7 +683,7 @@ class _PgGlobalSearchBarState extends State<PgGlobalSearchBar>
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
                                           color: _isHovered
-                                              ? agave
+                                              ? tokens.textPrimary
                                               : tokens.textMuted,
                                         ),
                                       ),
@@ -884,8 +855,8 @@ class _SpotlightResultsBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
+    final accent = tokens.primary;
+    final warningAccent = tokens.secondary;
     final availableCategories = PgSearchCategory.values
         .where((c) => (response.categoryCounts[c] ?? 0) > 0)
         .toList(growable: false);
@@ -906,7 +877,7 @@ class _SpotlightResultsBody extends StatelessWidget {
                   label: 'All',
                   count: response.totalMatchedCount,
                   selected: activeCategory == null,
-                  accent: agave,
+                  accent: accent,
                   onTap: () => onSelectCategory(null),
                 ),
                 for (final cat in availableCategories) ...[
@@ -930,15 +901,15 @@ class _SpotlightResultsBody extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: brass.withValues(alpha: tokens.isDark ? 0.14 : 0.10),
+                color: warningAccent.withValues(alpha: tokens.isDark ? 0.14 : 0.10),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                  color: brass.withValues(alpha: tokens.isDark ? 0.34 : 0.26),
+                  color: warningAccent.withValues(alpha: tokens.isDark ? 0.34 : 0.24),
                 ),
               ),
               child: Row(
                 children: [
-                  Icon(LucideIcons.sparkles, size: 13, color: brass),
+                  Icon(LucideIcons.sparkles, size: 13, color: warningAccent),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -1165,7 +1136,7 @@ class _SpotlightResultsBody extends StatelessWidget {
                       : '${(response.elapsedMicros / 1000).toStringAsFixed(1)}ms local',
                   style: AppTextStyles.monoSmall.copyWith(
                     fontSize: 10,
-                    color: agave,
+                    color: tokens.textSecondary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1257,7 +1228,7 @@ class _SpotlightResultTile extends StatelessWidget {
     final tokens = context.pgTokens;
     final doc = hit.document;
     final accent = _categoryAccent(doc.category, tokens);
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final selectionAccent = tokens.primary;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -1271,12 +1242,12 @@ class _SpotlightResultTile extends StatelessWidget {
           padding: EdgeInsets.fromLTRB(isSelected ? 13 : 10, 8, 10, 8),
           decoration: BoxDecoration(
             color: isSelected
-                ? agave.withValues(alpha: tokens.isDark ? 0.16 : 0.10)
+                ? selectionAccent.withValues(alpha: tokens.isDark ? 0.16 : 0.08)
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: isSelected
-                  ? agave.withValues(alpha: tokens.isDark ? 0.42 : 0.30)
+                  ? selectionAccent.withValues(alpha: tokens.isDark ? 0.36 : 0.24)
                   : Colors.transparent,
             ),
           ),
@@ -1288,7 +1259,7 @@ class _SpotlightResultTile extends StatelessWidget {
                 height: isSelected ? 20.0 : 0.0,
                 margin: EdgeInsets.only(right: isSelected ? 8.0 : 0.0),
                 decoration: BoxDecoration(
-                  color: agave,
+                  color: selectionAccent,
                   borderRadius: AppRadius.pillBorder,
                 ),
               ),
@@ -1301,8 +1272,8 @@ class _SpotlightResultTile extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: accent.withValues(
                       alpha: isSelected
-                          ? (tokens.isDark ? 0.26 : 0.18)
-                          : (tokens.isDark ? 0.16 : 0.11),
+                          ? (tokens.isDark ? 0.24 : 0.16)
+                          : (tokens.isDark ? 0.14 : 0.10),
                     ),
                     borderRadius: BorderRadius.circular(9),
                   ),
@@ -1324,7 +1295,7 @@ class _SpotlightResultTile extends StatelessWidget {
                         color: tokens.textPrimary,
                         fontWeight: FontWeight.w600,
                       ),
-                      highlightColor: agave,
+                      highlightColor: selectionAccent,
                     ),
                     const SizedBox(height: 1),
                     Text(
@@ -1366,7 +1337,11 @@ class _SpotlightResultTile extends StatelessWidget {
               ],
               if (isSelected) ...[
                 const SizedBox(width: 6),
-                Icon(LucideIcons.cornerDownLeft, size: 13, color: agave),
+                Icon(
+                  LucideIcons.cornerDownLeft,
+                  size: 13,
+                  color: selectionAccent,
+                ),
               ],
             ],
           ),
@@ -1379,14 +1354,12 @@ class _SpotlightResultTile extends StatelessWidget {
 class _SearchHoverSheenPainter extends CustomPainter {
   _SearchHoverSheenPainter({
     required this.cursorNotifier,
-    required this.agave,
-    required this.brass,
+    required this.tintColor,
     required this.isDark,
   }) : super(repaint: cursorNotifier);
 
   final ValueNotifier<Offset?> cursorNotifier;
-  final Color agave;
-  final Color brass;
+  final Color tintColor;
   final bool isDark;
 
   @override
@@ -1399,13 +1372,12 @@ class _SearchHoverSheenPainter extends CustomPainter {
         ((cursor.dx / size.width) * 2.0 - 1.0).clamp(-1.0, 1.0),
         ((cursor.dy / size.height) * 2.0 - 1.0).clamp(-1.0, 1.0),
       ),
-      radius: 1.6,
+      radius: 1.5,
       colors: [
-        agave.withValues(alpha: isDark ? 0.14 : 0.09),
-        brass.withValues(alpha: isDark ? 0.05 : 0.03),
+        tintColor.withValues(alpha: isDark ? 0.06 : 0.035),
         Colors.transparent,
       ],
-      stops: const [0.0, 0.45, 1.0],
+      stops: const [0.0, 1.0],
     ).createShader(rect);
     canvas.drawRect(rect, Paint()..shader = shader);
   }
@@ -1413,7 +1385,7 @@ class _SearchHoverSheenPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _SearchHoverSheenPainter oldDelegate) {
     return !identical(oldDelegate.cursorNotifier, cursorNotifier) ||
-        oldDelegate.agave != agave ||
+        oldDelegate.tintColor != tintColor ||
         oldDelegate.isDark != isDark;
   }
 }
@@ -1435,7 +1407,6 @@ class PgMobileSpotlightTrigger extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
 
     return Material(
       color: Colors.transparent,
@@ -1451,19 +1422,13 @@ class PgMobileSpotlightTrigger extends StatelessWidget {
           height: isFloating ? 36 : 40,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
-            color: tokens.isDark
-                ? tokens.surfaceElevated.withValues(alpha: isFloating ? 0.75 : 0.90)
-                : tokens.surfaceLowest.withValues(alpha: isFloating ? 0.80 : 0.92),
+            color: tokens.surfaceCard,
             borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: isFloating
-                  ? agave.withValues(alpha: tokens.isDark ? 0.28 : 0.22)
-                  : tokens.border,
-            ),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           child: Row(
             children: [
-              Icon(LucideIcons.search, size: 15, color: agave),
+              Icon(LucideIcons.search, size: 15, color: tokens.textSecondary),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -1587,7 +1552,7 @@ class _PgMobileSpotlightSheetState extends State<_PgMobileSpotlightSheet> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final focusAccent = tokens.primary;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final maxH = MediaQuery.sizeOf(context).height * 0.88;
 
@@ -1631,15 +1596,19 @@ class _PgMobileSpotlightSheetState extends State<_PgMobileSpotlightSheet> {
                         color: tokens.surfaceCard,
                         borderRadius: AppRadius.pillBorder,
                         border: Border.all(
-                          color: agave.withValues(
-                            alpha: tokens.isDark ? 0.65 : 0.55,
+                          color: focusAccent.withValues(
+                            alpha: tokens.isDark ? 0.62 : 0.48,
                           ),
                           width: 1.4,
                         ),
                       ),
                       child: Row(
                         children: [
-                          Icon(LucideIcons.search, size: 17, color: agave),
+                          Icon(
+                            LucideIcons.search,
+                            size: 17,
+                            color: tokens.textSecondary,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: TextField(
@@ -1649,7 +1618,7 @@ class _PgMobileSpotlightSheetState extends State<_PgMobileSpotlightSheet> {
                               style: AppTextStyles.body.copyWith(
                                 color: tokens.textPrimary,
                               ),
-                              cursorColor: agave,
+                              cursorColor: focusAccent,
                               decoration: InputDecoration(
                                 hintText: 'Search menu, tables, bills, KOTs...',
                                 hintStyle: AppTextStyles.body.copyWith(
@@ -1697,7 +1666,7 @@ class _PgMobileSpotlightSheetState extends State<_PgMobileSpotlightSheet> {
                     child: Text(
                       'Cancel',
                       style: AppTextStyles.bodyMedium.copyWith(
-                        color: agave,
+                        color: focusAccent,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

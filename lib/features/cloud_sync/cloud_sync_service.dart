@@ -300,6 +300,10 @@ class CloudSyncService implements SyncDelegate {
     if (_disposed) return;
     _repository.registerSyncDelegate(this);
     _repository.registerLogoutHook(logout);
+    _repository.registerLocalRestoreHooks(
+      onPauseCloudForRestore: pauseForLocalRestore,
+      onResumeCloudSync: resumeFromLocalRestore,
+    );
 
     final pairingRaw = await _vault.readPairingJson();
     if (pairingRaw != null && pairingRaw.trim().isNotEmpty) {
@@ -353,8 +357,15 @@ class CloudSyncService implements SyncDelegate {
     );
     await _repository.refreshOutboxAndConflicts();
 
+    final localRestoreHold =
+        (await _db.getMetaValue('local_restore_hold')) == '1';
+    if (localRestoreHold) {
+      _repository.setLocalRestoreMode(true);
+    }
+
     if (!_disposed &&
         !_revokedStop &&
+        !localRestoreHold &&
         _pairing != null &&
         (_refreshToken?.isNotEmpty ?? false)) {
       final refreshed = await _ensureValidAccessToken(forceRefresh: true);
@@ -475,6 +486,8 @@ class CloudSyncService implements SyncDelegate {
 
     _pairing = info;
     await _vault.writePairingJson(jsonEncode(info.toJson()));
+    await _db.setMetaValue('local_restore_hold', '0');
+    _repository.setLocalRestoreMode(false);
 
     final updatedConfig = RestaurantConfig.fromJson({
       ..._repository.snapshot.config.toJson(),
@@ -620,6 +633,18 @@ class CloudSyncService implements SyncDelegate {
     _reconnectAttempt = 0;
 
     _repository.setCurrentUser(user, authToken: access);
+    final localRestoreHold =
+        (await _db.getMetaValue('local_restore_hold')) == '1';
+    if (localRestoreHold) {
+      _repository.setLocalRestoreMode(true);
+      _publishStatus(
+        mode: AppMode.offlineCounter,
+        isOnline: false,
+        clearError: true,
+      );
+      return user;
+    }
+
     _publishStatus(
       mode: AppMode.cloudOnline,
       isOnline: true,
@@ -738,6 +763,8 @@ class CloudSyncService implements SyncDelegate {
 
     _pairing = info;
     await _vault.writePairingJson(jsonEncode(info.toJson()));
+    await _db.setMetaValue('local_restore_hold', '0');
+    _repository.setLocalRestoreMode(false);
 
     final updatedConfig = RestaurantConfig.mergeServerResponse(
       _repository.snapshot.config,
@@ -765,6 +792,18 @@ class CloudSyncService implements SyncDelegate {
       DbCollections.config: updatedConfig.toJson(),
     });
     _repository.setCurrentUser(user, authToken: access);
+    final localRestoreHold =
+        (await _db.getMetaValue('local_restore_hold')) == '1';
+    if (localRestoreHold) {
+      _repository.setLocalRestoreMode(true);
+      _publishStatus(
+        mode: AppMode.offlineCounter,
+        isOnline: false,
+        clearError: true,
+      );
+      return user;
+    }
+
     _publishStatus(
       mode: AppMode.cloudOnline,
       isOnline: true,
@@ -1098,8 +1137,39 @@ class CloudSyncService implements SyncDelegate {
     }
   }
 
+  /// Pauses live cloud WebSocket/bootstrap overwrites after restoring a local
+  /// JSON backup so the restored dataset remains intact until resumed.
+  Future<void> pauseForLocalRestore() async {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    await _closeWebSocketOnly();
+    _publishStatus(
+      mode: isPaired ? AppMode.offlineCounter : AppMode.unpaired,
+      isOnline: false,
+      clearError: true,
+    );
+  }
+
+  /// Clears local backup hold and reconnects Cloud Live synchronization.
+  Future<void> resumeFromLocalRestore() async {
+    await _db.setMetaValue('local_restore_hold', '0');
+    _repository.setLocalRestoreMode(false);
+    if (!isPaired || _disposed) return;
+    final refreshed = await _ensureValidAccessToken();
+    if (refreshed && !_disposed && !_revokedStop) {
+      await refreshBootstrap();
+      await drainOutbox();
+      await _connectWebSocket();
+    }
+  }
+
   /// Manually triggers delta/outbox sync or full bootstrap if online.
   Future<void> syncNow() async {
+    final wasHold = (await _db.getMetaValue('local_restore_hold')) == '1';
+    if (wasHold) {
+      await resumeFromLocalRestore();
+      return;
+    }
     await drainOutbox();
     await fetchDeltaEvents();
   }

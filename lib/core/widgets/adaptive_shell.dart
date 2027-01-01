@@ -17,8 +17,8 @@ import 'pg_async_action.dart';
 import 'pg_badge.dart';
 import 'pg_confirm_dialog.dart';
 import 'pg_global_search_bar.dart';
+import 'pg_notifications_panel.dart';
 import 'pg_theme_reveal.dart';
-import 'pg_theme_toggle_button.dart';
 
 part 'adaptive_shell_mobile.dart';
 
@@ -435,6 +435,8 @@ class AdaptiveShell extends StatefulWidget {
     this.onQuickKdsTap,
     this.onProfileTap,
     this.onRestaurantProfileTap,
+    this.notificationItems = const <PgNotificationItem>[],
+    this.onClearNotifications,
   });
 
   final String currentRoute;
@@ -473,6 +475,8 @@ class AdaptiveShell extends StatefulWidget {
   final VoidCallback? onQuickKdsTap;
   final VoidCallback? onProfileTap;
   final VoidCallback? onRestaurantProfileTap;
+  final List<PgNotificationItem> notificationItems;
+  final VoidCallback? onClearNotifications;
 
   @override
   State<AdaptiveShell> createState() => _AdaptiveShellState();
@@ -817,6 +821,9 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                               restaurantName: widget.restaurantName,
                               onProfileTap: widget.onProfileTap,
                               onRestaurantProfileTap: effectiveRestoProfileTap,
+                              onSettingsTap: visible.any((i) => i.route == '/settings')
+                                  ? () => widget.onNavigate('/settings')
+                                  : null,
                               isProfileActive: _matchesShellRoute(
                                 widget.currentRoute,
                                 '/my-profile',
@@ -827,6 +834,8 @@ class _AdaptiveShellState extends State<AdaptiveShell> {
                               onQuickTablesTap: widget.onQuickTablesTap,
                               onQuickKdsTap: widget.onQuickKdsTap,
                               trailingActions: widget.trailingActions,
+                              notificationItems: widget.notificationItems,
+                              onClearNotifications: widget.onClearNotifications,
                               searchIndex: _resolvedSearchIndex(visible),
                               searchFocusNode: _desktopSearchFocusNode,
                               recentSearches: widget.recentSearches,
@@ -879,6 +888,7 @@ class _TopBar extends StatelessWidget {
     this.restaurantName = 'Dawatos',
     this.onProfileTap,
     this.onRestaurantProfileTap,
+    this.onSettingsTap,
     this.isProfileActive = false,
     this.activeTablesCount = 0,
     this.totalTablesCount = 0,
@@ -886,6 +896,8 @@ class _TopBar extends StatelessWidget {
     this.onQuickTablesTap,
     this.onQuickKdsTap,
     this.trailingActions = const [],
+    this.notificationItems = const <PgNotificationItem>[],
+    this.onClearNotifications,
     this.scrollProgress = 0.0,
   });
 
@@ -904,6 +916,7 @@ class _TopBar extends StatelessWidget {
   final String restaurantName;
   final VoidCallback? onProfileTap;
   final VoidCallback? onRestaurantProfileTap;
+  final VoidCallback? onSettingsTap;
   final bool isProfileActive;
   final int activeTablesCount;
   final int totalTablesCount;
@@ -911,6 +924,8 @@ class _TopBar extends StatelessWidget {
   final VoidCallback? onQuickTablesTap;
   final VoidCallback? onQuickKdsTap;
   final List<Widget> trailingActions;
+  final List<PgNotificationItem> notificationItems;
+  final VoidCallback? onClearNotifications;
   final PgGlobalSearchIndex searchIndex;
   final ValueChanged<PgSearchHit> onSearchSelect;
   final FocusNode? searchFocusNode;
@@ -989,7 +1004,6 @@ class _TopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
     final fastDur = PgMotion.duration(context, PgMotion.fast);
     final t = scrollProgress.clamp(0.0, 1.0);
     final isFloating = t > 0.25;
@@ -1057,7 +1071,7 @@ class _TopBar extends StatelessWidget {
                           height: 6 * t,
                           margin: EdgeInsets.only(right: 8 * t),
                           decoration: BoxDecoration(
-                            color: agave,
+                            color: tokens.primary,
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -1139,10 +1153,8 @@ class _TopBar extends StatelessWidget {
                         'Open Live Floor Plan ($activeTablesCount/$totalTablesCount active)',
                     icon: LucideIcons.grid,
                     label: '$activeTablesCount/$totalTablesCount',
-                    accentColor: activeTablesCount > 0
-                        ? tokens.success
-                        : tokens.textSecondary,
-                    highlight: activeTablesCount > 0,
+                    accentColor: tokens.textSecondary,
+                    dotColor: activeTablesCount > 0 ? tokens.success : null,
                     onTap: onQuickTablesTap!,
                   ),
                   const SizedBox(width: 6),
@@ -1153,8 +1165,8 @@ class _TopBar extends StatelessWidget {
                     tooltip: 'Open Kitchen KDS ($activeKotsCount active KOTs)',
                     icon: LucideIcons.chefHat,
                     label: '$activeKotsCount',
-                    accentColor: tokens.secondary,
-                    highlight: true,
+                    accentColor: tokens.textSecondary,
+                    dotColor: tokens.secondary,
                     onTap: onQuickKdsTap!,
                   ),
                   const SizedBox(width: 6),
@@ -1165,8 +1177,7 @@ class _TopBar extends StatelessWidget {
                     tooltip: 'Quick Direct Bill (F2)',
                     icon: LucideIcons.plus,
                     label: 'Quick Bill',
-                    accentColor: agave,
-                    highlight: true,
+                    accentColor: tokens.textPrimary,
                     onTap: onDirectBillTap!,
                   ),
                   const SizedBox(width: 6),
@@ -1180,9 +1191,6 @@ class _TopBar extends StatelessWidget {
                         : 'Switch to Dark Mode',
                     child: Builder(
                       builder: (btnCtx) {
-                        final accentColor = PgThemeRevealPalette.iconColorFor(
-                          isDark: tokens.isDark,
-                        );
                         return PgAsyncInkWell(
                           key: const Key('shell_theme_toggle_btn'),
                           onTap: () => PgThemeReveal.trigger(
@@ -1194,47 +1202,31 @@ class _TopBar extends StatelessWidget {
                           ),
                           debounceCooldown: Duration.zero,
                           borderRadius: AppRadius.pillBorder,
-                          hoverColor: accentColor.withValues(alpha: 0.10),
+                          hoverColor: tokens.surfaceHover,
                           showProgressBar: false,
                           child: Container(
-                            padding: const EdgeInsets.fromLTRB(
-                              5,
-                              4,
-                              AppSpacing.md,
-                              4,
-                            ),
+                            height: 32,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
                             decoration: BoxDecoration(
                               color: tokens.surfaceCard,
                               borderRadius: AppRadius.pillBorder,
-                              border: Border.all(
-                                color: PgThemeRevealPalette.borderTintFor(
-                                  isDark: tokens.isDark,
-                                ),
-                              ),
+                              border: Border.all(color: tokens.hairlineBorder),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: 24,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    color:
-                                        PgThemeRevealPalette.iconBadgeTintFor(
-                                          isDark: tokens.isDark,
-                                        ),
-                                    shape: BoxShape.circle,
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: PgThemeToggleIcon(
-                                    isDark: tokens.isDark,
-                                    size: 14,
-                                  ),
+                                Icon(
+                                  tokens.isDark
+                                      ? LucideIcons.sun
+                                      : LucideIcons.moon,
+                                  size: 13.5,
+                                  color: tokens.textPrimary,
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
                                   tokens.isDark ? 'Light' : 'Dark',
                                   style: AppTextStyles.caption.copyWith(
+                                    fontSize: 11.5,
                                     color: tokens.textPrimary,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -1255,21 +1247,18 @@ class _TopBar extends StatelessWidget {
                     child: PgAsyncInkWell(
                       onTap: onCloudPillTap,
                       borderRadius: AppRadius.pillBorder,
+                      hoverColor: tokens.surfaceHover,
                       showProgressBar: false,
                       child: AnimatedContainer(
                         duration: fastDur,
+                        height: 32,
                         padding: EdgeInsets.symmetric(
                           horizontal: showCloudLabel ? 10 : 9,
-                          vertical: 7,
                         ),
                         decoration: BoxDecoration(
-                          color: tokens.isDark
-                              ? tokens.surfaceElevated.withValues(alpha: 0.72)
-                              : tokens.surfaceLowest,
+                          color: tokens.surfaceCard,
                           borderRadius: AppRadius.pillBorder,
-                          border: Border.all(
-                            color: tokens.border.withValues(alpha: 0.75),
-                          ),
+                          border: Border.all(color: tokens.hairlineBorder),
                         ),
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
@@ -1296,6 +1285,13 @@ class _TopBar extends StatelessWidget {
                     ),
                   ),
                 ],
+                const SizedBox(width: 6),
+                PgHeaderNotificationButton(
+                  items: notificationItems,
+                  onClearAll: onClearNotifications,
+                  useBottomSheet: false,
+                  size: 32,
+                ),
                 if (showLockButton) ...[
                   const SizedBox(width: 6),
                   Tooltip(
@@ -1304,24 +1300,21 @@ class _TopBar extends StatelessWidget {
                       key: const Key('header_quick_lock_btn'),
                       onTap: onLockTerminal,
                       borderRadius: AppRadius.pillBorder,
+                      hoverColor: tokens.surfaceHover,
                       showProgressBar: false,
                       child: Container(
                         width: 32,
                         height: 32,
                         decoration: BoxDecoration(
-                          color: tokens.isDark
-                              ? tokens.surfaceElevated.withValues(alpha: 0.72)
-                              : tokens.surfaceLowest,
+                          color: tokens.surfaceCard,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: tokens.border.withValues(alpha: 0.75),
-                          ),
+                          border: Border.all(color: tokens.hairlineBorder),
                         ),
                         alignment: Alignment.center,
                         child: Icon(
                           LucideIcons.lock,
                           size: 14,
-                          color: tokens.textSecondary,
+                          color: tokens.textPrimary,
                         ),
                       ),
                     ),
@@ -1336,7 +1329,7 @@ class _TopBar extends StatelessWidget {
                     showProfileName: showProfileName,
                     onProfileTap: onProfileTap,
                     onRestaurantProfileTap: onRestaurantProfileTap,
-                    onToggleTheme: onToggleTheme,
+                    onSettingsTap: onSettingsTap,
                     onLockTerminal: onLockTerminal,
                     onLogout: onLogout,
                   ),
@@ -1388,7 +1381,7 @@ class _HeaderQuickActionPill extends StatelessWidget {
     required this.label,
     required this.accentColor,
     required this.onTap,
-    this.highlight = false,
+    this.dotColor,
   });
 
   final String tooltip;
@@ -1396,7 +1389,7 @@ class _HeaderQuickActionPill extends StatelessWidget {
   final String label;
   final Color accentColor;
   final VoidCallback onTap;
-  final bool highlight;
+  final Color? dotColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1406,32 +1399,38 @@ class _HeaderQuickActionPill extends StatelessWidget {
       child: PgAsyncInkWell(
         onTap: onTap,
         borderRadius: AppRadius.pillBorder,
-        hoverColor: accentColor.withValues(alpha: 0.12),
+        hoverColor: tokens.surfaceHover,
         showProgressBar: false,
         child: AnimatedContainer(
           duration: PgMotion.duration(context, PgMotion.fast),
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6.5),
+          height: 32,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: highlight
-                ? accentColor.withValues(alpha: tokens.isDark ? 0.18 : 0.11)
-                : tokens.surfaceLowest,
+            color: tokens.surfaceCard,
             borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: highlight
-                  ? accentColor.withValues(alpha: tokens.isDark ? 0.42 : 0.30)
-                  : tokens.border,
-            ),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (dotColor != null) ...[
+                Container(
+                  width: 6.5,
+                  height: 6.5,
+                  decoration: BoxDecoration(
+                    color: dotColor,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Icon(icon, size: 13.5, color: accentColor),
               const SizedBox(width: 5),
               Text(
                 label,
                 style: AppTextStyles.caption.copyWith(
                   fontSize: 11.5,
-                  color: highlight ? accentColor : tokens.textPrimary,
+                  color: tokens.textPrimary,
                   fontWeight: FontWeight.w600,
                   fontFeatures: AppTextStyles.tabular,
                 ),
@@ -1531,8 +1530,15 @@ class _ObsidianSidebar extends StatelessWidget {
 
     return Material(
       color: tokens.canvas,
-      child: Column(
-        children: [
+      child: DecoratedBox(
+        key: const Key('sidebar_right_divider'),
+        decoration: BoxDecoration(
+          border: Border(
+            right: BorderSide(color: tokens.hairlineBorder, width: 1),
+          ),
+        ),
+        child: Column(
+          children: [
             // Top transparent theme-adaptive Dawatos logo + collapse toggle.
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -1660,6 +1666,7 @@ class _ObsidianSidebar extends StatelessWidget {
               ),
             ),
           ],
+        ),
       ),
     );
   }
@@ -1751,8 +1758,8 @@ class _SidebarTileState extends State<_SidebarTile>
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
+    final agave = tokens.primary;
+    final brass = tokens.info;
     final item = widget.item;
     final isSelected = widget.isSelected;
     final hovered = _hovered;
@@ -2072,9 +2079,16 @@ class _CompactRail extends StatelessWidget {
 
     return Material(
       color: tokens.canvas,
-      child: Column(
-        children: [
-          const SizedBox(height: AppSpacing.md),
+      child: DecoratedBox(
+        key: const Key('compact_rail_right_divider'),
+        decoration: BoxDecoration(
+          border: Border(
+            right: BorderSide(color: tokens.hairlineBorder, width: 1),
+          ),
+        ),
+        child: Column(
+          children: [
+            const SizedBox(height: AppSpacing.md),
           Tooltip(
             message: 'Expand navigation',
             child: PgAsyncInkWell(
@@ -2166,6 +2180,7 @@ class _CompactRail extends StatelessWidget {
             ),
           ),
         ],
+        ),
       ),
     );
   }
@@ -2286,8 +2301,8 @@ class _CompactRailHoverTileState extends State<_CompactRailHoverTile>
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
+    final agave = tokens.primary;
+    final brass = tokens.info;
     final item = widget.item;
     final isSelected = widget.isSelected;
     final hovered = _iconHovered || _pillHovered;
@@ -2301,12 +2316,8 @@ class _CompactRailHoverTileState extends State<_CompactRailHoverTile>
         controller: _flyoutCtrl,
         overlayChildBuilder: (overlayCtx) {
           final overlayTokens = overlayCtx.pgTokens;
-          final overlayAgave = PgThemeRevealPalette.agaveFor(
-            isDark: overlayTokens.isDark,
-          );
-          final overlayBrass = PgThemeRevealPalette.brassFor(
-            isDark: overlayTokens.isDark,
-          );
+          final overlayAgave = overlayTokens.primary;
+          final overlayBrass = overlayTokens.info;
 
           return CompositedTransformFollower(
             link: _link,
@@ -2851,7 +2862,7 @@ class _NavBadgeIcon extends StatelessWidget {
 }
 
 /// Interactive PC header Profile pill with a frosted glass hover dropdown menu
-/// offering Profile & Settings, Resto Profile, Theme toggle, and confirmation-
+/// offering Profile & Settings, Resto Profile, All Settings, and confirmation-
 /// guarded Lock Terminal & Sign Out actions.
 class _HeaderProfileHoverMenu extends StatefulWidget {
   const _HeaderProfileHoverMenu({
@@ -2861,7 +2872,7 @@ class _HeaderProfileHoverMenu extends StatefulWidget {
     required this.showProfileName,
     this.onProfileTap,
     this.onRestaurantProfileTap,
-    this.onToggleTheme,
+    this.onSettingsTap,
     this.onLockTerminal,
     this.onLogout,
   });
@@ -2872,7 +2883,7 @@ class _HeaderProfileHoverMenu extends StatefulWidget {
   final bool showProfileName;
   final VoidCallback? onProfileTap;
   final VoidCallback? onRestaurantProfileTap;
-  final VoidCallback? onToggleTheme;
+  final VoidCallback? onSettingsTap;
   final FutureOr<void> Function()? onLockTerminal;
   final FutureOr<void> Function()? onLogout;
 
@@ -2966,8 +2977,6 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
     final fastDur = PgMotion.duration(context, PgMotion.fast);
     final user = widget.currentUser;
     final activeOrOpen = widget.isProfileActive || _isOpen;
@@ -2976,15 +2985,9 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
       controller: _menuCtrl,
       overlayChildBuilder: (overlayCtx) {
         final overlayTokens = overlayCtx.pgTokens;
-        final overlayAgave = PgThemeRevealPalette.agaveFor(
-          isDark: overlayTokens.isDark,
-        );
-        final overlayBrass = PgThemeRevealPalette.brassFor(
-          isDark: overlayTokens.isDark,
-        );
         final glassFill = overlayTokens.isDark
-            ? overlayTokens.surfaceCard.withValues(alpha: 0.94)
-            : Colors.white.withValues(alpha: 0.96);
+            ? overlayTokens.surfaceCard.withValues(alpha: 0.96)
+            : Colors.white.withValues(alpha: 0.97);
 
         return CompositedTransformFollower(
           link: _link,
@@ -3026,23 +3029,21 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                     key: const Key('header_profile_dropdown'),
                     type: MaterialType.transparency,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
+                      borderRadius: BorderRadius.circular(16),
                       child: BackdropFilter(
                         filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                         child: Container(
-                          width: 252,
+                          width: 232,
                           decoration: BoxDecoration(
                             color: glassFill,
-                            borderRadius: BorderRadius.circular(18),
+                            borderRadius: BorderRadius.circular(16),
                             border: Border.all(
-                              color: overlayTokens.isDark
-                                  ? Colors.white.withValues(alpha: 0.13)
-                                  : Colors.black.withValues(alpha: 0.09),
+                              color: overlayTokens.hairlineBorder,
                             ),
                             boxShadow: [
                               BoxShadow(
                                 color: Colors.black.withValues(
-                                  alpha: overlayTokens.isDark ? 0.50 : 0.14,
+                                  alpha: overlayTokens.isDark ? 0.48 : 0.12,
                                 ),
                                 blurRadius: 24,
                                 offset: const Offset(0, 10),
@@ -3053,49 +3054,32 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              // Identity header
+                              // Simple monochrome Apple identity header.
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(
                                   14,
                                   13,
                                   14,
-                                  12,
+                                  11,
                                 ),
                                 child: Row(
                                   children: [
                                     Container(
-                                      width: 38,
-                                      height: 38,
+                                      width: 34,
+                                      height: 34,
                                       decoration: BoxDecoration(
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            overlayAgave.withValues(
-                                              alpha: overlayTokens.isDark
-                                                  ? 0.28
-                                                  : 0.18,
-                                            ),
-                                            overlayBrass.withValues(
-                                              alpha: overlayTokens.isDark
-                                                  ? 0.18
-                                                  : 0.12,
-                                            ),
-                                          ],
-                                        ),
+                                        color: overlayTokens.surfaceLowest,
                                         shape: BoxShape.circle,
                                         border: Border.all(
-                                          color: overlayAgave.withValues(
-                                            alpha: 0.42,
-                                          ),
+                                          color: overlayTokens.hairlineBorder,
                                         ),
                                       ),
                                       alignment: Alignment.center,
                                       child: Text(
                                         _shellUserInitials(user.displayName),
                                         style: AppTextStyles.label.copyWith(
-                                          fontSize: 13,
-                                          color: overlayAgave,
+                                          fontSize: 12,
+                                          color: overlayTokens.textPrimary,
                                           fontWeight: FontWeight.w700,
                                           letterSpacing: 0,
                                         ),
@@ -3114,13 +3098,13 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                                             overflow: TextOverflow.ellipsis,
                                             style: AppTextStyles.bodyMedium
                                                 .copyWith(
-                                                  fontSize: 13.5,
+                                                  fontSize: 13,
                                                   color: overlayTokens
                                                       .textPrimary,
-                                                  fontWeight: FontWeight.w700,
+                                                  fontWeight: FontWeight.w600,
                                                 ),
                                           ),
-                                          const SizedBox(height: 2),
+                                          const SizedBox(height: 1),
                                           Text(
                                             '${user.role.label} · @${user.username}',
                                             maxLines: 1,
@@ -3152,10 +3136,8 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                                         key: const Key(
                                           'profile_menu_my_profile_btn',
                                         ),
-                                        icon: LucideIcons.userCog,
-                                        label: 'Profile & Settings',
-                                        subtitle: 'Account, PIN & preferences',
-                                        accent: overlayAgave,
+                                        icon: LucideIcons.user,
+                                        label: 'My Account',
                                         onTap: () {
                                           _closeImmediately();
                                           widget.onProfileTap!();
@@ -3168,46 +3150,24 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                                         ),
                                         icon: LucideIcons.store,
                                         label: 'Resto Profile',
-                                        subtitle: widget.restaurantName,
-                                        accent: overlayBrass,
                                         onTap: () {
                                           _closeImmediately();
                                           widget.onRestaurantProfileTap!();
                                         },
                                       ),
-                                    if (widget.onToggleTheme != null)
-                                      Builder(
-                                        builder: (themeRowCtx) {
-                                          final targetIsLight =
-                                              overlayTokens.isDark;
-                                          return _ProfileDropdownActionRow(
-                                            key: const Key(
-                                              'profile_menu_theme_btn',
-                                            ),
-                                            customIcon: PgThemeToggleIcon(
-                                              isDark: overlayTokens.isDark,
-                                              size: 15,
-                                            ),
-                                            label: targetIsLight
-                                                ? 'Switch to Light Mode'
-                                                : 'Switch to Dark Mode',
-                                            accent:
-                                                PgThemeRevealPalette.iconColorFor(
-                                                  isDark: overlayTokens.isDark,
-                                                ),
-                                            onTap: () {
-                                              final onToggle =
-                                                  widget.onToggleTheme!;
-                                              PgThemeReveal.trigger(
-                                                themeRowCtx,
-                                                targetBrightness: targetIsLight
-                                                    ? Brightness.light
-                                                    : Brightness.dark,
-                                                onSwitchTheme: onToggle,
-                                              );
-                                              _closeImmediately();
-                                            },
-                                          );
+                                    if (widget.onSettingsTap != null)
+                                      _ProfileDropdownActionRow(
+                                        key: const Key(
+                                          'profile_menu_all_settings_btn',
+                                        ),
+                                        icon: LucideIcons.settings,
+                                        label: 'All Settings',
+                                        badgeText: user.hasAcceptedAllLegal
+                                            ? null
+                                            : '${user.pendingLegalCount}',
+                                        onTap: () {
+                                          _closeImmediately();
+                                          widget.onSettingsTap!();
                                         },
                                       ),
                                   ],
@@ -3227,8 +3187,6 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                                         key: const Key('profile_menu_lock_btn'),
                                         icon: LucideIcons.lock,
                                         label: 'Lock Terminal',
-                                        subtitle: 'Require PIN to resume',
-                                        accent: overlayBrass,
                                         onTap: () {
                                           _closeImmediately();
                                           unawaited(
@@ -3243,8 +3201,6 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                                         ),
                                         icon: LucideIcons.logOut,
                                         label: 'Sign Out',
-                                        subtitle: 'End current staff session',
-                                        accent: overlayTokens.danger,
                                         destructive: true,
                                         onTap: () {
                                           _closeImmediately();
@@ -3287,65 +3243,72 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
               widget.onProfileTap?.call();
             },
             borderRadius: AppRadius.pillBorder,
-            hoverColor: agave.withValues(alpha: 0.10),
+            hoverColor: tokens.surfaceHover,
             showProgressBar: false,
             child: AnimatedContainer(
               duration: fastDur,
+              height: 32,
               padding: EdgeInsets.fromLTRB(
                 4,
-                4,
+                0,
                 widget.showProfileName ? 8 : 4,
-                4,
+                0,
               ),
               decoration: BoxDecoration(
                 color: activeOrOpen
-                    ? agave.withValues(alpha: tokens.isDark ? 0.22 : 0.13)
+                    ? tokens.surfaceHover
                     : tokens.surfaceCard,
                 borderRadius: AppRadius.pillBorder,
                 border: Border.all(
                   color: activeOrOpen
-                      ? agave.withValues(alpha: 0.55)
-                      : tokens.border,
+                      ? tokens.borderStrong
+                      : tokens.hairlineBorder,
                 ),
-                boxShadow: _isOpen
-                    ? [
-                        BoxShadow(
-                          color: agave.withValues(
-                            alpha: tokens.isDark ? 0.18 : 0.10,
-                          ),
-                          blurRadius: 10,
-                          offset: const Offset(0, 2),
-                        ),
-                      ]
-                    : const [],
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 24,
-                    height: 24,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          agave.withValues(alpha: tokens.isDark ? 0.28 : 0.18),
-                          brass.withValues(alpha: tokens.isDark ? 0.16 : 0.10),
-                        ],
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        width: 24,
+                        height: 24,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceLowest,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: tokens.hairlineBorder),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          _shellUserInitials(user.displayName),
+                          style: AppTextStyles.label.copyWith(
+                            fontSize: 10,
+                            color: tokens.textPrimary,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0,
+                          ),
+                        ),
                       ),
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      _shellUserInitials(user.displayName),
-                      style: AppTextStyles.label.copyWith(
-                        fontSize: 10,
-                        color: agave,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0,
-                      ),
-                    ),
+                      if (!user.hasAcceptedAllLegal)
+                        Positioned(
+                          right: -2,
+                          top: -2,
+                          child: Container(
+                            key: const Key('profile_legal_pending_dot'),
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFF9500),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: tokens.surfaceCard,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   if (widget.showProfileName) ...[
                     const SizedBox(width: 6),
@@ -3370,7 +3333,7 @@ class _HeaderProfileHoverMenuState extends State<_HeaderProfileHoverMenu>
                       child: Icon(
                         LucideIcons.chevronDown,
                         size: 12,
-                        color: activeOrOpen ? agave : tokens.textMuted,
+                        color: tokens.textMuted,
                       ),
                     ),
                   ],
@@ -3388,19 +3351,15 @@ class _ProfileDropdownActionRow extends StatefulWidget {
   const _ProfileDropdownActionRow({
     super.key,
     required this.label,
-    required this.accent,
     required this.onTap,
-    this.icon,
-    this.customIcon,
-    this.subtitle,
+    required this.icon,
+    this.badgeText,
     this.destructive = false,
   });
 
-  final IconData? icon;
-  final Widget? customIcon;
+  final IconData icon;
   final String label;
-  final String? subtitle;
-  final Color accent;
+  final String? badgeText;
   final bool destructive;
   final VoidCallback onTap;
 
@@ -3415,9 +3374,13 @@ class _ProfileDropdownActionRowState extends State<_ProfileDropdownActionRow> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
+    final fgColor = widget.destructive ? tokens.danger : tokens.textPrimary;
+    final iconColor = widget.destructive
+        ? tokens.danger
+        : (_hovered ? tokens.textPrimary : tokens.textSecondary);
     final hoverBg = widget.destructive
         ? tokens.danger.withValues(alpha: tokens.isDark ? 0.16 : 0.09)
-        : widget.accent.withValues(alpha: tokens.isDark ? 0.14 : 0.09);
+        : tokens.surfaceHover;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -3429,70 +3392,46 @@ class _ProfileDropdownActionRowState extends State<_ProfileDropdownActionRow> {
         child: AnimatedContainer(
           duration: PgMotion.duration(context, PgMotion.instant),
           curve: PgMotion.standardEasing,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
           decoration: BoxDecoration(
             color: _hovered ? hoverBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(11),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Row(
             children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: widget.accent.withValues(
-                    alpha: _hovered
-                        ? (tokens.isDark ? 0.24 : 0.16)
-                        : (tokens.isDark ? 0.15 : 0.10),
-                  ),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                alignment: Alignment.center,
-                child:
-                    widget.customIcon ??
-                    Icon(widget.icon, size: 14, color: widget.accent),
-              ),
+              Icon(widget.icon, size: 15, color: iconColor),
               const SizedBox(width: 10),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.bodyMedium.copyWith(
-                        fontSize: 12.5,
-                        color: widget.destructive
-                            ? tokens.danger
-                            : tokens.textPrimary,
-                        fontWeight: FontWeight.w600,
-                      ),
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontSize: 13,
+                    color: fgColor,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (widget.badgeText != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFF9500),
+                    borderRadius: AppRadius.pillBorder,
+                  ),
+                  child: Text(
+                    widget.badgeText!,
+                    style: AppTextStyles.monoSmall.copyWith(
+                      fontSize: 10,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
                     ),
-                    if (widget.subtitle != null &&
-                        widget.subtitle!.trim().isNotEmpty)
-                      Text(
-                        widget.subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTextStyles.caption.copyWith(
-                          fontSize: 10.5,
-                          color: tokens.textMuted,
-                        ),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
-              AnimatedOpacity(
-                opacity: _hovered ? 1.0 : 0.45,
-                duration: PgMotion.duration(context, PgMotion.instant),
-                child: Icon(
-                  LucideIcons.chevronRight,
-                  size: 13,
-                  color: widget.destructive ? tokens.danger : tokens.textMuted,
-                ),
-              ),
             ],
           ),
         ),
@@ -3526,7 +3465,7 @@ class _SidebarRestaurantFooterState extends State<_SidebarRestaurantFooter> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final accent = tokens.primary;
     final clickable = widget.onTap != null;
 
     return Tooltip(
@@ -3549,7 +3488,7 @@ class _SidebarRestaurantFooterState extends State<_SidebarRestaurantFooter> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
             decoration: BoxDecoration(
               color: widget.isActive
-                  ? agave.withValues(alpha: tokens.isDark ? 0.18 : 0.11)
+                  ? accent.withValues(alpha: tokens.isDark ? 0.16 : 0.10)
                   : (_hovered
                         ? tokens.surfaceHover.withValues(alpha: 0.72)
                         : (tokens.isDark
@@ -3558,11 +3497,9 @@ class _SidebarRestaurantFooterState extends State<_SidebarRestaurantFooter> {
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: widget.isActive
-                    ? agave.withValues(alpha: 0.45)
+                    ? accent.withValues(alpha: 0.40)
                     : (_hovered
-                          ? agave.withValues(
-                              alpha: tokens.isDark ? 0.34 : 0.24,
-                            )
+                          ? tokens.borderStrong
                           : tokens.hairlineBorder),
               ),
             ),
@@ -3585,7 +3522,7 @@ class _SidebarRestaurantFooterState extends State<_SidebarRestaurantFooter> {
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.bodyMedium.copyWith(
                           fontSize: 12.5,
-                          color: widget.isActive ? agave : tokens.textPrimary,
+                          color: widget.isActive ? accent : tokens.textPrimary,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
@@ -3607,9 +3544,9 @@ class _SidebarRestaurantFooterState extends State<_SidebarRestaurantFooter> {
                   Icon(
                     LucideIcons.chevronRight,
                     size: 14,
-                    color: _hovered || widget.isActive
-                        ? agave
-                        : tokens.textMuted,
+                    color: widget.isActive
+                        ? accent
+                        : (_hovered ? tokens.textPrimary : tokens.textMuted),
                   ),
                 ],
               ],
@@ -3646,8 +3583,6 @@ class _SidebarRestaurantAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
-    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
     final bytes = _decodeLogo();
 
     if (bytes != null && bytes.isNotEmpty) {
@@ -3658,41 +3593,27 @@ class _SidebarRestaurantAvatar extends StatelessWidget {
           width: size,
           height: size,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) =>
-              _fallbackBadge(tokens.isDark, agave, brass),
+          errorBuilder: (_, _, _) => _fallbackBadge(tokens),
         ),
       );
     }
-    return _fallbackBadge(tokens.isDark, agave, brass);
+    return _fallbackBadge(tokens);
   }
 
-  Widget _fallbackBadge(
-    bool isDark,
-    Color agave,
-    Color brass,
-  ) {
+  Widget _fallbackBadge(PgDesignTokens tokens) {
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            agave.withValues(alpha: isDark ? 0.22 : 0.14),
-            brass.withValues(alpha: isDark ? 0.16 : 0.10),
-          ],
-        ),
+        color: tokens.surfaceLowest,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: agave.withValues(alpha: isDark ? 0.34 : 0.24),
-        ),
+        border: Border.all(color: tokens.hairlineBorder),
       ),
       alignment: Alignment.center,
       child: Icon(
         LucideIcons.store,
         size: size * 0.48,
-        color: agave,
+        color: tokens.textPrimary,
       ),
     );
   }
@@ -3721,141 +3642,6 @@ class _ShellRouteSwitcher extends StatelessWidget {
   }
 }
 
-class _ThemeModeSegmentedPill extends StatelessWidget {
-  const _ThemeModeSegmentedPill({
-    super.key,
-    required this.currentMode,
-    required this.onSelect,
-  });
-
-  final ThemeMode currentMode;
-  final ValueChanged<ThemeMode> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    const options = <(ThemeMode mode, String label, IconData icon)>[
-      (ThemeMode.light, 'Light', LucideIcons.sun),
-      (ThemeMode.dark, 'Dark', LucideIcons.moon),
-      (ThemeMode.system, 'Auto', LucideIcons.laptop),
-    ];
-
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLowest,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          for (final opt in options)
-            Expanded(
-              child: Builder(
-                builder: (segCtx) => PgAsyncInkWell(
-                  onTap: () {
-                    final targetBrightness = switch (opt.$1) {
-                      ThemeMode.dark => Brightness.dark,
-                      ThemeMode.light => Brightness.light,
-                      ThemeMode.system =>
-                        MediaQuery.platformBrightnessOf(segCtx),
-                    };
-                    if (Theme.of(segCtx).brightness == targetBrightness) {
-                      onSelect(opt.$1);
-                      return;
-                    }
-                    PgThemeReveal.trigger(
-                      segCtx,
-                      targetBrightness: targetBrightness,
-                      onSwitchTheme: () => onSelect(opt.$1),
-                    );
-                  },
-                  debounceCooldown: Duration.zero,
-                  borderRadius: BorderRadius.circular(8),
-                  showProgressBar: false,
-                  child: AnimatedContainer(
-                    duration: PgMotion.duration(context, PgMotion.fast),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 2,
-                      vertical: 5,
-                    ),
-                        decoration: BoxDecoration(
-                          color: currentMode == opt.$1
-                              ? (tokens.isDark
-                                    ? tokens.surfaceElevated
-                                    : tokens.surfaceCard)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(8),
-                          border: currentMode == opt.$1
-                              ? Border.all(
-                                  color: (opt.$1 == ThemeMode.light
-                                          ? PgThemeRevealPalette.brassFor(
-                                              isDark: tokens.isDark,
-                                            )
-                                          : PgThemeRevealPalette.agaveFor(
-                                              isDark: tokens.isDark,
-                                            ))
-                                      .withValues(alpha: tokens.isDark ? 0.42 : 0.32),
-                                )
-                              : null,
-                          boxShadow: currentMode == opt.$1
-                              ? [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(
-                                      alpha: tokens.isDark ? 0.35 : 0.08,
-                                    ),
-                                    blurRadius: 4,
-                                    offset: const Offset(0, 1),
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              opt.$3,
-                              size: 11,
-                              color: currentMode == opt.$1
-                                  ? (opt.$1 == ThemeMode.light
-                                        ? PgThemeRevealPalette.brassFor(
-                                            isDark: tokens.isDark,
-                                          )
-                                        : PgThemeRevealPalette.agaveFor(
-                                            isDark: tokens.isDark,
-                                          ))
-                                  : tokens.textMuted,
-                            ),
-                        const SizedBox(width: 3),
-                        Flexible(
-                          child: Text(
-                            opt.$2,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyles.label.copyWith(
-                              fontSize: 10.5,
-                              letterSpacing: 0,
-                              color: currentMode == opt.$1
-                                  ? tokens.textPrimary
-                                  : tokens.textSecondary,
-                              fontWeight: currentMode == opt.$1
-                                  ? FontWeight.w600
-                                  : FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class _SidebarSection {
   const _SidebarSection(this.title, this.items);
   final String title;
@@ -3878,11 +3664,15 @@ List<_SidebarSection> _groupSidebarItems(List<PgNavItem> items) {
     '/reports',
   };
   const systemRoutes = <String>{
+    '/settings',
     '/accounts',
     '/logs',
     '/cloud',
     '/lan',
+    '/printers',
     '/web-menu',
+    '/privacy',
+    '/terms',
   };
 
   final ops = <PgNavItem>[];

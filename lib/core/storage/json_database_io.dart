@@ -611,6 +611,14 @@ class JsonDatabase {
     return snapshots;
   });
 
+  /// Reads raw JSON contents of a saved snapshot file, or `null` if unavailable.
+  Future<String?> readSnapshotJson(BackupSnapshot snapshot) =>
+      _mutex.synchronized(() async {
+        final file = File(snapshot.path);
+        if (!await file.exists()) return null;
+        return file.readAsString();
+      });
+
   /// Deletes the oldest snapshot files so at most [maxKeep] remain.
   Future<int> pruneSnapshots({int maxKeep = defaultMaxSnapshots}) =>
       _mutex.synchronized(() async {

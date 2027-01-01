@@ -124,10 +124,6 @@ class FloorMobileTablesView extends StatelessWidget {
                     ),
                   ),
                 ],
-                if (showThemeToggle) ...[
-                  if (onAddTable != null) const SizedBox(width: AppSpacing.xs),
-                  const PgThemeToggleButton(),
-                ],
               ],
             ),
           ),

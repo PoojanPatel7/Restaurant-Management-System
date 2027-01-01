@@ -999,11 +999,10 @@ class _WaiterVerificationScreenState
       icon: LucideIcons.scanLine,
       ctaIcon: LucideIcons.camera,
       accent: agave,
-      eyebrow: 'QR CAMERA & USB SCANNER',
-      title: 'Scan QR',
+      title: 'Scan QR Code',
       description:
-          'Launch full-screen camera to scan a Guest Order QR or Table QR code instantly.',
-      highlights: const ['Guest Order QR', 'Table QR', 'Read-Aloud KOT'],
+          'Point camera at a Table QR or Guest Order QR to load dishes immediately.',
+      metaText: 'Camera & USB 2D scanner ready',
       ctaLabel: 'Open Camera',
       compact: isCompact,
       onTap: _openCamera,
@@ -1014,15 +1013,11 @@ class _WaiterVerificationScreenState
       icon: LucideIcons.utensilsCrossed,
       ctaIcon: LucideIcons.arrowRight,
       accent: brass,
-      eyebrow: 'STEP 1: TABLE  ·  STEP 2: ORDER',
       title: 'Take Direct Order',
       description:
-          'First select any Free, Active, or Pre-Booked table, then take dishes straight to Kitchen KOT.',
-      highlights: [
-        '$freeTablesCount Free Table${freeTablesCount == 1 ? '' : 's'}',
-        '$activeTablesCount Active',
-        'Instant KOT',
-      ],
+          'Choose any dining table first, then take dishes straight to the kitchen.',
+      metaText:
+          '$freeTablesCount Free · $activeTablesCount Active table${totalTablesCount == 1 ? '' : 's'}',
       ctaLabel: 'Select Table',
       compact: isCompact,
       onTap: _openDirectOrderStage,
@@ -1033,11 +1028,11 @@ class _WaiterVerificationScreenState
       builder: (context, viewport) {
         return SingleChildScrollView(
           padding: EdgeInsets.symmetric(
-            vertical: isCompact ? AppSpacing.sm : AppSpacing.lg,
+            vertical: isCompact ? AppSpacing.sm : AppSpacing.xl,
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: (viewport.maxHeight - (isCompact ? 16 : 32)).clamp(
+              minHeight: (viewport.maxHeight - (isCompact ? 16 : 48)).clamp(
                 0.0,
                 double.infinity,
               ),
@@ -1048,60 +1043,81 @@ class _WaiterVerificationScreenState
                   : MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Calm Apple hero heading + live floor status
                 Center(
                   child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 960),
+                    constraints: const BoxConstraints(maxWidth: 920),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          spacing: AppSpacing.md,
-                          runSpacing: AppSpacing.sm,
+                        // Calm Apple Heading + Floor Availability
+                        Column(
+                          crossAxisAlignment: isWide
+                              ? CrossAxisAlignment.center
+                              : CrossAxisAlignment.start,
                           children: [
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
+                            Text(
+                              'Scan & Start Order',
+                              textAlign:
+                                  isWide ? TextAlign.center : TextAlign.left,
+                              style: AppTextStyles.display.copyWith(
+                                fontSize: isCompact ? 24 : 32,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.8,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              alignment: isWide
+                                  ? WrapAlignment.center
+                                  : WrapAlignment.start,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 10,
+                              runSpacing: 6,
                               children: [
                                 Text(
-                                  'Scan & Start Order',
-                                  style: AppTextStyles.display.copyWith(
-                                    fontSize: isCompact ? 22 : 28,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.6,
-                                    color: tokens.textPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  'Choose to scan a QR code or select a table to take a direct order.',
+                                  'Scan a guest QR code or pick a table to take an order.',
                                   style: AppTextStyles.body.copyWith(
-                                    fontSize: isCompact ? 13 : 14.5,
+                                    fontSize: isCompact ? 13.5 : 15,
                                     color: tokens.textSecondary,
                                   ),
                                 ),
-                              ],
-                            ),
-                            Wrap(
-                              spacing: AppSpacing.sm,
-                              runSpacing: AppSpacing.xs,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
                                 if (totalTablesCount > 0)
                                   PgBadge(
                                     label: '$freeTablesCount/$totalTablesCount Free',
                                     tone: PgBadgeTone.success,
                                   ),
                                 if (widget.onOpenActiveOrders != null)
-                                  PgButton(
+                                  PgPressable(
                                     key: const Key('qr_open_waiter_pos_btn'),
-                                    label: 'Active Floor Orders',
-                                    icon: LucideIcons.clipboardList,
-                                    variant: PgButtonVariant.outline,
-                                    compact: true,
-                                    onPressed: widget.onOpenActiveOrders,
+                                    onTap: widget.onOpenActiveOrders,
+                                    borderRadius: AppRadius.pillBorder,
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 4,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            'Active Floor Orders',
+                                            style: AppTextStyles.caption
+                                                .copyWith(
+                                                  fontSize: 13,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: tokens.primary,
+                                                ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            LucideIcons.chevronRight,
+                                            size: 14,
+                                            color: tokens.primary,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                               ],
                             ),
@@ -1111,10 +1127,9 @@ class _WaiterVerificationScreenState
                           const SizedBox(height: AppSpacing.md),
                           _buildErrorBanner(_errorMessage!),
                         ],
-                        // Live Incoming Guest QR Queue surfaced immediately above
-                        // the fold whenever guests are waiting for approval.
+                        // Live Incoming Guest QR Queue surfaced cleanly above the fold
                         if (hasLiveQueue) ...[
-                          const SizedBox(height: AppSpacing.md),
+                          const SizedBox(height: AppSpacing.lg),
                           _buildIncomingQrQueueSection(
                             waitingLegacyDrafts: waitingLegacyDrafts,
                             pendingQrOrders: pendingQrOrders,
@@ -1122,16 +1137,16 @@ class _WaiterVerificationScreenState
                             currencySymbol: currencySymbol,
                           ),
                         ],
-                        SizedBox(height: isCompact ? AppSpacing.lg : AppSpacing.xl),
+                        SizedBox(height: isCompact ? 20 : 28),
 
-                        // Two Main Full-Page Hero Options
+                        // Two Clean Full-Page Apple Action Cards
                         if (isWide)
                           IntrinsicHeight(
                             child: Row(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 Expanded(child: scanCard),
-                                const SizedBox(width: AppSpacing.xl),
+                                const SizedBox(width: 20),
                                 Expanded(child: directOrderCard),
                               ],
                             ),
@@ -1141,30 +1156,30 @@ class _WaiterVerificationScreenState
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               scanCard,
-                              const SizedBox(height: AppSpacing.md),
+                              const SizedBox(height: 14),
                               directOrderCard,
                             ],
                           ),
 
-                        SizedBox(height: isCompact ? AppSpacing.lg : AppSpacing.xl),
+                        SizedBox(height: isCompact ? 18 : 24),
 
-                        // Unobtrusive USB 2D Scanner / Manual Paste quick bar
+                        // Minimal Apple USB Scanner / Paste Pill Bar
                         Container(
                           padding: EdgeInsets.symmetric(
                             horizontal: isCompact ? 12 : 16,
-                            vertical: isCompact ? 8 : 10,
+                            vertical: 6,
                           ),
                           decoration: BoxDecoration(
                             color: tokens.surfaceCard,
-                            borderRadius: BorderRadius.circular(20),
+                            borderRadius: AppRadius.pillBorder,
                             border: Border.all(color: tokens.hairlineBorder),
                           ),
                           child: Row(
                             children: [
                               Icon(
                                 LucideIcons.qrCode,
-                                size: 18,
-                                color: agave,
+                                size: 17,
+                                color: tokens.textMuted,
                               ),
                               const SizedBox(width: 10),
                               Expanded(
@@ -1184,11 +1199,11 @@ class _WaiterVerificationScreenState
                                     focusedBorder: InputBorder.none,
                                     filled: false,
                                     hintText: isCompact
-                                        ? 'USB scan or paste QR / table code...'
+                                        ? 'Paste QR or type table (T01)...'
                                         : 'USB scanner ready — or paste Guest Order QR / Table code (e.g., T01)',
                                     hintStyle: AppTextStyles.caption.copyWith(
                                       color: tokens.textMuted,
-                                      fontSize: 12.5,
+                                      fontSize: 13,
                                     ),
                                   ),
                                   onChanged: (_) => setState(() {}),
@@ -1216,7 +1231,7 @@ class _WaiterVerificationScreenState
                                 compact: true,
                                 onPressed: _pasteFromClipboard,
                               ),
-                              const SizedBox(width: AppSpacing.xs),
+                              const SizedBox(width: 6),
                               PgButton(
                                 key: const Key('waiter_load_order_btn'),
                                 label: isCompact ? 'Go' : 'Load',
@@ -2811,53 +2826,18 @@ class _WaiterVerificationScreenState
         .length;
     final bookedCount = tables.where((t) => t.isPreBooked).length;
 
-    return PgCard(
+    return Container(
       key: const Key('waiter_manual_table_card'),
-      padding: EdgeInsets.all(isPhone ? AppSpacing.lg : AppSpacing.xl),
+      padding: EdgeInsets.all(isPhone ? 18 : 24),
+      decoration: BoxDecoration(
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: tokens.hairlineBorder),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: tokens.primaryTint,
-                  borderRadius: AppRadius.controlBorder,
-                ),
-                alignment: Alignment.center,
-                child: Icon(
-                  LucideIcons.utensilsCrossed,
-                  size: 18,
-                  color: tokens.primary,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Select Table & Start Order',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                    Text(
-                      'Scan a Table QR above or tap any table below to start an order or manage Pre-Bookings.',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-
-          // Selected table action bar (highlighted when scanned or tapped)
+          // Selected table action bar (highlighted cleanly when scanned or tapped)
           if (selectedTable != null) ...[
             Builder(
               builder: (context) {
@@ -2866,16 +2846,16 @@ class _WaiterVerificationScreenState
                 );
                 return Container(
                   key: const Key('waiter_selected_table_banner'),
-                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  padding: const EdgeInsets.all(18),
                   decoration: BoxDecoration(
                     color: selectedTable.isPreBooked
                         ? brass.withValues(alpha: tokens.isDark ? 0.16 : 0.10)
                         : tokens.primaryTint,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(20),
                     border: Border.all(
                       color: selectedTable.isPreBooked
-                          ? brass.withValues(alpha: 0.45)
-                          : tokens.primary.withValues(alpha: 0.35),
+                          ? brass.withValues(alpha: 0.42)
+                          : tokens.primary.withValues(alpha: 0.34),
                     ),
                   ),
                   child: Column(
@@ -2895,6 +2875,8 @@ class _WaiterVerificationScreenState
                                     Text(
                                       'Table ${selectedTable.code} · ${selectedTable.name}',
                                       style: AppTextStyles.h3.copyWith(
+                                        fontSize: 16.5,
+                                        fontWeight: FontWeight.w700,
                                         color: tokens.textPrimary,
                                       ),
                                     ),
@@ -2912,7 +2894,7 @@ class _WaiterVerificationScreenState
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 3),
                                 Text(
                                   selectedTable.isPreBooked
                                       ? [
@@ -2929,8 +2911,8 @@ class _WaiterVerificationScreenState
                                               .preBookedNote
                                               .isNotEmpty)
                                             selectedTable.preBookedNote,
-                                        ].join(' • ')
-                                      : '${selectedTable.zone} • ${selectedTable.capacity} seats',
+                                        ].join(' · ')
+                                      : '${selectedTable.zone} · ${selectedTable.capacity} seats',
                                   style: AppTextStyles.caption.copyWith(
                                     color: tokens.textSecondary,
                                   ),
@@ -2940,10 +2922,10 @@ class _WaiterVerificationScreenState
                           ),
                         ],
                       ),
-                      const SizedBox(height: AppSpacing.md),
+                      const SizedBox(height: 14),
                       Wrap(
-                        spacing: AppSpacing.sm,
-                        runSpacing: AppSpacing.sm,
+                        spacing: 10,
+                        runSpacing: 8,
                         children: [
                           PgButton(
                             key: const Key('waiter_start_table_order_btn'),
@@ -2952,7 +2934,7 @@ class _WaiterVerificationScreenState
                                 : (selectedTable.isPreBooked
                                       ? 'Seat & Start Order (${selectedTable.code})'
                                       : 'Start Order on ${selectedTable.code}'),
-                            icon: LucideIcons.plusCircle,
+                            icon: LucideIcons.plus,
                             compact: isPhone,
                             onPressed: () =>
                                 _startManualOrderOnTable(selectedTable),
@@ -2961,8 +2943,8 @@ class _WaiterVerificationScreenState
                             PgButton(
                               key: const Key('waiter_toggle_prebook_btn'),
                               label: selectedTable.isPreBooked
-                                  ? 'Release Pre-Booking'
-                                  : 'Mark Pre-Booked',
+                                  ? 'Release Booking'
+                                  : 'Pre-Book Table',
                               icon: selectedTable.isPreBooked
                                   ? LucideIcons.calendarX2
                                   : LucideIcons.calendarClock,
@@ -2978,49 +2960,68 @@ class _WaiterVerificationScreenState
                 );
               },
             ),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: 16),
           ],
 
-          // Apple segmented status filter pill
-          Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: tokens.surfaceLowest,
-              borderRadius: AppRadius.pillBorder,
-              border: Border.all(color: tokens.hairlineBorder),
-            ),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _TableFilterChip(
-                    label: 'All (${tables.length})',
-                    selected: _tableFilter == 'all',
-                    onTap: () => setState(() => _tableFilter = 'all'),
-                  ),
-                  const SizedBox(width: 4),
-                  _TableFilterChip(
-                    label: 'Free ($freeCount)',
-                    selected: _tableFilter == 'free',
-                    onTap: () => setState(() => _tableFilter = 'free'),
-                  ),
-                  const SizedBox(width: 4),
-                  _TableFilterChip(
-                    label: 'Active ($activeCount)',
-                    selected: _tableFilter == 'active',
-                    onTap: () => setState(() => _tableFilter = 'active'),
-                  ),
-                  const SizedBox(width: 4),
-                  _TableFilterChip(
-                    label: 'Pre-Booked ($bookedCount)',
-                    selected: _tableFilter == 'preBooked',
-                    onTap: () => setState(() => _tableFilter = 'preBooked'),
-                  ),
-                ],
+          // Clean filter bar + helper hint
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              Text(
+                selectedTable == null
+                    ? 'Tap a table to select it'
+                    : 'Tap the highlighted table again or press Start Order',
+                style: AppTextStyles.caption.copyWith(
+                  fontSize: 13,
+                  color: tokens.textSecondary,
+                ),
               ),
-            ),
+              Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceLowest,
+                  borderRadius: AppRadius.pillBorder,
+                  border: Border.all(color: tokens.hairlineBorder),
+                ),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _TableFilterChip(
+                        label: 'All (${tables.length})',
+                        selected: _tableFilter == 'all',
+                        onTap: () => setState(() => _tableFilter = 'all'),
+                      ),
+                      const SizedBox(width: 4),
+                      _TableFilterChip(
+                        label: 'Free ($freeCount)',
+                        selected: _tableFilter == 'free',
+                        onTap: () => setState(() => _tableFilter = 'free'),
+                      ),
+                      const SizedBox(width: 4),
+                      _TableFilterChip(
+                        label: 'Active ($activeCount)',
+                        selected: _tableFilter == 'active',
+                        onTap: () => setState(() => _tableFilter = 'active'),
+                      ),
+                      const SizedBox(width: 4),
+                      _TableFilterChip(
+                        label: 'Pre-Booked ($bookedCount)',
+                        selected: _tableFilter == 'preBooked',
+                        onTap: () =>
+                            setState(() => _tableFilter = 'preBooked'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: 16),
 
           if (filteredTables.isEmpty)
             const Padding(
@@ -3033,8 +3034,8 @@ class _WaiterVerificationScreenState
             )
           else
             Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.sm,
+              spacing: 12,
+              runSpacing: 12,
               children: [
                 for (final t in filteredTables)
                   _QuickTableTile(
@@ -3152,21 +3153,17 @@ class _QuickTableTile extends StatelessWidget {
     return InkWell(
       key: ValueKey('waiter_table_tile_${table.code}'),
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(20),
       child: AnimatedContainer(
         duration: PgMotion.duration(context, PgMotion.fast),
-        width: 118,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        width: 136,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         decoration: BoxDecoration(
-          color: isSelected
-              ? tokens.primaryTint
-              : statusColor.withValues(alpha: tokens.isDark ? 0.12 : 0.06),
-          borderRadius: BorderRadius.circular(16),
+          color: isSelected ? tokens.primaryTint : tokens.surfaceLowest,
+          borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: isSelected
-                ? tokens.primary
-                : statusColor.withValues(alpha: 0.36),
-            width: isSelected ? 1.8 : 1.0,
+            color: isSelected ? tokens.primary : tokens.hairlineBorder,
+            width: isSelected ? 2.0 : 1.0,
           ),
         ),
         child: Column(
@@ -3175,45 +3172,46 @@ class _QuickTableTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                    color: statusColor,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-                const SizedBox(width: 5),
                 Expanded(
                   child: Text(
                     table.code,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: AppTextStyles.monoSmall.copyWith(
+                    style: AppTextStyles.monoMedium.copyWith(
+                      fontSize: 16,
                       color: tokens.textPrimary,
-                      fontWeight: FontWeight.w700,
+                      fontWeight: FontWeight.w800,
                     ),
+                  ),
+                ),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: statusColor,
+                    shape: BoxShape.circle,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 6),
             Text(
               statusText,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
                 color: statusColor,
               ),
             ),
+            const SizedBox(height: 2),
             Text(
-              table.zone,
+              '${table.zone} · ${table.capacity}p',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyles.caption.copyWith(
-                fontSize: 10.5,
+                fontSize: 11,
                 color: tokens.textMuted,
               ),
             ),
@@ -3224,17 +3222,16 @@ class _QuickTableTile extends StatelessWidget {
   }
 }
 
-/// Tactile Apple-style primary option hero card for the QR / Direct Order hub.
+/// Calm, uncluttered Apple-style primary option card for the Scan & Order hub.
 class _QrPrimaryOptionCard extends StatefulWidget {
   const _QrPrimaryOptionCard({
     super.key,
     required this.icon,
     required this.ctaIcon,
     required this.accent,
-    required this.eyebrow,
     required this.title,
     required this.description,
-    required this.highlights,
+    required this.metaText,
     required this.ctaLabel,
     required this.onTap,
     this.ctaButtonKey,
@@ -3244,10 +3241,9 @@ class _QrPrimaryOptionCard extends StatefulWidget {
   final IconData icon;
   final IconData ctaIcon;
   final Color accent;
-  final String eyebrow;
   final String title;
   final String description;
-  final List<String> highlights;
+  final String metaText;
   final String ctaLabel;
   final VoidCallback onTap;
   final Key? ctaButtonKey;
@@ -3268,198 +3264,148 @@ class _QrPrimaryOptionCardState extends State<_QrPrimaryOptionCard> {
     final dur = PgMotion.duration(context, const Duration(milliseconds: 180));
     final accent = widget.accent;
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() {
-        _hovered = false;
-        _pressed = false;
-      }),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapUp: (_) => setState(() => _pressed = false),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: (_pressed && !reduced) ? 0.985 : 1.0,
-          duration: dur,
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
+    return RepaintBoundary(
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() {
+          _hovered = false;
+          _pressed = false;
+        }),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapUp: (_) => setState(() => _pressed = false),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTap: widget.onTap,
+          child: AnimatedScale(
+            scale: reduced
+                ? 1.0
+                : (_pressed ? 0.985 : (_hovered ? 1.012 : 1.0)),
             duration: dur,
             curve: Curves.easeOutCubic,
-            padding: EdgeInsets.all(widget.compact ? 20 : 28),
-            decoration: BoxDecoration(
-              color: tokens.surfaceCard,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(
-                color: _hovered
-                    ? accent.withValues(alpha: tokens.isDark ? 0.65 : 0.48)
-                    : tokens.hairlineBorder,
-                width: _hovered ? 1.5 : 1.0,
+            child: AnimatedContainer(
+              duration: dur,
+              curve: Curves.easeOutCubic,
+              padding: EdgeInsets.all(widget.compact ? 22 : 30),
+              decoration: BoxDecoration(
+                color: tokens.surfaceCard,
+                borderRadius: BorderRadius.circular(28),
+                border: Border.all(
+                  color: _hovered
+                      ? accent.withValues(alpha: tokens.isDark ? 0.55 : 0.40)
+                      : tokens.hairlineBorder,
+                  width: 1.0,
+                ),
+                boxShadow: _hovered
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: tokens.isDark ? 0.24 : 0.06,
+                          ),
+                          blurRadius: 24,
+                          offset: const Offset(0, 10),
+                        ),
+                      ]
+                    : const <BoxShadow>[],
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: (_hovered ? accent : Colors.black).withValues(
-                    alpha: _hovered
-                        ? (tokens.isDark ? 0.16 : 0.10)
-                        : (tokens.isDark ? 0.22 : 0.04),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: widget.compact ? 52 : 58,
+                        height: widget.compact ? 52 : 58,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(
+                            alpha: tokens.isDark ? 0.20 : 0.12,
+                          ),
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          widget.icon,
+                          size: widget.compact ? 24 : 27,
+                          color: accent,
+                        ),
+                      ),
+                      SizedBox(height: widget.compact ? 18 : 22),
+                      Text(
+                        widget.title,
+                        style: AppTextStyles.display.copyWith(
+                          fontSize: widget.compact ? 21 : 25,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.description,
+                        style: AppTextStyles.body.copyWith(
+                          fontSize: widget.compact ? 13.5 : 14.5,
+                          height: 1.48,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        widget.metaText,
+                        style: AppTextStyles.caption.copyWith(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                    ],
                   ),
-                  blurRadius: _hovered ? 26 : 16,
-                  offset: Offset(0, _hovered ? 10 : 5),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: widget.compact ? 52 : 60,
-                          height: widget.compact ? 52 : 60,
-                          decoration: BoxDecoration(
-                            color: accent.withValues(
-                              alpha: tokens.isDark ? 0.18 : 0.12,
-                            ),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: accent.withValues(
-                                alpha: tokens.isDark ? 0.44 : 0.28,
+                  SizedBox(height: widget.compact ? 20 : 26),
+                  Builder(
+                    builder: (context) {
+                      final ctaBg =
+                          !tokens.isDark &&
+                              accent == PgThemeRevealPalette.brassLight
+                          ? const Color(0xFF946916)
+                          : accent;
+                      final ctaFg = tokens.isDark
+                          ? const Color(0xFF061310)
+                          : Colors.white;
+                      return Container(
+                        key: widget.ctaButtonKey,
+                        width: double.infinity,
+                        constraints: const BoxConstraints(minHeight: 46),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 18,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ctaBg,
+                          borderRadius: AppRadius.pillBorder,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(widget.ctaIcon, size: 16, color: ctaFg),
+                            const SizedBox(width: 8),
+                            Text(
+                              widget.ctaLabel,
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: ctaFg,
                               ),
                             ),
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            widget.icon,
-                            size: widget.compact ? 24 : 28,
-                            color: accent,
-                          ),
+                          ],
                         ),
-                        const Spacer(),
-                        AnimatedContainer(
-                          duration: dur,
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: _hovered
-                                ? accent.withValues(alpha: 0.16)
-                                : tokens.surfaceLowest,
-                            shape: BoxShape.circle,
-                          ),
-                          alignment: Alignment.center,
-                          child: Icon(
-                            LucideIcons.arrowUpRight,
-                            size: 16,
-                            color: _hovered ? accent : tokens.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: widget.compact ? 16 : 22),
-                    Text(
-                      widget.eyebrow,
-                      style: AppTextStyles.label.copyWith(
-                        color: accent,
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 0.8,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.title,
-                      style: AppTextStyles.display.copyWith(
-                        fontSize: widget.compact ? 20 : 24,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.5,
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      widget.description,
-                      style: AppTextStyles.body.copyWith(
-                        fontSize: widget.compact ? 13 : 14,
-                        height: 1.45,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final chip in widget.highlights)
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: tokens.surfaceLowest,
-                              borderRadius: AppRadius.pillBorder,
-                              border: Border.all(color: tokens.hairlineBorder),
-                            ),
-                            child: Text(
-                              chip,
-                              style: AppTextStyles.caption.copyWith(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: tokens.textSecondary,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ),
-                SizedBox(height: widget.compact ? 18 : 24),
-                Builder(
-                  builder: (context) {
-                    final ctaBg =
-                        !tokens.isDark &&
-                            accent == PgThemeRevealPalette.brassLight
-                        ? const Color(0xFF946916)
-                        : accent;
-                    final ctaFg = tokens.isDark
-                        ? const Color(0xFF061310)
-                        : Colors.white;
-                    return Container(
-                      key: widget.ctaButtonKey,
-                      width: double.infinity,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 13,
-                      ),
-                      decoration: BoxDecoration(
-                        color: ctaBg,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(widget.ctaIcon, size: 16, color: ctaFg),
-                          const SizedBox(width: 8),
-                          Text(
-                            widget.ctaLabel,
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              fontSize: 14.5,
-                              fontWeight: FontWeight.w700,
-                              color: ctaFg,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ],
+                      );
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),
