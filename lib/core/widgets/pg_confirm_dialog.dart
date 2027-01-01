@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../theme/plategrid_theme.dart';
 import 'pg_button.dart';
 import 'pg_motion_widgets.dart';
+import 'pg_theme_reveal.dart';
 
 /// Confirmation dialog for destructive or guarded actions (voids, deletes, restores).
 class PgConfirmDialog extends StatefulWidget {
@@ -16,6 +17,8 @@ class PgConfirmDialog extends StatefulWidget {
     this.confirmLabel = 'Confirm',
     this.cancelLabel = 'Cancel',
     this.isDestructive = false,
+    this.icon,
+    this.accentColor,
     this.onConfirmAsync,
   });
 
@@ -24,6 +27,8 @@ class PgConfirmDialog extends StatefulWidget {
   final String confirmLabel;
   final String cancelLabel;
   final bool isDestructive;
+  final IconData? icon;
+  final Color? accentColor;
   final FutureOr<void> Function()? onConfirmAsync;
 
   /// Displays the dialog and returns `true` if confirmed.
@@ -34,6 +39,8 @@ class PgConfirmDialog extends StatefulWidget {
     String confirmLabel = 'Confirm',
     String cancelLabel = 'Cancel',
     bool isDestructive = false,
+    IconData? icon,
+    Color? accentColor,
     FutureOr<void> Function()? onConfirmAsync,
   }) async {
     final result = await showPgModalDialog<bool>(
@@ -44,10 +51,54 @@ class PgConfirmDialog extends StatefulWidget {
         confirmLabel: confirmLabel,
         cancelLabel: cancelLabel,
         isDestructive: isDestructive,
+        icon: icon,
+        accentColor: accentColor,
         onConfirmAsync: onConfirmAsync,
       ),
     );
     return result ?? false;
+  }
+
+  /// Displays a confirmation dialog before locking the terminal session.
+  static Future<bool> confirmLockTerminal(
+    BuildContext context, {
+    String? userName,
+  }) {
+    final isDark = context.pgTokens.isDark;
+    final who = (userName != null && userName.trim().isNotEmpty)
+        ? "${userName.trim()}'s"
+        : 'Your';
+    return show(
+      context,
+      title: 'Lock Terminal?',
+      message:
+          '$who active session will be locked and staff PIN entry will be required to resume. Open carts and tables remain preserved.',
+      confirmLabel: 'Lock Terminal',
+      cancelLabel: 'Stay Active',
+      isDestructive: false,
+      icon: LucideIcons.lock,
+      accentColor: PgThemeRevealPalette.brassFor(isDark: isDark),
+    );
+  }
+
+  /// Displays a confirmation dialog before signing out of the terminal.
+  static Future<bool> confirmLogout(
+    BuildContext context, {
+    String? userName,
+  }) {
+    final who = (userName != null && userName.trim().isNotEmpty)
+        ? ' (${userName.trim()})'
+        : '';
+    return show(
+      context,
+      title: 'Sign Out of Terminal?',
+      message:
+          'Are you sure you want to sign out$who? You will need to sign in again to access POS billing and floor operations.',
+      confirmLabel: 'Sign Out',
+      cancelLabel: 'Cancel',
+      isDestructive: true,
+      icon: LucideIcons.logOut,
+    );
   }
 
   /// Displays a confirmation dialog requiring an audit reason string.
@@ -102,7 +153,9 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    final accent = widget.isDestructive ? tokens.danger : tokens.primary;
+    final accent =
+        widget.accentColor ??
+        (widget.isDestructive ? tokens.danger : tokens.primary);
 
     return PopScope(
       canPop: !_isBusy,
@@ -118,9 +171,10 @@ class _PgConfirmDialogState extends State<PgConfirmDialog> {
               ),
               alignment: Alignment.center,
               child: Icon(
-                widget.isDestructive
-                    ? LucideIcons.alertTriangle
-                    : LucideIcons.shieldCheck,
+                widget.icon ??
+                    (widget.isDestructive
+                        ? LucideIcons.alertTriangle
+                        : LucideIcons.shieldCheck),
                 size: 18,
                 color: accent,
               ),

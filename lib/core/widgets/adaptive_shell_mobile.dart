@@ -15,6 +15,7 @@ part of 'adaptive_shell.dart';
 String _dockLabel(String label) {
   return switch (label) {
     'Waiter POS' => 'Waiter',
+    'Scan & Order' => 'Scan QR',
     'Kitchen KDS' => 'Kitchen',
     'Reports & P&L' => 'Reports',
     'Staff & RBAC' => 'Staff',
@@ -36,12 +37,12 @@ class _MobileNavModel {
     final tabRoutes = tabs.map((e) => e.route).toSet();
     overflow = visible.where((i) => !tabRoutes.contains(i.route)).toList();
     activeTab = tabs
-        .where((i) => _matchesShellRoute(currentRoute, i.route))
+        .where((i) => _isNavItemActive(currentRoute, i, visible))
         .firstOrNull;
     overflowActive = activeTab != null
         ? null
         : overflow
-              .where((i) => _matchesShellRoute(currentRoute, i.route))
+              .where((i) => _isNavItemActive(currentRoute, i, visible))
               .firstOrNull;
   }
 
@@ -113,17 +114,17 @@ class _GlassPanel extends StatelessWidget {
       child: ClipRRect(
         borderRadius: borderRadius,
         child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          filter: ui.ImageFilter.blur(sigmaX: 28, sigmaY: 28),
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: tokens.isDark
-                  ? tokens.surfaceCard.withValues(alpha: 0.88)
-                  : Colors.white.withValues(alpha: 0.90),
+                  ? tokens.surfaceCard.withValues(alpha: 0.78)
+                  : Colors.white.withValues(alpha: 0.84),
               borderRadius: borderRadius,
               border: Border.all(
                 color: tokens.isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.black.withValues(alpha: 0.05),
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.07),
               ),
             ),
             child: child,
@@ -136,9 +137,10 @@ class _GlassPanel extends StatelessWidget {
 
 /// One tab: tinted capsule + icon above a small label, with press feedback.
 class _DockButton extends StatefulWidget {
-  const _DockButton({required this.entry});
+  const _DockButton({required this.entry, this.isCenterAccent = false});
 
   final _DockEntry entry;
+  final bool isCenterAccent;
 
   @override
   State<_DockButton> createState() => _DockButtonState();
@@ -155,7 +157,14 @@ class _DockButtonState extends State<_DockButton> {
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
     final e = widget.entry;
-    final color = e.selected ? tokens.primary : tokens.textSecondary;
+    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final isCenter = widget.isCenterAccent;
+    final color = isCenter
+        ? (e.selected ? Colors.white : agave)
+        : (e.selected ? tokens.primary : tokens.textSecondary);
+    final labelColor = isCenter
+        ? agave
+        : (e.selected ? tokens.primary : tokens.textSecondary);
     final fast = PgMotion.duration(context, PgMotion.fast);
 
     Widget icon = _NavBadgeIcon(
@@ -214,12 +223,25 @@ class _DockButtonState extends State<_DockButton> {
               AnimatedContainer(
                 duration: fast,
                 curve: PgMotion.standardEasing,
-                width: 54,
-                height: 30,
+                width: isCenter ? 56 : 54,
+                height: isCenter ? 32 : 30,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: e.selected ? tokens.primaryTint : Colors.transparent,
-                  borderRadius: BorderRadius.circular(15),
+                  color: isCenter
+                      ? (e.selected
+                            ? agave
+                            : agave.withValues(
+                                alpha: tokens.isDark ? 0.18 : 0.13,
+                              ))
+                      : (e.selected ? tokens.primaryTint : Colors.transparent),
+                  borderRadius: BorderRadius.circular(16),
+                  border: isCenter && !e.selected
+                      ? Border.all(
+                          color: agave.withValues(
+                            alpha: tokens.isDark ? 0.42 : 0.30,
+                          ),
+                        )
+                      : null,
                 ),
                 child: icon,
               ),
@@ -233,9 +255,11 @@ class _DockButtonState extends State<_DockButton> {
                     style: AppTextStyles.label.copyWith(
                       fontSize: 10.5,
                       letterSpacing: 0.1,
-                      color: color,
+                      color: labelColor,
                       fontWeight:
-                          e.selected ? FontWeight.w700 : FontWeight.w500,
+                          (e.selected || isCenter)
+                              ? FontWeight.w700
+                              : FontWeight.w500,
                     ),
                     child: Text(e.label, maxLines: 1),
                   ),
@@ -284,7 +308,7 @@ class _FloatingTabBar extends StatelessWidget {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: _DockButton(entry: centerEntry),
+            child: _DockButton(entry: centerEntry, isCenterAccent: true),
           ),
           Expanded(
             child: Row(
@@ -348,12 +372,14 @@ class _FloatingRail extends StatelessWidget {
     required this.cloudStatus,
     this.accessories = const [],
     this.onCloudTap,
+    this.onSearchTap,
   });
 
   final List<_DockEntry> entries;
   final CloudSyncStatus cloudStatus;
   final List<Widget> accessories;
   final VoidCallback? onCloudTap;
+  final VoidCallback? onSearchTap;
 
   @override
   Widget build(BuildContext context) {
@@ -392,6 +418,42 @@ class _FloatingRail extends StatelessWidget {
                 color: tokens.onPrimary,
               ),
             ),
+            if (onSearchTap != null) ...[
+              const SizedBox(height: 10),
+              Tooltip(
+                message: 'Spotlight Search (Ctrl+K)',
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    onSearchTap!();
+                  },
+                  borderRadius: AppRadius.pillBorder,
+                  child: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: PgThemeRevealPalette.agaveFor(
+                        isDark: tokens.isDark,
+                      ).withValues(alpha: tokens.isDark ? 0.16 : 0.11),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: PgThemeRevealPalette.agaveFor(
+                          isDark: tokens.isDark,
+                        ).withValues(alpha: tokens.isDark ? 0.36 : 0.26),
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      LucideIcons.search,
+                      size: 17,
+                      color: PgThemeRevealPalette.agaveFor(
+                        isDark: tokens.isDark,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
             Expanded(
               child: Center(
@@ -486,6 +548,387 @@ SystemUiOverlayStyle _systemOverlayFor(bool isDark) {
   );
 }
 
+/// Scroll-morphing Apple-style floating header for Phone & Tablet viewports
+/// (renders zero `AppBar` widgets, continuous smooth glass morph).
+///
+/// Phone layout:
+/// - **Top Left**: Profile avatar/logo button + Dark/Light Mode toggle button.
+/// - **Center**: Clean page / restaurant title.
+/// - **Top Right**: Spotlight Search icon button.
+class _MobileFloatingHeader extends StatelessWidget {
+  const _MobileFloatingHeader({
+    required this.scrollProgress,
+    required this.onSearchTap,
+    this.title,
+    this.showTitle = false,
+    this.isPhone = false,
+    this.currentUser,
+    this.isProfileActive = false,
+    this.onProfileTap,
+    this.onQuickBillTap,
+    this.onToggleTheme,
+    this.activeTablesCount = 0,
+    this.totalTablesCount = 0,
+    this.onQuickTablesTap,
+  });
+
+  final double scrollProgress;
+  final VoidCallback onSearchTap;
+  final String? title;
+  final bool showTitle;
+  final bool isPhone;
+  final UserAccount? currentUser;
+  final bool isProfileActive;
+  final VoidCallback? onProfileTap;
+  final VoidCallback? onQuickBillTap;
+  final VoidCallback? onToggleTheme;
+  final int activeTablesCount;
+  final int totalTablesCount;
+  final VoidCallback? onQuickTablesTap;
+
+  Widget _buildProfileLogoButton(BuildContext context) {
+    final tokens = context.pgTokens;
+    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
+    final initials = currentUser != null
+        ? _shellUserInitials(currentUser!.displayName)
+        : null;
+
+    return Tooltip(
+      message: currentUser != null
+          ? '${currentUser!.displayName} · Profile & Settings'
+          : 'Profile & Settings',
+      child: PgAsyncInkWell(
+        key: const Key('mobile_header_profile_btn'),
+        onTap: onProfileTap,
+        borderRadius: AppRadius.pillBorder,
+        hoverColor: agave.withValues(alpha: 0.12),
+        showProgressBar: false,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                agave.withValues(
+                  alpha: isProfileActive
+                      ? (tokens.isDark ? 0.34 : 0.24)
+                      : (tokens.isDark ? 0.22 : 0.14),
+                ),
+                brass.withValues(alpha: tokens.isDark ? 0.18 : 0.12),
+              ],
+            ),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: isProfileActive
+                  ? agave.withValues(alpha: 0.72)
+                  : agave.withValues(alpha: tokens.isDark ? 0.42 : 0.30),
+              width: isProfileActive ? 1.5 : 1.0,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: initials != null
+              ? Text(
+                  initials,
+                  style: AppTextStyles.label.copyWith(
+                    fontSize: 11.5,
+                    color: agave,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                  ),
+                )
+              : Icon(LucideIcons.user, size: 16, color: agave),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildThemeButton(BuildContext context) {
+    final tokens = context.pgTokens;
+    return Tooltip(
+      message: tokens.isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+      child: Builder(
+        builder: (btnCtx) => PgAsyncInkWell(
+          key: const Key('mobile_shell_theme_toggle_btn'),
+          onTap: () => PgThemeReveal.trigger(
+            btnCtx,
+            targetBrightness: tokens.isDark
+                ? Brightness.light
+                : Brightness.dark,
+            onSwitchTheme: onToggleTheme!,
+          ),
+          debounceCooldown: Duration.zero,
+          borderRadius: AppRadius.pillBorder,
+          showProgressBar: false,
+          child: Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: PgThemeRevealPalette.iconBadgeTintFor(
+                isDark: tokens.isDark,
+              ),
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: PgThemeRevealPalette.borderTintFor(
+                  isDark: tokens.isDark,
+                ),
+              ),
+            ),
+            alignment: Alignment.center,
+            child: PgThemeToggleIcon(isDark: tokens.isDark, size: 16),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMobileSearchIconButton(BuildContext context) {
+    final tokens = context.pgTokens;
+    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    return Tooltip(
+      message: 'Search across system',
+      child: PgAsyncInkWell(
+        key: const Key('mobile_global_search_trigger'),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onSearchTap();
+        },
+        borderRadius: AppRadius.pillBorder,
+        hoverColor: agave.withValues(alpha: 0.12),
+        showProgressBar: false,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: agave.withValues(alpha: tokens.isDark ? 0.18 : 0.11),
+            shape: BoxShape.circle,
+            border: Border.all(
+              color: agave.withValues(alpha: tokens.isDark ? 0.40 : 0.28),
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Icon(LucideIcons.search, size: 16, color: agave),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final t = scrollProgress.clamp(0.0, 1.0);
+    final isFloating = t > 0.25;
+    final radius = ui.lerpDouble(0.0, 24.0, t)!;
+    final blurSigma = ui.lerpDouble(0.0, 22.0, t)!;
+
+    return SizedBox(
+      height: 56,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final w = constraints.maxWidth;
+          final Widget content;
+
+          if (isPhone) {
+            content = Row(
+              children: [
+                // Top Left: Profile logo + Dark/Light Mode toggle
+                _buildProfileLogoButton(context),
+                if (onToggleTheme != null) ...[
+                  const SizedBox(width: 8),
+                  _buildThemeButton(context),
+                ],
+                // Center: Clean restaurant / page title
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: title != null && title!.trim().isNotEmpty
+                        ? Text(
+                            title!,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+                // Top Right: Search button
+                _buildMobileSearchIconButton(context),
+              ],
+            );
+          } else {
+            final showBillBtn = onQuickBillTap != null && w >= 352;
+            final showTablesChip =
+                showTitle &&
+                onQuickTablesTap != null &&
+                totalTablesCount > 0 &&
+                w >= 620;
+
+            content = Row(
+              children: [
+                if (showTitle && title != null && w >= 520) ...[
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: w >= 720 ? 220 : 150),
+                    child: Text(
+                      title!,
+                      style: AppTextStyles.h3.copyWith(
+                        color: tokens.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: PgMobileSpotlightTrigger(
+                    onTap: onSearchTap,
+                    isFloating: isFloating,
+                    placeholder: w < 360
+                        ? 'Search...'
+                        : 'Search menu, tables, bills...',
+                  ),
+                ),
+                if (showTablesChip) ...[
+                  const SizedBox(width: 8),
+                  _HeaderQuickActionPill(
+                    tooltip:
+                        'Floor Plan ($activeTablesCount/$totalTablesCount active)',
+                    icon: LucideIcons.grid,
+                    label: '$activeTablesCount/$totalTablesCount',
+                    accentColor: activeTablesCount > 0
+                        ? tokens.success
+                        : tokens.textSecondary,
+                    highlight: activeTablesCount > 0,
+                    onTap: onQuickTablesTap!,
+                  ),
+                ],
+                if (showBillBtn) ...[
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message: 'Quick Direct Bill',
+                    child: PgAsyncInkWell(
+                      key: const Key('mobile_quick_bill_btn'),
+                      onTap: onQuickBillTap,
+                      borderRadius: AppRadius.pillBorder,
+                      hoverColor: agave.withValues(alpha: 0.12),
+                      showProgressBar: false,
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: agave.withValues(
+                            alpha: tokens.isDark ? 0.18 : 0.11,
+                          ),
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: agave.withValues(
+                              alpha: tokens.isDark ? 0.40 : 0.28,
+                            ),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          LucideIcons.receipt,
+                          size: 16,
+                          color: agave,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+                if (onToggleTheme != null) ...[
+                  const SizedBox(width: 8),
+                  _buildThemeButton(context),
+                ],
+              ],
+            );
+          }
+
+          final glassFill = tokens.isDark
+              ? tokens.surfaceCard.withValues(alpha: 0.80)
+              : Colors.white.withValues(alpha: 0.86);
+          final glassBorder = tokens.isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : Colors.black.withValues(alpha: 0.08);
+
+          final bar = Container(
+            key: const Key('shell_mobile_header_surface'),
+            padding: EdgeInsets.lerp(
+              const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              t,
+            ),
+            decoration: BoxDecoration(
+              color: Color.lerp(
+                isPhone ? tokens.canvas : tokens.surfaceLow,
+                glassFill,
+                t,
+              ),
+              borderRadius: BorderRadius.circular(radius),
+              border: t > 0.05
+                  ? Border.all(
+                      color: Color.lerp(Colors.transparent, glassBorder, t)!,
+                    )
+                  : (isPhone
+                        ? null
+                        : Border(
+                            bottom: BorderSide(color: tokens.hairlineBorder),
+                          )),
+            ),
+            child: content,
+          );
+
+          final blurred = blurSigma > 0.25
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(radius),
+                  child: BackdropFilter(
+                    filter: ui.ImageFilter.blur(
+                      sigmaX: blurSigma,
+                      sigmaY: blurSigma,
+                    ),
+                    child: bar,
+                  ),
+                )
+              : bar;
+
+          return Padding(
+            padding: EdgeInsets.lerp(
+              EdgeInsets.zero,
+              const EdgeInsets.fromLTRB(12, 5, 12, 5),
+              t,
+            )!,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(radius),
+                boxShadow: t > 0.02
+                    ? [
+                        BoxShadow(
+                          color: Colors.black.withValues(
+                            alpha: (tokens.isDark ? 0.44 : 0.10) * t,
+                          ),
+                          blurRadius: 20 * t,
+                          offset: Offset(0, 6 * t),
+                        ),
+                      ]
+                    : const [],
+              ),
+              child: blurred,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 extension on _AdaptiveShellState {
   List<_DockEntry> _dockEntries(
     BuildContext context,
@@ -547,9 +990,30 @@ extension on _AdaptiveShellState {
         themeMode: widget.themeMode,
         onSelectThemeMode: widget.onSelectThemeMode,
         onNavigate: widget.onNavigate,
-        onLogout: widget.onLogout,
-        onLockTerminal: widget.onLockTerminal,
+        onLogout: () async {
+          if (!mounted) return;
+          final confirmed = await PgConfirmDialog.confirmLogout(
+            context,
+            userName: widget.currentUser?.displayName,
+          );
+          if (confirmed && mounted) {
+            await widget.onLogout();
+          }
+        },
+        onLockTerminal: widget.onLockTerminal == null
+            ? null
+            : () async {
+                if (!mounted) return;
+                final confirmed = await PgConfirmDialog.confirmLockTerminal(
+                  context,
+                  userName: widget.currentUser?.displayName,
+                );
+                if (confirmed && mounted) {
+                  await widget.onLockTerminal!();
+                }
+              },
         onCloudPillTap: widget.onCloudPillTap,
+        onProfileTap: widget.onProfileTap,
       ),
     );
   }
@@ -565,38 +1029,96 @@ extension on _AdaptiveShellState {
       currentRoute: widget.currentRoute,
       maxTabs: 4,
     );
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final mq = MediaQuery.of(context);
+    final keyboardOpen = mq.viewInsets.bottom > 0;
     final showBar = !widget.fullscreenFocusMode && !keyboardOpen;
+    final hasScanCenter = model.tabs.any((t) => t.route == '/waiter/verify');
+    final centerKey = hasScanCenter
+        ? (widget.currentUser?.role == UserRole.waiter
+              ? const Key('mobile_center_scan_qr_btn')
+              : const ValueKey('shell_tab_/waiter/verify'))
+        : null;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: _systemOverlayFor(tokens.isDark),
       child: Scaffold(
-        body: Column(
-          children: [
-            Expanded(
-              child: _MobileContentInset(
-                removeBottom: showBar,
-                child: _ShellRouteSwitcher(
-                  currentRoute: widget.currentRoute,
-                  child: widget.child,
-                ),
+        body: _MobileContentInset(
+          removeBottom: showBar,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: _scrollProgress),
+            duration: PgMotion.duration(
+              context,
+              const Duration(milliseconds: 220),
+            ),
+            curve: Curves.easeOutCubic,
+            builder: (context, smoothT, bodyChild) {
+              const double headerH = 56.0;
+              final double topOffset = widget.fullscreenFocusMode
+                  ? 0.0
+                  : (_canRevealBehindHeader
+                        ? ui.lerpDouble(headerH, 0.0, smoothT)!
+                        : headerH);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(
+                    top: topOffset,
+                    child: MediaQuery(
+                      data: MediaQuery.of(context).copyWith(
+                        padding: MediaQuery.of(context).padding.copyWith(
+                          bottom: showBar
+                              ? MediaQuery.of(context).padding.bottom + 84
+                              : MediaQuery.of(context).padding.bottom,
+                        ),
+                      ),
+                      child: bodyChild!,
+                    ),
+                  ),
+                  if (!widget.fullscreenFocusMode)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: _MobileFloatingHeader(
+                        scrollProgress: smoothT,
+                        title: activeTitle,
+                        isPhone: true,
+                        currentUser: widget.currentUser,
+                        isProfileActive: _matchesShellRoute(
+                          widget.currentRoute,
+                          '/my-profile',
+                        ),
+                        onProfileTap:
+                            widget.onProfileTap ??
+                            () => _openMoreSheet(context, visible, model),
+                        onSearchTap: () =>
+                            _openMobileSearchSheet(context, visible),
+                        onQuickBillTap: widget.onDirectBillShortcut,
+                        onToggleTheme: widget.onToggleTheme,
+                      ),
+                    ),
+                  if (showBar)
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: _FloatingTabBar(
+                        entries: _dockEntries(context, model, visible),
+                        centerKey: centerKey,
+                        accessories: widget.trailingActions,
+                      ),
+                    ),
+                ],
+              );
+            },
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _handleBodyScroll,
+              child: _ShellRouteSwitcher(
+                currentRoute: widget.currentRoute,
+                child: widget.child,
               ),
             ),
-            AnimatedSize(
-              duration: PgMotion.duration(context, PgMotion.fast),
-              curve: PgMotion.standardEasing,
-              alignment: Alignment.bottomCenter,
-              child: showBar
-                  ? _FloatingTabBar(
-                      entries: _dockEntries(context, model, visible),
-                      centerKey: widget.currentUser?.role == UserRole.waiter
-                          ? const Key('mobile_center_scan_qr_btn')
-                          : null,
-                      accessories: widget.trailingActions,
-                    )
-                  : const SizedBox(width: double.infinity),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -625,6 +1147,7 @@ extension on _AdaptiveShellState {
                 entries: _dockEntries(context, model, visible),
                 cloudStatus: widget.cloudStatus,
                 accessories: widget.trailingActions,
+                onSearchTap: () => _openMobileSearchSheet(context, visible),
                 onCloudTap: widget.onCloudPillTap == null
                     ? () => _openMoreSheet(context, visible, model)
                     : () => widget.onCloudPillTap!.call(),
@@ -632,9 +1155,52 @@ extension on _AdaptiveShellState {
             Expanded(
               child: _MobileContentInset(
                 removeLeft: showRail,
-                child: _ShellRouteSwitcher(
-                  currentRoute: widget.currentRoute,
-                  child: widget.child,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(end: _scrollProgress),
+                  duration: PgMotion.duration(
+                    context,
+                    const Duration(milliseconds: 220),
+                  ),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, smoothT, bodyChild) {
+                    const double headerH = 56.0;
+                    final double topOffset = widget.fullscreenFocusMode
+                        ? 0.0
+                        : (_canRevealBehindHeader
+                              ? ui.lerpDouble(headerH, 0.0, smoothT)!
+                              : headerH);
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Positioned.fill(top: topOffset, child: bodyChild!),
+                        if (!widget.fullscreenFocusMode)
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            child: _MobileFloatingHeader(
+                              scrollProgress: smoothT,
+                              title: activeTitle,
+                              showTitle: true,
+                              onSearchTap: () =>
+                                  _openMobileSearchSheet(context, visible),
+                              onQuickBillTap: widget.onDirectBillShortcut,
+                              onToggleTheme: widget.onToggleTheme,
+                              activeTablesCount: widget.activeTablesCount,
+                              totalTablesCount: widget.totalTablesCount,
+                              onQuickTablesTap: widget.onQuickTablesTap,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _handleBodyScroll,
+                    child: _ShellRouteSwitcher(
+                      currentRoute: widget.currentRoute,
+                      child: widget.child,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -661,6 +1227,7 @@ class _MoreSheet extends StatelessWidget {
     this.onSelectThemeMode,
     this.onLockTerminal,
     this.onCloudPillTap,
+    this.onProfileTap,
   });
 
   final List<PgNavItem> items;
@@ -675,6 +1242,7 @@ class _MoreSheet extends StatelessWidget {
   final FutureOr<void> Function() onLogout;
   final FutureOr<void> Function()? onLockTerminal;
   final FutureOr<void> Function()? onCloudPillTap;
+  final VoidCallback? onProfileTap;
 
   static Color _accentFor(String route) {
     return switch (route) {
@@ -760,57 +1328,70 @@ class _MoreSheet extends StatelessWidget {
                     // Profile
                     _InsetGroup(
                       children: [
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Row(
-                            children: [
-                              Container(
-                                width: 52,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  color: tokens.primaryTint,
-                                  shape: BoxShape.circle,
-                                ),
-                                alignment: Alignment.center,
-                                child: Text(
-                                  _shellUserInitials(
-                                    currentUser?.displayName,
+                        InkWell(
+                          onTap: onProfileTap == null
+                              ? null
+                              : () => _run(context, onProfileTap!),
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                    color: tokens.primaryTint,
+                                    shape: BoxShape.circle,
                                   ),
-                                  style: AppTextStyles.h2.copyWith(
-                                    color: tokens.primary,
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    _shellUserInitials(
+                                      currentUser?.displayName,
+                                    ),
+                                    style: AppTextStyles.h2.copyWith(
+                                      color: tokens.primary,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 14),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      currentUser?.displayName ?? 'Signed out',
-                                      style: AppTextStyles.h2.copyWith(
-                                        color: tokens.textPrimary,
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        currentUser?.displayName ??
+                                            'Signed out',
+                                        style: AppTextStyles.h2.copyWith(
+                                          color: tokens.textPrimary,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      [
-                                        if (currentUser != null)
-                                          currentUser!.role.label,
-                                        restaurantName,
-                                      ].join(' · '),
-                                      style: AppTextStyles.caption.copyWith(
-                                        color: tokens.textSecondary,
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        [
+                                          if (currentUser != null)
+                                            currentUser!.role.label,
+                                          restaurantName,
+                                        ].join(' · '),
+                                        style: AppTextStyles.caption.copyWith(
+                                          color: tokens.textSecondary,
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
-                              ),
-                            ],
+                                if (onProfileTap != null)
+                                  Icon(
+                                    LucideIcons.chevronRight,
+                                    size: 18,
+                                    color: tokens.textMuted,
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
                       ],

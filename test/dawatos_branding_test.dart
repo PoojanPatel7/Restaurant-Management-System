@@ -163,7 +163,8 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Staff Sign In'), findsOneWidget);
+          expect(find.byKey(const Key('login_pin_submit_btn')), findsOneWidget);
+          expect(find.byKey(const Key('login_tab_pin')), findsOneWidget);
           expect(tester.takeException(), isNull);
           await snap(
             tester,

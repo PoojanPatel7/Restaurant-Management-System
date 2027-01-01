@@ -1133,7 +1133,9 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
               readyCount: readyAlerts.length,
               chime: chime,
               canVerifyQr: canVerifyQr,
-              firstTable: tables.isNotEmpty ? tables.first : null,
+              firstTable: activeTables.isNotEmpty
+                  ? activeTables.first
+                  : (tables.isNotEmpty ? tables.first : null),
               sessions: sessions,
             ),
             Expanded(
@@ -1441,7 +1443,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                           ),
                         ),
                         Text(
-                          '$activeCount active • $draftCount QR waiting • $readyCount ready',
+                          '$activeCount active table${activeCount == 1 ? '' : 's'} • $readyCount ready to serve${draftCount > 0 ? ' • $draftCount QR waiting' : ''}',
                           style: AppTextStyles.caption.copyWith(
                             color: tokens.textSecondary,
                           ),
@@ -1491,12 +1493,21 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                       ),
                     ),
                   ),
+                  if (canVerifyQr && widget.onOpenVerifyQr != null)
+                    PgButton(
+                      key: const ValueKey('waiter_open_scan_order_btn'),
+                      label: 'Scan QR / New Order',
+                      icon: LucideIcons.scanLine,
+                      variant: PgButtonVariant.primary,
+                      compact: true,
+                      onPressed: () => widget.onOpenVerifyQr?.call(null),
+                    ),
                   if (firstTable != null)
                     PgButton(
                       key: const ValueKey('waiter_quick_pos_btn'),
                       label: 'Quick POS',
                       icon: LucideIcons.utensils,
-                      variant: PgButtonVariant.primary,
+                      variant: PgButtonVariant.outline,
                       compact: true,
                       onPressed: () => _enterPosMode(
                         firstTable,
@@ -1511,15 +1522,6 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
                       compact: true,
                       onPressed: widget.onOpenFloorPlan,
                     ),
-                  if (canVerifyQr && widget.onOpenVerifyQr != null)
-                    PgButton(
-                      label: 'Scan & Start Order',
-                      icon: LucideIcons.qrCode,
-                      variant: PgButtonVariant.secondary,
-                      compact: true,
-                      onPressed: () => widget.onOpenVerifyQr?.call(null),
-                    ),
-                  const PgThemeToggleButton(),
                 ],
               ),
             ],

@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,19 +18,24 @@ import '../tables/widgets/pre_book_table_dialog.dart';
 import '../waiter_orders/waiter_add_order_sheet.dart';
 import 'customer_qr_service.dart';
 
-/// Waiter QR Order Scanner & Read-Aloud KOT Confirmation Console.
+enum _QrWorkspaceStage { choose, directOrder }
+
+/// Waiter Order Intake & QR Verification Console (`Scan & Order`).
 ///
-/// Guests browse the live hosted web menu, build their cart, call the waiter,
-/// and display their self-contained Order QR (`PGO`). The waiter scans it via
-/// camera or USB 2D scanner (or pastes the order code), reads back every item
-/// aloud with the guest, makes any edits if needed, confirms the table, and
-/// places the order directly to Kitchen KOT.
+/// Opens in a calm, Apple-inspired full-page two-option hub:
+/// 1. **Scan QR** — launches the immersive full-screen QR camera viewfinder
+///    (and supports USB 2D scanners / pasted payloads) for Guest Order QRs and
+///    Table QRs.
+/// 2. **Take Direct Order** — guided two-step flow: first select a dining
+///    table (Free, Active, or Pre-Booked), then start taking dishes straight
+///    to Kitchen KOT.
 class WaiterVerificationScreen extends ConsumerStatefulWidget {
   const WaiterVerificationScreen({
     super.key,
     this.initialSessionId,
     this.initialTableId,
     this.initialQrPayload,
+    this.autoOpenCamera,
     this.onOpenActiveOrders,
     this.onOpenKds,
     this.onSessionVerified,
@@ -34,6 +44,11 @@ class WaiterVerificationScreen extends ConsumerStatefulWidget {
   final String? initialSessionId;
   final String? initialTableId;
   final String? initialQrPayload;
+
+  /// When explicitly `true`, launches directly into the full-screen camera
+  /// scanner view. Defaults to `false` so the screen opens on the full-page
+  /// two-option hub (`Scan QR` or `Take Direct Order`).
+  final bool? autoOpenCamera;
   final VoidCallback? onOpenActiveOrders;
   final VoidCallback? onOpenKds;
   final ValueChanged<VerificationResult>? onSessionVerified;
@@ -50,7 +65,9 @@ class _WaiterVerificationScreenState
   final FocusNode _lookupFocus = FocusNode();
 
   MobileScannerController? _scannerController;
+  _QrWorkspaceStage _stage = _QrWorkspaceStage.choose;
   bool _cameraOpen = false;
+  bool _torchOn = false;
   bool _scanLocked = false;
 
   // Active scanned Live-Web Order QR state
@@ -76,10 +93,50 @@ class _WaiterVerificationScreenState
   bool get _hasLoadedOrder =>
       _scannedOrder != null || _legacyDraftSessionId != null;
 
+  bool get _supportsNativeCamera =>
+      !PgMotion.isTestEnvironment &&
+      (kIsWeb ||
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
   @override
   void initState() {
     super.initState();
     _applyInitialSelection();
+    final hasInitialPayload =
+        (widget.initialQrPayload != null &&
+            widget.initialQrPayload!.trim().isNotEmpty) ||
+        (widget.initialSessionId != null &&
+            widget.initialSessionId!.trim().isNotEmpty);
+    if (!hasInitialPayload &&
+        !_hasLoadedOrder &&
+        widget.initialTableId != null &&
+        widget.initialTableId!.trim().isNotEmpty) {
+      _stage = _QrWorkspaceStage.directOrder;
+    }
+    final shouldAutoOpen =
+        widget.autoOpenCamera == true &&
+        !hasInitialPayload &&
+        !_hasLoadedOrder &&
+        _errorMessage == null;
+    if (shouldAutoOpen) {
+      _cameraOpen = true;
+      if (_supportsNativeCamera) {
+        _scannerController ??= MobileScannerController();
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _cameraOpen) {
+          ref.read(qrScannerFullscreenProvider.notifier).state = true;
+        }
+      });
+    } else {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(qrScannerFullscreenProvider.notifier).state = false;
+        }
+      });
+    }
     _unregisterSearchShortcut = PlateGridShortcutBus.registerSearch(() {
       if (mounted) _lookupFocus.requestFocus();
     });
@@ -180,7 +237,7 @@ class _WaiterVerificationScreenState
           (tables.isNotEmpty ? tables.first.id : null);
       _errorMessage = null;
       _verifiedResult = null;
-      _closeCamera();
+      _closeCamera(syncShell: !fromInit);
     }
 
     if (fromInit) {
@@ -208,7 +265,7 @@ class _WaiterVerificationScreenState
       _lookupCtrl.text = session.sessionId;
       _errorMessage = null;
       _verifiedResult = null;
-      _closeCamera();
+      _closeCamera(syncShell: !fromInit);
     }
 
     if (fromInit) {
@@ -268,9 +325,10 @@ class _WaiterVerificationScreenState
         _unavailableIndices.clear();
         _unrecognizedIndices.clear();
         _selectedTableId = matchedTable.id;
+        _stage = _QrWorkspaceStage.directOrder;
         _errorMessage = null;
         _verifiedResult = null;
-        _closeCamera();
+        _closeCamera(syncShell: !fromInit);
       }
 
       if (fromInit) {
@@ -342,22 +400,43 @@ class _WaiterVerificationScreenState
     _handleScanOrInput(text);
   }
 
-  void _toggleCamera() {
-    if (_cameraOpen) {
-      setState(_closeCamera);
-    } else {
-      setState(() {
-        _errorMessage = null;
-        _scanLocked = false;
+  void _openCamera() {
+    setState(() {
+      _errorMessage = null;
+      _scanLocked = false;
+      _torchOn = false;
+      if (_supportsNativeCamera) {
         _scannerController ??= MobileScannerController();
-        _cameraOpen = true;
-      });
+      }
+      _cameraOpen = true;
+    });
+    ref.read(qrScannerFullscreenProvider.notifier).state = true;
+  }
+
+  void _closeCamera({bool syncShell = true}) {
+    _cameraOpen = false;
+    _scanLocked = false;
+    _torchOn = false;
+    if (syncShell && mounted) {
+      ref.read(qrScannerFullscreenProvider.notifier).state = false;
     }
   }
 
-  void _closeCamera() {
-    _cameraOpen = false;
-    _scanLocked = false;
+  Future<void> _toggleTorch() async {
+    final ctrl = _scannerController;
+    if (ctrl == null) return;
+    try {
+      await ctrl.toggleTorch();
+      if (mounted) setState(() => _torchOn = !_torchOn);
+    } catch (_) {}
+  }
+
+  Future<void> _switchCameraFacing() async {
+    final ctrl = _scannerController;
+    if (ctrl == null) return;
+    try {
+      await ctrl.switchCamera();
+    } catch (_) {}
   }
 
   void _resetForNextScan() {
@@ -373,8 +452,34 @@ class _WaiterVerificationScreenState
       _lookupCtrl.clear();
       _errorMessage = null;
       _verifiedResult = null;
+      _stage = _QrWorkspaceStage.choose;
     });
     _lookupFocus.requestFocus();
+  }
+
+  void _openDirectOrderStage() {
+    setState(() {
+      _errorMessage = null;
+      _stage = _QrWorkspaceStage.directOrder;
+      if (_cameraOpen) {
+        _closeCamera();
+      }
+    });
+  }
+
+  void _returnToChooseStage() {
+    setState(() {
+      _scannedOrder = null;
+      _legacyDraftSessionId = null;
+      _legacyScannedToken = null;
+      _editableItems = <OrderLineItem>[];
+      _unavailableIndices.clear();
+      _unrecognizedIndices.clear();
+      _checkedIndices.clear();
+      _errorMessage = null;
+      _verifiedResult = null;
+      _stage = _QrWorkspaceStage.choose;
+    });
   }
 
   void _updateItemQty(int index, int delta) {
@@ -770,213 +875,575 @@ class _WaiterVerificationScreenState
       );
     }
 
-    return Scaffold(
-      backgroundColor: tokens.canvas,
-      body: SafeArea(
-        child: PgContentContainer(
-          maxWidth: 1440,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final width = constraints.maxWidth;
-              final tier = PgBreakpoints.tierOfWidth(width);
-              final isSplit = width >= PgBreakpoints.tabletMin;
-              final isCompactPhone = PgBreakpoints.isCompactPhoneWidth(width);
-              final showChecklistOnly =
-                  !isSplit && (_verifiedResult != null || _hasLoadedOrder);
-              final lookupWidth = (width * 0.34).clamp(320.0, 420.0);
-              final paneGap = tier == PgScreenTier.tablet
-                  ? AppSpacing.lg
-                  : AppSpacing.xl;
+    final pendingCount = pendingQrOrders.length + waitingLegacyDrafts.length;
+    final freeTablesCount = tables
+        .where((t) => t.status == TableStatus.free)
+        .length;
+    final activeTablesCount = tables
+        .where(
+          (t) =>
+              t.status == TableStatus.activeSession ||
+              t.status == TableStatus.billPrinted,
+        )
+        .length;
+    final isOrderReviewing = _verifiedResult != null || _hasLoadedOrder;
 
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(
-                    showBackToLookup: showChecklistOnly,
-                    isCompact: isCompactPhone,
-                  ),
-                  SizedBox(
-                    height: isCompactPhone ? AppSpacing.md : AppSpacing.lg,
-                  ),
-                  if (_errorMessage != null) ...[
-                    _buildErrorBanner(_errorMessage!),
-                    const SizedBox(height: AppSpacing.md),
-                  ],
-                  Expanded(
-                    child: isSplit
-                        ? Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(
-                                width: lookupWidth,
-                                child: SingleChildScrollView(
-                                  child: _buildScannerPane(
-                                    waitingLegacyDrafts: waitingLegacyDrafts,
-                                    pendingQrOrders: pendingQrOrders,
-                                    activeWaiterCalls: activeWaiterCalls,
-                                    currencySymbol: config.currencySymbol,
-                                  ),
-                                ),
-                              ),
-                              SizedBox(width: paneGap),
-                              Expanded(
-                                child: _buildOrderConfirmationPane(
+    return CallbackShortcuts(
+      bindings: <ShortcutActivator, VoidCallback>{
+        if (_cameraOpen)
+          const SingleActivator(LogicalKeyboardKey.escape): () =>
+              setState(() => _closeCamera()),
+        if (!_cameraOpen &&
+            (_stage == _QrWorkspaceStage.directOrder || isOrderReviewing))
+          const SingleActivator(LogicalKeyboardKey.escape):
+              _returnToChooseStage,
+      },
+      child: Scaffold(
+        backgroundColor: _cameraOpen ? const Color(0xFF05080C) : tokens.canvas,
+        body: AnimatedSwitcher(
+          duration: PgMotion.duration(
+            context,
+            const Duration(milliseconds: 260),
+          ),
+          switchInCurve: PgMotion.emphasizedDecelerate,
+          switchOutCurve: PgMotion.emphasizedAccelerate,
+          child: _cameraOpen
+              ? _buildFullScreenCameraView(
+                  key: const ValueKey('qr_fullscreen_camera_view'),
+                  pendingCount: pendingCount,
+                  waiterCallCount: activeWaiterCalls.length,
+                )
+              : SafeArea(
+                  key: const ValueKey('qr_main_apple_page'),
+                  child: PgContentContainer(
+                    maxWidth: 1320,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final width = constraints.maxWidth;
+                        final isCompactPhone =
+                            PgBreakpoints.isCompactPhoneWidth(width);
+
+                        return AnimatedSwitcher(
+                          duration: PgMotion.duration(
+                            context,
+                            const Duration(milliseconds: 240),
+                          ),
+                          switchInCurve: PgMotion.emphasizedDecelerate,
+                          switchOutCurve: PgMotion.emphasizedAccelerate,
+                          child: isOrderReviewing
+                              ? _buildOrderReviewStage(
+                                  key: const ValueKey('qr_order_review_stage'),
                                   tables: tables,
                                   sessions: sessions,
                                   legacyDraftSession: legacyDraftSession,
                                   config: config,
-                                  isPhone: false,
+                                  isCompact: isCompactPhone,
+                                )
+                              : _stage == _QrWorkspaceStage.directOrder
+                              ? _buildDirectOrderStage(
+                                  key: const ValueKey('qr_direct_order_stage'),
+                                  tables: tables,
+                                  sessions: sessions,
+                                  freeTablesCount: freeTablesCount,
+                                  isCompact: isCompactPhone,
+                                )
+                              : _buildTwoOptionHubStage(
+                                  key: const ValueKey('qr_choose_stage'),
+                                  width: width,
+                                  isCompact: isCompactPhone,
+                                  freeTablesCount: freeTablesCount,
+                                  activeTablesCount: activeTablesCount,
+                                  totalTablesCount: tables.length,
+                                  pendingQrOrders: pendingQrOrders,
+                                  waitingLegacyDrafts: waitingLegacyDrafts,
+                                  activeWaiterCalls: activeWaiterCalls,
+                                  currencySymbol: config.currencySymbol,
                                 ),
-                              ),
-                            ],
-                          )
-                        : showChecklistOnly
-                            ? _buildOrderConfirmationPane(
-                                tables: tables,
-                                sessions: sessions,
-                                legacyDraftSession: legacyDraftSession,
-                                config: config,
-                                isPhone: true,
-                              )
-                            : SingleChildScrollView(
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    _buildScannerPane(
-                                      waitingLegacyDrafts: waitingLegacyDrafts,
-                                      pendingQrOrders: pendingQrOrders,
-                                      activeWaiterCalls: activeWaiterCalls,
-                                      currencySymbol: config.currencySymbol,
-                                    ),
-                                    const SizedBox(height: AppSpacing.md),
-                                    _buildManualTableStartOrderCard(
-                                      tables: tables,
-                                      sessions: sessions,
-                                      isPhone: true,
-                                    ),
-                                  ],
-                                ),
-                              ),
+                        );
+                      },
+                    ),
                   ),
-                ],
-              );
-            },
-          ),
+                ),
         ),
       ),
     );
   }
 
-  Widget _buildHeader({
-    required bool showBackToLookup,
+  /// First full-page Apple-style two-option launch hub:
+  /// 1. **Scan QR** (Camera / USB scanner)
+  /// 2. **Take Direct Order** (Step 1: Select Table -> Step 2: Start Order)
+  Widget _buildTwoOptionHubStage({
+    required Key key,
+    required double width,
+    required bool isCompact,
+    required int freeTablesCount,
+    required int activeTablesCount,
+    required int totalTablesCount,
+    required List<PendingQrOrder> pendingQrOrders,
+    required List<TableSession> waitingLegacyDrafts,
+    required List<WaiterCallAlert> activeWaiterCalls,
+    required String currencySymbol,
+  }) {
+    final tokens = context.pgTokens;
+    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
+    final isWide = width >= 720;
+    final hasLiveQueue =
+        activeWaiterCalls.isNotEmpty ||
+        pendingQrOrders.isNotEmpty ||
+        waitingLegacyDrafts.isNotEmpty;
+
+    final scanCard = _QrPrimaryOptionCard(
+      key: const Key('qr_option_scan_qr'),
+      ctaButtonKey: const Key('waiter_toggle_camera_btn'),
+      icon: LucideIcons.scanLine,
+      ctaIcon: LucideIcons.camera,
+      accent: agave,
+      eyebrow: 'QR CAMERA & USB SCANNER',
+      title: 'Scan QR',
+      description:
+          'Launch full-screen camera to scan a Guest Order QR or Table QR code instantly.',
+      highlights: const ['Guest Order QR', 'Table QR', 'Read-Aloud KOT'],
+      ctaLabel: 'Open Camera',
+      compact: isCompact,
+      onTap: _openCamera,
+    );
+
+    final directOrderCard = _QrPrimaryOptionCard(
+      key: const Key('qr_option_direct_order'),
+      icon: LucideIcons.utensilsCrossed,
+      ctaIcon: LucideIcons.arrowRight,
+      accent: brass,
+      eyebrow: 'STEP 1: TABLE  ·  STEP 2: ORDER',
+      title: 'Take Direct Order',
+      description:
+          'First select any Free, Active, or Pre-Booked table, then take dishes straight to Kitchen KOT.',
+      highlights: [
+        '$freeTablesCount Free Table${freeTablesCount == 1 ? '' : 's'}',
+        '$activeTablesCount Active',
+        'Instant KOT',
+      ],
+      ctaLabel: 'Select Table',
+      compact: isCompact,
+      onTap: _openDirectOrderStage,
+    );
+
+    return LayoutBuilder(
+      key: key,
+      builder: (context, viewport) {
+        return SingleChildScrollView(
+          padding: EdgeInsets.symmetric(
+            vertical: isCompact ? AppSpacing.sm : AppSpacing.lg,
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: (viewport.maxHeight - (isCompact ? 16 : 32)).clamp(
+                0.0,
+                double.infinity,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: hasLiveQueue
+                  ? MainAxisAlignment.start
+                  : MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Calm Apple hero heading + live floor status
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 960),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: AppSpacing.md,
+                          runSpacing: AppSpacing.sm,
+                          children: [
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Scan & Start Order',
+                                  style: AppTextStyles.display.copyWith(
+                                    fontSize: isCompact ? 22 : 28,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.6,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Choose to scan a QR code or select a table to take a direct order.',
+                                  style: AppTextStyles.body.copyWith(
+                                    fontSize: isCompact ? 13 : 14.5,
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: AppSpacing.xs,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                if (totalTablesCount > 0)
+                                  PgBadge(
+                                    label: '$freeTablesCount/$totalTablesCount Free',
+                                    tone: PgBadgeTone.success,
+                                  ),
+                                if (widget.onOpenActiveOrders != null)
+                                  PgButton(
+                                    key: const Key('qr_open_waiter_pos_btn'),
+                                    label: 'Active Floor Orders',
+                                    icon: LucideIcons.clipboardList,
+                                    variant: PgButtonVariant.outline,
+                                    compact: true,
+                                    onPressed: widget.onOpenActiveOrders,
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                        if (_errorMessage != null) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          _buildErrorBanner(_errorMessage!),
+                        ],
+                        // Live Incoming Guest QR Queue surfaced immediately above
+                        // the fold whenever guests are waiting for approval.
+                        if (hasLiveQueue) ...[
+                          const SizedBox(height: AppSpacing.md),
+                          _buildIncomingQrQueueSection(
+                            waitingLegacyDrafts: waitingLegacyDrafts,
+                            pendingQrOrders: pendingQrOrders,
+                            activeWaiterCalls: activeWaiterCalls,
+                            currencySymbol: currencySymbol,
+                          ),
+                        ],
+                        SizedBox(height: isCompact ? AppSpacing.lg : AppSpacing.xl),
+
+                        // Two Main Full-Page Hero Options
+                        if (isWide)
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(child: scanCard),
+                                const SizedBox(width: AppSpacing.xl),
+                                Expanded(child: directOrderCard),
+                              ],
+                            ),
+                          )
+                        else
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              scanCard,
+                              const SizedBox(height: AppSpacing.md),
+                              directOrderCard,
+                            ],
+                          ),
+
+                        SizedBox(height: isCompact ? AppSpacing.lg : AppSpacing.xl),
+
+                        // Unobtrusive USB 2D Scanner / Manual Paste quick bar
+                        Container(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: isCompact ? 12 : 16,
+                            vertical: isCompact ? 8 : 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceCard,
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(color: tokens.hairlineBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                LucideIcons.qrCode,
+                                size: 18,
+                                color: agave,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: TextField(
+                                  key: const Key('waiter_qr_input_field'),
+                                  controller: _lookupCtrl,
+                                  focusNode: _lookupFocus,
+                                  maxLines: 1,
+                                  textInputAction: TextInputAction.done,
+                                  style: AppTextStyles.monoSmall.copyWith(
+                                    color: tokens.textPrimary,
+                                  ),
+                                  decoration: InputDecoration(
+                                    isDense: true,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    filled: false,
+                                    hintText: isCompact
+                                        ? 'USB scan or paste QR / table code...'
+                                        : 'USB scanner ready — or paste Guest Order QR / Table code (e.g., T01)',
+                                    hintStyle: AppTextStyles.caption.copyWith(
+                                      color: tokens.textMuted,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                  onChanged: (_) => setState(() {}),
+                                  onSubmitted: _handleScanOrInput,
+                                ),
+                              ),
+                              if (_lookupCtrl.text.isNotEmpty)
+                                IconButton(
+                                  tooltip: 'Clear',
+                                  onPressed: () {
+                                    _lookupCtrl.clear();
+                                    setState(() {});
+                                  },
+                                  icon: Icon(
+                                    LucideIcons.x,
+                                    size: 16,
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              PgButton(
+                                key: const Key('waiter_paste_code_btn'),
+                                label: 'Paste',
+                                icon: LucideIcons.clipboardPaste,
+                                variant: PgButtonVariant.outline,
+                                compact: true,
+                                onPressed: _pasteFromClipboard,
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              PgButton(
+                                key: const Key('waiter_load_order_btn'),
+                                label: isCompact ? 'Go' : 'Load',
+                                icon: LucideIcons.arrowRight,
+                                compact: true,
+                                onPressed: () =>
+                                    _handleScanOrInput(_lookupCtrl.text),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Dedicated 2-step Direct Order screen:
+  /// Step 1: Select Table -> Step 2: Start Order.
+  Widget _buildDirectOrderStage({
+    required Key key,
+    required List<TableModel> tables,
+    required List<TableSession> sessions,
+    required int freeTablesCount,
     required bool isCompact,
   }) {
     final tokens = context.pgTokens;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    final agave = PgThemeRevealPalette.agaveFor(isDark: tokens.isDark);
+    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
+    final hasSelectedTable =
+        _selectedTableId != null &&
+        tables.any((t) => t.id == _selectedTableId);
+
+    return Column(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (showBackToLookup) ...[
-          PgAsyncIconButton(
-            tooltip: 'Back to Scanner',
-            onPressed: _resetForNextScan,
-            icon: const Icon(LucideIcons.arrowLeft, size: 18),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-        ],
         Container(
-          width: 40,
-          height: 40,
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 12 : 18,
+            vertical: isCompact ? 10 : 14,
+          ),
           decoration: BoxDecoration(
-            color: tokens.primaryTint,
-            borderRadius: AppRadius.controlBorder,
+            color: tokens.surfaceCard,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: tokens.hairlineBorder),
           ),
-          alignment: Alignment.center,
-          child: Icon(
-            LucideIcons.scanLine,
-            size: 20,
-            color: tokens.primary,
-          ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Expanded(
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                'Scan & Start Order',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.display.copyWith(
-                  fontSize: isCompact ? 18 : 24,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.5,
-                  color: tokens.textPrimary,
-                ),
+              Row(
+                children: [
+                  PgButton(
+                    key: const Key('qr_back_to_options_btn'),
+                    label: 'Back',
+                    icon: LucideIcons.arrowLeft,
+                    variant: PgButtonVariant.outline,
+                    compact: true,
+                    onPressed: _returnToChooseStage,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      'Take Direct Order',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.h2.copyWith(
+                        fontSize: isCompact ? 16.5 : 19,
+                        color: tokens.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (!isCompact && tables.isNotEmpty) ...[
+                    const SizedBox(width: AppSpacing.sm),
+                    PgBadge(
+                      label: '$freeTablesCount/${tables.length} Free',
+                      tone: PgBadgeTone.success,
+                    ),
+                  ],
+                  const SizedBox(width: AppSpacing.sm),
+                  PgButton(
+                    key: const Key('waiter_toggle_camera_btn'),
+                    label: isCompact ? 'Scan' : 'Scan QR Instead',
+                    icon: LucideIcons.camera,
+                    variant: PgButtonVariant.outline,
+                    compact: true,
+                    onPressed: _openCamera,
+                  ),
+                ],
               ),
-              const SizedBox(height: 2),
-              Text(
-                'All-in-one QR scanner: scan Table QR to start order, scan guest Cart QR to confirm KOT, or pick a table.',
-                maxLines: isCompact ? 2 : 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.caption.copyWith(
-                  fontSize: 12.5,
-                  color: tokens.textSecondary,
-                ),
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  _DirectOrderStepPill(
+                    step: '1',
+                    label: 'Select Table',
+                    active: !hasSelectedTable,
+                    completed: hasSelectedTable,
+                    accent: agave,
+                  ),
+                  Icon(
+                    LucideIcons.chevronRight,
+                    size: 13,
+                    color: tokens.textMuted,
+                  ),
+                  _DirectOrderStepPill(
+                    step: '2',
+                    label: 'Start Order',
+                    active: hasSelectedTable,
+                    completed: false,
+                    accent: brass,
+                  ),
+                ],
               ),
             ],
           ),
         ),
-        if (widget.onOpenKds != null) ...[
-          const SizedBox(width: AppSpacing.sm),
-          PgButton(
-            label: isCompact ? 'KDS' : 'Open KDS',
-            icon: LucideIcons.chefHat,
-            variant: PgButtonVariant.outline,
-            compact: true,
-            onPressed: widget.onOpenKds,
-          ),
+        if (_errorMessage != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          _buildErrorBanner(_errorMessage!),
         ],
+        const SizedBox(height: AppSpacing.md),
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xl),
+            child: _buildManualTableStartOrderCard(
+              tables: tables,
+              sessions: sessions,
+              isPhone: isCompact,
+            ),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildErrorBanner(String message) {
+  /// Focused Read-Aloud Order Verification / KOT Confirmation workspace.
+  Widget _buildOrderReviewStage({
+    required Key key,
+    required List<TableModel> tables,
+    required List<TableSession> sessions,
+    required TableSession? legacyDraftSession,
+    required RestaurantConfig config,
+    required bool isCompact,
+  }) {
     final tokens = context.pgTokens;
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm + 2,
-      ),
-      decoration: BoxDecoration(
-        color: tokens.danger.withValues(alpha: 0.12),
-        borderRadius: AppRadius.controlBorder,
-        border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        children: [
-          Icon(LucideIcons.alertCircle, size: 17, color: tokens.danger),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              message,
-              style: AppTextStyles.caption.copyWith(
-                color: tokens.danger,
-                fontWeight: FontWeight.w600,
+    return Column(
+      key: key,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 12 : 18,
+            vertical: isCompact ? 10 : 14,
+          ),
+          decoration: BoxDecoration(
+            color: tokens.surfaceCard,
+            borderRadius: BorderRadius.circular(22),
+            border: Border.all(color: tokens.hairlineBorder),
+          ),
+          child: Row(
+            children: [
+              PgButton(
+                key: const Key('qr_back_to_options_btn'),
+                label: 'Back',
+                icon: LucideIcons.arrowLeft,
+                variant: PgButtonVariant.outline,
+                compact: true,
+                onPressed: _returnToChooseStage,
               ),
-            ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Text(
+                  _verifiedResult != null
+                      ? 'Order Confirmed'
+                      : 'Verify Guest QR Order',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.h2.copyWith(
+                    color: tokens.textPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              PgButton(
+                key: const Key('waiter_toggle_camera_btn'),
+                label: isCompact ? 'Scan' : 'Scan QR',
+                icon: LucideIcons.camera,
+                variant: PgButtonVariant.outline,
+                compact: true,
+                onPressed: _openCamera,
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Dismiss',
-            onPressed: () => setState(() => _errorMessage = null),
-            icon: Icon(LucideIcons.x, size: 16, color: tokens.danger),
-          ),
+        ),
+        if (_errorMessage != null) ...[
+          const SizedBox(height: AppSpacing.md),
+          _buildErrorBanner(_errorMessage!),
         ],
-      ),
+        const SizedBox(height: AppSpacing.md),
+        Expanded(
+          child: _buildOrderConfirmationPane(
+            tables: tables,
+            sessions: sessions,
+            legacyDraftSession: legacyDraftSession,
+            config: config,
+            isPhone: isCompact,
+          ),
+        ),
+      ],
     );
   }
 
-  Widget _buildScannerPane({
+  /// Compact live queue of incoming Waiter Calls, Pending Guest QR Orders, and
+  /// Local Draft Carts surfaced directly on the two-option intake hub.
+  Widget _buildIncomingQrQueueSection({
     required List<TableSession> waitingLegacyDrafts,
     required List<PendingQrOrder> pendingQrOrders,
     required List<WaiterCallAlert> activeWaiterCalls,
@@ -1056,16 +1523,8 @@ class _WaiterVerificationScreenState
                           icon: LucideIcons.scanLine,
                           compact: true,
                           onPressed: () {
-                            setState(() {
-                              _selectedTableId = call.tableId;
-                              if (!_cameraOpen) {
-                                _scannerController ??=
-                                    MobileScannerController();
-                                _scanLocked = false;
-                                _cameraOpen = true;
-                              }
-                            });
-                            _lookupFocus.requestFocus();
+                            _selectedTableId = call.tableId;
+                            _openCamera();
                           },
                         ),
                         IconButton(
@@ -1087,173 +1546,7 @@ class _WaiterVerificationScreenState
           ),
           const SizedBox(height: AppSpacing.md),
         ],
-        PgCard(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(LucideIcons.qrCode, size: 18, color: tokens.primary),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      'All-in-One QR Scanner',
-                      style: AppTextStyles.h3.copyWith(
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'Scan any Table QR (starts order on that table) OR a guest Cart Order QR (loads items to confirm & send to KOT).',
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textSecondary,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              // Camera scanner button + viewport
-              PgButton(
-                key: const Key('waiter_toggle_camera_btn'),
-                label: _cameraOpen ? 'Close Camera Scanner' : 'Open Camera Scanner',
-                icon: _cameraOpen ? LucideIcons.cameraOff : LucideIcons.camera,
-                variant: _cameraOpen
-                    ? PgButtonVariant.outline
-                    : PgButtonVariant.primary,
-                expand: true,
-                onPressed: _toggleCamera,
-              ),
-              if (_cameraOpen) ...[
-                const SizedBox(height: AppSpacing.md),
-                ClipRRect(
-                  borderRadius: AppRadius.controlBorder,
-                  child: AspectRatio(
-                    aspectRatio: 1.25,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        MobileScanner(
-                          controller: _scannerController,
-                          onDetect: (capture) {
-                            if (_scanLocked) return;
-                            final raw = capture.barcodes
-                                .map((b) => b.rawValue)
-                                .whereType<String>()
-                                .where((v) => v.trim().isNotEmpty)
-                                .firstOrNull;
-                            if (raw == null) return;
-                            _scanLocked = true;
-                            _lookupCtrl.text = raw;
-                            _handleScanOrInput(raw);
-                          },
-                          errorBuilder: (context, error) => Container(
-                            color: tokens.surfaceLow,
-                            padding: const EdgeInsets.all(AppSpacing.md),
-                            alignment: Alignment.center,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  LucideIcons.cameraOff,
-                                  size: 28,
-                                  color: tokens.textMuted,
-                                ),
-                                const SizedBox(height: AppSpacing.sm),
-                                Text(
-                                  'Camera unavailable on this PC.\nUse a USB 2D QR scanner or paste the order code below.',
-                                  textAlign: TextAlign.center,
-                                  style: AppTextStyles.caption.copyWith(
-                                    color: tokens.textSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        IgnorePointer(
-                          child: Center(
-                            child: Container(
-                              width: 170,
-                              height: 170,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(14),
-                                border: Border.all(
-                                  color: tokens.primary,
-                                  width: 2.5,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-
-              // USB HID Scanner / Paste input
-              TextField(
-                key: const Key('waiter_qr_input_field'),
-                controller: _lookupCtrl,
-                focusNode: _lookupFocus,
-                autofocus: true,
-                maxLines: 3,
-                minLines: 1,
-                textInputAction: TextInputAction.done,
-                style: AppTextStyles.monoSmall.copyWith(
-                  color: tokens.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Scan Table QR / Guest Order QR / Table Code',
-                  hintText: 'T01 or https://.../?table=T01 or {"t":"PGO",...}',
-                  prefixIcon: const Icon(LucideIcons.scanLine, size: 17),
-                  suffixIcon: _lookupCtrl.text.isNotEmpty
-                      ? IconButton(
-                          tooltip: 'Clear',
-                          onPressed: () {
-                            _lookupCtrl.clear();
-                            setState(() {});
-                          },
-                          icon: const Icon(LucideIcons.x, size: 16),
-                        )
-                      : null,
-                ),
-                onChanged: (_) => setState(() {}),
-                onSubmitted: _handleScanOrInput,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Row(
-                children: [
-                  Expanded(
-                    child: PgButton(
-                      key: const Key('waiter_load_order_btn'),
-                      label: 'Load Order',
-                      icon: LucideIcons.arrowRight,
-                      compact: true,
-                      onPressed: () => _handleScanOrInput(_lookupCtrl.text),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  PgButton(
-                    key: const Key('waiter_paste_code_btn'),
-                    label: 'Paste',
-                    icon: LucideIcons.clipboardPaste,
-                    variant: PgButtonVariant.outline,
-                    compact: true,
-                    onPressed: _pasteFromClipboard,
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-
         if (pendingQrOrders.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.md),
           PgCard(
             key: const ValueKey('verify_pending_qr_card'),
             padding: const EdgeInsets.all(AppSpacing.md),
@@ -1360,10 +1653,9 @@ class _WaiterVerificationScreenState
               ],
             ),
           ),
-        ],
-
-        if (waitingLegacyDrafts.isNotEmpty) ...[
           const SizedBox(height: AppSpacing.md),
+        ],
+        if (waitingLegacyDrafts.isNotEmpty)
           PgCard(
             padding: const EdgeInsets.all(AppSpacing.md),
             child: Column(
@@ -1414,42 +1706,473 @@ class _WaiterVerificationScreenState
               ],
             ),
           ),
-        ],
-        const SizedBox(height: AppSpacing.md),
+      ],
+    );
+  }
 
-        // Waiter Quick Guide Card
-        PgCard(
-          padding: const EdgeInsets.all(AppSpacing.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'WAITER ORDER FLOW',
-                style: AppTextStyles.label.copyWith(
-                  color: tokens.textMuted,
-                  fontSize: 10.5,
-                  letterSpacing: 0.7,
+  /// Immersive edge-to-edge Apple Camera / VisionOS QR scanner stage.
+  Widget _buildFullScreenCameraView({
+    required Key key,
+    required int pendingCount,
+    required int waiterCallCount,
+  }) {
+    final tokens = context.pgTokens;
+    const agaveDark = PgThemeRevealPalette.agaveDark;
+    const brassDark = PgThemeRevealPalette.brassDark;
+    final hasNative = _supportsNativeCamera;
+    final totalAlerts = pendingCount + waiterCallCount;
+
+    return Container(
+      key: key,
+      color: const Color(0xFF05080C),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 1. Live camera stream (Android/iOS/macOS/Web) or Apple Optical
+          // Studio backdrop (Windows desktop / camera unavailable).
+          if (hasNative)
+            MobileScanner(
+              controller: _scannerController,
+              onDetect: (capture) {
+                if (_scanLocked) return;
+                final raw = capture.barcodes
+                    .map((b) => b.rawValue)
+                    .whereType<String>()
+                    .where((v) => v.trim().isNotEmpty)
+                    .firstOrNull;
+                if (raw == null) return;
+                _scanLocked = true;
+                _lookupCtrl.text = raw;
+                _handleScanOrInput(raw);
+              },
+              errorBuilder: (context, error) => const _OpticalStudioBackdrop(),
+            )
+          else
+            const _OpticalStudioBackdrop(),
+
+          // 2. Sculpted Apple Vision dark vignette & centered precision reticle.
+          IgnorePointer(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final reticleSize = (constraints.biggest.shortestSide * 0.48)
+                    .clamp(210.0, 290.0);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    CustomPaint(
+                      painter: _QrScrimCutoutPainter(
+                        reticleSize: reticleSize,
+                        scrimColor: Colors.black.withValues(alpha: 0.48),
+                      ),
+                    ),
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _AppleQrReticle(
+                            size: reticleSize,
+                            agave: agaveDark,
+                            brass: brassDark,
+                          ),
+                          const SizedBox(height: 20),
+                          ClipRRect(
+                            borderRadius: AppRadius.pillBorder,
+                            child: BackdropFilter(
+                              filter: ui.ImageFilter.blur(
+                                sigmaX: 16,
+                                sigmaY: 16,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.42),
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                  ),
+                                ),
+                                child: Text(
+                                  hasNative
+                                      ? 'Align Table QR or Guest Order QR inside the frame'
+                                      : 'Ready for USB 2D QR Scanner · Or enter code below',
+                                  textAlign: TextAlign.center,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: Colors.white.withValues(alpha: 0.92),
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+
+          // 3. Top floating frosted control bar (Close Camera, Live pill, Torch/Flip, Main Page).
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: LayoutBuilder(
+                builder: (context, topConstraints) {
+                  final compactTop = topConstraints.maxWidth < 580;
+                  return Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      compactTop ? 12 : 20,
+                      14,
+                      compactTop ? 12 : 20,
+                      0,
+                    ),
+                    child: Row(
+                      children: [
+                        _CameraGlassPillButton(
+                          key: const Key('qr_close_camera_btn'),
+                          icon: LucideIcons.x,
+                          label: compactTop ? 'Close' : 'Close Camera',
+                          accent: Colors.white,
+                          onTap: () => setState(() => _closeCamera()),
+                        ),
+                        const Spacer(),
+                        if (!compactTop) ...[
+                          ClipRRect(
+                            borderRadius: AppRadius.pillBorder,
+                            child: BackdropFilter(
+                              filter: ui.ImageFilter.blur(
+                                sigmaX: 20,
+                                sigmaY: 20,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.46),
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: agaveDark.withValues(alpha: 0.42),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: const BoxDecoration(
+                                        color: agaveDark,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      hasNative
+                                          ? 'Live QR Camera'
+                                          : 'QR Studio Scanner',
+                                      style: AppTextStyles.caption.copyWith(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const Spacer(),
+                        ],
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (hasNative) ...[
+                              _CameraGlassIconButton(
+                                key: const Key('qr_torch_toggle_btn'),
+                                tooltip: _torchOn
+                                    ? 'Turn Flash Off'
+                                    : 'Turn Flash On',
+                                icon: _torchOn
+                                    ? LucideIcons.zap
+                                    : LucideIcons.zapOff,
+                                active: _torchOn,
+                                accent: brassDark,
+                                onTap: _toggleTorch,
+                              ),
+                              const SizedBox(width: 8),
+                              _CameraGlassIconButton(
+                                key: const Key('qr_flip_camera_btn'),
+                                tooltip: 'Switch Camera',
+                                icon: LucideIcons.switchCamera,
+                                accent: agaveDark,
+                                onTap: _switchCameraFacing,
+                              ),
+                              const SizedBox(width: 8),
+                            ],
+                            _CameraGlassPillButton(
+                              key: const Key('qr_camera_to_main_btn'),
+                              icon: LucideIcons.utensilsCrossed,
+                              label: compactTop ? 'Direct' : 'Direct Order',
+                              accent: brassDark,
+                              onTap: _openDirectOrderStage,
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+
+          // 4. Bottom floating frosted dock (Pending alerts + Instant USB/Manual QR bar).
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_errorMessage != null) ...[
+                          ClipRRect(
+                            borderRadius: AppRadius.pillBorder,
+                            child: BackdropFilter(
+                              filter: ui.ImageFilter.blur(
+                                sigmaX: 18,
+                                sigmaY: 18,
+                              ),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tokens.danger.withValues(alpha: 0.28),
+                                  borderRadius: AppRadius.pillBorder,
+                                  border: Border.all(
+                                    color: tokens.danger.withValues(alpha: 0.60),
+                                  ),
+                                ),
+                                child: Text(
+                                  _errorMessage!,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (totalAlerts > 0) ...[
+                          GestureDetector(
+                            onTap: () => setState(() => _closeCamera()),
+                            child: ClipRRect(
+                              borderRadius: AppRadius.pillBorder,
+                              child: BackdropFilter(
+                                filter: ui.ImageFilter.blur(
+                                  sigmaX: 18,
+                                  sigmaY: 18,
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: brassDark.withValues(alpha: 0.22),
+                                    borderRadius: AppRadius.pillBorder,
+                                    border: Border.all(
+                                      color: brassDark.withValues(alpha: 0.55),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        LucideIcons.bellRing,
+                                        size: 14,
+                                        color: brassDark,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        '$totalAlerts live guest alert${totalAlerts == 1 ? '' : 's'} waiting · Open Main Page',
+                                        style: AppTextStyles.caption.copyWith(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      const Icon(
+                                        LucideIcons.chevronRight,
+                                        size: 14,
+                                        color: brassDark,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(24),
+                          child: BackdropFilter(
+                            filter: ui.ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                            child: Container(
+                              padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.11),
+                                borderRadius: BorderRadius.circular(24),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.20),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  const Icon(
+                                    LucideIcons.scanLine,
+                                    size: 17,
+                                    color: agaveDark,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: TextField(
+                                      key: const Key(
+                                        'qr_fullscreen_input_field',
+                                      ),
+                                      controller: _lookupCtrl,
+                                      focusNode: _lookupFocus,
+                                      autofocus: !hasNative,
+                                      style: AppTextStyles.monoSmall.copyWith(
+                                        color: Colors.white,
+                                        fontSize: 13,
+                                      ),
+                                      cursorColor: agaveDark,
+                                      textInputAction: TextInputAction.go,
+                                      decoration: InputDecoration(
+                                        isDense: true,
+                                        border: InputBorder.none,
+                                        enabledBorder: InputBorder.none,
+                                        focusedBorder: InputBorder.none,
+                                        filled: false,
+                                        hintText:
+                                            'Scan USB QR, type Table (T01) or paste code...',
+                                        hintStyle: AppTextStyles.caption
+                                            .copyWith(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.56,
+                                              ),
+                                              fontSize: 12.5,
+                                            ),
+                                      ),
+                                      onSubmitted: _handleScanOrInput,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    tooltip: 'Paste QR code',
+                                    onPressed: _pasteFromClipboard,
+                                    icon: Icon(
+                                      LucideIcons.clipboardPaste,
+                                      size: 16,
+                                      color: Colors.white.withValues(
+                                        alpha: 0.85,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  PgAsyncInkWell(
+                                    onTap: () =>
+                                        _handleScanOrInput(_lookupCtrl.text),
+                                    borderRadius: AppRadius.pillBorder,
+                                    showProgressBar: false,
+                                    child: Container(
+                                      width: 36,
+                                      height: 36,
+                                      decoration: const BoxDecoration(
+                                        color: agaveDark,
+                                        shape: BoxShape.circle,
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: const Icon(
+                                        LucideIcons.arrowRight,
+                                        size: 17,
+                                        color: Color(0xFF041410),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: AppSpacing.sm),
-              const _GuideStepRow(
-                step: '1',
-                text: 'Guest scans table QR, builds cart on Live Web Menu, and taps Generate Order QR.',
-              ),
-              const SizedBox(height: AppSpacing.xs + 2),
-              const _GuideStepRow(
-                step: '2',
-                text: 'Scan guest Order QR above to load every dish, variant, add-on & note instantly.',
-              ),
-              const SizedBox(height: AppSpacing.xs + 2),
-              const _GuideStepRow(
-                step: '3',
-                text: 'Read each item aloud with the guest, adjust qty if needed, and place straight to KOT.',
-              ),
-            ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner(String message) {
+    final tokens = context.pgTokens;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm + 2,
+      ),
+      decoration: BoxDecoration(
+        color: tokens.danger.withValues(alpha: 0.12),
+        borderRadius: AppRadius.controlBorder,
+        border: Border.all(color: tokens.danger.withValues(alpha: 0.45)),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.alertCircle, size: 17, color: tokens.danger),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              message,
+              style: AppTextStyles.caption.copyWith(
+                color: tokens.danger,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Dismiss',
+            onPressed: () => setState(() => _errorMessage = null),
+            icon: Icon(LucideIcons.x, size: 16, color: tokens.danger),
+          ),
+        ],
+      ),
     );
   }
 
@@ -2136,144 +2859,165 @@ class _WaiterVerificationScreenState
 
           // Selected table action bar (highlighted when scanned or tapped)
           if (selectedTable != null) ...[
-            Container(
-              key: const Key('waiter_selected_table_banner'),
-              padding: const EdgeInsets.all(AppSpacing.md),
-              decoration: BoxDecoration(
-                color: selectedTable.isPreBooked
-                    ? const Color(0xFFAF52DE).withValues(alpha: 0.10)
-                    : tokens.primaryTint,
-                borderRadius: AppRadius.cardBorder,
-                border: Border.all(
-                  color: selectedTable.isPreBooked
-                      ? const Color(0xFFAF52DE).withValues(alpha: 0.45)
-                      : tokens.primary.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
+            Builder(
+              builder: (context) {
+                final brass = PgThemeRevealPalette.brassFor(
+                  isDark: tokens.isDark,
+                );
+                return Container(
+                  key: const Key('waiter_selected_table_banner'),
+                  padding: const EdgeInsets.all(AppSpacing.lg),
+                  decoration: BoxDecoration(
+                    color: selectedTable.isPreBooked
+                        ? brass.withValues(alpha: tokens.isDark ? 0.16 : 0.10)
+                        : tokens.primaryTint,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: selectedTable.isPreBooked
+                          ? brass.withValues(alpha: 0.45)
+                          : tokens.primary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: AppSpacing.sm,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  'Table ${selectedTable.code} · ${selectedTable.name}',
-                                  style: AppTextStyles.h3.copyWith(
-                                    color: tokens.textPrimary,
-                                  ),
+                                Wrap(
+                                  spacing: AppSpacing.sm,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      'Table ${selectedTable.code} · ${selectedTable.name}',
+                                      style: AppTextStyles.h3.copyWith(
+                                        color: tokens.textPrimary,
+                                      ),
+                                    ),
+                                    PgBadge(
+                                      label: selectedHasActive
+                                          ? 'Active Order'
+                                          : (selectedTable.isPreBooked
+                                                ? 'Pre-Booked'
+                                                : 'Free'),
+                                      tone: selectedHasActive
+                                          ? PgBadgeTone.brand
+                                          : (selectedTable.isPreBooked
+                                                ? PgBadgeTone.warning
+                                                : PgBadgeTone.success),
+                                    ),
+                                  ],
                                 ),
-                                PgBadge(
-                                  label: selectedHasActive
-                                      ? 'Active Order'
-                                      : (selectedTable.isPreBooked
-                                            ? 'Pre-Booked'
-                                            : 'Free'),
-                                  tone: selectedHasActive
-                                      ? PgBadgeTone.brand
-                                      : (selectedTable.isPreBooked
-                                            ? PgBadgeTone.warning
-                                            : PgBadgeTone.success),
+                                const SizedBox(height: 2),
+                                Text(
+                                  selectedTable.isPreBooked
+                                      ? [
+                                          'Pre-Booked',
+                                          if (selectedTable
+                                              .preBookedGuestName
+                                              .isNotEmpty)
+                                            selectedTable.preBookedGuestName,
+                                          if (selectedTable
+                                              .preBookedTime
+                                              .isNotEmpty)
+                                            selectedTable.preBookedTime,
+                                          if (selectedTable
+                                              .preBookedNote
+                                              .isNotEmpty)
+                                            selectedTable.preBookedNote,
+                                        ].join(' • ')
+                                      : '${selectedTable.zone} • ${selectedTable.capacity} seats',
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              selectedTable.isPreBooked
-                                  ? [
-                                      'Pre-Booked',
-                                      if (selectedTable.preBookedGuestName.isNotEmpty)
-                                        selectedTable.preBookedGuestName,
-                                      if (selectedTable.preBookedTime.isNotEmpty)
-                                        selectedTable.preBookedTime,
-                                      if (selectedTable.preBookedNote.isNotEmpty)
-                                        selectedTable.preBookedNote,
-                                    ].join(' • ')
-                                  : '${selectedTable.zone} • ${selectedTable.capacity} seats',
-                              style: AppTextStyles.caption.copyWith(
-                                color: tokens.textSecondary,
-                              ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.sm,
+                        children: [
+                          PgButton(
+                            key: const Key('waiter_start_table_order_btn'),
+                            label: selectedHasActive
+                                ? 'Add Items to ${selectedTable.code}'
+                                : (selectedTable.isPreBooked
+                                      ? 'Seat & Start Order (${selectedTable.code})'
+                                      : 'Start Order on ${selectedTable.code}'),
+                            icon: LucideIcons.plusCircle,
+                            compact: isPhone,
+                            onPressed: () =>
+                                _startManualOrderOnTable(selectedTable),
+                          ),
+                          if (!selectedHasActive)
+                            PgButton(
+                              key: const Key('waiter_toggle_prebook_btn'),
+                              label: selectedTable.isPreBooked
+                                  ? 'Release Pre-Booking'
+                                  : 'Mark Pre-Booked',
+                              icon: selectedTable.isPreBooked
+                                  ? LucideIcons.calendarX2
+                                  : LucideIcons.calendarClock,
+                              variant: PgButtonVariant.outline,
+                              compact: isPhone,
+                              onPressed: () =>
+                                  _togglePreBookSelectedTable(selectedTable),
                             ),
-                          ],
-                        ),
+                        ],
                       ),
                     ],
                   ),
-                  const SizedBox(height: AppSpacing.md),
-                  Wrap(
-                    spacing: AppSpacing.sm,
-                    runSpacing: AppSpacing.sm,
-                    children: [
-                      PgButton(
-                        key: const Key('waiter_start_table_order_btn'),
-                        label: selectedHasActive
-                            ? 'Add Items to ${selectedTable.code}'
-                            : (selectedTable.isPreBooked
-                                  ? 'Seat & Start Order (${selectedTable.code})'
-                                  : 'Start Order on ${selectedTable.code}'),
-                        icon: LucideIcons.plusCircle,
-                        compact: isPhone,
-                        onPressed: () =>
-                            _startManualOrderOnTable(selectedTable),
-                      ),
-                      if (!selectedHasActive)
-                        PgButton(
-                          key: const Key('waiter_toggle_prebook_btn'),
-                          label: selectedTable.isPreBooked
-                              ? 'Release Pre-Booking'
-                              : 'Mark Pre-Booked',
-                          icon: selectedTable.isPreBooked
-                              ? LucideIcons.calendarX2
-                              : LucideIcons.calendarClock,
-                          variant: PgButtonVariant.outline,
-                          compact: isPhone,
-                          onPressed: () =>
-                              _togglePreBookSelectedTable(selectedTable),
-                        ),
-                    ],
-                  ),
-                ],
-              ),
+                );
+              },
             ),
             const SizedBox(height: AppSpacing.md),
           ],
 
-          // Quick status filter pills
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                _TableFilterChip(
-                  label: 'All (${tables.length})',
-                  selected: _tableFilter == 'all',
-                  onTap: () => setState(() => _tableFilter = 'all'),
-                ),
-                const SizedBox(width: AppSpacing.xs + 2),
-                _TableFilterChip(
-                  label: 'Free ($freeCount)',
-                  selected: _tableFilter == 'free',
-                  onTap: () => setState(() => _tableFilter = 'free'),
-                ),
-                const SizedBox(width: AppSpacing.xs + 2),
-                _TableFilterChip(
-                  label: 'Active ($activeCount)',
-                  selected: _tableFilter == 'active',
-                  onTap: () => setState(() => _tableFilter = 'active'),
-                ),
-                const SizedBox(width: AppSpacing.xs + 2),
-                _TableFilterChip(
-                  label: 'Pre-Booked ($bookedCount)',
-                  selected: _tableFilter == 'preBooked',
-                  onTap: () => setState(() => _tableFilter = 'preBooked'),
-                ),
-              ],
+          // Apple segmented status filter pill
+          Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: tokens.surfaceLowest,
+              borderRadius: AppRadius.pillBorder,
+              border: Border.all(color: tokens.hairlineBorder),
+            ),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _TableFilterChip(
+                    label: 'All (${tables.length})',
+                    selected: _tableFilter == 'all',
+                    onTap: () => setState(() => _tableFilter = 'all'),
+                  ),
+                  const SizedBox(width: 4),
+                  _TableFilterChip(
+                    label: 'Free ($freeCount)',
+                    selected: _tableFilter == 'free',
+                    onTap: () => setState(() => _tableFilter = 'free'),
+                  ),
+                  const SizedBox(width: 4),
+                  _TableFilterChip(
+                    label: 'Active ($activeCount)',
+                    selected: _tableFilter == 'active',
+                    onTap: () => setState(() => _tableFilter = 'active'),
+                  ),
+                  const SizedBox(width: 4),
+                  _TableFilterChip(
+                    label: 'Pre-Booked ($bookedCount)',
+                    selected: _tableFilter == 'preBooked',
+                    onTap: () => setState(() => _tableFilter = 'preBooked'),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: AppSpacing.md),
@@ -2299,10 +3043,16 @@ class _WaiterVerificationScreenState
                     isActive:
                         t.status == TableStatus.activeSession ||
                         t.status == TableStatus.billPrinted,
-                    onTap: () => setState(() {
-                      _selectedTableId = t.id;
-                      _errorMessage = null;
-                    }),
+                    onTap: () {
+                      if (_selectedTableId == t.id) {
+                        unawaited(_startManualOrderOnTable(t));
+                      } else {
+                        setState(() {
+                          _selectedTableId = t.id;
+                          _errorMessage = null;
+                        });
+                      }
+                    },
                   ),
               ],
             ),
@@ -2329,19 +3079,38 @@ class _TableFilterChip extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: AppRadius.pillBorder,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      child: AnimatedContainer(
+        duration: PgMotion.duration(context, PgMotion.fast),
+        curve: PgMotion.standardEasing,
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? tokens.primaryTint : tokens.surfaceLow,
+          color: selected
+              ? (tokens.isDark ? tokens.surfaceElevated : tokens.surfaceCard)
+              : Colors.transparent,
           borderRadius: AppRadius.pillBorder,
-          border: Border.all(
-            color: selected ? tokens.primary : tokens.hairlineBorder,
-          ),
+          border: selected
+              ? Border.all(
+                  color: tokens.primary.withValues(
+                    alpha: tokens.isDark ? 0.42 : 0.28,
+                  ),
+                )
+              : null,
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: Colors.black.withValues(
+                      alpha: tokens.isDark ? 0.30 : 0.07,
+                    ),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ]
+              : const [],
         ),
         child: Text(
           label,
           style: AppTextStyles.caption.copyWith(
-            color: selected ? tokens.primary : tokens.textSecondary,
+            color: selected ? tokens.textPrimary : tokens.textSecondary,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
@@ -2366,13 +3135,14 @@ class _QuickTableTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
+    final brass = PgThemeRevealPalette.brassFor(isDark: tokens.isDark);
     final Color statusColor;
     final String statusText;
     if (isActive) {
       statusColor = tokens.tableDiningColor;
       statusText = 'Active';
     } else if (table.isPreBooked) {
-      statusColor = const Color(0xFFAF52DE);
+      statusColor = brass;
       statusText = 'Booked';
     } else {
       statusColor = tokens.success;
@@ -2382,20 +3152,20 @@ class _QuickTableTile extends StatelessWidget {
     return InkWell(
       key: ValueKey('waiter_table_tile_${table.code}'),
       onTap: onTap,
-      borderRadius: AppRadius.controlBorder,
+      borderRadius: BorderRadius.circular(16),
       child: AnimatedContainer(
         duration: PgMotion.duration(context, PgMotion.fast),
-        width: 112,
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+        width: 118,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
         decoration: BoxDecoration(
           color: isSelected
               ? tokens.primaryTint
               : statusColor.withValues(alpha: tokens.isDark ? 0.12 : 0.06),
-          borderRadius: AppRadius.controlBorder,
+          borderRadius: BorderRadius.circular(16),
           border: Border.all(
             color: isSelected
                 ? tokens.primary
-                : statusColor.withValues(alpha: 0.40),
+                : statusColor.withValues(alpha: 0.36),
             width: isSelected ? 1.8 : 1.0,
           ),
         ),
@@ -2454,43 +3224,308 @@ class _QuickTableTile extends StatelessWidget {
   }
 }
 
-class _GuideStepRow extends StatelessWidget {
-  const _GuideStepRow({required this.step, required this.text});
+/// Tactile Apple-style primary option hero card for the QR / Direct Order hub.
+class _QrPrimaryOptionCard extends StatefulWidget {
+  const _QrPrimaryOptionCard({
+    super.key,
+    required this.icon,
+    required this.ctaIcon,
+    required this.accent,
+    required this.eyebrow,
+    required this.title,
+    required this.description,
+    required this.highlights,
+    required this.ctaLabel,
+    required this.onTap,
+    this.ctaButtonKey,
+    this.compact = false,
+  });
 
-  final String step;
-  final String text;
+  final IconData icon;
+  final IconData ctaIcon;
+  final Color accent;
+  final String eyebrow;
+  final String title;
+  final String description;
+  final List<String> highlights;
+  final String ctaLabel;
+  final VoidCallback onTap;
+  final Key? ctaButtonKey;
+  final bool compact;
+
+  @override
+  State<_QrPrimaryOptionCard> createState() => _QrPrimaryOptionCardState();
+}
+
+class _QrPrimaryOptionCardState extends State<_QrPrimaryOptionCard> {
+  bool _hovered = false;
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.pgTokens;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 20,
-          height: 20,
-          decoration: BoxDecoration(
-            color: tokens.primaryTint,
-            shape: BoxShape.circle,
-          ),
-          alignment: Alignment.center,
-          child: Text(
-            step,
-            style: AppTextStyles.caption.copyWith(
-              color: tokens.primary,
-              fontWeight: FontWeight.w700,
-              fontSize: 11,
+    final reduced = PgMotion.reduced(context);
+    final dur = PgMotion.duration(context, const Duration(milliseconds: 180));
+    final accent = widget.accent;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() {
+        _hovered = false;
+        _pressed = false;
+      }),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => setState(() => _pressed = true),
+        onTapUp: (_) => setState(() => _pressed = false),
+        onTapCancel: () => setState(() => _pressed = false),
+        onTap: widget.onTap,
+        child: AnimatedScale(
+          scale: (_pressed && !reduced) ? 0.985 : 1.0,
+          duration: dur,
+          curve: Curves.easeOutCubic,
+          child: AnimatedContainer(
+            duration: dur,
+            curve: Curves.easeOutCubic,
+            padding: EdgeInsets.all(widget.compact ? 20 : 28),
+            decoration: BoxDecoration(
+              color: tokens.surfaceCard,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(
+                color: _hovered
+                    ? accent.withValues(alpha: tokens.isDark ? 0.65 : 0.48)
+                    : tokens.hairlineBorder,
+                width: _hovered ? 1.5 : 1.0,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: (_hovered ? accent : Colors.black).withValues(
+                    alpha: _hovered
+                        ? (tokens.isDark ? 0.16 : 0.10)
+                        : (tokens.isDark ? 0.22 : 0.04),
+                  ),
+                  blurRadius: _hovered ? 26 : 16,
+                  offset: Offset(0, _hovered ? 10 : 5),
+                ),
+              ],
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: widget.compact ? 52 : 60,
+                          height: widget.compact ? 52 : 60,
+                          decoration: BoxDecoration(
+                            color: accent.withValues(
+                              alpha: tokens.isDark ? 0.18 : 0.12,
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: accent.withValues(
+                                alpha: tokens.isDark ? 0.44 : 0.28,
+                              ),
+                            ),
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            widget.icon,
+                            size: widget.compact ? 24 : 28,
+                            color: accent,
+                          ),
+                        ),
+                        const Spacer(),
+                        AnimatedContainer(
+                          duration: dur,
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: _hovered
+                                ? accent.withValues(alpha: 0.16)
+                                : tokens.surfaceLowest,
+                            shape: BoxShape.circle,
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            LucideIcons.arrowUpRight,
+                            size: 16,
+                            color: _hovered ? accent : tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: widget.compact ? 16 : 22),
+                    Text(
+                      widget.eyebrow,
+                      style: AppTextStyles.label.copyWith(
+                        color: accent,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      widget.title,
+                      style: AppTextStyles.display.copyWith(
+                        fontSize: widget.compact ? 20 : 24,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      widget.description,
+                      style: AppTextStyles.body.copyWith(
+                        fontSize: widget.compact ? 13 : 14,
+                        height: 1.45,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final chip in widget.highlights)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tokens.surfaceLowest,
+                              borderRadius: AppRadius.pillBorder,
+                              border: Border.all(color: tokens.hairlineBorder),
+                            ),
+                            child: Text(
+                              chip,
+                              style: AppTextStyles.caption.copyWith(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+                SizedBox(height: widget.compact ? 18 : 24),
+                Builder(
+                  builder: (context) {
+                    final ctaBg =
+                        !tokens.isDark &&
+                            accent == PgThemeRevealPalette.brassLight
+                        ? const Color(0xFF946916)
+                        : accent;
+                    final ctaFg = tokens.isDark
+                        ? const Color(0xFF061310)
+                        : Colors.white;
+                    return Container(
+                      key: widget.ctaButtonKey,
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
+                      decoration: BoxDecoration(
+                        color: ctaBg,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(widget.ctaIcon, size: 16, color: ctaFg),
+                          const SizedBox(width: 8),
+                          Text(
+                            widget.ctaLabel,
+                            style: AppTextStyles.bodyMedium.copyWith(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: ctaFg,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ],
             ),
           ),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        Expanded(
-          child: Text(
-            text,
-            style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
-          ),
+      ),
+    );
+  }
+}
+
+class _DirectOrderStepPill extends StatelessWidget {
+  const _DirectOrderStepPill({
+    required this.step,
+    required this.label,
+    required this.active,
+    required this.completed,
+    required this.accent,
+  });
+
+  final String step;
+  final String label;
+  final bool active;
+  final bool completed;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.pgTokens;
+    final fg = (active || completed) ? accent : tokens.textMuted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: (active || completed)
+            ? accent.withValues(alpha: tokens.isDark ? 0.18 : 0.11)
+            : tokens.surfaceLowest,
+        borderRadius: AppRadius.pillBorder,
+        border: Border.all(
+          color: (active || completed)
+              ? accent.withValues(alpha: 0.42)
+              : tokens.hairlineBorder,
         ),
-      ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            completed ? LucideIcons.checkCircle2 : LucideIcons.circleDot,
+            size: 12,
+            color: fg,
+          ),
+          const SizedBox(width: 5),
+          Flexible(
+            fit: FlexFit.loose,
+            child: Text(
+              '$step. $label',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTextStyles.caption.copyWith(
+                fontSize: 11.5,
+                fontWeight: (active || completed)
+                    ? FontWeight.w700
+                    : FontWeight.w500,
+                color: fg,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2913,6 +3948,334 @@ class _AddMenuItemSheetState extends State<_AddMenuItemSheet> {
           style: AppTextStyles.caption.copyWith(
             color: selected ? tokens.onPrimary : tokens.textPrimary,
             fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Sleek Apple Optical Studio backdrop displayed when running full-screen QR
+/// scanner on Windows desktop or if a device camera is unavailable.
+class _OpticalStudioBackdrop extends StatelessWidget {
+  const _OpticalStudioBackdrop();
+
+  @override
+  Widget build(BuildContext context) {
+    const agave = PgThemeRevealPalette.agaveDark;
+    const brass = PgThemeRevealPalette.brassDark;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: RadialGradient(
+          center: const Alignment(0.0, -0.15),
+          radius: 1.05,
+          colors: [
+            agave.withValues(alpha: 0.16),
+            brass.withValues(alpha: 0.06),
+            const Color(0xFF05080C),
+          ],
+          stops: const [0.0, 0.45, 1.0],
+        ),
+      ),
+      child: const SizedBox.expand(),
+    );
+  }
+}
+
+class _QrScrimCutoutPainter extends CustomPainter {
+  const _QrScrimCutoutPainter({
+    required this.reticleSize,
+    required this.scrimColor,
+  });
+
+  final double reticleSize;
+  final Color scrimColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2 - 20);
+    final holeRect = Rect.fromCenter(
+      center: center,
+      width: reticleSize,
+      height: reticleSize,
+    );
+    final path = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size)
+      ..addRRect(RRect.fromRectAndRadius(holeRect, const Radius.circular(28)));
+    canvas.drawPath(path, Paint()..color = scrimColor);
+  }
+
+  @override
+  bool shouldRepaint(_QrScrimCutoutPainter oldDelegate) =>
+      oldDelegate.reticleSize != reticleSize ||
+      oldDelegate.scrimColor != scrimColor;
+}
+
+class _AppleQrReticle extends StatefulWidget {
+  const _AppleQrReticle({
+    required this.size,
+    required this.agave,
+    required this.brass,
+  });
+
+  final double size;
+  final Color agave;
+  final Color brass;
+
+  @override
+  State<_AppleQrReticle> createState() => _AppleQrReticleState();
+}
+
+class _AppleQrReticleState extends State<_AppleQrReticle>
+    with SingleTickerProviderStateMixin {
+  AnimationController? _beamCtrl;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animate = PgMotion.shouldAnimateAmbient(context);
+    if (animate && _beamCtrl == null) {
+      _beamCtrl = AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 2200),
+      )..repeat(reverse: true);
+    } else if (!animate && _beamCtrl != null) {
+      _beamCtrl!.dispose();
+      _beamCtrl = null;
+    }
+  }
+
+  @override
+  void dispose() {
+    _beamCtrl?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: widget.size,
+      height: widget.size,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          CustomPaint(
+            painter: _QrCornerBracketsPainter(
+              agave: widget.agave,
+              brass: widget.brass,
+            ),
+          ),
+          if (_beamCtrl != null)
+            AnimatedBuilder(
+              animation: _beamCtrl!,
+              builder: (context, _) {
+                final y = 18.0 + (widget.size - 36.0) * _beamCtrl!.value;
+                return Positioned(
+                  left: 16,
+                  right: 16,
+                  top: y,
+                  child: Container(
+                    height: 2.5,
+                    decoration: BoxDecoration(
+                      borderRadius: AppRadius.pillBorder,
+                      gradient: LinearGradient(
+                        colors: [
+                          widget.agave.withValues(alpha: 0.0),
+                          widget.agave,
+                          widget.brass,
+                          widget.agave.withValues(alpha: 0.0),
+                        ],
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: widget.agave.withValues(alpha: 0.55),
+                          blurRadius: 12,
+                          spreadRadius: 1,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _QrCornerBracketsPainter extends CustomPainter {
+  const _QrCornerBracketsPainter({
+    required this.agave,
+    required this.brass,
+  });
+
+  final Color agave;
+  final Color brass;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const cornerLen = 30.0;
+    const radius = 24.0;
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.6
+      ..strokeCap = StrokeCap.round
+      ..shader = ui.Gradient.linear(
+        Offset.zero,
+        Offset(size.width, size.height),
+        [agave, brass],
+      );
+
+    final w = size.width;
+    final h = size.height;
+
+    // Top-left
+    canvas.drawPath(
+      Path()
+        ..moveTo(0, cornerLen)
+        ..lineTo(0, radius)
+        ..quadraticBezierTo(0, 0, radius, 0)
+        ..lineTo(cornerLen, 0),
+      paint,
+    );
+    // Top-right
+    canvas.drawPath(
+      Path()
+        ..moveTo(w - cornerLen, 0)
+        ..lineTo(w - radius, 0)
+        ..quadraticBezierTo(w, 0, w, radius)
+        ..lineTo(w, cornerLen),
+      paint,
+    );
+    // Bottom-right
+    canvas.drawPath(
+      Path()
+        ..moveTo(w, h - cornerLen)
+        ..lineTo(w, h - radius)
+        ..quadraticBezierTo(w, h, w - radius, h)
+        ..lineTo(w - cornerLen, h),
+      paint,
+    );
+    // Bottom-left
+    canvas.drawPath(
+      Path()
+        ..moveTo(cornerLen, h)
+        ..lineTo(radius, h)
+        ..quadraticBezierTo(0, h, 0, h - radius)
+        ..lineTo(0, h - cornerLen),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_QrCornerBracketsPainter oldDelegate) =>
+      oldDelegate.agave != agave || oldDelegate.brass != brass;
+}
+
+class _CameraGlassPillButton extends StatelessWidget {
+  const _CameraGlassPillButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return PgAsyncInkWell(
+      onTap: onTap,
+      borderRadius: AppRadius.pillBorder,
+      showProgressBar: false,
+      child: ClipRRect(
+        borderRadius: AppRadius.pillBorder,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.48),
+              borderRadius: AppRadius.pillBorder,
+              border: Border.all(color: Colors.white.withValues(alpha: 0.18)),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 15, color: accent),
+                const SizedBox(width: 7),
+                Text(
+                  label,
+                  style: AppTextStyles.caption.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CameraGlassIconButton extends StatelessWidget {
+  const _CameraGlassIconButton({
+    super.key,
+    required this.tooltip,
+    required this.icon,
+    required this.accent,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final Color accent;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: PgAsyncInkWell(
+        onTap: onTap,
+        borderRadius: AppRadius.pillBorder,
+        showProgressBar: false,
+        child: ClipRRect(
+          borderRadius: AppRadius.pillBorder,
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: active
+                    ? accent.withValues(alpha: 0.28)
+                    : Colors.black.withValues(alpha: 0.48),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: active
+                      ? accent.withValues(alpha: 0.72)
+                      : Colors.white.withValues(alpha: 0.18),
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                icon,
+                size: 16,
+                color: active ? accent : Colors.white,
+              ),
+            ),
           ),
         ),
       ),

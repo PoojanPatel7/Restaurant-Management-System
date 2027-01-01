@@ -36,6 +36,11 @@
   --toast-ink: #FFFFFF;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 8px 26px rgba(0, 0, 0, 0.09);
+  --agave-teal: #008771;
+  --antique-brass: #B68524;
+  --theme-toggle-accent: #008771;
+  --theme-toggle-tint: rgba(0, 135, 113, 0.11);
+  --theme-toggle-border: rgba(0, 135, 113, 0.30);
   --radius-card: 16px;
   --radius-control: 12px;
   --radius-pill: 999px;
@@ -77,11 +82,16 @@
   --egg: #FF9F0A;
   --toast-bg: #F5F5F7;
   --toast-ink: #1C1C1E;
+  --agave-teal: #00D6B4;
+  --antique-brass: #DCA52E;
+  --theme-toggle-accent: #DCA52E;
+  --theme-toggle-tint: rgba(220, 165, 46, 0.15);
+  --theme-toggle-border: rgba(220, 165, 46, 0.36);
   --shadow-sm: 0 1px 4px rgba(0, 0, 0, 0.45);
   --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.6);
 }
 
-/* Smooth Circular / View Transition */
+/* Smooth Circular Reveal View Transition (Agave Teal & Antique Brass) */
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation: none;
@@ -89,6 +99,39 @@
 }
 ::view-transition-old(root) { z-index: 1; }
 ::view-transition-new(root) { z-index: 2147483646; }
+
+#themeToggleBtn {
+  color: var(--theme-toggle-accent);
+  background: var(--theme-toggle-tint);
+  border-color: var(--theme-toggle-border);
+  transition: transform 0.2s cubic-bezier(0.22, 0.61, 0.36, 1), border-color 0.2s ease, background-color 0.2s ease;
+}
+
+#themeToggleBtn:hover {
+  transform: scale(1.05);
+}
+
+#themeToggleBtn:active {
+  transform: scale(0.93);
+}
+
+.pg-theme-wave-halo {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 2147483647;
+  transform: translate(-50%, -50%);
+  border: 2.5px solid var(--wave-agave, #008771);
+  box-shadow:
+    0 0 0 2px var(--wave-brass-soft, rgba(182, 133, 36, 0.38)),
+    0 0 26px 4px var(--wave-agave-soft, rgba(0, 135, 113, 0.28)),
+    inset 0 0 18px 2px var(--wave-brass-inner, rgba(182, 133, 36, 0.22));
+  will-change: width, height, opacity;
+}
 
 *, *::before, *::after {
   box-sizing: border-box;

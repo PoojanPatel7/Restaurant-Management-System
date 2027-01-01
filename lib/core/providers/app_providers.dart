@@ -3502,9 +3502,9 @@ class ThemeModeController extends StateNotifier<ThemeMode> {
     final saved = db?.loadUiThemeModeSync();
     return switch (saved) {
       'light' => ThemeMode.light,
-      'system' => ThemeMode.system,
       'dark' => ThemeMode.dark,
-      _ => ThemeMode.dark,
+      'system' => ThemeMode.system,
+      _ => ThemeMode.system,
     };
   }
 
@@ -3546,3 +3546,6 @@ final themeModeProvider = StateNotifierProvider<ThemeModeController, ThemeMode>(
 
 /// Controls distraction-free Kitchen Focus Mode when viewing the KDS route.
 final kdsFullscreenProvider = StateProvider<bool>((ref) => false);
+
+/// Controls immersive full-screen QR camera scanner mode on `/waiter/verify`.
+final qrScannerFullscreenProvider = StateProvider<bool>((ref) => false);

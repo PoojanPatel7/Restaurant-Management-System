@@ -19,6 +19,7 @@ import '../../features/waiter_orders/waiter_orders.dart';
 import '../../features/web_menu_backups/web_menu_backups.dart';
 import '../models/models.dart';
 import '../providers/app_providers.dart';
+import '../search/search.dart';
 import '../theme/plategrid_theme.dart';
 import '../utils/utils.dart';
 import '../widgets/widgets.dart';
@@ -26,7 +27,8 @@ import '../widgets/widgets.dart';
 export '../widgets/pg_motion_widgets.dart'
     show showPgBottomSheet, showPgModalDialog;
 
-/// Shared-axis `GoRouter` page transition (fade + 12px slide + `0.985 -> 1.0` scale).
+/// Smooth shared-axis `GoRouter` page transition with synchronized incoming and
+/// outgoing cross-fade, subtle depth-scale (`0.988 -> 1.0`), and gentle glide.
 class PgSharedAxisPage<T> extends CustomTransitionPage<T> {
   PgSharedAxisPage({
     required super.child,
@@ -37,29 +39,57 @@ class PgSharedAxisPage<T> extends CustomTransitionPage<T> {
     super.restorationId,
     Axis axis = Axis.horizontal,
   }) : super(
-         transitionDuration: PgMotion.duration(context, PgMotion.medium),
-         reverseTransitionDuration: PgMotion.duration(context, PgMotion.fast),
+         transitionDuration: PgMotion.duration(
+           context,
+           const Duration(milliseconds: 280),
+         ),
+         reverseTransitionDuration: PgMotion.duration(
+           context,
+           const Duration(milliseconds: 190),
+         ),
          transitionsBuilder: (context, animation, secondaryAnimation, child) {
            if (PgMotion.reduced(context)) return child;
-           final curved = CurvedAnimation(
+           final enterCurved = CurvedAnimation(
              parent: animation,
              curve: PgMotion.emphasizedDecelerate,
              reverseCurve: PgMotion.emphasizedAccelerate,
            );
-           final offsetBegin = axis == Axis.horizontal
+           final exitCurved = CurvedAnimation(
+             parent: secondaryAnimation,
+             curve: PgMotion.emphasizedAccelerate,
+             reverseCurve: PgMotion.emphasizedDecelerate,
+           );
+           final enterOffsetBegin = axis == Axis.horizontal
                ? const Offset(12, 0)
-               : const Offset(0, 12);
-           final offset = Tween<Offset>(
-             begin: offsetBegin,
-             end: Offset.zero,
-           ).evaluate(curved);
-           final scale = Tween<double>(begin: 0.985, end: 1.0).evaluate(curved);
-           return FadeTransition(
-             opacity: curved,
-             child: Transform.translate(
-               offset: offset,
-               child: Transform.scale(scale: scale, child: child),
-             ),
+               : const Offset(0, 10);
+           final exitOffsetEnd = axis == Axis.horizontal
+               ? const Offset(-8, 0)
+               : const Offset(0, -6);
+
+           return AnimatedBuilder(
+             animation: Listenable.merge([enterCurved, exitCurved]),
+             child: child,
+             builder: (context, innerChild) {
+               final enterVal = enterCurved.value.clamp(0.0, 1.0);
+               final exitVal = exitCurved.value.clamp(0.0, 1.0);
+               final opacity = (enterVal * (1.0 - exitVal)).clamp(0.0, 1.0);
+               final offset =
+                   Offset.lerp(enterOffsetBegin, Offset.zero, enterVal)! +
+                   Offset.lerp(Offset.zero, exitOffsetEnd, exitVal)!;
+               final scale =
+                   (0.988 + 0.012 * enterVal) * (1.0 - 0.008 * exitVal);
+               return Opacity(
+                 opacity: opacity,
+                 child: Transform.translate(
+                   offset: offset,
+                   child: Transform.scale(
+                     scale: scale,
+                     alignment: Alignment.topCenter,
+                     child: innerChild,
+                   ),
+                 ),
+               );
+             },
            );
          },
        );
@@ -120,6 +150,7 @@ abstract final class AppRoutes {
   static const String lan = '/lan';
   static const String webMenu = '/web-menu';
   static const String profile = '/profile';
+  static const String userProfile = '/my-profile';
   static const String reports = '/reports';
 }
 
@@ -170,11 +201,15 @@ bool canAccessRoute(UserAccount? user, String route) {
       user.role == UserRole.admin || p.canManageWebMenuAndBackups,
     AppRoutes.profile =>
       user.role == UserRole.admin || user.role == UserRole.manager,
+    AppRoutes.userProfile => true,
     _ => false,
   };
 }
 
 /// Builds role-filtered sidebar / rail / bottom-nav destinations.
+///
+/// Primary dock order for mobile (`Dashboard · Tables · Scan QR · Bills · More`)
+/// puts the 4 highest-frequency operational views in the floating bottom capsule.
 List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
   return [
     PgNavItem(
@@ -192,14 +227,6 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       canAccess: (u) => canAccessRoute(u, AppRoutes.tables),
     ),
     PgNavItem(
-      route: AppRoutes.waiter,
-      label: 'Waiter POS',
-      icon: LucideIcons.clipboardList,
-      isPrimary: true,
-      badgeCount: state.readyToServeKotCount,
-      canAccess: (u) => canAccessRoute(u, AppRoutes.waiter),
-    ),
-    PgNavItem(
       route: AppRoutes.waiterVerify,
       label: 'Scan & Order',
       icon: LucideIcons.scanLine,
@@ -207,6 +234,21 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       badgeCount:
           state.pendingDraftSessionsCount + state.activeWaiterCalls.length,
       canAccess: (u) => canAccessRoute(u, AppRoutes.waiterVerify),
+    ),
+    PgNavItem(
+      route: AppRoutes.bills,
+      label: 'Bills',
+      icon: LucideIcons.fileText,
+      isPrimary: true,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.bills),
+    ),
+    PgNavItem(
+      route: AppRoutes.waiter,
+      label: 'Waiter POS',
+      icon: LucideIcons.clipboardList,
+      isPrimary: true,
+      badgeCount: state.readyToServeKotCount,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.waiter),
     ),
     PgNavItem(
       route: AppRoutes.kds,
@@ -223,12 +265,6 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       isPrimary: true,
       shortcutHint: 'F2',
       canAccess: (u) => canAccessRoute(u, AppRoutes.directBill),
-    ),
-    PgNavItem(
-      route: AppRoutes.bills,
-      label: 'Bills',
-      icon: LucideIcons.fileText,
-      canAccess: (u) => canAccessRoute(u, AppRoutes.bills),
     ),
     PgNavItem(
       route: AppRoutes.menu,
@@ -400,15 +436,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         routes: [
           GoRoute(
             path: AppRoutes.dashboard,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const DashboardOverviewScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.tables,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: FloorPlanScreen(
                 onOpenWaiterVerify: (table, session) {
                   final query = <String, String>{
@@ -439,15 +479,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: AppRoutes.menu,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const MenuManagerScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.qrStudio,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: QrStudioScreen(
                 initialTableId: state.uri.queryParameters['tableId'],
               ),
@@ -455,8 +499,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: AppRoutes.waiter,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: WaiterOrdersScreen(
                 onOpenVerifyQr: (sessionId) {
                   final query = <String, String>{
@@ -494,8 +540,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   state.uri.queryParameters['qr'] ??
                   extraMap['qr']?.toString() ??
                   (extra is String ? extra : null);
-              return NoTransitionPage(
+              return PgSharedAxisPage(
                 key: state.pageKey,
+                context: context,
+                axis: Axis.vertical,
                 child: WaiterVerificationScreen(
                   initialSessionId: sessionId,
                   initialTableId: tableId,
@@ -508,71 +556,100 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           ),
           GoRoute(
             path: AppRoutes.kds,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const KdsScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.directBill,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const DirectBillScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.bills,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const BillsHistoryScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.accounts,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const AccountsManagementScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.logs,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const AuditLogsScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.cloud,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const CloudHubScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.lan,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const CloudHubScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.webMenu,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const WebMenuBackupsScreen(),
             ),
           ),
           GoRoute(
             path: AppRoutes.profile,
-            pageBuilder: (context, state) => NoTransitionPage(
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const RestaurantProfileScreen(),
             ),
           ),
           GoRoute(
-            path: AppRoutes.reports,
-            pageBuilder: (context, state) => NoTransitionPage(
+            path: AppRoutes.userProfile,
+            pageBuilder: (context, state) => PgSharedAxisPage(
               key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const UserProfileScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.reports,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
               child: const ReportsScreen(),
             ),
           ),
@@ -766,6 +843,8 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     final canManageWebMenu = canAccessRoute(user, AppRoutes.webMenu);
     final canEditMenu = canAccessRoute(user, AppRoutes.menu);
     final canDirectBill = canAccessRoute(user, AppRoutes.directBill);
+    final canTables = canAccessRoute(user, AppRoutes.tables);
+    final canKds = canAccessRoute(user, AppRoutes.kds);
     final readyAlerts = state.readyPickupAlerts;
     final receivesWaiterAlerts =
         user != null &&
@@ -776,34 +855,83 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     final config = state.config;
     const webMenuStatus = LiveWebMenuStatus();
 
+    var liveActiveTables = 0;
+    var liveSeatedGuests = 0;
+    final now = DateTime.now();
+    for (final table in state.tables) {
+      final snap = TableLiveSnapshot.compute(
+        table: table,
+        sessions: state.sessions,
+        kots: state.kots,
+        now: now,
+      );
+      if (snap.effectiveStatus != TableStatus.free) {
+        liveActiveTables++;
+        liveSeatedGuests += snap.activeGuestCount;
+      }
+    }
+
     String? shellTitle;
     String? shellSubtitle;
-    if (widget.currentRoute == AppRoutes.tables ||
+    if (widget.currentRoute == AppRoutes.userProfile) {
+      shellTitle = 'Profile & Settings';
+      shellSubtitle = user != null
+          ? '${user.displayName} · ${user.role.label}'
+          : 'Account Preferences';
+    } else if (widget.currentRoute == AppRoutes.tables ||
         widget.currentRoute.startsWith('${AppRoutes.tables}/')) {
       shellTitle = 'Live Floor Plan';
-      var activeTables = 0;
-      var seatedGuests = 0;
-      final now = DateTime.now();
-      for (final table in state.tables) {
-        final snap = TableLiveSnapshot.compute(
-          table: table,
-          sessions: state.sessions,
-          kots: state.kots,
-          now: now,
-        );
-        if (snap.effectiveStatus != TableStatus.free) {
-          activeTables++;
-          seatedGuests += snap.activeGuestCount;
-        }
-      }
       shellSubtitle =
-          '$activeTables of ${state.tables.length} Tables Active • $seatedGuests Guests';
+          '$liveActiveTables of ${state.tables.length} Tables Active • $liveSeatedGuests Guests';
     }
+
+    final searchCache = ref.read(globalSearchIndexCacheProvider);
+    final visibleNavTargets = <PgSearchNavTarget>[
+      for (final item in navItems)
+        if (item.isVisibleTo(user))
+          PgSearchNavTarget(
+            route: item.route,
+            label: item.label,
+            icon: item.icon,
+            shortcutHint: item.shortcutHint,
+            badgeCount: item.badgeCount,
+            isPrimary: item.isPrimary,
+          ),
+      if (user != null)
+        const PgSearchNavTarget(
+          route: AppRoutes.userProfile,
+          label: 'Profile & Settings',
+          icon: LucideIcons.userCog,
+          subtitle: 'Account, theme, PIN & session settings',
+          keywords: ['profile', 'account', 'settings', 'theme', 'pin', 'password', 'logout'],
+        ),
+    ];
+    final globalSearchIndex = searchCache.getOrBuild(
+      userId: user?.id,
+      currencySymbol: config.currencySymbol,
+      navTargets: visibleNavTargets,
+      canAccessRoute: (route) => canAccessRoute(user, route),
+      menuCategories: state.menuCategories,
+      menuItems: state.menuItems,
+      tables: state.tables,
+      sessions: state.sessions,
+      kots: state.kots,
+      bills: state.bills,
+      accounts: state.accounts,
+      expenses: state.expenses,
+      logs: state.logs,
+    );
+    final recentSearches = ref.watch(recentGlobalSearchesProvider);
 
     final isKdsRoute =
         widget.currentRoute == AppRoutes.kds ||
         widget.currentRoute.startsWith('${AppRoutes.kds}/');
     final isKdsFullscreen = isKdsRoute && ref.watch(kdsFullscreenProvider);
+    final isQrScanRoute =
+        widget.currentRoute == AppRoutes.waiterVerify ||
+        widget.currentRoute.startsWith('${AppRoutes.waiterVerify}/');
+    final isQrFullscreen =
+        isQrScanRoute && ref.watch(qrScannerFullscreenProvider);
     final conflicts = state.reconciliationConflicts;
 
     final bodyChild = conflicts.isEmpty
@@ -853,7 +981,7 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
       currentRoute: widget.currentRoute,
       title: shellTitle,
       subtitle: shellSubtitle,
-      fullscreenFocusMode: isKdsFullscreen,
+      fullscreenFocusMode: isKdsFullscreen || isQrFullscreen,
       navItems: navItems,
       currentUser: user,
       cloudStatus: cloudStatus,
@@ -892,6 +1020,27 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
       onDirectBillShortcut: canDirectBill
           ? () => router.go(AppRoutes.directBill)
           : null,
+      activeTablesCount: liveActiveTables,
+      totalTablesCount: state.tables.length,
+      activeKotsCount: state.activeKotCount,
+      onQuickTablesTap: canTables ? () => router.go(AppRoutes.tables) : null,
+      onQuickKdsTap: canKds ? () => router.go(AppRoutes.kds) : null,
+      onProfileTap: user != null ? () => router.go(AppRoutes.userProfile) : null,
+      onRestaurantProfileTap: canAccessRoute(user, AppRoutes.profile)
+          ? () => router.go(AppRoutes.profile)
+          : null,
+      searchIndex: globalSearchIndex,
+      recentSearches: recentSearches,
+      onRecordRecentSearch: (q) =>
+          ref.read(recentGlobalSearchesProvider.notifier).record(q),
+      onClearRecentSearches: () =>
+          ref.read(recentGlobalSearchesProvider.notifier).clear(),
+      onSearchSelect: (hit) {
+        final target = hit.document.targetUri;
+        if (canAccessRoute(user, hit.document.route)) {
+          router.go(target);
+        }
+      },
       onSearchShortcut: () => PlateGridShortcutBus.triggerSearch(),
       onPrintShortcut: () => PlateGridShortcutBus.triggerPrint(),
       themeMode: ref.watch(themeModeProvider),

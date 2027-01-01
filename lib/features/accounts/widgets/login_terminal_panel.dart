@@ -627,6 +627,9 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                   key: const Key('login_theme_toggle_btn'),
                   onPressed: () => PgThemeReveal.trigger(
                     btnCtx,
+                    targetBrightness: tokens.isDark
+                        ? Brightness.light
+                        : Brightness.dark,
                     onSwitchTheme: onToggleTheme,
                   ),
                   debounceCooldown: Duration.zero,
@@ -634,10 +637,22 @@ class LoginCompactTerminalHeader extends StatelessWidget {
                   tooltip: tokens.isDark
                       ? 'Switch to Light Mode'
                       : 'Switch to Dark Mode',
-                  icon: Icon(
-                    tokens.isDark ? LucideIcons.sun : LucideIcons.moon,
-                    size: 18,
-                    color: tokens.isDark ? tokens.secondary : tokens.primary,
+                  icon: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: PgThemeRevealPalette.iconBadgeTintFor(
+                        isDark: tokens.isDark,
+                      ),
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: PgThemeRevealPalette.borderTintFor(
+                          isDark: tokens.isDark,
+                        ),
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: PgThemeToggleIcon(isDark: tokens.isDark, size: 17),
                   ),
                 ),
               ),

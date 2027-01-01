@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plategrid_local/core/theme/plategrid_theme.dart';
 import 'package:plategrid_local/core/widgets/widgets.dart';
@@ -119,6 +120,32 @@ void main() {
       expect(
         computeMaxRevealRadius(Offset.zero, const Size(double.infinity, 100)),
         0.0,
+      );
+    });
+    test('enforces strict Agave Teal & Antique Brass palette and modern withValues API', () {
+      expect(PgThemeRevealPalette.agaveLight, const Color(0xFF008771));
+      expect(PgThemeRevealPalette.agaveDark, const Color(0xFF00D6B4));
+      expect(PgThemeRevealPalette.brassLight, const Color(0xFFB68524));
+      expect(PgThemeRevealPalette.brassDark, const Color(0xFFDCA52E));
+      expect(
+        PgThemeRevealPalette.iconColorFor(isDark: true),
+        const Color(0xFFDCA52E),
+      );
+      expect(
+        PgThemeRevealPalette.iconColorFor(isDark: false),
+        const Color(0xFF008771),
+      );
+
+      final revealSrc = File('lib/core/widgets/pg_theme_reveal.dart').readAsStringSync();
+      final toggleSrc = File('lib/core/widgets/pg_theme_toggle_button.dart').readAsStringSync();
+      expect(revealSrc, isNot(contains('.withOpacity(')));
+      expect(toggleSrc, isNot(contains('.withOpacity(')));
+      // Release-safety regression guard: debugNeedsPaint throws
+      // LateInitializationError in AOT release builds unless gated by kDebugMode.
+      expect(
+        revealSrc,
+        contains('if (kDebugMode) {'),
+        reason: 'debugNeedsPaint must be gated behind compile-time kDebugMode',
       );
     });
   });
@@ -541,6 +568,94 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets(
+      'disposes snapshot and releases lock immediately if onSwitchTheme throws',
+      (tester) async {
+        ui.Image? captured;
+        await tester.pumpWidget(
+          PgThemeRevealHost(
+            enableInTests: true,
+            snapshotCapture: (_, _) async {
+              captured = await _createDummyImage();
+              return captured;
+            },
+            child: MaterialApp(
+              theme: PlateGridTheme.light(),
+              darkTheme: PlateGridTheme.dark(),
+              themeMode: ThemeMode.dark,
+              home: Scaffold(
+                body: Center(
+                  child: Builder(
+                    builder: (btnCtx) => ElevatedButton(
+                      key: const Key('throw_btn'),
+                      onPressed: () async {
+                        try {
+                          await PgThemeReveal.of(btnCtx).revealFromContext(
+                            btnCtx,
+                            onSwitchTheme: () => throw StateError('boom'),
+                          );
+                        } on StateError {
+                          // Expected in error-path test.
+                        }
+                      },
+                      child: const Text('Throw'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('throw_btn')));
+        await tester.pumpAndSettle();
+
+        final hostCtx = tester.element(find.byType(MaterialApp));
+        expect(captured, isNotNull);
+        expect(captured!.debugDisposed, isTrue);
+        expect(PgThemeReveal.of(hostCtx).isTransitioning, isFalse);
+      },
+    );
+
+    testWidgets(
+      'PgThemeToggleButton uses strictly Agave Teal & Antique Brass icons',
+      (tester) async {
+        var isDark = true;
+        await tester.pumpWidget(
+          ProviderScope(
+            child: StatefulBuilder(
+              builder: (context, setState) => PgThemeRevealHost(
+                child: MaterialApp(
+                  theme: PlateGridTheme.light(),
+                  darkTheme: PlateGridTheme.dark(),
+                  themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+                  home: Scaffold(
+                    body: Center(
+                      child: PgThemeToggleButton(
+                        compact: false,
+                        onToggleOverride: () => setState(() => isDark = !isDark),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final darkIcon = tester.widget<Icon>(find.byType(Icon));
+        expect(darkIcon.color, PgThemeRevealPalette.brassDark);
+
+        await tester.tap(find.byType(PgThemeToggleButton));
+        await tester.pumpAndSettle();
+
+        final lightIcon = tester.widget<Icon>(find.byType(Icon));
+        expect(lightIcon.color, PgThemeRevealPalette.agaveLight);
+      },
+    );
   });
 
   group('Hosted Guest Web App View Transitions Circular Reveal', () {
@@ -556,7 +671,17 @@ void main() {
       expect(html, contains('id="themeToggleBtn"'));
       expect(js, contains('pg_customer_theme'));
       expect(js, contains('startViewTransition'));
+      expect(js, contains('::view-transition-new(root)'));
+      expect(js, contains('circle(0px at '));
+      expect(js, contains('#008771'));
+      expect(js, contains('#00D6B4'));
+      expect(js, contains('#B68524'));
+      expect(js, contains('#DCA52E'));
       expect(css, contains('prefers-reduced-motion: reduce'));
+      expect(css, contains('--agave-teal: #008771'));
+      expect(css, contains('--agave-teal: #00D6B4'));
+      expect(css, contains('--antique-brass: #B68524'));
+      expect(css, contains('--antique-brass: #DCA52E'));
       expect(css, contains('data-theme="light"'));
       expect(css, contains('#0A84FF'));
       expect(css, contains('#0071E3'));

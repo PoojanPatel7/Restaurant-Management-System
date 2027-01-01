@@ -415,40 +415,22 @@ void main() {
 
         final topToggle = find.byKey(const Key('shell_theme_toggle_btn'));
         expect(topToggle, findsOneWidget);
-        expect(ctrl.state, ThemeMode.dark);
+        expect(ctrl.state, ThemeMode.system);
 
-        // Rapidly alternate: Dark -> Light -> Dark -> Light -> Dark
+        // Rapidly alternate: System(light) -> Dark -> Light -> Dark -> Light via PC header toggle
         for (final expected in [
-          ThemeMode.light,
           ThemeMode.dark,
           ThemeMode.light,
           ThemeMode.dark,
+          ThemeMode.light,
         ]) {
           await tester.tap(topToggle);
           await tester.pump(const Duration(milliseconds: 50));
           expect(ctrl.state, expected);
         }
 
-        // Also test the sidebar segmented selector (Light -> Dark -> Light).
-        final selector = find.byKey(const Key('shell_theme_mode_selector'));
-        expect(selector, findsOneWidget);
-        await tester.tap(
-          find.descendant(of: selector, matching: find.text('Light')),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-        expect(ctrl.state, ThemeMode.light);
-
-        await tester.tap(
-          find.descendant(of: selector, matching: find.text('Dark')),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-        expect(ctrl.state, ThemeMode.dark);
-
-        await tester.tap(
-          find.descendant(of: selector, matching: find.text('Light')),
-        );
-        await tester.pump(const Duration(milliseconds: 50));
-        expect(ctrl.state, ThemeMode.light);
+        // Sidebar footer no longer duplicates theme selector (moved to PC header & Profile page).
+        expect(find.byKey(const Key('shell_theme_mode_selector')), findsNothing);
 
         await tester.pumpAndSettle();
       },
@@ -465,7 +447,7 @@ void main() {
         final originalGst = db.config.defaultGstPercent;
 
         final ctrl = ThemeModeController(database: db);
-        expect(ctrl.state, ThemeMode.dark);
+        expect(ctrl.state, ThemeMode.system);
 
         Future<void> waitForThemeDisk(String expected) async {
           for (var i = 0; i < 20; i++) {

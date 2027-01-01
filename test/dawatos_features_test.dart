@@ -191,9 +191,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Scan & Start Order'), findsOneWidget);
-      expect(find.byKey(const Key('waiter_manual_table_card')), findsOneWidget);
+      expect(find.byKey(const Key('qr_option_scan_qr')), findsOneWidget);
+      expect(find.byKey(const Key('qr_option_direct_order')), findsOneWidget);
 
-      // 1. Scan a Table QR URL -> selects Table T02 & shows Start Order + Pre-Book actions
+      // 1. Scan a Table QR URL -> opens Direct Order with Table T02 selected & Start Order + Pre-Book actions
       await tester.enterText(
         find.byKey(const Key('waiter_qr_input_field')),
         'https://plategrid-live-menu-2026.web.app/?table=T02',
@@ -201,9 +202,14 @@ void main() {
       await tester.tap(find.byKey(const Key('waiter_load_order_btn')));
       await tester.pumpAndSettle();
 
+      expect(find.byKey(const Key('waiter_manual_table_card')), findsOneWidget);
       expect(find.byKey(const Key('waiter_selected_table_banner')), findsOneWidget);
       expect(find.textContaining('Start Order on T02'), findsOneWidget);
       expect(find.byKey(const Key('waiter_toggle_prebook_btn')), findsOneWidget);
+
+      // Return to two-option hub to scan a Guest Cart Order QR (`PGO` v2)
+      await tester.tap(find.byKey(const Key('qr_back_to_options_btn')));
+      await tester.pumpAndSettle();
 
       // 2. Now scan a Customer Cart Order QR (`PGO` v2) in the SAME scanner!
       final dish = db.menuItems.first;

@@ -116,7 +116,7 @@ void main() {
       }
     });
 
-    testWidgets('signs in via selected staff chip + PIN keypad and logs once', (
+    testWidgets('signs in via PIN keypad automatically without staff selection and logs once', (
       tester,
     ) async {
       UserAccount? signedIn;
@@ -126,9 +126,8 @@ void main() {
       );
       final initialLogCount = container.read(logsProvider).length;
 
-      // Select Owner Admin chip
-      await tester.tap(find.text('Owner Admin'));
-      await tester.pumpAndSettle();
+      // Staff selection chips are removed; user signs in purely by PIN.
+      expect(find.text('Owner Admin'), findsNothing);
 
       // Enter PIN 1234 via tactile keypad
       for (final d in ['1', '2', '3', '4']) {
@@ -141,11 +140,11 @@ void main() {
       expect(signedIn?.username, 'admin');
       final logs = container.read(logsProvider);
       expect(logs.length, initialLogCount + 1);
-      expect(logs.first.action, 'LOGIN_PIN');
+      expect(logs.first.action, 'LOGIN_QUICK_PIN');
       expect(logs.first.category, AuditCategory.auth);
     });
 
-    testWidgets('quick PIN-only match signs in waiter without selecting chip', (
+    testWidgets('quick PIN-only match signs in waiter automatically', (
       tester,
     ) async {
       UserAccount? signedIn;
@@ -166,7 +165,7 @@ void main() {
       expect(container.read(logsProvider).first.action, 'LOGIN_QUICK_PIN');
     });
 
-    testWidgets('wrong PIN displays error banner and logs failure', (
+    testWidgets('wrong PIN displays Wrong PIN. Try again. and logs failure', (
       tester,
     ) async {
       UserAccount? signedIn;
@@ -175,8 +174,6 @@ void main() {
         LoginScreen(onLoginSuccess: (u) => signedIn = u),
       );
 
-      await tester.tap(find.text('Owner Admin'));
-      await tester.pumpAndSettle();
       for (final d in ['9', '9', '9', '9']) {
         await tester.tap(find.byKey(Key('pin_key_$d')));
         await tester.pump();
@@ -185,12 +182,9 @@ void main() {
       await flushRealIo(tester);
 
       expect(signedIn, isNull);
-      expect(
-        find.text('Invalid credentials or account unavailable.'),
-        findsOneWidget,
-      );
+      expect(find.text('Wrong PIN. Try again.'), findsOneWidget);
       final latest = container.read(logsProvider).first;
-      expect(latest.action, 'LOGIN_FAILED');
+      expect(latest.action, 'LOGIN_PIN_FAILED');
       expect(latest.severity, AuditSeverity.warning);
     });
 
@@ -215,7 +209,7 @@ void main() {
           find.byKey(const Key('login_lockout_banner')),
           findsOneWidget,
         );
-        expect(find.text('Sign-in temporarily locked'), findsOneWidget);
+        expect(find.textContaining('Sign-in temporarily locked'), findsOneWidget);
         expect(
           container.read(logsProvider).any(
             (l) =>
@@ -300,12 +294,13 @@ void main() {
     });
 
     testWidgets(
-      'pre-login Pair Terminal modal validates HTTPS Cloud URL / pairing code and renders cleanly on phone, tablet, and desktop',
+      'Connection dialog/sheet shows server address, outbox, confirms Re-Pair, and validates HTTPS URL / pairing code across phone, tablet, and desktop',
       (tester) async {
         for (final size in const [
           Size(390, 844),
-          Size(820, 1180),
-          Size(1440, 900),
+          Size(768, 1024),
+          Size(1366, 768),
+          Size(1920, 1080),
         ]) {
           await pumpWithScope(
             tester,
@@ -317,9 +312,13 @@ void main() {
               isPaired: false,
             ),
           );
-          final pairBtn = find.byKey(const Key('login_pair_terminal_btn'));
+          final connBtn = find.byKey(const Key('login_connection_btn'));
+          expect(connBtn, findsOneWidget);
+          await tester.tap(connBtn);
+          await tester.pumpAndSettle();
+
+          final pairBtn = find.byKey(const Key('cloud_dialog_pair_btn'));
           expect(pairBtn, findsOneWidget);
-          await tester.ensureVisible(pairBtn);
           await tester.tap(pairBtn);
           await tester.pumpAndSettle();
 
@@ -354,7 +353,8 @@ void main() {
           await tester.pumpAndSettle();
         }
 
-        // Paired Cloud terminal displays paired banner
+        // Paired online terminal keeps server address hidden on main screen and
+        // shows it inside the Connection sheet with Re-Pair confirmation.
         await pumpWithScope(
           tester,
           LoginScreen(onLoginSuccess: (_) {}),
@@ -365,15 +365,23 @@ void main() {
             isPaired: true,
             cloudApiBaseUrl: 'https://api.plategrid.in',
             restaurantSlug: 'bistro',
-            restaurantName: 'PlateGrid Bistro',
+            restaurantName: 'Gulmohar Bistro',
           ),
         );
-        expect(
-          find.byKey(const Key('login_cloud_paired_banner')),
-          findsOneWidget,
-        );
-        expect(find.text('Paired · bistro'), findsOneWidget);
-        expect(find.text('api.plategrid.in'), findsWidgets);
+        expect(find.text('Online'), findsOneWidget);
+        expect(find.text('api.plategrid.in'), findsNothing);
+
+        await tester.tap(find.byKey(const Key('login_connection_btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('login_connection_sheet')), findsOneWidget);
+        expect(find.text('api.plategrid.in'), findsOneWidget);
+        expect(find.text('Gulmohar Bistro'), findsWidgets);
+
+        await tester.tap(find.byKey(const Key('cloud_dialog_pair_btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('Re-Pair Terminal?'), findsOneWidget);
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
       },
     );

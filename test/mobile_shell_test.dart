@@ -194,7 +194,19 @@ void main() {
       await tester.pumpWidget(_host(route: '/dashboard', navigated: []));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('shell_tab_more')), findsNothing);
-      expect(find.text('Dawat OS'), findsOneWidget);
+      expect(find.byKey(const Key('sidebar_brand_logo')), findsOneWidget);
+      expect(
+        find.byKey(const Key('sidebar_restaurant_profile_btn')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('sidebar_restaurant_profile_btn')),
+          matching: find.text('Test Bistro'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Test Bistro'), findsNWidgets(2));
     });
   });
 }

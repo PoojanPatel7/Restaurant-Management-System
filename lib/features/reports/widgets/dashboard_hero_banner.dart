@@ -83,12 +83,17 @@ class DashboardHeroBanner extends StatelessWidget {
         ? '1 bill settled'
         : '${snapshot.todaySettledBillsCount} bills settled';
 
+    final insideShell =
+        context.findAncestorWidgetOfExactType<AdaptiveShell>() != null;
+
     return PgFadeSlideIn(
       beginOffset: const Offset(0, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Clean borderless Apple page header sitting directly on the canvas
+          // Clean borderless Apple page header sitting directly on the canvas.
+          // When hosted inside AdaptiveShell, the restaurant name lives in the
+          // top page header so we avoid repeating it twice here.
           Wrap(
             spacing: AppSpacing.md,
             runSpacing: AppSpacing.sm,
@@ -99,16 +104,18 @@ class DashboardHeroBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    config.name,
-                    style: AppTextStyles.display.copyWith(
-                      color: tokens.textPrimary,
-                      fontSize: isCompact ? 22 : 26,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.6,
+                  if (!insideShell) ...[
+                    Text(
+                      config.name,
+                      style: AppTextStyles.display.copyWith(
+                        color: tokens.textPrimary,
+                        fontSize: isCompact ? 22 : 26,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.6,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 3),
+                    const SizedBox(height: 3),
+                  ],
                   Text(
                     '${snapshot.shiftName} · $billsLabel · $userPart',
                     style: AppTextStyles.caption.copyWith(

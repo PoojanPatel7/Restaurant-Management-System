@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,12 +17,10 @@ import '../../core/theme/plategrid_theme.dart';
 import '../../core/utils/utils.dart';
 import '../../core/widgets/widgets.dart';
 import '../cloud_sync/cloud_sync.dart';
-import 'widgets/login_backdrop.dart';
-import 'widgets/login_password_form.dart';
-import 'widgets/login_pin_pad.dart';
+import 'widgets/login_apple_theme.dart';
 import 'widgets/login_staff_selector.dart';
-import 'widgets/login_terminal_panel.dart';
 
+export 'widgets/login_apple_theme.dart';
 export 'widgets/login_staff_selector.dart'
     show
         shortRoleLabel,
@@ -31,12 +31,17 @@ export 'widgets/login_staff_selector.dart'
 
 enum _AuthMode { pin, password, owner }
 
-/// Executive split-screen POS authentication & shift-change console.
+/// Apple-inspired, calm Staff Sign In console for Dawatos.
 ///
-/// Features role-filtered staff cards across every role (`Admin`, `Manager`,
-/// `Waiter`, `Kitchen`, `Cashier`), a side-docked PIN pad with animated digit
-/// entry, and full hardware keyboard + side numpad support (including NumLock-off
-/// physical numpad digits and Numpad Enter).
+/// - PC (`>= 1024px`): two-column layout (32px padding, 24px gap) with live
+///   hero clock, restaurant identity, single status card, Tables live / Open
+///   KOTs, bottom Connection & Theme controls on the left, and a 560px centered
+///   sign-in panel on the right — zero page scroll at 1366x768 & 1920x1080.
+/// - Tablet (`768-1023px`): single centered column (compact header, status,
+///   then sign-in panel).
+/// - Mobile (`< 768px`): full-viewport (`100dvh`) safe-area layout with top
+///   bar, tappable status bar (opens Connection bottom sheet), segmented tab
+///   control, 6 PIN dots, and thumb-reachable keypad + Sign in button.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({
     super.key,
@@ -49,7 +54,7 @@ class LoginScreen extends ConsumerStatefulWidget {
   /// Defaults to `context.go(defaultRouteForUser(user))`.
   final ValueChanged<UserAccount>? onLoginSuccess;
 
-  /// Optional callback when tapping the Cloud Status / Settings control.
+  /// Optional callback when tapping the Connection button / status bar.
   final VoidCallback? onOpenCloudSettings;
 
   /// Deprecated alias retained for routing backwards compatibility.
@@ -61,6 +66,7 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen>
     with SingleTickerProviderStateMixin {
+  static const int _minPinLength = 4;
   static const int _maxPinLength = 6;
 
   final GlobalKey<FormState> _passwordFormKey = GlobalKey<FormState>();
@@ -71,16 +77,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   final TextEditingController _ownerEmailCtrl = TextEditingController();
   final TextEditingController _ownerPasswordCtrl = TextEditingController();
   final FocusNode _pinFocusNode = FocusNode(debugLabel: 'login_pin_keypad');
+  final FocusNode _passwordFocusNode = FocusNode(
+    debugLabel: 'login_password_input',
+  );
   late final AnimationController _errorShakeCtrl;
 
   _AuthMode _authMode = _AuthMode.pin;
-  String? _selectedAccountId;
   String _pin = '';
   bool _obscurePassword = true;
   bool _ownerObscurePassword = true;
   bool _isBusy = false;
-  bool _isUnlockSuccess = false;
-  bool _isPinFocused = true;
   String? _errorMessage;
   String? _activeHardwareKey;
   Timer? _hwFlashTimer;
@@ -91,9 +97,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     super.initState();
     _errorShakeCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
+      duration: const Duration(milliseconds: 250),
     );
-    _pinFocusNode.addListener(_handlePinFocusChanged);
     HardwareKeyboard.instance.addHandler(_handleGlobalKeyEvent);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -128,7 +133,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_handleGlobalKeyEvent);
-    _pinFocusNode.removeListener(_handlePinFocusChanged);
     _hwFlashTimer?.cancel();
     _lockoutTicker?.cancel();
     _errorShakeCtrl.dispose();
@@ -138,12 +142,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     _ownerEmailCtrl.dispose();
     _ownerPasswordCtrl.dispose();
     _pinFocusNode.dispose();
+    _passwordFocusNode.dispose();
     super.dispose();
-  }
-
-  void _handlePinFocusChanged() {
-    if (!mounted) return;
-    setState(() => _isPinFocused = _pinFocusNode.hasFocus);
   }
 
   void _flashHardwareKey(String keyId) {
@@ -163,27 +163,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     HapticFeedback.heavyImpact();
     if (!mounted || PgMotion.reduced(context)) return;
     _errorShakeCtrl.forward(from: 0.0);
-  }
-
-  Future<void> _completeSignInWithFeedback(UserAccount user) async {
-    PgToast.success(
-      context,
-      'Welcome back, ${user.displayName}',
-      subtitle: '${shortRoleLabel(user.role)} • Terminal Unlocked',
-      dedupeKey: 'auth_welcome_${user.id}',
-    );
-    if (!PgMotion.reduced(context) && !PgMotion.isTestEnvironment) {
-      setState(() {
-        _isBusy = false;
-        _isUnlockSuccess = true;
-      });
-      HapticFeedback.mediumImpact();
-      await Future<void>.delayed(const Duration(milliseconds: 160));
-      if (!mounted) return;
-    } else {
-      setState(() => _isBusy = false);
-    }
-    _finishLogin(user);
   }
 
   void _syncLockoutTicker(DateTime? lockoutUntil) {
@@ -227,15 +206,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         if (mounted) _pinFocusNode.requestFocus();
       });
     }
-  }
-
-  void _selectAccountId(String? accountId) {
-    setState(() {
-      _selectedAccountId = accountId;
-      _pin = '';
-      _errorMessage = null;
-    });
-    _pinFocusNode.requestFocus();
   }
 
   void _appendDigit(String digit) {
@@ -296,13 +266,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     if (key == LogicalKeyboardKey.numpadEnter ||
         physical == PhysicalKeyboardKey.numpadEnter) {
       _pinFocusNode.requestFocus();
-      _submitPin();
+      if (_pin.length >= _minPinLength) {
+        _submitPin();
+      } else if (_pin.isNotEmpty) {
+        _triggerErrorShake();
+      }
       return true;
     }
 
     if (key == LogicalKeyboardKey.enter) {
-      if (_pinFocusNode.hasFocus || _pin.isNotEmpty) {
+      if (_pin.length >= _minPinLength) {
         _submitPin();
+        return true;
+      }
+      if (_pinFocusNode.hasFocus || _pin.isNotEmpty) {
+        _triggerErrorShake();
         return true;
       }
       return false;
@@ -395,36 +373,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     return null;
   }
 
+  Future<void> _completeSignIn(UserAccount user) async {
+    PgToast.success(
+      context,
+      'Welcome back, ${user.displayName}',
+      subtitle: '${shortRoleLabel(user.role)} • Terminal Unlocked',
+      dedupeKey: 'auth_welcome_${user.id}',
+    );
+    if (!PgMotion.reduced(context) && !PgMotion.isTestEnvironment) {
+      HapticFeedback.mediumImpact();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!mounted) return;
+    }
+    setState(() => _isBusy = false);
+    final callback = widget.onLoginSuccess;
+    if (callback != null) {
+      callback(user);
+      return;
+    }
+    context.go(defaultRouteForUser(user));
+  }
+
   Future<void> _submitPin() async {
     if (_isBusy) return;
     final lockout = _remainingLockout(ref.read(authLockoutUntilProvider));
     if (lockout != null) {
-      final secs = lockout.inSeconds.clamp(1, 3600);
-      setState(() {
-        _pin = '';
-        _errorMessage = 'Too many failed attempts. Try again in ${secs}s.';
-      });
-      PgToast.warning(
-        context,
-        'Terminal Temporarily Locked',
-        subtitle: 'Try again in ${secs}s',
-        dedupeKey: 'auth_lockout',
-      );
+      setState(() => _pin = '');
+      _triggerErrorShake();
       return;
     }
-    final validationError = PgValidators.pin(_pin);
-    if (validationError != null) {
-      setState(() => _errorMessage = validationError);
+    if (_pin.length < _minPinLength || PgValidators.pin(_pin) != null) {
+      setState(() => _errorMessage = 'Enter a 4–6 digit PIN.');
       _triggerErrorShake();
       return;
     }
 
-    final accounts = ref.read(accountsProvider);
-    final selected = _selectedAccountId == null
-        ? null
-        : accounts.where((a) => a.id == _selectedAccountId).firstOrNull;
     final cloudStatus = ref.read(cloudStatusProvider);
-
     setState(() {
       _isBusy = true;
       _errorMessage = null;
@@ -434,27 +418,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     String? cloudError;
     if (cloudStatus.isPaired) {
       try {
-        authed = await ref.read(cloudSyncServiceProvider).signIn(
-              username: selected?.username,
-              pin: _pin,
-            );
+        authed = await ref.read(cloudSyncServiceProvider).signIn(pin: _pin);
       } on SyncMutationException catch (e) {
         if (e.statusCode == 429) {
           final retrySecs = (e.retryAfterSeconds ?? 60).clamp(1, 3600);
           ref
               .read(appDataProvider.notifier)
               .applyExternalAuthLockout(Duration(seconds: retrySecs));
+        } else if (e.statusCode == 401 || e.statusCode == 403) {
+          cloudError = 'Wrong PIN. Try again.';
         } else {
           cloudError = e.message;
         }
       } catch (_) {
-        cloudError = 'Unable to reach Cloud Backend. Check internet connection.';
+        cloudError = 'Unable to reach server. Check your connection.';
       }
     } else {
-      final repo = ref.read(appDataProvider.notifier);
-      authed = selected != null
-          ? await repo.loginWithPin(username: selected.username, pin: _pin)
-          : await repo.loginByPinOnly(_pin);
+      authed = await ref.read(appDataProvider.notifier).loginByPinOnly(_pin);
     }
 
     if (!mounted) return;
@@ -469,48 +449,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         _isBusy = false;
         _pin = '';
         _errorMessage = lockoutSecs != null
-            ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
-            : (cloudError ?? 'Invalid credentials or account unavailable.');
+            ? 'Sign-in temporarily locked. Try again in ${lockoutSecs}s.'
+            : (cloudError ?? 'Wrong PIN. Try again.');
       });
-      if (lockoutSecs != null) {
-        PgToast.warning(
-          context,
-          'Terminal Temporarily Locked',
-          subtitle: 'Try again in ${lockoutSecs}s',
-          dedupeKey: 'auth_lockout',
-        );
-      } else {
-        PgToast.error(
-          context,
-          'Invalid PIN',
-          subtitle: cloudError ?? 'Verify your PIN and staff profile',
-          dedupeKey: 'auth_error',
-        );
-      }
       _triggerErrorShake();
       _pinFocusNode.requestFocus();
       return;
     }
 
-    await _completeSignInWithFeedback(authed);
+    await _completeSignIn(authed);
   }
 
   Future<void> _submitPassword() async {
     if (_isBusy) return;
     final lockout = _remainingLockout(ref.read(authLockoutUntilProvider));
-    if (lockout != null) {
-      final secs = lockout.inSeconds.clamp(1, 3600);
-      setState(() {
-        _errorMessage = 'Too many failed attempts. Try again in ${secs}s.';
-      });
-      PgToast.warning(
-        context,
-        'Terminal Temporarily Locked',
-        subtitle: 'Try again in ${secs}s',
-        dedupeKey: 'auth_lockout',
-      );
-      return;
-    }
+    if (lockout != null) return;
     if (!(_passwordFormKey.currentState?.validate() ?? false)) return;
 
     final username = _usernameCtrl.text.trim();
@@ -540,7 +493,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
           cloudError = e.message;
         }
       } catch (_) {
-        cloudError = 'Unable to reach Cloud Backend. Check internet connection.';
+        cloudError = 'Unable to reach server. Check your connection.';
       }
     } else {
       authed = await ref
@@ -559,47 +512,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       setState(() {
         _isBusy = false;
         _errorMessage = lockoutSecs != null
-            ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
+            ? 'Sign-in temporarily locked. Try again in ${lockoutSecs}s.'
             : (cloudError ?? 'Invalid credentials or account unavailable.');
       });
-      if (lockoutSecs != null) {
-        PgToast.warning(
-          context,
-          'Terminal Temporarily Locked',
-          subtitle: 'Try again in ${lockoutSecs}s',
-          dedupeKey: 'auth_lockout',
-        );
-      } else {
-        PgToast.error(
-          context,
-          'Sign-In Failed',
-          subtitle: cloudError ?? 'Invalid username or password',
-          dedupeKey: 'auth_error',
-        );
-      }
       _triggerErrorShake();
       return;
     }
 
-    await _completeSignInWithFeedback(authed);
+    await _completeSignIn(authed);
   }
 
   Future<void> _submitOwnerLogin() async {
     if (_isBusy) return;
     final lockout = _remainingLockout(ref.read(authLockoutUntilProvider));
-    if (lockout != null) {
-      final secs = lockout.inSeconds.clamp(1, 3600);
-      setState(() {
-        _errorMessage = 'Too many failed attempts. Try again in ${secs}s.';
-      });
-      PgToast.warning(
-        context,
-        'Terminal Temporarily Locked',
-        subtitle: 'Try again in ${secs}s',
-        dedupeKey: 'auth_lockout',
-      );
-      return;
-    }
+    if (lockout != null) return;
     if (!(_ownerFormKey.currentState?.validate() ?? false)) return;
 
     final apiUrl = _ownerApiUrlCtrl.text.trim();
@@ -629,7 +555,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         cloudError = e.message;
       }
     } catch (_) {
-      cloudError = 'Unable to reach Cloud Backend. Check internet connection.';
+      cloudError = 'Unable to reach server. Check your connection.';
     }
 
     if (!mounted) return;
@@ -643,38 +569,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       setState(() {
         _isBusy = false;
         _errorMessage = lockoutSecs != null
-            ? 'Too many failed attempts. Try again in ${lockoutSecs}s.'
+            ? 'Sign-in temporarily locked. Try again in ${lockoutSecs}s.'
             : (cloudError ?? 'Invalid owner email or password.');
       });
-      if (lockoutSecs != null) {
-        PgToast.warning(
-          context,
-          'Terminal Temporarily Locked',
-          subtitle: 'Try again in ${lockoutSecs}s',
-          dedupeKey: 'auth_lockout',
-        );
-      } else {
-        PgToast.error(
-          context,
-          'Owner Sign-In Failed',
-          subtitle: cloudError ?? 'Invalid owner email or password',
-          dedupeKey: 'auth_error',
-        );
-      }
       _triggerErrorShake();
       return;
     }
 
-    await _completeSignInWithFeedback(authed);
+    await _completeSignIn(authed);
   }
 
-  void _finishLogin(UserAccount user) {
-    final callback = widget.onLoginSuccess;
-    if (callback != null) {
-      callback(user);
-      return;
+  Future<void> _confirmAndRePair(CloudSyncStatus status) async {
+    if (status.isPaired) {
+      final confirmed = await PgConfirmDialog.show(
+        context,
+        title: 'Re-Pair Terminal?',
+        message:
+            'Re-pairing replaces the current cloud connection for this terminal and requires a new pairing QR or code. Continue?',
+        confirmLabel: 'Re-Pair',
+        cancelLabel: 'Cancel',
+        isDestructive: false,
+        icon: LucideIcons.link2,
+      );
+      if (!confirmed || !mounted) return;
     }
-    context.go(defaultRouteForUser(user));
+    await _openPairTerminalDialog();
   }
 
   Future<void> _openPairTerminalDialog() async {
@@ -685,13 +604,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     );
     if (!mounted || paired != true) return;
     setState(() {
-      _selectedAccountId = null;
       _pin = '';
       _errorMessage = null;
     });
     PgToast.success(
       context,
-      'Terminal paired with cloud backend. Select your staff profile or enter your PIN.',
+      'Terminal paired successfully. Enter your PIN to sign in.',
       dedupeKey: 'cloud_terminal_paired',
     );
     if (_authMode == _AuthMode.pin) {
@@ -699,11 +617,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
   }
 
-  Future<void> _unpairTerminal() async {
+  Future<void> _confirmAndUnpair() async {
+    final confirmed = await PgConfirmDialog.show(
+      context,
+      title: 'Unpair Terminal?',
+      message:
+          'This device will disconnect from cloud sync and switch to local offline mode until paired again.',
+      confirmLabel: 'Unpair',
+      cancelLabel: 'Cancel',
+      isDestructive: true,
+      icon: LucideIcons.unlink,
+    );
+    if (!confirmed || !mounted) return;
     await ref.read(cloudSyncServiceProvider).unpairTerminal();
     if (!mounted) return;
     setState(() {
-      _selectedAccountId = null;
       _pin = '';
       _errorMessage = null;
     });
@@ -712,6 +640,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
   void _toggleTheme({BuildContext? originContext}) {
     final toggleCtx = originContext ?? context;
     final platformBrightness = MediaQuery.platformBrightnessOf(toggleCtx);
+    final targetBrightness = Theme.of(toggleCtx).brightness == Brightness.dark
+        ? Brightness.light
+        : Brightness.dark;
     void performToggle() {
       ref
           .read(themeModeProvider.notifier)
@@ -719,138 +650,77 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
     }
 
     if (originContext != null) {
-      PgThemeReveal.trigger(originContext, onSwitchTheme: performToggle);
+      PgThemeReveal.trigger(
+        originContext,
+        targetBrightness: targetBrightness,
+        onSwitchTheme: performToggle,
+      );
     } else {
       performToggle();
     }
   }
 
-  void _handleCloudPillTap(CloudSyncStatus status) {
+  void _openConnectionModal(
+    CloudSyncStatus status,
+    String restaurantName, {
+    required bool asBottomSheet,
+  }) {
     final callback = widget.onOpenCloudSettings ?? widget.onOpenLanSettings;
     if (callback != null) {
       callback();
       return;
     }
-    final tokens = context.pgTokens;
+
+    if (asBottomSheet) {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (sheetCtx) => LoginAppleConnectionModal(
+          cloudStatus: status,
+          restaurantName: restaurantName,
+          isBottomSheet: true,
+          onRePair: () {
+            Navigator.of(sheetCtx).pop();
+            unawaited(_confirmAndRePair(status));
+          },
+          onUnpair: status.isPaired
+              ? () {
+                  Navigator.of(sheetCtx).pop();
+                  unawaited(_confirmAndUnpair());
+                }
+              : null,
+        ),
+      );
+      return;
+    }
+
     showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Row(
-          children: [
-            Icon(
-              status.isOnline ? LucideIcons.cloud : LucideIcons.cloudOff,
-              size: 20,
-              color: status.isOnline
-                  ? tokens.lanOnlineColor
-                  : (status.isPaired
-                        ? tokens.lanWarningColor
-                        : tokens.lanOfflineColor),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            const Expanded(child: Text('Cloud & Terminal Status')),
-          ],
-        ),
-        content: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 420),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _InfoRow(label: 'Mode', value: status.mode.label),
-              const SizedBox(height: AppSpacing.sm),
-              _InfoRow(
-                label: 'State',
-                value: status.isOnline
-                    ? 'Cloud Live'
-                    : (status.isPaired ? 'Offline Outbox' : 'Local Standalone'),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              _InfoRow(
-                label: 'Endpoint',
-                value: status.isPaired
-                    ? status.displayEndpoint
-                    : 'Local SQLite only',
-                mono: true,
-              ),
-              if (status.isPaired && status.restaurantSlug.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.sm),
-                _InfoRow(
-                  label: 'Restaurant',
-                  value: status.restaurantName.isNotEmpty
-                      ? '${status.restaurantName} (${status.restaurantSlug})'
-                      : status.restaurantSlug,
-                ),
-              ],
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                status.isPaired
-                    ? 'This terminal is paired via encrypted vault storage. Re-pair or unpair below.'
-                    : 'Scan the admin "Pair Staff Device" QR or enter the cloud URL and restaurant pairing code.',
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textSecondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          if (status.isPaired)
-            PgButton(
-              label: 'Unpair',
-              variant: PgButtonVariant.outline,
-              onPressed: () {
-                Navigator.of(ctx).pop();
-                unawaited(_unpairTerminal());
-              },
-            ),
-          PgButton(
-            key: const Key('cloud_dialog_pair_btn'),
-            label: status.isPaired ? 'Re-Pair Terminal' : 'Pair Terminal',
-            icon: LucideIcons.qrCode,
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              unawaited(_openPairTerminalDialog());
-            },
-          ),
-          PgButton(
-            label: 'Close',
-            variant: PgButtonVariant.outline,
-            onPressed: () => Navigator.of(ctx).pop(),
-          ),
-        ],
+      builder: (dialogCtx) => LoginAppleConnectionModal(
+        cloudStatus: status,
+        restaurantName: restaurantName,
+        isBottomSheet: false,
+        onRePair: () {
+          Navigator.of(dialogCtx).pop();
+          unawaited(_confirmAndRePair(status));
+        },
+        onUnpair: status.isPaired
+            ? () {
+                Navigator.of(dialogCtx).pop();
+                unawaited(_confirmAndUnpair());
+              }
+            : null,
       ),
     );
   }
 
-  List<UserAccount> _resolveDirectoryStaff(
-    List<UserAccount> localActive,
-    CloudSyncStatus cloudStatus,
-  ) {
-    if (!cloudStatus.isPaired) return localActive;
-    final dir = ref.read(cloudSyncServiceProvider).loginStaffDirectory;
-    if (dir.isEmpty) return localActive;
-    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-    return dir
-        .map((entry) {
-          return UserAccount(
-            id: entry.id,
-            username: entry.username,
-            displayName: entry.displayName.isEmpty
-                ? entry.username
-                : entry.displayName,
-            role: entry.role,
-            pinSalt: '',
-            pinHash: '',
-            passwordSalt: '',
-            passwordHash: '',
-            isActive: true,
-            permissions: UserPermissions.defaultsForRole(entry.role),
-            createdAt: epoch,
-            updatedAt: epoch,
-          );
-        })
-        .where((a) => a.id.isNotEmpty && a.username.isNotEmpty)
-        .toList();
+  String _resolvedStationLabel(RestaurantConfig config) {
+    final raw = config.hostDeviceName.trim();
+    if (raw.isEmpty || raw.toLowerCase() == 'dawatos counter pc') {
+      return 'Counter PC';
+    }
+    return raw;
   }
 
   @override
@@ -859,7 +729,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       if (prev != null && !prev.isOnline && next.isOnline) {
         PgToast.success(
           context,
-          'Cloud Sync Live • Ready for Staff Login',
+          'Connection restored • Online',
           dedupeKey: 'cloud_login_status',
         );
       }
@@ -867,20 +737,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
 
     final config = ref.watch(restaurantConfigProvider);
     final cloudStatus = ref.watch(cloudStatusProvider);
-    final allAccounts = ref.watch(accountsProvider);
     final tables = ref.watch(tablesProvider);
     final kots = ref.watch(kotsProvider);
     final lockoutUntil = ref.watch(authLockoutUntilProvider);
-
-    final localActive = allAccounts.where((a) => a.isActive).toList();
-    final activeAccounts = _resolveDirectoryStaff(localActive, cloudStatus);
     final lockoutRemaining = _remainingLockout(lockoutUntil);
     _syncLockoutTicker(lockoutUntil);
-
-    if (_selectedAccountId != null &&
-        !activeAccounts.any((a) => a.id == _selectedAccountId)) {
-      _selectedAccountId = null;
-    }
 
     final activeTablesCount = tables
         .where(
@@ -890,743 +751,1036 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         )
         .length;
     final openKotsCount = kots.where((k) => k.isActiveOnKds).length;
-    final tokens = context.pgTokens;
-
-    return Scaffold(
-      backgroundColor: tokens.canvas,
-      body: LoginBackdrop(
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final isDesktopSplit = constraints.maxWidth >= 960;
-
-              if (isDesktopSplit) {
-                final widePadding = constraints.maxWidth >= 1180
-                    ? AppSpacing.xxl
-                    : AppSpacing.lg;
-                final gap = constraints.maxWidth >= 1180 ? 24.0 : 18.0;
-                final consoleWidth = math.min(
-                  1180.0,
-                  constraints.maxWidth - widePadding * 2,
-                );
-                final rightCardWidth = (consoleWidth - gap) * (65 / 100);
-                return Stack(
-                  children: [
-                    Center(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(
-                          widePadding,
-                          56,
-                          widePadding,
-                          AppSpacing.xl,
-                        ),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 1180),
-                          child: IntrinsicHeight(
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Expanded(
-                                  flex: 35,
-                                  child: PgFadeSlideIn(
-                                    index: 0,
-                                    beginOffset: const Offset(-10, 0),
-                                    child: LoginTerminalPanel(
-                                      restaurantName: config.name,
-                                      stationName: config.hostDeviceName,
-                                      cloudStatus: cloudStatus,
-                                      activeTablesCount: activeTablesCount,
-                                      totalTablesCount: tables.length,
-                                      openKotsCount: openKotsCount,
-                                      onCloudPillTap: () =>
-                                          _handleCloudPillTap(cloudStatus),
-                                      onPairTerminalTap:
-                                          _openPairTerminalDialog,
-                                      onRePairTap: _openPairTerminalDialog,
-                                    ),
-                                  ),
-                                ),
-                                SizedBox(width: gap),
-                                Expanded(
-                                  flex: 65,
-                                  child: PgFadeSlideIn(
-                                    index: 1,
-                                    beginOffset: const Offset(10, 0),
-                                    child: _buildAuthConsoleCard(
-                                      context,
-                                      cardWidth: rightCardWidth,
-                                      activeAccounts: activeAccounts,
-                                      cloudStatus: cloudStatus,
-                                      lockoutRemaining: lockoutRemaining,
-                                      showCompactPairingFooter: false,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      top: AppSpacing.md,
-                      right: widePadding,
-                      child: Builder(
-                        builder: (btnCtx) => _ThemeTogglePill(
-                          key: const Key('login_theme_toggle_btn'),
-                          isDark: tokens.isDark,
-                          onTap: () => _toggleTheme(originContext: btnCtx),
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              }
-
-              final pagePad = PgScreenMetrics.pagePaddingFor(
-                constraints.maxWidth,
-              );
-              final compactCardWidth = math.min(
-                760.0,
-                constraints.maxWidth - pagePad.horizontal,
-              );
-              return SingleChildScrollView(
-                padding: pagePad,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 760),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        LoginCompactTerminalHeader(
-                          restaurantName: config.name,
-                          cloudStatus: cloudStatus,
-                          activeTablesCount: activeTablesCount,
-                          totalTablesCount: tables.length,
-                          openKotsCount: openKotsCount,
-                          onCloudPillTap: () => _handleCloudPillTap(cloudStatus),
-                          onToggleTheme: _toggleTheme,
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
-                        _buildAuthConsoleCard(
-                          context,
-                          cardWidth: compactCardWidth,
-                          activeAccounts: activeAccounts,
-                          cloudStatus: cloudStatus,
-                          lockoutRemaining: lockoutRemaining,
-                          showCompactPairingFooter: true,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildAuthConsoleCard(
-    BuildContext context, {
-    required double cardWidth,
-    required List<UserAccount> activeAccounts,
-    required CloudSyncStatus cloudStatus,
-    required Duration? lockoutRemaining,
-    required bool showCompactPairingFooter,
-  }) {
-    final tokens = context.pgTokens;
-    final reduced = PgMotion.reduced(context);
-    final selectedUser = _selectedAccountId == null
-        ? null
-        : activeAccounts.where((a) => a.id == _selectedAccountId).firstOrNull;
     final lockoutSecondsLeft = lockoutRemaining == null
         ? 0
         : lockoutRemaining.inSeconds.clamp(1, 3600);
 
-    final innerWidth = math.max(0.0, cardWidth - AppSpacing.xl * 2);
-    final useInlineHeaderSwitcher = innerWidth >= 640;
-    final useSideBySideNumpad = innerWidth >= 520;
-    final staffCols = useSideBySideNumpad
-        ? 2
-        : (innerWidth >= 250 ? 2 : 1);
+    final t = LoginAppleTokens.of(context);
+    final stationLabel = _resolvedStationLabel(config);
 
-    final segmentedControl = Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: tokens.surfaceLowest,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: tokens.hairlineBorder),
+    return Scaffold(
+      backgroundColor: t.background,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final w = constraints.maxWidth;
+            final h = constraints.maxHeight;
+
+            if (w >= 1024) {
+              return _buildPcLayout(
+                context,
+                width: w,
+                height: h,
+                restaurantName: config.name,
+                logoBase64: config.logoBase64,
+                stationLabel: stationLabel,
+                cloudStatus: cloudStatus,
+                activeTablesCount: activeTablesCount,
+                totalTablesCount: tables.length,
+                openKotsCount: openKotsCount,
+                lockoutSecondsLeft: lockoutSecondsLeft,
+              );
+            }
+
+            if (w >= 768) {
+              return _buildTabletLayout(
+                context,
+                width: w,
+                height: h,
+                restaurantName: config.name,
+                logoBase64: config.logoBase64,
+                stationLabel: stationLabel,
+                cloudStatus: cloudStatus,
+                activeTablesCount: activeTablesCount,
+                totalTablesCount: tables.length,
+                openKotsCount: openKotsCount,
+                lockoutSecondsLeft: lockoutSecondsLeft,
+              );
+            }
+
+            return _buildMobileLayout(
+              context,
+              width: w,
+              height: h,
+              restaurantName: config.name,
+              cloudStatus: cloudStatus,
+              lockoutSecondsLeft: lockoutSecondsLeft,
+            );
+          },
+        ),
       ),
+    );
+  }
+
+  /// PC Layout (`>= 1024px`): Two columns, 32px page padding, 24px gap,
+  /// zero page scroll at 1366x768 and 1920x1080.
+  Widget _buildPcLayout(
+    BuildContext context, {
+    required double width,
+    required double height,
+    required String restaurantName,
+    String? logoBase64,
+    required String stationLabel,
+    required CloudSyncStatus cloudStatus,
+    required int activeTablesCount,
+    required int totalTablesCount,
+    required int openKotsCount,
+    required int lockoutSecondsLeft,
+  }) {
+    final t = LoginAppleTokens.of(context);
+    final isRoomy = height >= 960 && width >= 1480;
+    final isCompactHeight = height < 820;
+    final padV = isCompactHeight ? 24.0 : 32.0;
+    const padH = 32.0;
+    const colGap = 24.0;
+    final panelWidth = width >= 1200 ? 560.0 : math.min(520.0, width * 0.48);
+
+    // Fluid clock sizing: 152px on roomy 1920x1080, gracefully scales down on
+    // 1366x768 and 1024x768 so nothing ever scrolls or clips.
+    final double clockSize;
+    if (isRoomy) {
+      clockSize = 152.0;
+    } else if (width >= 1280 && height >= 740) {
+      clockSize = 112.0;
+    } else {
+      clockSize = 88.0;
+    }
+
+    final double logoSize = isRoomy ? 96.0 : (isCompactHeight ? 64.0 : 80.0);
+    final double brandFontSize = isRoomy ? 36.0 : (isCompactHeight ? 28.0 : 32.0);
+    final double keyHeight = isRoomy
+        ? 72.0
+        : (isCompactHeight ? 54.0 : 64.0);
+    final double keyGap = isCompactHeight ? 8.0 : 12.0;
+    final double buttonHeight = isCompactHeight ? 48.0 : 54.0;
+
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: padH, vertical: padV),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Left flexible column: Identity, Large Live Clock, Status, Metrics, Utilities
           Expanded(
-            child: _ModeTabButton(
-              key: const Key('login_tab_pin'),
-              label: 'Quick PIN',
-              icon: LucideIcons.grid3x3,
-              selected: _authMode == _AuthMode.pin,
-              onTap: () => _switchMode(_AuthMode.pin),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                // Top: Full transparent Dawatos sidebar logo & Station
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LoginAppleBrandLockup(
+                      key: const Key('login_brand_lockup'),
+                      emblemWidth: isCompactHeight ? 46 : 54,
+                      wordmarkHeight: isCompactHeight ? 24 : 29,
+                      gap: 11,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      stationLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: t.style(
+                        size: 15,
+                        weight: FontWeight.w500,
+                        color: t.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+
+                // Middle: Hero Clock + Date/Service + Single Status Card + Live Metrics
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      LoginAppleClock(
+                        builder: (context, timeText, dateText, servicePeriod) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  timeText,
+                                  style: t.style(
+                                    size: clockSize,
+                                    weight: FontWeight.w300,
+                                    height: 0.96,
+                                    letterSpacing: -4.0,
+                                    tabular: true,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(height: isCompactHeight ? 8 : 16),
+                              Text(
+                                '$dateText  ·  $servicePeriod',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: t.style(
+                                  size: isCompactHeight ? 16 : 19,
+                                  weight: FontWeight.w500,
+                                  color: t.textSecondary,
+                                  tabular: true,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                      SizedBox(height: isCompactHeight ? 16 : 24),
+                      LoginAppleStatusCard(cloudStatus: cloudStatus),
+                      SizedBox(height: isCompactHeight ? 12 : 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: LoginAppleMetricCard(
+                              label: 'Tables live',
+                              value: '$activeTablesCount / $totalTablesCount',
+                              compact: isCompactHeight,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: LoginAppleMetricCard(
+                              label: 'Open KOTs',
+                              value: '$openKotsCount',
+                              compact: isCompactHeight,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Bottom: Connection button & Theme toggle
+                Row(
+                  children: [
+                    LoginAppleUtilityButton(
+                      key: const Key('login_connection_btn'),
+                      icon: cloudStatus.isOnline
+                          ? LucideIcons.wifi
+                          : LucideIcons.wifiOff,
+                      label: 'Connection',
+                      onTap: () => _openConnectionModal(
+                        cloudStatus,
+                        restaurantName,
+                        asBottomSheet: false,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    LoginAppleThemeToggleButton(
+                      key: const Key('login_theme_toggle_btn'),
+                      showLabel: true,
+                      onToggle: _toggleTheme,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-          const SizedBox(width: 2),
-          Expanded(
-            child: _ModeTabButton(
-              key: const Key('login_tab_password'),
-              label: 'Password',
-              icon: LucideIcons.keyRound,
-              selected: _authMode == _AuthMode.password,
-              onTap: () => _switchMode(_AuthMode.password),
-            ),
-          ),
-          const SizedBox(width: 2),
-          Expanded(
-            child: _ModeTabButton(
-              key: const Key('login_tab_owner'),
-              label: 'Owner',
-              icon: LucideIcons.shieldCheck,
-              selected: _authMode == _AuthMode.owner,
-              onTap: () => _switchMode(_AuthMode.owner),
+
+          const SizedBox(width: colGap),
+
+          // Right panel (560px), everything centered cleanly inside a flat 32px card
+          SizedBox(
+            width: panelWidth,
+            child: Container(
+              key: const Key('login_right_panel'),
+              padding: EdgeInsets.symmetric(
+                horizontal: 32,
+                vertical: isCompactHeight ? 20 : 32,
+              ),
+              decoration: BoxDecoration(
+                color: t.card,
+                borderRadius: BorderRadius.circular(
+                  LoginAppleTokens.radiusPanel,
+                ),
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 340),
+                  child: _buildCenteredAuthPanelContent(
+                    context,
+                    restaurantName: restaurantName,
+                    logoBase64: logoBase64,
+                    logoSize: logoSize,
+                    brandFontSize: brandFontSize,
+                    keyHeight: keyHeight,
+                    keyGap: keyGap,
+                    buttonHeight: buttonHeight,
+                    verticalGap: isRoomy
+                        ? 20.0
+                        : (isCompactHeight ? 12.0 : 16.0),
+                    lockoutSecondsLeft: lockoutSecondsLeft,
+                    scrollableForm: isCompactHeight,
+                  ),
+                ),
+              ),
             ),
           ),
         ],
       ),
     );
+  }
 
-    final headerText = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: Text(
-                _authMode == _AuthMode.owner
-                    ? 'Owner Sign In'
-                    : 'Staff Sign In',
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyles.h2.copyWith(
-                  color: tokens.textPrimary,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
+  /// Tablet Layout (`768-1023px`): Single centered column (compact header,
+  /// status, then the sign-in panel).
+  Widget _buildTabletLayout(
+    BuildContext context, {
+    required double width,
+    required double height,
+    required String restaurantName,
+    String? logoBase64,
+    required String stationLabel,
+    required CloudSyncStatus cloudStatus,
+    required int activeTablesCount,
+    required int totalTablesCount,
+    required int openKotsCount,
+    required int lockoutSecondsLeft,
+  }) {
+    final t = LoginAppleTokens.of(context);
+    final isShort = height < 900;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Compact header with transparent Dawatos logo
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: LoginAppleClock(
+                      builder: (context, timeText, dateText, servicePeriod) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const LoginAppleBrandLockup(
+                              key: Key('login_brand_lockup'),
+                              emblemWidth: 38,
+                              wordmarkHeight: 20,
+                              gap: 8,
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              '$stationLabel · $timeText · $dateText',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.style(
+                                size: 13.5,
+                                weight: FontWeight.w500,
+                                color: t.textSecondary,
+                                tabular: true,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  LoginAppleUtilityButton(
+                    key: const Key('login_connection_btn'),
+                    icon: cloudStatus.isOnline
+                        ? LucideIcons.wifi
+                        : LucideIcons.wifiOff,
+                    label: 'Connection',
+                    onTap: () => _openConnectionModal(
+                      cloudStatus,
+                      restaurantName,
+                      asBottomSheet: false,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  LoginAppleThemeToggleButton(
+                    key: const Key('login_theme_toggle_btn'),
+                    showLabel: false,
+                    onToggle: _toggleTheme,
+                  ),
+                ],
               ),
-            ),
-            if (_isUnlockSuccess) ...[
-              const SizedBox(width: AppSpacing.sm),
+              const SizedBox(height: 16),
+
+              // Status + live metrics row
+              LoginAppleStatusCard(cloudStatus: cloudStatus),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: LoginAppleMetricCard(
+                      label: 'Tables live',
+                      value: '$activeTablesCount / $totalTablesCount',
+                      compact: true,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: LoginAppleMetricCard(
+                      label: 'Open KOTs',
+                      value: '$openKotsCount',
+                      compact: true,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              // Centered sign-in panel
               Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
+                key: const Key('login_tablet_panel'),
+                padding: EdgeInsets.symmetric(
+                  horizontal: 32,
+                  vertical: isShort ? 24 : 32,
                 ),
                 decoration: BoxDecoration(
-                  color: tokens.successTint,
-                  borderRadius: AppRadius.pillBorder,
+                  color: t.card,
+                  borderRadius: BorderRadius.circular(
+                    LoginAppleTokens.radiusPanel,
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      LucideIcons.check,
-                      size: 13,
-                      color: tokens.success,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 340),
+                    child: _buildCenteredAuthPanelContent(
+                      context,
+                      restaurantName: restaurantName,
+                      logoBase64: logoBase64,
+                      logoSize: isShort ? 72 : 88,
+                      brandFontSize: isShort ? 28 : 32,
+                      keyHeight: isShort ? 60 : 68,
+                      keyGap: 10,
+                      buttonHeight: 52,
+                      verticalGap: isShort ? 16 : 20,
+                      lockoutSecondsLeft: lockoutSecondsLeft,
+                      scrollableForm: false,
                     ),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Unlocked',
-                      style: AppTextStyles.caption.copyWith(
-                        color: tokens.success,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Mobile Layout (`< 768px`): `100dvh` safe-area layout, top bar with 48px
+  /// logo, tappable status bar -> Connection sheet, segmented control, "Enter
+  /// your PIN" + 6 dots, large thumb-reachable keypad (68px keys, scales on
+  /// short phones) & full-width Sign in button.
+  Widget _buildMobileLayout(
+    BuildContext context, {
+    required double width,
+    required double height,
+    required String restaurantName,
+    required CloudSyncStatus cloudStatus,
+    required int lockoutSecondsLeft,
+  }) {
+    final t = LoginAppleTokens.of(context);
+    final isShortPhone = height < 720;
+    final isTinyPhone = height < 620;
+    final double padH = width < 360 ? 16.0 : 20.0;
+    final double padV = isTinyPhone ? 8.0 : 12.0;
+
+    // Dynamically size keypad keys so 68px is used on standard phones (390x844)
+    // and smoothly reduces on short phones so nothing is ever cut off.
+    final double keyHeight;
+    if (height >= 790) {
+      keyHeight = 68.0;
+    } else if (height >= 700) {
+      keyHeight = 60.0;
+    } else if (height >= 620) {
+      keyHeight = 52.0;
+    } else {
+      keyHeight = 46.0;
+    }
+    final double keyGap = isShortPhone ? 8.0 : 10.0;
+
+    return SizedBox(
+      width: width,
+      height: height,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(padH, padV, padH, padV),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // 1. Mobile Top Bar: Full transparent Dawatos logo, time & date, theme button
+            Row(
+              children: [
+                Expanded(
+                  child: LoginAppleClock(
+                    builder: (context, timeText, dateText, _) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const LoginAppleBrandLockup(
+                            key: Key('login_brand_lockup'),
+                            emblemWidth: 34,
+                            wordmarkHeight: 18,
+                            gap: 7,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '$timeText · $dateText',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.style(
+                              size: 12,
+                              weight: FontWeight.w500,
+                              color: t.textSecondary,
+                              tabular: true,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                LoginAppleThemeToggleButton(
+                  key: const Key('login_theme_toggle_btn'),
+                  showLabel: false,
+                  onToggle: _toggleTheme,
+                ),
+              ],
+            ),
+            SizedBox(height: isTinyPhone ? 8 : 12),
+
+            // 2. Status bar (tap to open Connection bottom sheet)
+            LoginAppleStatusCard(
+              key: const Key('login_connection_btn'),
+              cloudStatus: cloudStatus,
+              compact: true,
+              onTap: () => _openConnectionModal(
+                cloudStatus,
+                restaurantName,
+                asBottomSheet: true,
+              ),
+            ),
+            SizedBox(height: isTinyPhone ? 10 : 14),
+
+            // 3. Segmented control (PIN / Password / Owner)
+            LoginAppleSegmentedControl(
+              selectedIndex: _authMode.index,
+              onSelect: (i) => _switchMode(_AuthMode.values[i]),
+            ),
+            SizedBox(height: isTinyPhone ? 8 : 16),
+
+            // 4. Auth Body (fills remaining 100dvh, keypad anchored for thumb reach)
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: PgMotion.duration(
+                  context,
+                  LoginAppleTokens.normalDuration,
+                ),
+                switchInCurve: LoginAppleTokens.easeOut,
+                switchOutCurve: LoginAppleTokens.easeOut,
+                child: _authMode == _AuthMode.pin
+                    ? Focus(
+                        key: const ValueKey('mobile_pin_tab'),
+                        focusNode: _pinFocusNode,
+                        autofocus: true,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const Spacer(),
+                            Text(
+                              restaurantName,
+                              key: const Key('login_restaurant_header'),
+                              textAlign: TextAlign.center,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.style(
+                                size: isTinyPhone ? 18 : 22,
+                                weight: FontWeight.w700,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            SizedBox(height: isTinyPhone ? 2 : 4),
+                            Text(
+                              'Enter your PIN',
+                              textAlign: TextAlign.center,
+                              style: t.style(
+                                size: isTinyPhone ? 13 : 14.5,
+                                weight: FontWeight.w500,
+                                color: t.textSecondary,
+                              ),
+                            ),
+                            SizedBox(height: isTinyPhone ? 12 : 16),
+                            Center(
+                              child: LoginApplePinDots(
+                                length: _pin.length,
+                                hasError:
+                                    _errorMessage != null ||
+                                    lockoutSecondsLeft > 0,
+                                shakeAnimation: _errorShakeCtrl,
+                                onTap: () => _pinFocusNode.requestFocus(),
+                              ),
+                            ),
+                            SizedBox(height: isTinyPhone ? 8 : 12),
+                            _buildInlineStatusMessage(
+                              context,
+                              lockoutSecondsLeft: lockoutSecondsLeft,
+                              compact: true,
+                            ),
+                            const Spacer(),
+                            LoginAppleKeypad(
+                              keyHeight: keyHeight,
+                              gap: keyGap,
+                              enabled: !_isBusy && lockoutSecondsLeft == 0,
+                              canClearOrDelete: _pin.isNotEmpty,
+                              activeHardwareKey: _activeHardwareKey,
+                              onDigit: (d) {
+                                _pinFocusNode.requestFocus();
+                                _appendDigit(d);
+                              },
+                              onClear: () {
+                                _pinFocusNode.requestFocus();
+                                _clearPin();
+                              },
+                              onDelete: () {
+                                _pinFocusNode.requestFocus();
+                                _backspace();
+                              },
+                            ),
+                            SizedBox(height: isTinyPhone ? 10 : 14),
+                            LoginApplePrimaryButton(
+                              key: const Key('login_pin_submit_btn'),
+                              label: lockoutSecondsLeft > 0
+                                  ? 'Locked (${lockoutSecondsLeft}s)'
+                                  : 'Sign in',
+                              height: isTinyPhone ? 48 : 54,
+                              isLoading: _isBusy,
+                              onPressed:
+                                  (_pin.length >= _minPinLength &&
+                                      !_isBusy &&
+                                      lockoutSecondsLeft == 0)
+                                  ? _submitPin
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        key: ValueKey('mobile_form_${_authMode.name}'),
+                        padding: const EdgeInsets.only(top: 8, bottom: 16),
+                        child: _authMode == _AuthMode.password
+                            ? _buildPasswordTab(
+                                context,
+                                lockoutSecondsLeft: lockoutSecondsLeft,
+                                buttonHeight: 52,
+                              )
+                            : _buildOwnerTab(
+                                context,
+                                lockoutSecondsLeft: lockoutSecondsLeft,
+                                buttonHeight: 52,
+                              ),
+                      ),
+              ),
+            ),
           ],
         ),
-        const SizedBox(height: 2),
-        AnimatedSwitcher(
-          duration: PgMotion.duration(context, PgMotion.fast),
-          child: Text(
-            _authMode == _AuthMode.pin
-                ? 'Choose any role profile or type your PIN directly'
-                : _authMode == _AuthMode.password
-                ? 'Sign in with your assigned staff username and password'
-                : 'Sign in with your website Owner email to connect this PC or phone',
-            key: ValueKey(_authMode),
-            style: AppTextStyles.caption.copyWith(
-              color: tokens.textSecondary,
+      ),
+    );
+  }
+
+  /// Centered Sign-in Panel contents shared by PC and Tablet layouts.
+  Widget _buildCenteredAuthPanelContent(
+    BuildContext context, {
+    required String restaurantName,
+    String? logoBase64,
+    required double logoSize,
+    required double brandFontSize,
+    required double keyHeight,
+    required double keyGap,
+    required double buttonHeight,
+    required double verticalGap,
+    required int lockoutSecondsLeft,
+    required bool scrollableForm,
+  }) {
+    final t = LoginAppleTokens.of(context);
+
+    final Widget authBody;
+    if (_authMode == _AuthMode.pin) {
+      authBody = Focus(
+        key: const ValueKey('auth_mode_pin_pane'),
+        focusNode: _pinFocusNode,
+        autofocus: true,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: LoginApplePinDots(
+                length: _pin.length,
+                hasError: _errorMessage != null || lockoutSecondsLeft > 0,
+                shakeAnimation: _errorShakeCtrl,
+                onTap: () => _pinFocusNode.requestFocus(),
+              ),
             ),
+            SizedBox(height: verticalGap * 0.5),
+            _buildInlineStatusMessage(
+              context,
+              lockoutSecondsLeft: lockoutSecondsLeft,
+              compact: verticalGap < 16,
+            ),
+            SizedBox(height: verticalGap * 0.6),
+            LoginAppleKeypad(
+              keyHeight: keyHeight,
+              gap: keyGap,
+              enabled: !_isBusy && lockoutSecondsLeft == 0,
+              canClearOrDelete: _pin.isNotEmpty,
+              activeHardwareKey: _activeHardwareKey,
+              onDigit: (d) {
+                _pinFocusNode.requestFocus();
+                _appendDigit(d);
+              },
+              onClear: () {
+                _pinFocusNode.requestFocus();
+                _clearPin();
+              },
+              onDelete: () {
+                _pinFocusNode.requestFocus();
+                _backspace();
+              },
+            ),
+            SizedBox(height: verticalGap),
+            LoginApplePrimaryButton(
+              key: const Key('login_pin_submit_btn'),
+              label: lockoutSecondsLeft > 0
+                  ? 'Locked (${lockoutSecondsLeft}s)'
+                  : 'Sign in',
+              height: buttonHeight,
+              isLoading: _isBusy,
+              onPressed:
+                  (_pin.length >= _minPinLength &&
+                      !_isBusy &&
+                      lockoutSecondsLeft == 0)
+                  ? _submitPin
+                  : null,
+            ),
+          ],
+        ),
+      );
+    } else {
+      final form = _authMode == _AuthMode.password
+          ? _buildPasswordTab(
+              context,
+              lockoutSecondsLeft: lockoutSecondsLeft,
+              buttonHeight: buttonHeight,
+            )
+          : _buildOwnerTab(
+              context,
+              lockoutSecondsLeft: lockoutSecondsLeft,
+              buttonHeight: buttonHeight,
+            );
+      authBody = KeyedSubtree(
+        key: ValueKey('auth_mode_${_authMode.name}_pane'),
+        child: scrollableForm
+            ? ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: SingleChildScrollView(child: form),
+              )
+            : form,
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        LoginAppleRestaurantHeader(
+          key: const Key('login_restaurant_header'),
+          restaurantName: restaurantName,
+          logoBase64: logoBase64,
+          badgeSize: logoSize,
+          titleFontSize: brandFontSize,
+          gap: verticalGap * 0.5,
+        ),
+        SizedBox(height: verticalGap),
+        LoginAppleSegmentedControl(
+          selectedIndex: _authMode.index,
+          onSelect: (i) => _switchMode(_AuthMode.values[i]),
+        ),
+        SizedBox(height: verticalGap),
+        AnimatedSwitcher(
+          duration: PgMotion.duration(context, LoginAppleTokens.normalDuration),
+          switchInCurve: LoginAppleTokens.easeOut,
+          switchOutCurve: LoginAppleTokens.easeOut,
+          child: authBody,
+        ),
+        SizedBox(height: verticalGap * 0.85),
+        Text(
+          'Locks after 15 minutes of inactivity',
+          textAlign: TextAlign.center,
+          style: t.style(
+            size: 12.5,
+            weight: FontWeight.w400,
+            color: t.textSecondary,
           ),
         ),
       ],
     );
+  }
 
-    final pinPadWidget = Focus(
-      focusNode: _pinFocusNode,
-      autofocus: true,
-      child: AnimatedBuilder(
-        animation: _errorShakeCtrl,
-        builder: (context, child) => child!,
-        child: LoginPinPad(
-          pin: _pin,
-          selectedUser: selectedUser,
-          isBusy: _isBusy,
-          isPinFocused: _isPinFocused,
-          hasError: _errorMessage != null,
-          errorMessage: _errorMessage,
-          lockoutSecondsLeft: lockoutSecondsLeft,
-          shakeAnimation: _errorShakeCtrl,
-          activeHardwareKey: _activeHardwareKey,
-          onDigitPressed: (d) {
-            _pinFocusNode.requestFocus();
-            _appendDigit(d);
-          },
-          onClear: () {
-            _pinFocusNode.requestFocus();
-            _clearPin();
-          },
-          onBackspace: () {
-            _pinFocusNode.requestFocus();
-            _backspace();
-          },
-          onSubmit: _submitPin,
-          onTapPinWell: () => _pinFocusNode.requestFocus(),
-        ),
-      ),
-    );
-
-    final pinPane = useSideBySideNumpad
-        ? Row(
-            key: const ValueKey('auth_mode_pin_pane'),
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                flex: 53,
-                child: LoginStaffSelector(
-                  accounts: activeAccounts,
-                  selectedAccountId: _selectedAccountId,
-                  onSelectAccount: _selectAccountId,
-                  columns: staffCols,
-                  maxListHeight: 332,
-                ),
-              ),
-              const SizedBox(width: AppSpacing.lg),
-              Expanded(
-                flex: 47,
-                child: Container(
-                  padding: const EdgeInsets.all(AppSpacing.md + 2),
-                  decoration: BoxDecoration(
-                    color: tokens.isDark
-                        ? tokens.surfaceLow.withValues(alpha: 0.65)
-                        : tokens.surfaceLow,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: tokens.hairlineBorder),
-                  ),
-                  child: pinPadWidget,
-                ),
-              ),
-            ],
-          )
-        : Column(
-            key: const ValueKey('auth_mode_pin_pane'),
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              LoginStaffSelector(
-                accounts: activeAccounts,
-                selectedAccountId: _selectedAccountId,
-                onSelectAccount: _selectAccountId,
-                columns: staffCols,
-                maxListHeight: 240,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              pinPadWidget,
-            ],
-          );
-
-    final passwordPane = KeyedSubtree(
-      key: const ValueKey('auth_mode_password_pane'),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: LoginPasswordForm(
-              formKey: _passwordFormKey,
-              usernameController: _usernameCtrl,
-              passwordController: _passwordCtrl,
-              obscurePassword: _obscurePassword,
-              isBusy: _isBusy,
-              lockoutSecondsLeft: lockoutSecondsLeft,
-              errorMessage: _errorMessage,
-              accounts: activeAccounts,
-              onToggleObscure: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
-              onSubmit: _submitPassword,
-            ),
+  Widget _buildInlineStatusMessage(
+    BuildContext context, {
+    required int lockoutSecondsLeft,
+    required bool compact,
+  }) {
+    final t = LoginAppleTokens.of(context);
+    final Widget child;
+    if (lockoutSecondsLeft > 0) {
+      child = LoginAppleMessageBanner(
+        key: ValueKey('lockout_$lockoutSecondsLeft'),
+        message: 'Sign-in temporarily locked (${lockoutSecondsLeft}s)',
+        isLockout: true,
+      );
+    } else if (_errorMessage != null && _errorMessage!.trim().isNotEmpty) {
+      child = Semantics(
+        key: ValueKey('err_$_errorMessage'),
+        liveRegion: true,
+        label: _errorMessage!,
+        child: Text(
+          _errorMessage!,
+          textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: t.style(
+            size: 13.5,
+            weight: FontWeight.w500,
+            color: t.errorFg,
           ),
         ),
-      ),
-    );
+      );
+    } else {
+      child = SizedBox(
+        key: const ValueKey('pin_msg_empty'),
+        height: compact ? 18 : 20,
+      );
+    }
 
-    final ownerPane = KeyedSubtree(
-      key: const ValueKey('auth_mode_owner_pane'),
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 460),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
-            child: Form(
-              key: _ownerFormKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    key: const Key('owner_api_url_field'),
-                    controller: _ownerApiUrlCtrl,
-                    enabled: !_isBusy,
-                    keyboardType: TextInputType.url,
-                    decoration: const InputDecoration(
-                      labelText: 'Cloud API URL',
-                      hintText: 'https://api.yourrestaurant.in',
-                      prefixIcon: Icon(LucideIcons.server),
-                    ),
-                    validator: (value) => PgValidators.cloudUrl(value),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    key: const Key('owner_email_field'),
-                    controller: _ownerEmailCtrl,
-                    enabled: !_isBusy,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(
-                      labelText: 'Owner Email',
-                      hintText: 'owner@yourrestaurant.in',
-                      prefixIcon: Icon(LucideIcons.mail),
-                    ),
-                    validator: (value) {
-                      final trimmed = (value ?? '').trim();
-                      if (trimmed.isEmpty || !trimmed.contains('@')) {
-                        return 'Enter your registered owner email address';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextFormField(
-                    key: const Key('owner_password_field'),
-                    controller: _ownerPasswordCtrl,
-                    enabled: !_isBusy,
-                    obscureText: _ownerObscurePassword,
-                    onFieldSubmitted: (_) => _submitOwnerLogin(),
-                    decoration: InputDecoration(
-                      labelText: 'Owner Password',
-                      hintText: 'Enter your website account password',
-                      prefixIcon: const Icon(LucideIcons.lock),
-                      suffixIcon: IconButton(
-                        tooltip: _ownerObscurePassword
-                            ? 'Show password'
-                            : 'Hide password',
-                        icon: Icon(
-                          _ownerObscurePassword
-                              ? LucideIcons.eye
-                              : LucideIcons.eyeOff,
-                        ),
-                        onPressed: () => setState(
-                          () => _ownerObscurePassword = !_ownerObscurePassword,
-                        ),
-                      ),
-                    ),
-                    validator: (value) {
-                      if ((value ?? '').isEmpty) {
-                        return 'Enter your password';
-                      }
-                      return null;
-                    },
-                  ),
-                  if (_errorMessage != null && _errorMessage!.isNotEmpty) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.md,
-                        vertical: AppSpacing.sm,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tokens.danger.withValues(
-                          alpha: tokens.isDark ? 0.16 : 0.10,
-                        ),
-                        borderRadius: AppRadius.controlBorder,
-                        border: Border.all(
-                          color: tokens.danger.withValues(alpha: 0.4),
-                        ),
-                      ),
-                      child: Text(
-                        _errorMessage!,
-                        style: AppTextStyles.caption.copyWith(
-                          color: tokens.danger,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: AppSpacing.lg),
-                  PgButton(
-                    key: const Key('owner_login_submit_btn'),
-                    label: lockoutSecondsLeft > 0
-                        ? 'Locked (${lockoutSecondsLeft}s)'
-                        : 'Sign In & Pair Device',
-                    icon: LucideIcons.logIn,
-                    variant: PgButtonVariant.primary,
-                    expand: true,
-                    isLoading: _isBusy,
-                    onPressed: (_isBusy || lockoutSecondsLeft > 0)
-                        ? null
-                        : _submitOwnerLogin,
-                  ),
-                ],
-              ),
-            ),
-          ),
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: compact ? 20 : 24),
+      child: Center(
+        child: AnimatedSwitcher(
+          duration: PgMotion.duration(context, LoginAppleTokens.fastDuration),
+          child: child,
         ),
       ),
     );
+  }
 
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.xl),
-      decoration: BoxDecoration(
-        color: tokens.surfaceCard,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(
-          color: tokens.isDark
-              ? tokens.border
-              : tokens.border.withValues(alpha: 0.75),
-        ),
-        boxShadow: tokens.cardShadow(
-          elevated: true,
-          reducedMotion: reduced,
-        ),
-      ),
+  Widget _buildPasswordTab(
+    BuildContext context, {
+    required int lockoutSecondsLeft,
+    required double buttonHeight,
+  }) {
+    final t = LoginAppleTokens.of(context);
+    final disabled = _isBusy || lockoutSecondsLeft > 0;
+
+    return Form(
+      key: _passwordFormKey,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (useInlineHeaderSwitcher)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(child: headerText),
-                const SizedBox(width: AppSpacing.md),
-                SizedBox(width: 318, child: segmentedControl),
-              ],
-            )
-          else ...[
-            headerText,
-            const SizedBox(height: AppSpacing.md),
-            segmentedControl,
-          ],
-
-          const SizedBox(height: AppSpacing.md),
-          Divider(color: tokens.hairlineBorder, height: 1),
-          const SizedBox(height: AppSpacing.lg),
-
-          AnimatedSwitcher(
-            duration: PgMotion.duration(
-              context,
-              const Duration(milliseconds: 220),
+          TextFormField(
+            key: const Key('login_username_field'),
+            controller: _usernameCtrl,
+            enabled: !disabled,
+            textInputAction: TextInputAction.next,
+            onFieldSubmitted: (_) => _passwordFocusNode.requestFocus(),
+            style: t.style(size: 15),
+            decoration: t.inputDecoration(
+              labelText: 'Username',
+              hintText: 'Enter staff username',
             ),
-            switchInCurve: PgMotion.emphasizedDecelerate,
-            switchOutCurve: PgMotion.emphasizedAccelerate,
-            transitionBuilder: (child, animation) {
-              if (reduced) return child;
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0.02, 0),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: child,
-                ),
-              );
-            },
-            child: _authMode == _AuthMode.pin
-                ? pinPane
-                : _authMode == _AuthMode.password
-                ? passwordPane
-                : ownerPane,
+            validator: PgValidators.username,
           ),
-
-          if (showCompactPairingFooter) ...[
-            const SizedBox(height: AppSpacing.lg),
-            if (cloudStatus.isPaired)
-              LoginPairedCloudBanner(
-                endpoint: cloudStatus.displayEndpoint,
-                restaurantSlug: cloudStatus.restaurantSlug,
-                onRePair: _openPairTerminalDialog,
-              )
-            else
-              OutlinedButton.icon(
-                key: const Key('login_pair_terminal_btn'),
-                onPressed: _openPairTerminalDialog,
-                icon: const Icon(LucideIcons.link2, size: 15),
-                label: const Text('Pair Terminal'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: tokens.textPrimary,
-                  side: BorderSide(color: tokens.hairlineBorder),
-                  minimumSize: const Size(double.infinity, 44),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: AppRadius.controlBorder,
-                  ),
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const Key('login_password_field'),
+            focusNode: _passwordFocusNode,
+            controller: _passwordCtrl,
+            enabled: !disabled,
+            obscureText: _obscurePassword,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) {
+              if (!disabled) _submitPassword();
+            },
+            style: t.style(size: 15),
+            decoration: t.inputDecoration(
+              labelText: 'Password',
+              hintText: 'Enter password',
+              suffixIcon: IconButton(
+                constraints: const BoxConstraints(
+                  minWidth: LoginAppleTokens.minTouch,
+                  minHeight: LoginAppleTokens.minTouch,
+                ),
+                tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                onPressed: () =>
+                    setState(() => _obscurePassword = !_obscurePassword),
+                icon: Icon(
+                  _obscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
+                  size: 18,
+                  color: t.textSecondary,
                 ),
               ),
-          ],
-
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            'Auto-lock active (15m) • Keyboard & Numpad 0–9 supported',
-            style: AppTextStyles.caption.copyWith(
-              color: tokens.textMuted,
-              fontSize: 11,
             ),
-            textAlign: TextAlign.center,
+            validator: (value) {
+              if (value == null || value.isEmpty) {
+                return 'Password is required.';
+              }
+              return null;
+            },
+          ),
+          if (lockoutSecondsLeft > 0) ...[
+            const SizedBox(height: 12),
+            LoginAppleMessageBanner(
+              message: 'Sign-in temporarily locked (${lockoutSecondsLeft}s)',
+              isLockout: true,
+            ),
+          ] else if (_errorMessage != null &&
+              _errorMessage!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            LoginAppleMessageBanner(message: _errorMessage!),
+          ],
+          const SizedBox(height: 20),
+          LoginApplePrimaryButton(
+            key: const Key('login_password_submit_btn'),
+            label: lockoutSecondsLeft > 0
+                ? 'Locked (${lockoutSecondsLeft}s)'
+                : 'Sign in',
+            height: buttonHeight,
+            isLoading: _isBusy,
+            onPressed: disabled ? null : _submitPassword,
           ),
         ],
       ),
     );
   }
-}
 
-class _ModeTabButton extends StatelessWidget {
-  const _ModeTabButton({
-    super.key,
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.onTap,
-  });
+  Widget _buildOwnerTab(
+    BuildContext context, {
+    required int lockoutSecondsLeft,
+    required double buttonHeight,
+  }) {
+    final t = LoginAppleTokens.of(context);
+    final disabled = _isBusy || lockoutSecondsLeft > 0;
 
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    final fg = selected ? tokens.textPrimary : tokens.textSecondary;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: AnimatedContainer(
-        duration: PgMotion.duration(context, PgMotion.fast),
-        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
-        decoration: BoxDecoration(
-          color: selected
-              ? (tokens.isDark ? tokens.surfaceElevated : tokens.surfaceCard)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: Colors.black.withValues(
-                      alpha: tokens.isDark ? 0.35 : 0.08,
-                    ),
-                    blurRadius: 6,
-                    offset: const Offset(0, 1),
-                  ),
-                ]
-              : null,
-        ),
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 13.5,
-                color: selected ? tokens.primary : tokens.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: AppTextStyles.label.copyWith(
-                  color: fg,
-                  fontSize: 12,
-                  letterSpacing: 0,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+    return Form(
+      key: _ownerFormKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextFormField(
+            key: const Key('owner_api_url_field'),
+            controller: _ownerApiUrlCtrl,
+            enabled: !disabled,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.next,
+            style: t.style(size: 14, tabular: true),
+            decoration: t.inputDecoration(
+              labelText: 'Cloud API URL',
+              hintText: 'https://api.yourrestaurant.in',
+            ),
+            validator: (value) => PgValidators.cloudUrl(value),
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const Key('owner_email_field'),
+            controller: _ownerEmailCtrl,
+            enabled: !disabled,
+            keyboardType: TextInputType.emailAddress,
+            textInputAction: TextInputAction.next,
+            style: t.style(size: 15),
+            decoration: t.inputDecoration(
+              labelText: 'Owner Email',
+              hintText: 'owner@yourrestaurant.in',
+            ),
+            validator: (value) {
+              final trimmed = (value ?? '').trim();
+              if (trimmed.isEmpty || !trimmed.contains('@')) {
+                return 'Enter your registered owner email address';
+              }
+              return null;
+            },
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            key: const Key('owner_password_field'),
+            controller: _ownerPasswordCtrl,
+            enabled: !disabled,
+            obscureText: _ownerObscurePassword,
+            textInputAction: TextInputAction.done,
+            onFieldSubmitted: (_) {
+              if (!disabled) _submitOwnerLogin();
+            },
+            style: t.style(size: 15),
+            decoration: t.inputDecoration(
+              labelText: 'Owner Password',
+              hintText: 'Enter your website account password',
+              suffixIcon: IconButton(
+                constraints: const BoxConstraints(
+                  minWidth: LoginAppleTokens.minTouch,
+                  minHeight: LoginAppleTokens.minTouch,
+                ),
+                tooltip: _ownerObscurePassword
+                    ? 'Show password'
+                    : 'Hide password',
+                onPressed: () => setState(
+                  () => _ownerObscurePassword = !_ownerObscurePassword,
+                ),
+                icon: Icon(
+                  _ownerObscurePassword ? LucideIcons.eye : LucideIcons.eyeOff,
+                  size: 18,
+                  color: t.textSecondary,
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThemeTogglePill extends StatelessWidget {
-  const _ThemeTogglePill({
-    super.key,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  final bool isDark;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Tooltip(
-      message: isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
-      child: PgAsyncInkWell(
-        onTap: onTap,
-        debounceCooldown: Duration.zero,
-        borderRadius: AppRadius.pillBorder,
-        showProgressBar: false,
-        child: Container(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: 8,
-          ),
-          decoration: BoxDecoration(
-            color: tokens.surfaceCard,
-            borderRadius: AppRadius.pillBorder,
-            border: Border.all(
-              color: tokens.isDark ? tokens.border : tokens.hairlineBorder,
             ),
-            boxShadow: tokens.cardShadow(
-              elevated: false,
-              reducedMotion: PgMotion.reduced(context),
+            validator: (value) {
+              if ((value ?? '').isEmpty) {
+                return 'Enter your password';
+              }
+              return null;
+            },
+          ),
+          if (lockoutSecondsLeft > 0) ...[
+            const SizedBox(height: 12),
+            LoginAppleMessageBanner(
+              message: 'Sign-in temporarily locked (${lockoutSecondsLeft}s)',
+              isLockout: true,
             ),
+          ] else if (_errorMessage != null &&
+              _errorMessage!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            LoginAppleMessageBanner(message: _errorMessage!),
+          ],
+          const SizedBox(height: 20),
+          LoginApplePrimaryButton(
+            key: const Key('owner_login_submit_btn'),
+            label: lockoutSecondsLeft > 0
+                ? 'Locked (${lockoutSecondsLeft}s)'
+                : 'Sign In & Pair Device',
+            height: buttonHeight,
+            isLoading: _isBusy,
+            onPressed: disabled ? null : _submitOwnerLogin,
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                isDark ? LucideIcons.sun : LucideIcons.moon,
-                size: 15,
-                color: isDark ? tokens.secondary : tokens.primary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                isDark ? 'Light Mode' : 'Dark Mode',
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textPrimary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
+        ],
       ),
     );
   }
@@ -1752,19 +1906,19 @@ class _PairTerminalDialogState extends ConsumerState<_PairTerminalDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
+    final t = LoginAppleTokens.of(context);
     final screenWidth = MediaQuery.sizeOf(context).width;
     final dialogWidth = screenWidth < 500 ? screenWidth - 24 : 460.0;
 
     return Dialog(
       insetPadding: EdgeInsets.symmetric(
-        horizontal: screenWidth < 400 ? AppSpacing.md : AppSpacing.lg,
-        vertical: AppSpacing.xl,
+        horizontal: screenWidth < 400 ? 12 : 24,
+        vertical: 24,
       ),
-      backgroundColor: tokens.surfaceHigh,
+      backgroundColor: t.card,
+      elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: AppRadius.cardBorder,
-        side: BorderSide(color: tokens.hairlineBorder),
+        borderRadius: BorderRadius.circular(LoginAppleTokens.radiusPanel),
       ),
       child: SizedBox(
         width: dialogWidth,
@@ -1776,81 +1930,45 @@ class _PairTerminalDialogState extends ConsumerState<_PairTerminalDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Header
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.lg,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceLow,
-                  border: Border(
-                    bottom: BorderSide(color: tokens.hairlineBorder),
-                  ),
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(AppRadius.card),
-                  ),
-                ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 24, 20, 16),
                 child: Row(
                   children: [
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: tokens.primary,
-                        borderRadius: AppRadius.controlBorder,
-                      ),
-                      alignment: Alignment.center,
-                      child: Icon(
-                        LucideIcons.cloud,
-                        size: 18,
-                        color: tokens.onPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Pair Terminal with Cloud',
-                            style: AppTextStyles.h2.copyWith(
-                              color: tokens.textPrimary,
+                            style: t.style(
+                              size: 20,
+                              weight: FontWeight.w700,
+                              letterSpacing: -0.4,
                             ),
                           ),
+                          const SizedBox(height: 2),
                           Text(
-                            'One-time setup via Pairing QR or Restaurant Code',
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                            ),
+                            'Scan the admin Pairing QR or enter your restaurant code.',
+                            style: t.style(size: 13, color: t.textSecondary),
                           ),
                         ],
                       ),
                     ),
-                    PgAsyncIconButton(
-                      tooltip: 'Close',
-                      showSuccessFeedback: false,
-                      constraints: const BoxConstraints(
-                        minWidth: AppSpacing.minTouchTarget,
-                        minHeight: AppSpacing.minTouchTarget,
-                      ),
-                      onPressed: _isConnecting
-                          ? null
+                    LoginAppleUtilityButton(
+                      icon: LucideIcons.x,
+                      semanticsLabel: 'Close pairing dialog',
+                      useCardSurface: false,
+                      onTap: _isConnecting
+                          ? () {}
                           : () => Navigator.of(context).pop(false),
-                      icon: Icon(
-                        LucideIcons.x,
-                        size: 18,
-                        color: tokens.textSecondary,
-                      ),
                     ),
                   ],
                 ),
               ),
-
-              // Body
+              Divider(height: 1, color: t.hairline),
               Flexible(
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(AppSpacing.xl),
+                  padding: const EdgeInsets.all(24),
                   child: Form(
                     key: _formKey,
                     child: Column(
@@ -1858,126 +1976,91 @@ class _PairTerminalDialogState extends ConsumerState<_PairTerminalDialog> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (_error != null) ...[
-                          LoginErrorBanner(message: _error!),
-                          const SizedBox(height: AppSpacing.lg),
+                          LoginAppleMessageBanner(message: _error!),
+                          const SizedBox(height: 16),
                         ],
-                        PgButton(
+                        LoginApplePrimaryButton(
                           key: const Key('login_pair_scan_qr_btn'),
                           label: 'Scan Pair Staff Device QR',
-                          icon: LucideIcons.scanLine,
                           isLoading: _isConnecting,
-                          expand: true,
-                          onPressed: _scanPairingQr,
+                          onPressed: _isConnecting ? null : _scanPairingQr,
                         ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          'Ask an Admin or Manager to open Cloud & Devices and show the Pair Staff Device QR.',
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: AppSpacing.lg),
+                        const SizedBox(height: 20),
                         Row(
                           children: [
-                            Expanded(
-                              child: Divider(color: tokens.hairlineBorder),
-                            ),
+                            Expanded(child: Divider(color: t.hairline)),
                             Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: AppSpacing.md,
+                                horizontal: 12,
                               ),
                               child: Text(
                                 'OR PAIR WITH CODE',
-                                style: AppTextStyles.label.copyWith(
-                                  color: tokens.textMuted,
+                                style: t.style(
+                                  size: 11,
+                                  weight: FontWeight.w600,
+                                  color: t.textSecondary,
+                                  letterSpacing: 0.6,
                                 ),
                               ),
                             ),
-                            Expanded(
-                              child: Divider(color: tokens.hairlineBorder),
-                            ),
+                            Expanded(child: Divider(color: t.hairline)),
                           ],
                         ),
-                        const SizedBox(height: AppSpacing.lg),
+                        const SizedBox(height: 20),
                         TextFormField(
                           key: const Key('pair_cloud_url_field'),
                           controller: _apiUrlCtrl,
                           enabled: !_isConnecting,
                           autocorrect: false,
-                          style: AppTextStyles.monoSmall.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                          decoration: const InputDecoration(
+                          style: t.style(size: 14, tabular: true),
+                          decoration: t.inputDecoration(
                             labelText: 'Cloud API Base URL',
                             hintText: 'https://api.yourrestaurant.com',
-                            prefixIcon: Icon(LucideIcons.globe, size: 17),
                           ),
                           validator: (v) => PgValidators.cloudUrl(v),
                         ),
-                        const SizedBox(height: AppSpacing.md),
+                        const SizedBox(height: 12),
                         TextFormField(
                           key: const Key('pair_code_field'),
                           controller: _pairingCodeCtrl,
                           enabled: !_isConnecting,
                           autocorrect: false,
                           textCapitalization: TextCapitalization.characters,
-                          style: AppTextStyles.mono.copyWith(
-                            color: tokens.textPrimary,
+                          style: t.style(
+                            size: 15,
+                            weight: FontWeight.w600,
+                            tabular: true,
                           ),
-                          decoration: const InputDecoration(
+                          decoration: t.inputDecoration(
                             labelText: 'Restaurant Pairing Code',
                             hintText: 'DAWAT-2026',
-                            prefixIcon: Icon(LucideIcons.keyRound, size: 17),
                           ),
                           validator: PgValidators.pairingCode,
                         ),
-                        const SizedBox(height: AppSpacing.md),
+                        const SizedBox(height: 12),
                         TextFormField(
                           key: const Key('pair_device_name_field'),
                           controller: _deviceNameCtrl,
                           enabled: !_isConnecting,
-                          style: AppTextStyles.body.copyWith(
-                            color: tokens.textPrimary,
-                          ),
-                          decoration: const InputDecoration(
+                          style: t.style(size: 15),
+                          decoration: t.inputDecoration(
                             labelText: 'Terminal Name (Optional)',
                             hintText: 'Counter PC / Waiter Phone',
-                            prefixIcon: Icon(LucideIcons.monitor, size: 17),
                           ),
                           onFieldSubmitted: (_) => _pairManual(),
-                        ),
-                        const SizedBox(height: AppSpacing.sm),
-                        Text(
-                          'Credentials are persisted encrypted on this device; only HTTPS endpoints (or loopback HTTP in dev) are permitted.',
-                          style: AppTextStyles.caption.copyWith(
-                            color: tokens.textMuted,
-                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-
-              // Footer
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xl,
-                  vertical: AppSpacing.lg,
-                ),
-                decoration: BoxDecoration(
-                  color: tokens.surfaceLow,
-                  border: Border(
-                    top: BorderSide(color: tokens.hairlineBorder),
-                  ),
-                  borderRadius: const BorderRadius.vertical(
-                    bottom: Radius.circular(AppRadius.card),
-                  ),
-                ),
+              Divider(height: 1, color: t.hairline),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(24, 16, 24, 20),
                 child: Wrap(
                   alignment: WrapAlignment.end,
-                  spacing: AppSpacing.md,
-                  runSpacing: AppSpacing.sm,
+                  spacing: 12,
+                  runSpacing: 8,
                   children: [
                     PgButton(
                       label: 'Cancel',
@@ -1989,8 +2072,7 @@ class _PairTerminalDialogState extends ConsumerState<_PairTerminalDialog> {
                     PgButton(
                       key: const Key('pair_terminal_submit_btn'),
                       label: 'Pair Terminal',
-                      variant: PgButtonVariant.secondary,
-                      icon: LucideIcons.plugZap,
+                      variant: PgButtonVariant.primary,
                       isLoading: _isConnecting,
                       onPressed: _pairManual,
                     ),
@@ -2014,13 +2096,28 @@ class _PairingQrScannerDialog extends StatefulWidget {
 }
 
 class _PairingQrScannerDialogState extends State<_PairingQrScannerDialog> {
-  final MobileScannerController _scannerController = MobileScannerController();
+  MobileScannerController? _scannerController;
   final TextEditingController _pasteCtrl = TextEditingController();
   bool _handled = false;
 
+  bool get _supportsNativeCamera =>
+      !PgMotion.isTestEnvironment &&
+      (kIsWeb ||
+          defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+
+  @override
+  void initState() {
+    super.initState();
+    if (_supportsNativeCamera) {
+      _scannerController = MobileScannerController();
+    }
+  }
+
   @override
   void dispose() {
-    _scannerController.dispose();
+    _scannerController?.dispose();
     _pasteCtrl.dispose();
     super.dispose();
   }
@@ -2033,12 +2130,16 @@ class _PairingQrScannerDialogState extends State<_PairingQrScannerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
+    final t = LoginAppleTokens.of(context);
     return AlertDialog(
-      backgroundColor: tokens.surfaceHigh,
+      backgroundColor: t.card,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(LoginAppleTokens.radiusPanel),
+      ),
       title: Text(
         'Scan Pair Staff Device QR',
-        style: AppTextStyles.h2.copyWith(color: tokens.textPrimary),
+        style: t.style(size: 19, weight: FontWeight.w700),
       ),
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
@@ -2047,63 +2148,32 @@ class _PairingQrScannerDialogState extends State<_PairingQrScannerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ClipRRect(
-              borderRadius: AppRadius.controlBorder,
+              borderRadius: BorderRadius.circular(LoginAppleTokens.radiusCard),
               child: SizedBox(
-                height: 240,
-                child: MobileScanner(
-                  controller: _scannerController,
-                  onDetect: (BarcodeCapture capture) {
-                    for (final code in capture.barcodes) {
-                      final raw = code.rawValue;
-                      if (raw != null && raw.isNotEmpty) {
-                        _acceptPayload(raw);
-                        return;
-                      }
-                    }
-                  },
-                  errorBuilder: (context, error) {
-                    return Container(
-                      color: tokens.surfaceDefault,
-                      padding: const EdgeInsets.all(AppSpacing.lg),
-                      alignment: Alignment.center,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            LucideIcons.cameraOff,
-                            size: 32,
-                            color: tokens.textSecondary,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text(
-                            'Camera scanner unavailable on this device.',
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.bodyMedium.copyWith(
-                              color: tokens.textPrimary,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.xs),
-                          Text(
-                            'Paste the Dawatos pairing link or JSON payload below.',
-                            textAlign: TextAlign.center,
-                            style: AppTextStyles.caption.copyWith(
-                              color: tokens.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                height: 220,
+                child: _supportsNativeCamera
+                    ? MobileScanner(
+                        controller: _scannerController,
+                        onDetect: (BarcodeCapture capture) {
+                          for (final code in capture.barcodes) {
+                            final raw = code.rawValue;
+                            if (raw != null && raw.isNotEmpty) {
+                              _acceptPayload(raw);
+                              return;
+                            }
+                          }
+                        },
+                        errorBuilder: (context, error) =>
+                            _cameraFallbackBox(t),
+                      )
+                    : _cameraFallbackBox(t),
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
+            const SizedBox(height: 16),
             TextField(
               controller: _pasteCtrl,
-              style: AppTextStyles.monoSmall.copyWith(
-                color: tokens.textPrimary,
-              ),
-              decoration: const InputDecoration(
+              style: t.style(size: 13.5, tabular: true),
+              decoration: t.inputDecoration(
                 labelText: 'Or paste plategrid://pair?... / QR JSON',
                 hintText: 'plategrid://pair?url=https://...&code=DAWAT-01',
               ),
@@ -2125,41 +2195,30 @@ class _PairingQrScannerDialogState extends State<_PairingQrScannerDialog> {
       ],
     );
   }
-}
 
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
-    required this.label,
-    required this.value,
-    this.mono = false,
-  });
-
-  final String label;
-  final String value;
-  final bool mono;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = context.pgTokens;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(
-          label,
-          style: AppTextStyles.caption.copyWith(
-            color: tokens.textSecondary,
+  Widget _cameraFallbackBox(LoginAppleTokens t) {
+    return Container(
+      color: t.fill,
+      padding: const EdgeInsets.all(20),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(LucideIcons.cameraOff, size: 28, color: t.textSecondary),
+          const SizedBox(height: 12),
+          Text(
+            'Camera scanner unavailable on this device.',
+            textAlign: TextAlign.center,
+            style: t.style(size: 14, weight: FontWeight.w600),
           ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Flexible(
-          child: Text(
-            value,
-            style: (mono ? AppTextStyles.monoSmall : AppTextStyles.bodyMedium)
-                .copyWith(color: tokens.textPrimary),
-            overflow: TextOverflow.ellipsis,
+          const SizedBox(height: 4),
+          Text(
+            'Paste the Dawatos pairing link or JSON payload below.',
+            textAlign: TextAlign.center,
+            style: t.style(size: 12.5, color: t.textSecondary),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

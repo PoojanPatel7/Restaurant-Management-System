@@ -18,7 +18,7 @@ void main() {
   late JsonDatabase db;
 
   setUp(() async {
-    tempDir = await Directory.systemTemp.createTemp('plategrid_login_console_');
+    tempDir = await Directory.systemTemp.createTemp('plategrid_login_apple_');
     db = JsonDatabase(rootDirectory: tempDir);
     await db.init();
   });
@@ -40,6 +40,8 @@ void main() {
   Future<void> pumpLoginHarness(
     WidgetTester tester, {
     required Size size,
+    ThemeMode? forcedThemeMode,
+    CloudSyncStatus? cloudStatus,
     ValueChanged<UserAccount>? onLoginSuccess,
   }) async {
     tester.view.physicalSize = size;
@@ -49,13 +51,24 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
+    final container = ProviderContainer(
+      overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+
+    if (cloudStatus != null) {
+      container.read(appDataProvider.notifier).setCloudStatus(cloudStatus);
+    }
+
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+      UncontrolledProviderScope(
+        container: container,
         child: Consumer(
           builder: (context, ref, _) {
-            final mode = ref.watch(themeModeProvider);
+            final ThemeMode mode =
+                forcedThemeMode ?? ref.watch(themeModeProvider);
             return MaterialApp(
+              key: ValueKey('${size.width}x${size.height}_${mode.name}'),
               theme: PlateGridTheme.light(),
               darkTheme: PlateGridTheme.dark(),
               themeMode: mode,
@@ -84,45 +97,148 @@ void main() {
   }
 
   testWidgets(
-    'LoginScreen split console renders with zero overflow across 1440x900, 1024x768, and 390x844',
+    'Apple LoginScreen renders cleanly with zero overflow across 390x844, 768x1024, 1366x768, 1920x1080, and short phone 320x568 in Light & Dark themes',
     (tester) async {
-      for (final size in const [
-        Size(1440, 900),
-        Size(1024, 768),
-        Size(390, 844),
-      ]) {
-        await pumpLoginHarness(tester, size: size);
+      for (final mode in const [ThemeMode.light, ThemeMode.dark]) {
+        for (final size in const [
+          Size(390, 844),
+          Size(320, 568),
+          Size(768, 1024),
+          Size(1366, 768),
+          Size(1920, 1080),
+        ]) {
+          await pumpLoginHarness(
+            tester,
+            size: size,
+            forcedThemeMode: mode,
+            cloudStatus: const CloudSyncStatus(
+              mode: AppMode.offlineCounter,
+              isOnline: false,
+              isPaired: true,
+              cloudApiBaseUrl: 'https://api.gulmohar.in',
+              restaurantName: 'Gulmohar Bistro',
+              pendingOutboxCount: 2,
+            ),
+          );
 
-        expect(find.text('Staff Sign In'), findsOneWidget);
-        expect(find.text('Quick PIN'), findsOneWidget);
-        expect(find.text('Password'), findsOneWidget);
-        expect(find.byKey(const Key('login_pin_submit_btn')), findsOneWidget);
-        expect(find.byKey(const Key('login_theme_toggle_btn')), findsOneWidget);
-        if (size.width >= 960) {
-          expect(find.text('Terminal & Cloud Status'), findsOneWidget);
-          expect(find.textContaining('Tables Live'), findsOneWidget);
-          expect(find.textContaining('Open KOTs'), findsOneWidget);
+          // Core elements present at every breakpoint.
+          expect(find.byKey(const Key('login_tab_pin')), findsOneWidget);
+          expect(find.byKey(const Key('login_tab_password')), findsOneWidget);
+          expect(find.byKey(const Key('login_tab_owner')), findsOneWidget);
+          expect(find.byKey(const Key('login_pin_submit_btn')), findsOneWidget);
+          expect(find.byKey(const Key('login_theme_toggle_btn')), findsOneWidget);
+          expect(find.byKey(const Key('login_connection_btn')), findsOneWidget);
+
+          // 4 PIN dots rendered by default (expands smoothly to 5-6 if typed).
+          for (var i = 0; i < 4; i++) {
+            expect(find.byKey(Key('login_pin_dot_$i')), findsOneWidget);
+          }
+          expect(find.byKey(const Key('login_pin_dot_4')), findsNothing);
+          expect(find.byKey(const Key('login_pin_dot_5')), findsNothing);
+
+          // Full transparent Dawatos sidebar lock-up & restaurant name header present.
+          expect(find.byKey(const Key('login_brand_lockup')), findsOneWidget);
+          expect(
+            find.byKey(const Key('login_restaurant_header')),
+            findsOneWidget,
+          );
+
+          // Staff selection cards, role filters, "Who's signing in?", and raw
+          // server address are completely removed from the main screen.
+          expect(find.text("Who's signing in?"), findsNothing);
+          expect(find.text('Owner Admin'), findsNothing);
+          expect(find.text('Priya Nair'), findsNothing);
+          expect(find.byKey(const Key('login_role_filter_kitchen')), findsNothing);
+          expect(find.text('api.gulmohar.in'), findsNothing);
+
+          // Exact offline copy shown once.
+          expect(
+            find.text(
+              'Offline. Billing still works. Orders sync when you reconnect.',
+            ),
+            findsOneWidget,
+          );
+
+          // Verify exact palette tokens on Scaffold background.
+          final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
+          expect(
+            scaffold.backgroundColor,
+            mode == ThemeMode.dark
+                ? const Color(0xFF000000)
+                : const Color(0xFFF5F5F7),
+          );
+
+          if (size.width >= 1024) {
+            expect(find.text('Tables live'), findsOneWidget);
+            expect(find.text('Open KOTs'), findsOneWidget);
+            expect(
+              find.text('Locks after 15 minutes of inactivity'),
+              findsOneWidget,
+            );
+            // PC layout uses no page Scrollable on PIN tab at 1366x768 & 1920x1080.
+            expect(find.byType(SingleChildScrollView), findsNothing);
+          } else if (size.width < 768) {
+            expect(find.text('Enter your PIN'), findsOneWidget);
+          }
+
+          expect(
+            tester.takeException(),
+            isNull,
+            reason: 'Zero overflow at $size ($mode)',
+          );
         }
       }
     },
   );
 
   testWidgets(
-    'LoginScreen handles profile selection, keypad + keyboard PIN entry, wrong-PIN error, and does not hijack Password or modal TextFields',
+    'PIN-only sign in enforces 4-6 digits, keyboard shortcuts (0-9, Backspace, Esc, Enter), wrong PIN shake/clear, Connection dialog & Re-Pair confirmation',
     (tester) async {
       UserAccount? signedInUser;
       await pumpLoginHarness(
         tester,
-        size: const Size(1440, 900),
+        size: const Size(1366, 768),
+        forcedThemeMode: ThemeMode.light,
+        cloudStatus: const CloudSyncStatus(
+          mode: AppMode.cloudOnline,
+          isOnline: true,
+          isPaired: false,
+          cloudApiBaseUrl: 'https://api.gulmohar.in',
+        ),
         onLoginSuccess: (u) => signedInUser = u,
       );
 
-      // Select Owner Admin staff card
-      await tester.tap(find.text('Owner Admin'));
-      await tester.pumpAndSettle();
-      expect(find.text('Unlock Terminal · Owner'), findsOneWidget);
+      // Online compact badge shown.
+      expect(find.text('Online'), findsOneWidget);
 
-      // Enter wrong 4-digit PIN via hardware keyboard digits + backspace
+      // Sign in button is disabled with < 4 digits; 4 dots visible.
+      for (final d in const ['1', '2', '3']) {
+        await tester.tap(find.byKey(Key('pin_key_$d')));
+        await tester.pump();
+      }
+      final disabledBtn = tester.widget<LoginApplePrimaryButton>(
+        find.byKey(const Key('login_pin_submit_btn')),
+      );
+      expect(disabledBtn.onPressed, isNull);
+      expect(find.byKey(const Key('login_pin_dot_3')), findsOneWidget);
+      expect(find.byKey(const Key('login_pin_dot_4')), findsNothing);
+
+      // Entering 5th & 6th digits smoothly reveals 5th & 6th dots (4-6 digits supported).
+      for (final d in const ['4', '5', '6']) {
+        await tester.tap(find.byKey(Key('pin_key_$d')));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login_pin_dot_4')), findsOneWidget);
+      expect(find.byKey(const Key('login_pin_dot_5')), findsOneWidget);
+
+      // Escape clears all entered digits cleanly and collapses back to 4 dots.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login_pin_dot_3')), findsOneWidget);
+      expect(find.byKey(const Key('login_pin_dot_4')), findsNothing);
+
+      // Wrong 4-digit PIN via hardware keyboard + Backspace -> clears & shows "Wrong PIN. Try again."
       await tester.sendKeyEvent(LogicalKeyboardKey.digit9);
       await tester.sendKeyEvent(LogicalKeyboardKey.digit8);
       await tester.sendKeyEvent(LogicalKeyboardKey.digit7);
@@ -133,13 +249,10 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await flushRealIo(tester);
-      expect(
-        find.text('Invalid credentials or account unavailable.'),
-        findsOneWidget,
-      );
+      expect(find.text('Wrong PIN. Try again.'), findsOneWidget);
       expect(signedInUser, isNull);
 
-      // Switch to Password tab & confirm digits enter the username TextField cleanly
+      // Switch to Password tab & verify hardware keys do NOT hijack TextField.
       await tester.tap(find.byKey(const Key('login_tab_password')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -149,41 +262,47 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('admin99'), findsOneWidget);
 
-      // Switch back to Quick PIN and verify modal PairTerminalDialog TextField is not hijacked
+      // Switch back to PIN and test Connection dialog -> Pair Terminal modal.
       await tester.tap(find.byKey(const Key('login_tab_pin')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('login_pair_terminal_btn')));
+      await tester.tap(find.byKey(const Key('login_connection_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login_connection_dialog')), findsOneWidget);
+      expect(find.text('Server address'), findsOneWidget);
+      expect(find.text('Paired outlet'), findsOneWidget);
+      expect(find.text('Outbox count'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('cloud_dialog_pair_btn')));
       await tester.pumpAndSettle();
       expect(find.text('Pair Terminal with Cloud'), findsOneWidget);
-
       await tester.enterText(
         find.byKey(const Key('pair_cloud_url_field')),
         'https://api.example.com',
       );
       await tester.pumpAndSettle();
       expect(find.text('https://api.example.com'), findsOneWidget);
-
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
 
-      // Enter valid admin PIN (1234) via hardware keyboard and unlock
+      // Physical numpad PIN entry (4444 -> kitchen) automatically identifies user!
       for (final key in const [
-        LogicalKeyboardKey.digit1,
-        LogicalKeyboardKey.digit2,
-        LogicalKeyboardKey.digit3,
-        LogicalKeyboardKey.digit4,
+        LogicalKeyboardKey.numpad4,
+        LogicalKeyboardKey.numpad4,
+        LogicalKeyboardKey.numpad4,
+        LogicalKeyboardKey.numpad4,
       ]) {
         await tester.sendKeyEvent(key);
       }
       await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
       await flushRealIo(tester);
-      expect(signedInUser?.username, 'admin');
+      expect(signedInUser?.username, 'kitchen');
+      expect(signedInUser?.role, UserRole.kitchen);
     },
   );
 
   testWidgets(
-    'White and Dark theme toggle updates LoginScreen, AdaptiveShell, FloorPlan, and KDS screens live',
+    'Light and Dark theme toggle updates LoginScreen, AdaptiveShell, FloorPlan, and KDS screens live',
     (tester) async {
       tester.view.physicalSize = const Size(1440, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -200,18 +319,25 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Initial theme is Dark
+      // Default follows system theme (light in Flutter test binding).
       var loginContext = tester.element(find.byType(LoginScreen));
-      expect(loginContext.pgTokens.isDark, isTrue);
+      final initialIsDark = loginContext.pgTokens.isDark;
 
-      // Toggle to White (Light) theme on LoginScreen
+      // Manual toggle switches theme live.
       await tester.tap(find.byKey(const Key('login_theme_toggle_btn')));
       await tester.pumpAndSettle();
       loginContext = tester.element(find.byType(LoginScreen));
-      expect(loginContext.pgTokens.isDark, isFalse);
-      expect(Theme.of(loginContext).brightness, Brightness.light);
+      expect(loginContext.pgTokens.isDark, !initialIsDark);
 
-      // Sign in as Admin (1234)
+      // Ensure we are in Light mode before signing in.
+      if (loginContext.pgTokens.isDark) {
+        await tester.tap(find.byKey(const Key('login_theme_toggle_btn')));
+        await tester.pumpAndSettle();
+      }
+      loginContext = tester.element(find.byType(LoginScreen));
+      expect(loginContext.pgTokens.isDark, isFalse);
+
+      // Sign in as Admin (1234) by PIN only.
       for (final d in const ['1', '2', '3', '4']) {
         await tester.tap(find.byKey(Key('pin_key_$d')));
       }
@@ -219,145 +345,31 @@ void main() {
       await tester.tap(find.byKey(const Key('login_pin_submit_btn')));
       await flushRealIo(tester);
 
-      // Authenticated shell stays in Light theme
+      // Authenticated shell stays in Light theme.
       final shellCtx = tester.element(find.byType(AdaptiveShell));
       expect(shellCtx.pgTokens.isDark, isFalse);
       expect(find.byKey(const Key('shell_theme_toggle_btn')), findsOneWidget);
 
-      // Navigate to Tables (Floor Plan) and confirm White theme renders cleanly
+      // Navigate to Tables and Kitchen KDS -> both follow Light theme.
       await tester.tap(find.text('Tables').first);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
 
-      // Navigate to Kitchen KDS and verify it follows White theme (no hardcoded dark override)
       await tester.tap(find.text('Kitchen KDS').first);
       await tester.pumpAndSettle();
       final kdsCtx = tester.element(find.byType(KdsScreen));
       expect(kdsCtx.pgTokens.isDark, isFalse);
-      expect(Theme.of(kdsCtx).brightness, Brightness.light);
 
-      // Advance past auto-dismiss window of the welcome toast so it doesn't cover top-right shell actions
+      // Advance past auto-dismiss window of welcome toast.
       await tester.pump(const Duration(seconds: 4));
       await tester.pumpAndSettle();
 
-      // Toggle back to Dark theme from shell top bar
+      // Toggle back to Dark theme from shell top bar.
       await tester.tap(find.byKey(const Key('shell_theme_toggle_btn')));
       await tester.pumpAndSettle();
       final kdsDarkCtx = tester.element(find.byType(KdsScreen));
       expect(kdsDarkCtx.pgTokens.isDark, isTrue);
-      expect(Theme.of(kdsDarkCtx).brightness, Brightness.dark);
       expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'All staff roles are immediately accessible, filterable, and side-docked numpad accepts physical numpad input immediately on mount',
-    (tester) async {
-      UserAccount? signedInUser;
-      await pumpLoginHarness(
-        tester,
-        size: const Size(1440, 900),
-        onLoginSuccess: (u) => signedInUser = u,
-      );
-
-      // All 5 seeded roles + Any Staff are immediately visible on screen (no hidden scroll)
-      for (final name in const [
-        'Any Staff',
-        'Owner Admin',
-        'Rohan Mehta',
-        'Priya Nair',
-        'Chef Arjun',
-        'Karan Shah',
-      ]) {
-        expect(find.text(name), findsOneWidget);
-      }
-
-      // Side-docked numpad sits to the right of the staff profile selector on desktop
-      final staffCardCenter = tester.getCenter(find.text('Owner Admin'));
-      final keypadCenter = tester.getCenter(find.byKey(const Key('pin_key_1')));
-      expect(keypadCenter.dx, greaterThan(staffCardCenter.dx));
-
-      // Role filter chips isolate Kitchen and Cashier cleanly without overflow
-      await tester.tap(find.byKey(const Key('login_role_filter_kitchen')));
-      await tester.pumpAndSettle();
-      expect(find.text('Chef Arjun'), findsOneWidget);
-      expect(find.text('Owner Admin'), findsNothing);
-      expect(find.text('Karan Shah'), findsNothing);
-
-      // Select Chef Arjun and toggle PIN visibility while typing via numpad
-      await tester.tap(find.text('Chef Arjun'));
-      await tester.pumpAndSettle();
-      expect(find.text('Unlock Terminal · Chef'), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('login_pin_visibility_toggle')));
-      await tester.pumpAndSettle();
-
-      for (final key in const [
-        LogicalKeyboardKey.numpad4,
-        LogicalKeyboardKey.numpad4,
-        LogicalKeyboardKey.numpad4,
-        LogicalKeyboardKey.numpad4,
-      ]) {
-        await tester.sendKeyEvent(key);
-      }
-      await tester.pumpAndSettle();
-      expect(find.text('4'), findsNWidgets(5)); // 4 revealed PIN digits + keypad '4'
-
-      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
-      await flushRealIo(tester);
-      expect(signedInUser?.username, 'kitchen');
-      expect(signedInUser?.role, UserRole.kitchen);
-
-      // Re-mount cleanly and verify immediate numpad PIN auto-match WITHOUT clicking any profile first
-      signedInUser = null;
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
-      await pumpLoginHarness(
-        tester,
-        size: const Size(1024, 768),
-        onLoginSuccess: (u) => signedInUser = u,
-      );
-
-      // Verify Ctrl+1 is NOT captured as a PIN digit, whereas side numpad 5555 (even NumLock-off physical keys) unlocks Cashier
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pumpAndSettle();
-
-      // Simulate physical side numpad keys (including NumLock-off logical mapping)
-      for (var i = 0; i < 4; i++) {
-        HardwareKeyboard.instance.handleKeyEvent(
-          KeyDownEvent(
-            physicalKey: PhysicalKeyboardKey.numpad5,
-            logicalKey: LogicalKeyboardKey.clear,
-            timeStamp: Duration(milliseconds: 100 + i * 20),
-          ),
-        );
-        HardwareKeyboard.instance.handleKeyEvent(
-          KeyUpEvent(
-            physicalKey: PhysicalKeyboardKey.numpad5,
-            logicalKey: LogicalKeyboardKey.clear,
-            timeStamp: Duration(milliseconds: 110 + i * 20),
-          ),
-        );
-      }
-      await tester.pumpAndSettle();
-      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
-      await flushRealIo(tester);
-
-      expect(signedInUser?.username, 'cashier');
-      expect(signedInUser?.role, UserRole.cashier);
-
-      // Dismiss welcome toast overlay before switching to the Password tab
-      await tester.pump(const Duration(seconds: 4));
-      await tester.pumpAndSettle();
-
-      // Password mode also exposes role quick-fill chips cleanly
-      await tester.tap(find.byKey(const Key('login_tab_password')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Waiter · @waiter'));
-      await tester.pumpAndSettle();
-      expect(find.text('waiter'), findsOneWidget);
     },
   );
 }

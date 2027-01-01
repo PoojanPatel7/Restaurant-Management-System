@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:plategrid_local/app.dart';
@@ -34,8 +35,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('DAWAT OS'), findsWidgets);
-    expect(find.text('Staff Sign In'), findsOneWidget);
-    expect(find.text('Sign In with PIN'), findsOneWidget);
+    expect(find.byKey(const Key('login_tab_pin')), findsOneWidget);
+    expect(find.byKey(const Key('login_tab_password')), findsOneWidget);
+    expect(find.byKey(const Key('login_tab_owner')), findsOneWidget);
+    expect(find.byKey(const Key('login_pin_submit_btn')), findsOneWidget);
   });
 }
