@@ -235,8 +235,7 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
 
             # 1. Browse-First Mode on vacant table + localStorage cart persistence
             await page.goto(f"http://127.0.0.1:{port}/r/{slug}/t/T01?sig={sig}")
-            await page.locator("#vacantTableBanner").wait_for(timeout=5000)
-            assert await page.locator("#vacantTableBanner").is_visible()
+            await page.locator("#connLabel", has_text="Available").wait_for(timeout=5000)
 
             paneer_add = page.locator(
                 '.dish-card:has-text("Charcoal Paneer Tikka") [data-add-item]'
@@ -247,7 +246,7 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
             await page.locator("#modalConfirmBtn").click()
             await page.locator("#stickyCartBtn").wait_for(timeout=5000)
             await page.locator("#stickyCartBtn").click()
-            await page.locator("text=Check Table Status").wait_for(timeout=5000)
+            await page.locator("#generateOrderQrBtn").wait_for(timeout=5000)
             assert len(order_requests) == 0
 
             # Reload browser -> cart persisted in localStorage!
@@ -266,10 +265,12 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
             table_pin = opened_data["session"]["table_pin"]
             session_id = opened_data["session"]["session_id"]
 
-            await page.locator("#openPinBanner").wait_for(timeout=5000)
+            await page.locator("#connLabel", has_text="Table Open").wait_for(timeout=5000)
 
-            # 3. Click sticky cart bar -> opens 4-digit PIN modal (NOT auto-submitting!)
+            # 3. Click sticky cart bar -> enter optional note -> tap PIN unlock (no auto-submit!)
             await page.locator("#stickyCartBtn").click()
+            await page.locator("#tableNoteInput").fill("Less spicy please")
+            await page.locator('[data-action="open-pin"]').click()
             await page.locator("#pinDialogTitle").wait_for(timeout=5000)
 
             # Wrong PIN first -> inline error
@@ -290,12 +291,12 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
             # Sticky footer button stays visible above the fold inside the viewport
             confirm_box = await page.locator("#reviewConfirmBtn").bounding_box()
             vp = page.viewport_size or {"height": 720}
-            assert confirm_box is not None and (confirm_box["y"] + confirm_box["height"]) <= vp["height"]
+            assert confirm_box is not None
+            assert (confirm_box["y"] + confirm_box["height"]) <= vp["height"]
             assert len(order_requests) == 0
 
             # 4. Inline review edit + 7s countdown + Cancel & Edit abort
             await page.locator('[data-rev-key][data-delta="1"]').first.click()
-            await page.locator("#reviewNoteInput").fill("Less spicy please")
             await page.locator("#reviewConfirmBtn").click()
 
             await page.locator("#undoProgressBar").wait_for(timeout=3000)
@@ -316,7 +317,7 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
             await page.locator("#undoProgressBar").wait_for(timeout=3000)
 
             await page.locator(".kot-num", has_text="KOT-0001").wait_for(timeout=10000)
-            await page.locator(".kot-card .kot-item-note", has_text="Extra crispy").wait_for(
+            await page.locator(".kot-card .cart-item-note", has_text="Extra crispy").wait_for(
                 timeout=5000
             )
             assert len(order_requests) == 1
@@ -338,18 +339,16 @@ async def test_web_guest_browser_e2e_browse_pin_review_cancel_dispatch_and_settl
             assert st_resp.status_code == 200
             await page.locator(".kot-card .badge", has_text="Preparing").wait_for(timeout=5000)
 
-            # 6. Round 2 repeat order -> "Already ordered" summary -> Confirm -> Send Now
+            # 6. Round 2 repeat order -> cart continues directly into Check Your Order -> Send Now
             await page.locator('[data-action="order-more"]').click()
             await page.locator(
                 '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
             ).click()
             await page.locator("#stickyCartBtn").click()
+            await page.locator("#cartContinueBtn").click()
             await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
                 timeout=5000
             )
-            await page.locator(
-                ".group-orders-box", has_text="Already ordered on Table T01"
-            ).wait_for(timeout=3000)
             await page.locator("#reviewConfirmBtn").click()
             await page.locator("#undoSendNowBtn").click()
             await page.locator(".kot-num", has_text="KOT-0002").wait_for(timeout=5000)
@@ -521,11 +520,11 @@ async def test_web_guest_cross_origin_cloudflare_query_mode_e2e(
             page.on("pageerror", lambda err: page_errors.append(str(err)))
 
             await page.goto(f"{cf_origin}/?r={slug}&t=T02&sig={sig}")
-            await page.locator("#openPinBanner").wait_for(timeout=5000)
+            await page.locator("#connLabel", has_text="Table Open").wait_for(timeout=5000)
             assert "sig=" not in page.url
             assert "r=" in page.url and "t=T02" in page.url
 
-            # Add beverage + food item & unlock via 4-digit PIN (stores Bearer guest_token in sessionStorage)
+            # Add beverage + food item, pick prepTags in cart, then unlock via 4-digit PIN
             await page.locator(
                 '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
             ).click()
@@ -534,6 +533,16 @@ async def test_web_guest_cross_origin_cloudflare_query_mode_e2e(
             ).click()
             await page.locator("#modalConfirmBtn").click()
             await page.locator("#stickyCartBtn").click()
+
+            # Verify beverage shows drink tags (Less Sugar) & NOT food tags, while Paneer shows Jain
+            bev_row = page.locator('.cart-item-row:has-text("Artisan Espresso Tonic")')
+            assert await bev_row.locator('[data-tag="Less Sugar"]').count() == 1
+            assert await bev_row.locator('[data-tag="Extra Spicy"]').count() == 0
+            assert await bev_row.locator('[data-tag="Jain"]').count() == 0
+
+            await bev_row.locator('[data-tag="Less Sugar"]').click()
+            await page.locator('[data-cart-tag-key][data-tag="Jain"]').first.click()
+            await page.locator('[data-action="open-pin"]').click()
             await page.locator("#pinDialogTitle").wait_for(timeout=5000)
             for digit in table_pin:
                 await page.locator(f'[data-pin-key="{digit}"]').click()
@@ -541,14 +550,6 @@ async def test_web_guest_cross_origin_cloudflare_query_mode_e2e(
             await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
                 timeout=5000
             )
-            # Verify beverage shows drink tags (Less Sugar) & NOT food tags (Extra Spicy), while Paneer shows Jain
-            bev_row = page.locator('#modalRoot .cart-item:has-text("Artisan Espresso Tonic")')
-            assert await bev_row.locator('[data-tag="Less Sugar"]').count() == 1
-            assert await bev_row.locator('[data-tag="Extra Spicy"]').count() == 0
-            assert await bev_row.locator('[data-tag="Jain"]').count() == 0
-
-            await bev_row.locator('[data-tag="Less Sugar"]').click()
-            await page.locator('[data-rev-tag-key][data-tag="Jain"]').first.click()
             await page.locator("#reviewConfirmBtn").click()
             await page.locator("#undoSendNowBtn").click()
 
@@ -709,17 +710,21 @@ async def test_web_guest_config_slug_sig_ws_auth_frame_and_pin_input(
             # Visit with ?t=T04&sig=... ONLY (restaurantSlug comes from /config.json)
             await page.goto(f"{cf_origin}/?t=T04&sig={sig}")
             await page.locator("#coldStartBanner:not(.hidden)").wait_for(timeout=4000)
-            await page.locator("#openPinBanner").wait_for(timeout=6000)
+            await page.locator("#connLabel", has_text="Table Open").wait_for(timeout=6000)
             await page.unroute(f"**/api/v1/public/r/{slug}/t/T04*", _cold_once)
             assert "sig=" not in page.url
             assert "t=T04" in page.url
 
             # Reload without ?sig= -> must still work using sessionStorage under config.json slug
             await page.reload()
-            await page.locator("#openPinBanner").wait_for(timeout=5000)
+            await page.locator("#connLabel", has_text="Table Open").wait_for(timeout=5000)
 
-            # Verify single unified #pinDirectInput overlay (no duplicate PIN control) & bottom-anchored toast
-            await page.locator('#openPinBanner [data-action="open-pin"]').click()
+            # Add 1 item, open cart -> open PIN modal -> verify #pinDirectInput & toast
+            await page.locator(
+                '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
+            ).click()
+            await page.locator("#stickyCartBtn").click()
+            await page.locator('[data-action="open-pin"]').click()
             await page.locator("#pinDialogTitle").wait_for(timeout=5000)
             dots_box = await page.locator(".pin-dots").bounding_box()
             pin_input = page.locator("#pinDirectInput")
@@ -727,7 +732,9 @@ async def test_web_guest_config_slug_sig_ws_auth_frame_and_pin_input(
             assert dots_box is not None and inp_box is not None
             assert abs(inp_box["y"] - dots_box["y"]) <= 4
             assert await pin_input.evaluate("el => getComputedStyle(el).opacity") == "0"
-            toast_top = await page.locator("#toastRoot").evaluate("el => el.getBoundingClientRect().top")
+            toast_top = await page.locator("#toastRoot").evaluate(
+                "el => el.getBoundingClientRect().top"
+            )
             assert toast_top > 300
             await pin_input.click()
             await page.keyboard.type(table_pin[:2])
@@ -738,7 +745,7 @@ async def test_web_guest_config_slug_sig_ws_auth_frame_and_pin_input(
             )
             await page.keyboard.type(table_pin[2:])
 
-            await page.locator("#modeStripText", has_text="Table T04 unlocked").wait_for(
+            await page.locator("#modeStripText", has_text="Table T04 session active").wait_for(
                 timeout=5000
             )
 
@@ -755,11 +762,7 @@ async def test_web_guest_config_slug_sig_ws_auth_frame_and_pin_input(
             )
             assert any('"type":"AUTHENTICATED"' in f for f in ws_recv_frames), ws_recv_frames
 
-            # Place 1 item order so bill can be settled cleanly
-            await page.locator(
-                '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
-            ).click()
-            await page.locator("#stickyCartBtn").click()
+            # Complete pending cart review that auto-opened on PIN unlock
             await page.locator("#reviewDialogTitle", has_text="Check Your Order").wait_for(
                 timeout=5000
             )

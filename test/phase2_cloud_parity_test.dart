@@ -318,4 +318,166 @@ void main() {
       isTrue,
     );
   });
+
+  testWidgets('PreBookTableDialog validates max lengths before submitting', (
+    tester,
+  ) async {
+    PreBookDialogInput? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: PlateGridTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: ElevatedButton(
+              onPressed: () async {
+                result = await showPreBookTableDialog(
+                  context,
+                  table: TableModel(
+                    id: 'tbl-v1',
+                    code: 'T09',
+                    name: 'Table 09',
+                    zone: 'Main Hall',
+                    capacity: 4,
+                    qrUrl: '',
+                    updatedAt: DateTime.utc(2026),
+                  ),
+                );
+              },
+              child: const Text('OpenPreBook'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('OpenPreBook'));
+    await tester.pumpAndSettle();
+
+    // Pure punctuation is rejected by PgValidators.personNameOptional.
+    await tester.enterText(
+      find.byKey(const Key('prebook_guest_field')),
+      '@@@',
+    );
+    await tester.tap(find.byKey(const Key('prebook_confirm_btn')));
+    await tester.pump();
+    expect(find.text('Enter a valid name'), findsOneWidget);
+    expect(result, isNull);
+
+    await tester.enterText(
+      find.byKey(const Key('prebook_guest_field')),
+      'Aarav Mehta',
+    );
+    await tester.enterText(
+      find.byKey(const Key('prebook_time_field')),
+      '8:30 PM',
+    );
+    await tester.tap(find.byKey(const Key('prebook_confirm_btn')));
+    await tester.pumpAndSettle();
+    expect(result, isNotNull);
+    expect(result!.guestName, 'Aarav Mehta');
+  });
+
+  test('applyRemoteWsEvent syncs session kotIds and clears approved pendingQrOrders', () async {
+    final container = ProviderContainer(
+      overrides: [jsonDatabaseProvider.overrideWithValue(db)],
+    );
+    addTearDown(container.dispose);
+
+    final repo = container.read(appDataProvider.notifier);
+    final t01 = repo.state.tables.firstWhere((t) => t.code == 'T01');
+    final now = DateTime.utc(2026, 12, 30, 12);
+
+    await repo.applyRemoteWsEvent(
+      WsEvent(
+        type: WsEventType.sessionOpened,
+        payload: TableSession(
+          sessionId: 'ses-sync-1',
+          tableId: t01.id,
+          tableCode: t01.code,
+          status: SessionStatus.waiterVerified,
+          token: 'tok-1',
+          createdAt: now,
+        ).toJson(),
+        timestamp: now,
+      ),
+    );
+    await repo.applyRemoteWsEvent(
+      WsEvent(
+        type: WsEventType.pendingQrOrderCreated,
+        payload: PendingQrOrder(
+          id: 'pqr-sync-1',
+          idempotencyKey: 'idem-pqr-1',
+          sessionId: 'ses-sync-1',
+          tableId: t01.id,
+          tableCode: t01.code,
+          items: const [
+            OrderLineItem(
+              menuItemId: 'item-1',
+              name: 'Paneer Tikka',
+              qty: 1,
+              unitPrice: 220,
+              gstPercent: 5,
+            ),
+          ],
+          estimatedTotal: 231,
+          status: 'pending',
+          expiresAt: now.add(const Duration(minutes: 15)),
+          createdAt: now,
+        ).toJson(),
+        timestamp: now,
+      ),
+    );
+    expect(repo.state.pendingQrOrders.length, 1);
+
+    await repo.applyRemoteWsEvent(
+      WsEvent(
+        type: WsEventType.kotCreated,
+        payload: KotOrder(
+          id: 'kot-sync-1',
+          kotNumber: 'KOT-0099',
+          sessionId: 'ses-sync-1',
+          tableId: t01.id,
+          tableCode: t01.code,
+          status: KotStatus.newOrder,
+          items: const [
+            OrderLineItem(
+              menuItemId: 'item-1',
+              name: 'Paneer Tikka',
+              qty: 1,
+              unitPrice: 220,
+              gstPercent: 5,
+            ),
+          ],
+          createdByUserId: 'usr-waiter',
+          createdByName: 'Waiter',
+          createdAt: now,
+          updatedAt: now,
+        ).toJson(),
+        timestamp: now,
+      ),
+    );
+    await repo.applyRemoteWsEvent(
+      WsEvent(
+        type: WsEventType.pendingQrOrderUpdated,
+        payload: PendingQrOrder(
+          id: 'pqr-sync-1',
+          idempotencyKey: 'idem-pqr-1',
+          sessionId: 'ses-sync-1',
+          tableId: t01.id,
+          tableCode: t01.code,
+          items: const [],
+          estimatedTotal: 231,
+          status: 'approved',
+          expiresAt: now.add(const Duration(minutes: 15)),
+          createdAt: now,
+        ).toJson(),
+        timestamp: now,
+      ),
+    );
+
+    final updatedSess = repo.state.sessions
+        .firstWhere((s) => s.sessionId == 'ses-sync-1');
+    expect(updatedSess.kotIds, contains('kot-sync-1'));
+    expect(repo.state.pendingQrOrders, isEmpty);
+  });
 }

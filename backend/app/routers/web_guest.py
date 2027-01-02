@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 
 router = APIRouter(tags=["web_guest"])
 
@@ -61,21 +61,32 @@ def _serve_asset(asset_name: str) -> Response:
     media_type = _ALLOWED_ASSETS.get(asset_name)
     if media_type is None:
         raise HTTPException(status_code=404, detail="Asset not found.")
+    if asset_name == "config.json":
+        # FastAPI serves guest pages same-origin; override static CF config so
+        # API & WebSocket requests always target this backend host directly.
+        return JSONResponse(
+            content={
+                "apiBaseUrl": "",
+                "restaurantSlug": "",
+                "brandName": "",
+                "accentPreset": "blue",
+                "footerNote": "Powered by Dawatos Cloud",
+            },
+            headers={
+                "Content-Security-Policy": "default-src 'none'",
+                "Cache-Control": "no-store, no-cache, must-revalidate",
+            },
+        )
     guest_dir = resolve_web_guest_dir()
     asset_path = (guest_dir / asset_name).resolve()
     if asset_path.parent != guest_dir.resolve() or not asset_path.is_file():
         raise HTTPException(status_code=404, detail="Asset not found.")
-    cache_hdr = (
-        "no-store, no-cache, must-revalidate"
-        if asset_name == "config.json"
-        else "public, max-age=300"
-    )
     return FileResponse(
         path=asset_path,
         media_type=media_type,
         headers={
             "Content-Security-Policy": "default-src 'none'",
-            "Cache-Control": cache_hdr,
+            "Cache-Control": "public, max-age=300",
         },
     )
 

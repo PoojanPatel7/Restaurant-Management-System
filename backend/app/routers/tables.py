@@ -728,7 +728,23 @@ async def transfer_table_session(
             payload={},
         )
         ev_seq = ev.event_seq
+        ev_src = await record_sync_event(
+            db,
+            restaurant_id=staff.restaurant_id,
+            event_type="TABLE_UPDATED",
+            audience="all_tenant",
+            payload=src_payload,
+        )
+        ev_src_seq = ev_src.event_seq
         src_session_id = src_sess.session_id
+        src_table_id_str = str(src_table.id)
+        src_guest_payload = {
+            "id": src_payload["id"],
+            "code": src_payload["code"],
+            "name": src_payload["name"],
+            "zone": src_payload["zone"],
+            "table_state": "free",
+        }
 
     await ws_hub.publish_tenant_event(
         restaurant_id=staff.restaurant_id,
@@ -736,6 +752,15 @@ async def transfer_table_session(
         payload={},
         audience="all_tenant",
         event_seq=ev_seq,
+    )
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="TABLE_UPDATED",
+        payload=src_payload,
+        audience="all_tenant",
+        event_seq=ev_src_seq,
+        guest_payload=src_guest_payload,
+        guest_table_id=src_table_id_str,
     )
     await ws_hub.disconnect_guests_for_session(
         staff.restaurant_id,
@@ -970,6 +995,14 @@ async def approve_pending_qr_order(
             payload=kot_payload,
         )
         ev_seq = ev.event_seq
+        ev_pending = await record_sync_event(
+            db,
+            restaurant_id=staff.restaurant_id,
+            event_type="PENDING_QR_ORDER_UPDATED",
+            audience="staff",
+            payload=order_payload,
+        )
+        ev_pending_seq = ev_pending.event_seq
 
     await ws_hub.publish_tenant_event(
         restaurant_id=staff.restaurant_id,
@@ -978,6 +1011,16 @@ async def approve_pending_qr_order(
         audience="kitchen",
         event_seq=ev_seq,
         guest_payload=guest_kot_payload,
+        guest_session_id=session_id_str,
+        guest_table_id=table_id_str,
+    )
+    await ws_hub.publish_tenant_event(
+        restaurant_id=staff.restaurant_id,
+        event_type="PENDING_QR_ORDER_UPDATED",
+        payload=order_payload,
+        audience="staff",
+        event_seq=ev_pending_seq,
+        guest_payload=order_payload,
         guest_session_id=session_id_str,
         guest_table_id=table_id_str,
     )

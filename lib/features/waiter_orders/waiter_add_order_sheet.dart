@@ -305,6 +305,7 @@ class _WaiterAddOrderSheetState extends ConsumerState<WaiterAddOrderSheet> {
             controller: controller,
             autofocus: true,
             maxLines: 2,
+            maxLength: 200,
             decoration: InputDecoration(
               hintText: 'e.g., Less spicy, no onion, extra hot',
               labelText: existing.name,
@@ -952,6 +953,7 @@ class _ItemCustomizeDialogState extends State<_ItemCustomizeDialog> {
               TextField(
                 controller: _noteController,
                 maxLines: 2,
+                maxLength: 200,
                 decoration: const InputDecoration(
                   hintText: 'e.g., Less oil, extra spicy, serve first',
                 ),

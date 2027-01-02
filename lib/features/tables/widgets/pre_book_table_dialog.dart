@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../core/models/models.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/plategrid_theme.dart';
+import '../../../core/utils/utils.dart';
 import '../../../core/widgets/widgets.dart';
 
 /// Result returned from [showPreBookTableDialog].
@@ -134,6 +135,7 @@ class _PreBookTableDialog extends StatefulWidget {
 }
 
 class _PreBookTableDialogState extends State<_PreBookTableDialog> {
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   late final TextEditingController _guestCtrl;
   late final TextEditingController _timeCtrl;
   late final TextEditingController _noteCtrl;
@@ -186,48 +188,64 @@ class _PreBookTableDialogState extends State<_PreBookTableDialog> {
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Customers scanning Table ${widget.table.code}\'s QR on your live hosted web menu will immediately see an "Already Booked" notice.',
-                style: AppTextStyles.caption.copyWith(
-                  color: tokens.textSecondary,
+          child: Form(
+            key: _formKey,
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Customers scanning Table ${widget.table.code}\'s QR on your live hosted web menu will immediately see an "Already Booked" notice.',
+                  style: AppTextStyles.caption.copyWith(
+                    color: tokens.textSecondary,
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                key: const Key('prebook_guest_field'),
-                controller: _guestCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Guest Name (Optional, staff only)',
-                  hintText: 'e.g., Rahul Sharma',
-                  prefixIcon: Icon(LucideIcons.user, size: 16),
+                const SizedBox(height: AppSpacing.md),
+                TextFormField(
+                  key: const Key('prebook_guest_field'),
+                  controller: _guestCtrl,
+                  maxLength: 120,
+                  validator: (v) =>
+                      PgValidators.personNameOptional(v, max: 120),
+                  decoration: const InputDecoration(
+                    labelText: 'Guest Name (Optional, staff only)',
+                    hintText: 'e.g., Rahul Sharma',
+                    prefixIcon: Icon(LucideIcons.user, size: 16),
+                    counterText: '',
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm + 2),
-              TextField(
-                key: const Key('prebook_time_field'),
-                controller: _timeCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Reserved Time (Optional)',
-                  hintText: 'e.g., 8:00 PM',
-                  prefixIcon: Icon(LucideIcons.clock, size: 16),
+                const SizedBox(height: AppSpacing.sm + 2),
+                TextFormField(
+                  key: const Key('prebook_time_field'),
+                  controller: _timeCtrl,
+                  maxLength: 64,
+                  validator: (v) =>
+                      PgValidators.maxLength(v, 64, label: 'Reserved time'),
+                  decoration: const InputDecoration(
+                    labelText: 'Reserved Time (Optional)',
+                    hintText: 'e.g., 8:00 PM',
+                    prefixIcon: Icon(LucideIcons.clock, size: 16),
+                    counterText: '',
+                  ),
                 ),
-              ),
-              const SizedBox(height: AppSpacing.sm + 2),
-              TextField(
-                key: const Key('prebook_note_field'),
-                controller: _noteCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Booking Note (Optional)',
-                  hintText: 'e.g., Window seat, birthday setup',
-                  prefixIcon: Icon(LucideIcons.messageSquare, size: 16),
+                const SizedBox(height: AppSpacing.sm + 2),
+                TextFormField(
+                  key: const Key('prebook_note_field'),
+                  controller: _noteCtrl,
+                  maxLines: 2,
+                  maxLength: 300,
+                  validator: (v) =>
+                      PgValidators.notesOptional(v, max: 300),
+                  decoration: const InputDecoration(
+                    labelText: 'Booking Note (Optional)',
+                    hintText: 'e.g., Window seat, birthday setup',
+                    prefixIcon: Icon(LucideIcons.messageSquare, size: 16),
+                    counterText: '',
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -241,13 +259,16 @@ class _PreBookTableDialogState extends State<_PreBookTableDialog> {
           key: const Key('prebook_confirm_btn'),
           label: 'Mark Pre-Booked',
           icon: LucideIcons.calendarCheck,
-          onPressed: () => Navigator.of(context).pop(
-            PreBookDialogInput(
-              guestName: _guestCtrl.text.trim(),
-              bookingTime: _timeCtrl.text.trim(),
-              note: _noteCtrl.text.trim(),
-            ),
-          ),
+          onPressed: () {
+            if (!(_formKey.currentState?.validate() ?? false)) return;
+            Navigator.of(context).pop(
+              PreBookDialogInput(
+                guestName: _guestCtrl.text.trim(),
+                bookingTime: _timeCtrl.text.trim(),
+                note: _noteCtrl.text.trim(),
+              ),
+            );
+          },
         ),
       ],
     );

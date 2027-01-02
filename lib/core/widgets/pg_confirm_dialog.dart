@@ -302,6 +302,10 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
       setState(() => _error = 'Please enter at least 3 characters.');
       return;
     }
+    if (trimmed.length > 300) {
+      setState(() => _error = 'Reason must be at most 300 characters.');
+      return;
+    }
     final asyncCb = widget.onConfirmAsync;
     if (asyncCb == null) {
       Navigator.of(context).pop(trimmed);
@@ -402,10 +406,12 @@ class _PgReasonConfirmDialogState extends State<_PgReasonConfirmDialog> {
                   enabled: !_isBusy,
                   maxLines: 2,
                   minLines: 1,
+                  maxLength: 300,
                   style: AppTextStyles.body.copyWith(color: tokens.textPrimary),
                   decoration: InputDecoration(
                     hintText: widget.hintText,
                     errorText: _error,
+                    counterText: '',
                   ),
                   onSubmitted: (_) => _submit(),
                 ),

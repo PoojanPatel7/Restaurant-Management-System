@@ -408,3 +408,159 @@ async def test_order_qr_unjoined_guest_receives_sanitized_kots_and_live_ws_updat
         except TimeoutError:
             serve_task.cancel()
             await asyncio.gather(serve_task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_waiter_approve_pending_qr_and_transfer_broadcasts_all_roles(
+    app_instance: object,
+    client: AsyncClient,
+    seeded_tenants: dict[str, dict[str, str]],
+) -> None:
+    rid = seeded_tenants["a"]["restaurant_id"]
+    slug = seeded_tenants["a"]["slug"]
+    owner_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="admin", pin="1234", device_id="owner-flow"
+    )
+    waiter_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="waiter", pin="3333", device_id="waiter-flow"
+    )
+    kitchen_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="kitchen", pin="4444", device_id="kds-flow"
+    )
+    owner_hdr = {"Authorization": f"Bearer {owner_tok}"}
+    waiter_hdr = {"Authorization": f"Bearer {waiter_tok}"}
+
+    assert (
+        await client.put(
+            "/api/v1/config",
+            json={"require_waiter_qr_approval": True},
+            headers=owner_hdr,
+        )
+    ).status_code == 200
+
+    tables = (await client.get("/api/v1/tables", headers=waiter_hdr)).json()
+    menu = (await client.get("/api/v1/menu", headers=waiter_hdr)).json()
+    t04 = next(t for t in tables if t["code"] == "T01")
+    t05 = next(t for t in tables if t["code"] == "T02")
+    sig04 = t04["qr_sig"]
+    item = menu["items"][0]
+
+    open_resp = await client.post(
+        f"/api/v1/tables/{t04['id']}/open",
+        json={"guest_count": 2},
+        headers=waiter_hdr,
+    )
+    assert open_resp.status_code == 200
+    pin = open_resp.json()["session"]["table_pin"]
+    sid = open_resp.json()["session"]["session_id"]
+
+    join_resp = await client.post(
+        f"/api/v1/public/r/{slug}/t/{t04['code']}/join?sig={sig04}",
+        json={"pin": pin},
+    )
+    assert join_resp.status_code == 200
+    guest_tok = join_resp.json()["guest_token"]
+
+    order_resp = await client.post(
+        f"/api/v1/public/sessions/{sid}/orders",
+        json={
+            "idempotency_key": str(uuid.uuid4()),
+            "items": [{"menuItemId": item["id"], "qty": 1}],
+            "note": "No garlic",
+        },
+        headers={"Authorization": f"Bearer {guest_tok}"},
+    )
+    assert order_resp.status_code == 202
+    pending_id = order_resp.json()["pending_order"]["id"]
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+
+    class _NoSignalServer(uvicorn.Server):
+        def install_signal_handlers(self) -> None:
+            return None
+
+    server = _NoSignalServer(
+        uvicorn.Config(
+            app_instance,  # type: ignore[arg-type]
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            lifespan="off",
+        )
+    )
+    serve_task = asyncio.create_task(server.serve())
+    for _ in range(100):
+        if server.started:
+            break
+        await asyncio.sleep(0.05)
+    assert server.started
+
+    async def _connect_staff(tok: str) -> object:
+        ws = await websockets.connect(f"ws://127.0.0.1:{port}/ws")
+        await ws.send(json.dumps({"type": "AUTH", "token": tok}))
+        reg_msg = json.loads(await asyncio.wait_for(ws.recv(), timeout=3.0))
+        assert reg_msg["type"] == "REGISTERED"
+        return ws
+
+    try:
+        owner_ws = await _connect_staff(owner_tok)
+        kitchen_ws = await _connect_staff(kitchen_tok)
+        guest_ws = await websockets.connect(
+            f"ws://127.0.0.1:{port}/ws/public?slug={slug}&table_code={t04['code']}&sig={sig04}"
+        )
+        reg = json.loads(await asyncio.wait_for(guest_ws.recv(), timeout=3.0))
+        assert reg["type"] == "REGISTERED"
+
+        try:
+            app_resp = await client.post(
+                f"/api/v1/pending-qr-orders/{pending_id}/approve",
+                headers=waiter_hdr,
+            )
+            assert app_resp.status_code == 200
+
+            async def _collect_types(ws_conn: object, expected: set[str]) -> dict[str, dict]:
+                seen: dict[str, dict] = {}
+                for _ in range(20):
+                    if expected.issubset(seen):
+                        break
+                    msg = json.loads(await asyncio.wait_for(ws_conn.recv(), timeout=3.0))  # type: ignore[attr-defined]
+                    seen[msg["type"]] = msg
+                return seen
+
+            owner_events = await _collect_types(
+                owner_ws, {"KOT_CREATED", "PENDING_QR_ORDER_UPDATED"}
+            )
+            assert owner_events["PENDING_QR_ORDER_UPDATED"]["payload"]["status"] == "approved"
+            assert owner_events["PENDING_QR_ORDER_UPDATED"]["payload"]["id"] == pending_id
+
+            kds_events = await _collect_types(kitchen_ws, {"KOT_CREATED"})
+            assert kds_events["KOT_CREATED"]["payload"]["table_code"] == t04["code"]
+
+            guest_events = await _collect_types(
+                guest_ws, {"KOT_CREATED", "PENDING_QR_ORDER_UPDATED"}
+            )
+            assert guest_events["PENDING_QR_ORDER_UPDATED"]["payload"]["status"] == "approved"
+
+            # Waiter transfers T01 -> T02; unjoined T01 guest also receives TABLE_UPDATED=free
+            tr_resp = await client.post(
+                f"/api/v1/tables/{t04['id']}/transfer",
+                json={"target_table_id": t05["id"]},
+                headers=waiter_hdr,
+            )
+            assert tr_resp.status_code == 200
+            guest_tr_events = await _collect_types(guest_ws, {"TABLE_UPDATED"})
+            assert guest_tr_events["TABLE_UPDATED"]["payload"]["table_state"] == "free"
+        finally:
+            await owner_ws.close()  # type: ignore[attr-defined]
+            await kitchen_ws.close()  # type: ignore[attr-defined]
+            await guest_ws.close()
+    finally:
+        server.should_exit = True
+        server.force_exit = True
+        try:
+            await asyncio.wait_for(serve_task, timeout=5.0)
+        except TimeoutError:
+            serve_task.cancel()
+            await asyncio.gather(serve_task, return_exceptions=True)

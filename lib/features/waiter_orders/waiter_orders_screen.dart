@@ -274,6 +274,7 @@ class _WaiterOrdersScreenState extends ConsumerState<WaiterOrdersScreen> {
             controller: controller,
             autofocus: true,
             maxLines: 2,
+            maxLength: 200,
             decoration: InputDecoration(
               hintText: 'e.g., Less spicy, no onion, extra hot',
               labelText: existing.name,

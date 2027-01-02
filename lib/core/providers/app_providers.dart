@@ -3326,9 +3326,28 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
         if (kot.id.isNotEmpty) {
           final next = _upsertById(state.kots, kot, (k) => k.id, prepend: true);
           await _db.saveKots(next);
+          var nextSessions = state.sessions;
+          var sessionsChanged = false;
+          if (event.type == WsEventType.kotCreated &&
+              (kot.sessionId ?? '').isNotEmpty) {
+            nextSessions = state.sessions
+                .map((s) {
+                  if (s.sessionId == kot.sessionId &&
+                      !s.kotIds.contains(kot.id)) {
+                    sessionsChanged = true;
+                    return s.copyWith(kotIds: [...s.kotIds, kot.id]);
+                  }
+                  return s;
+                })
+                .toList(growable: false);
+            if (sessionsChanged) {
+              await _db.saveSessions(nextSessions);
+            }
+          }
           if (mounted) {
             state = state.copyWith(
               kots: next,
+              sessions: sessionsChanged ? nextSessions : state.sessions,
               cloudStatus: state.cloudStatus.copyWith(
                 lastSyncAt: DateTime.now().toUtc(),
               ),

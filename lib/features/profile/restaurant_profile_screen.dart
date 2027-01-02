@@ -317,9 +317,9 @@ class _RestaurantProfileScreenState
       return;
     }
 
-    final gstPct = double.tryParse(_gstPercentCtrl.text.trim()) ?? 5.0;
-    if (gstPct < 0 || gstPct > 40) {
-      PgToast.warning(context, 'Default GST % must be between 0 and 40.');
+    final gstPct = double.tryParse(_gstPercentCtrl.text.trim());
+    if (gstPct == null || gstPct.isNaN || gstPct < 0 || gstPct > 40) {
+      PgToast.warning(context, 'Default GST % must be a number between 0 and 40.');
       return;
     }
 
@@ -580,14 +580,21 @@ class _RestaurantProfileScreenState
                                     ),
                                   ),
                                   validator: (v) =>
-                                      (v == null || v.trim().isEmpty)
-                                          ? 'Enter restaurant or cafe name'
-                                          : null,
+                                      PgValidators.required(
+                                        v,
+                                        label: 'Restaurant or cafe name',
+                                      ) ??
+                                      PgValidators.maxLength(
+                                        v,
+                                        160,
+                                        label: 'Restaurant name',
+                                      ),
                                   onChanged: (_) => setState(() {}),
                                 ),
                                 TextFormField(
                                   key: const Key('profile_tagline_field'),
                                   controller: _taglineCtrl,
+                                  maxLength: 160,
                                   decoration: const InputDecoration(
                                     labelText: 'Tagline / Cuisine Subtitle',
                                     hintText:
@@ -596,12 +603,19 @@ class _RestaurantProfileScreenState
                                       LucideIcons.sparkles,
                                       size: 16,
                                     ),
+                                    counterText: '',
+                                  ),
+                                  validator: (v) => PgValidators.maxLength(
+                                    v,
+                                    160,
+                                    label: 'Tagline',
                                   ),
                                   onChanged: (_) => setState(() {}),
                                 ),
                                 TextFormField(
                                   key: const Key('profile_owner_field'),
                                   controller: _ownerCtrl,
+                                  maxLength: 120,
                                   decoration: const InputDecoration(
                                     labelText: 'Owner / Manager Name',
                                     hintText: 'e.g., Poojan Panchasara',
@@ -609,7 +623,13 @@ class _RestaurantProfileScreenState
                                       LucideIcons.user,
                                       size: 16,
                                     ),
+                                    counterText: '',
                                   ),
+                                  validator: (v) =>
+                                      PgValidators.personNameOptional(
+                                        v,
+                                        max: 120,
+                                      ),
                                 ),
                                 TextFormField(
                                   key: const Key('profile_phone_field'),
@@ -623,12 +643,15 @@ class _RestaurantProfileScreenState
                                       size: 16,
                                     ),
                                   ),
+                                  validator: (v) =>
+                                      PgValidators.phoneOptional(v),
                                   onChanged: (_) => setState(() {}),
                                 ),
                                 TextFormField(
                                   key: const Key('profile_email_field'),
                                   controller: _emailCtrl,
                                   keyboardType: TextInputType.emailAddress,
+                                  maxLength: 160,
                                   decoration: const InputDecoration(
                                     labelText: 'Business Email',
                                     hintText: 'hello@yourcafe.com',
@@ -636,11 +659,26 @@ class _RestaurantProfileScreenState
                                       LucideIcons.mail,
                                       size: 16,
                                     ),
+                                    counterText: '',
                                   ),
+                                  validator: (v) {
+                                    final t = (v ?? '').trim();
+                                    if (t.isEmpty) return null;
+                                    if (t.length > 160) {
+                                      return 'Email must be at most 160 characters';
+                                    }
+                                    if (!RegExp(
+                                      r'^[^\s@]+@[^\s@]+\.[^\s@]+$',
+                                    ).hasMatch(t)) {
+                                      return 'Enter a valid email address';
+                                    }
+                                    return null;
+                                  },
                                 ),
                                 TextFormField(
                                   key: const Key('profile_website_field'),
                                   controller: _websiteCtrl,
+                                  maxLength: 200,
                                   decoration: const InputDecoration(
                                     labelText: 'Website / Instagram',
                                     hintText: '@dawatos.cafe',
@@ -648,11 +686,18 @@ class _RestaurantProfileScreenState
                                       LucideIcons.globe,
                                       size: 16,
                                     ),
+                                    counterText: '',
+                                  ),
+                                  validator: (v) => PgValidators.maxLength(
+                                    v,
+                                    200,
+                                    label: 'Website / Instagram',
                                   ),
                                 ),
                                 TextFormField(
                                   key: const Key('profile_city_field'),
                                   controller: _cityCtrl,
+                                  maxLength: 80,
                                   decoration: const InputDecoration(
                                     labelText: 'City',
                                     hintText: 'Ahmedabad',
@@ -660,10 +705,17 @@ class _RestaurantProfileScreenState
                                       LucideIcons.building2,
                                       size: 16,
                                     ),
+                                    counterText: '',
+                                  ),
+                                  validator: (v) => PgValidators.maxLength(
+                                    v,
+                                    80,
+                                    label: 'City',
                                   ),
                                 ),
                                 TextFormField(
                                   controller: _terminalNameCtrl,
+                                  maxLength: 80,
                                   decoration: const InputDecoration(
                                     labelText: 'POS Terminal Label',
                                     hintText: 'Dawatos Counter PC',
@@ -671,6 +723,12 @@ class _RestaurantProfileScreenState
                                       LucideIcons.monitor,
                                       size: 16,
                                     ),
+                                    counterText: '',
+                                  ),
+                                  validator: (v) => PgValidators.maxLength(
+                                    v,
+                                    80,
+                                    label: 'POS Terminal Label',
                                   ),
                                 ),
                               ],
@@ -680,11 +738,17 @@ class _RestaurantProfileScreenState
                               key: const Key('profile_address_field'),
                               controller: _addressCtrl,
                               maxLines: 2,
+                              maxLength: 240,
                               decoration: const InputDecoration(
                                 labelText: 'Full Restaurant Address',
                                 hintText:
                                     'Shop / Street, Landmark, City, PIN Code',
                                 prefixIcon: Icon(LucideIcons.mapPin, size: 16),
+                                counterText: '',
+                              ),
+                              validator: (v) => PgValidators.notesOptional(
+                                v,
+                                max: 240,
                               ),
                               onChanged: (_) => setState(() {}),
                             ),
@@ -708,6 +772,7 @@ class _RestaurantProfileScreenState
                                   controller: _gstinCtrl,
                                   textCapitalization:
                                       TextCapitalization.characters,
+                                  maxLength: 15,
                                   decoration: const InputDecoration(
                                     labelText: 'GST Number (GSTIN)',
                                     hintText: '24AABCU9603R1ZM',
@@ -715,13 +780,17 @@ class _RestaurantProfileScreenState
                                       LucideIcons.fileCheck2,
                                       size: 16,
                                     ),
+                                    counterText: '',
                                   ),
+                                  validator: (v) =>
+                                      PgValidators.gstinOptional(v),
                                   onChanged: (_) => setState(() {}),
                                 ),
                                 TextFormField(
                                   key: const Key('profile_fssai_field'),
                                   controller: _fssaiCtrl,
                                   keyboardType: TextInputType.number,
+                                  maxLength: 14,
                                   decoration: const InputDecoration(
                                     labelText: 'FSSAI License Number',
                                     hintText: '10724001000123',
@@ -729,7 +798,16 @@ class _RestaurantProfileScreenState
                                       LucideIcons.shieldCheck,
                                       size: 16,
                                     ),
+                                    counterText: '',
                                   ),
+                                  validator: (v) {
+                                    final t = (v ?? '').trim();
+                                    if (t.isEmpty) return null;
+                                    if (!RegExp(r'^\d{14}$').hasMatch(t)) {
+                                      return 'FSSAI license must be 14 digits';
+                                    }
+                                    return null;
+                                  },
                                   onChanged: (_) => setState(() {}),
                                 ),
                                 TextFormField(
@@ -747,10 +825,22 @@ class _RestaurantProfileScreenState
                                       size: 16,
                                     ),
                                   ),
+                                  validator: (v) {
+                                    final base = PgValidators.percent(
+                                      v,
+                                      label: 'Default GST %',
+                                    );
+                                    if (base != null) return base;
+                                    if (double.parse(v!.trim()) > 40) {
+                                      return 'Default GST % cannot exceed 40%';
+                                    }
+                                    return null;
+                                  },
                                 ),
                                 TextFormField(
                                   key: const Key('profile_currency_field'),
                                   controller: _currencyCtrl,
+                                  maxLength: 8,
                                   decoration: const InputDecoration(
                                     labelText: 'Currency Symbol',
                                     hintText: '₹',
@@ -758,6 +848,12 @@ class _RestaurantProfileScreenState
                                       LucideIcons.indianRupee,
                                       size: 16,
                                     ),
+                                    counterText: '',
+                                  ),
+                                  validator: (v) => PgValidators.maxLength(
+                                    v,
+                                    8,
+                                    label: 'Currency symbol',
                                   ),
                                 ),
                                 TextFormField(
@@ -765,6 +861,7 @@ class _RestaurantProfileScreenState
                                   controller: _billPrefixCtrl,
                                   textCapitalization:
                                       TextCapitalization.characters,
+                                  maxLength: 12,
                                   decoration: const InputDecoration(
                                     labelText: 'Invoice Number Prefix',
                                     hintText: 'INV',
@@ -772,11 +869,18 @@ class _RestaurantProfileScreenState
                                       LucideIcons.hash,
                                       size: 16,
                                     ),
+                                    counterText: '',
+                                  ),
+                                  validator: (v) => PgValidators.maxLength(
+                                    v,
+                                    12,
+                                    label: 'Invoice prefix',
                                   ),
                                   onChanged: (_) => setState(() {}),
                                 ),
                                 TextFormField(
                                   controller: _footerNoteCtrl,
+                                  maxLength: 240,
                                   decoration: const InputDecoration(
                                     labelText: 'Receipt Footer Note',
                                     hintText:
@@ -785,6 +889,11 @@ class _RestaurantProfileScreenState
                                       LucideIcons.messageSquareHeart,
                                       size: 16,
                                     ),
+                                    counterText: '',
+                                  ),
+                                  validator: (v) => PgValidators.notesOptional(
+                                    v,
+                                    max: 240,
                                   ),
                                 ),
                               ],
