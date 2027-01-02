@@ -1,5 +1,5 @@
 {
-  "apiBaseUrl": "",
+  "apiBaseUrl": "https://api.dawatos.in",
   "restaurantSlug": "",
   "brandName": "",
   "accentPreset": "blue",

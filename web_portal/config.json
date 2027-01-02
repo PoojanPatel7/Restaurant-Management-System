@@ -1,6 +1,6 @@
 {
   "apiBaseUrl": "https://api.dawatos.in",
-  "defaultMenuBaseUrl": "https://order.dawatos.in",
+  "defaultMenuBaseUrl": "https://menu.dawatos.in",
   "turnstileSiteKey": "",
   "windowsDownloadUrl": "#",
   "androidDownloadUrl": "#",
