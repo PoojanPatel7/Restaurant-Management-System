@@ -295,7 +295,13 @@ class WsHub:
         for g in guest_clients:
             matches_session = target_sid is not None and g.session_id == target_sid
             matches_table = (
-                target_sid is None and target_tid is not None and g.table_id == target_tid
+                target_tid is not None
+                and g.table_id == target_tid
+                and (
+                    target_sid is None
+                    or g.session_id is None
+                    or g.session_id == target_sid
+                )
             )
             if not (guest_broadcast or matches_session or matches_table):
                 continue

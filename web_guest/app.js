@@ -307,6 +307,7 @@
     activeOrderRef: '',
     activeQrPayload: '',
     activeQrSvg: '',
+    qrBaselineKotIds: {},
     waiterCallState: 'idle', // 'idle' | 'calling' | 'sent' | 'offline'
     waiterCallCooldownSec: 0,
     preBookedHelpCalled: false,
@@ -372,6 +373,27 @@
     state.customerNote = '';
     try {
       window.localStorage.removeItem(CART_STORAGE_KEY);
+    } catch (_) {}
+  }
+
+  function transitionToLiveTracker() {
+    clearCartStorage();
+    state.activeOrderRef = '';
+    state.activeQrPayload = '';
+    state.activeQrSvg = '';
+    state.qrBaselineKotIds = {};
+    state.waiterCallState = 'idle';
+    if (waiterCooldownTimer) {
+      clearInterval(waiterCooldownTimer);
+      waiterCooldownTimer = null;
+    }
+    state.waiterCallCooldownSec = 0;
+    state.view = 'active';
+    try {
+      if (window.history && typeof window.history.replaceState === 'function') {
+        var cleanUrl = window.location.pathname + window.location.search;
+        window.history.replaceState({ view: 'active' }, '', cleanUrl);
+      }
     } catch (_) {}
   }
 
@@ -585,6 +607,12 @@
           return false;
         }
         var data = result.body;
+        var wasLoaded = state.hasLoadedMenu;
+        var prevKotIds = {};
+        state.kots.forEach(function (k) {
+          if (k && k.id) prevKotIds[k.id] = true;
+        });
+
         state.hasLoadedMenu = true;
         state.loadError = '';
         setOffline('');
@@ -597,16 +625,37 @@
         state.sessionId = data.session_id || null;
         if (Array.isArray(data.categories)) state.categories = data.categories;
         if (Array.isArray(data.items)) state.items = data.items;
-        reconcileCartWithLiveMenu();
 
-        if (state.joined) {
-          if (Array.isArray(data.kots)) state.kots = data.kots;
-          if (Array.isArray(data.pending_orders)) state.pendingOrders = data.pending_orders;
-        } else {
-          state.kots = [];
-          state.pendingOrders = [];
-          if (state.view === 'active') state.view = 'browse';
+        var incomingKots = Array.isArray(data.kots) ? data.kots : [];
+        state.kots = incomingKots;
+        state.pendingOrders =
+          state.joined && Array.isArray(data.pending_orders) ? data.pending_orders : [];
+
+        var wasQrView = state.view === 'qr';
+        var hasNewKotAfterQr =
+          wasQrView &&
+          incomingKots.some(function (k) {
+            return k && k.id && !state.qrBaselineKotIds[k.id];
+          });
+        var hasNewKot = incomingKots.some(function (k) {
+          return k && k.id && !prevKotIds[k.id];
+        });
+        if (
+          incomingKots.length > 0 &&
+          (hasNewKotAfterQr || !wasLoaded || (hasNewKot && !state.cart.length))
+        ) {
+          transitionToLiveTracker();
+          if (wasQrView) {
+            toast('Order sent to kitchen! Live dish status is now active.', {
+              type: 'success',
+              duration: 3600
+            });
+          }
+        } else if (!state.joined && !state.kots.length && state.view === 'active') {
+          state.view = 'browse';
         }
+
+        reconcileCartWithLiveMenu();
         startBackgroundPoll();
 
         document.title =
@@ -837,6 +886,11 @@
     }
 
     try {
+      var baseline = {};
+      state.kots.forEach(function (k) {
+        if (k && k.id) baseline[k.id] = true;
+      });
+      state.qrBaselineKotIds = baseline;
       state.activeQrSvg = window.PlateGridQR.renderSvg(payloadStr, 4);
       state.activeOrderRef = ref;
       state.activeQrPayload = payloadStr;
@@ -983,11 +1037,14 @@
     stopPolling();
     clearGuestToken();
     if (state.view === 'closed') return;
+    var hadOrders = state.kots.slice();
+    var hadPending = state.pendingOrders.slice();
     fetchTableMenu(0, false).then(function (ok) {
       if (!ok) return;
-      if (state.tableState === 'free' && (state.kots.length || state.pendingOrders.length)) {
+      if (state.tableState === 'free' && (hadOrders.length || hadPending.length)) {
+        state.kots = hadOrders;
         handleSessionClosed(null, 'Thank you for dining with us!');
-      } else if (!state.joined && state.tableState === 'open') {
+      } else if (!state.joined && state.tableState === 'open' && !state.kots.length) {
         toast('Table PIN was refreshed — enter the new 4-digit PIN or generate an Order QR.', {
           type: 'warning',
           duration: 4200
@@ -1472,7 +1529,11 @@
             { type: 'success', duration: 3600 }
           );
           fetchTableMenu(0, false);
-        } else if (nextState === 'free' && state.joined && state.view !== 'closed') {
+        } else if (
+          nextState === 'free' &&
+          (state.joined || state.kots.length > 0) &&
+          state.view !== 'closed'
+        ) {
           handleRevokedOrClosed();
         } else {
           render();
@@ -1484,7 +1545,17 @@
         return;
       }
       if (msg.type === 'KOT_CREATED' || msg.type === 'KOT_UPDATED') {
+        var isNewForQr =
+          state.view === 'qr' &&
+          (!payload || !payload.id || !state.qrBaselineKotIds[payload.id]);
         upsertKot(payload);
+        if (isNewForQr) {
+          transitionToLiveTracker();
+          toast('Order sent to kitchen! Live dish status is now active.', {
+            type: 'success',
+            duration: 3500
+          });
+        }
         render();
         return;
       }
@@ -1771,7 +1842,7 @@
       codeEl.textContent = 'Table ' + tCode;
       dot.className = 'status-dot amber';
       conn.textContent = 'Reconnecting…';
-    } else if (state.joined) {
+    } else if (state.joined || state.kots.length > 0) {
       pill.classList.add('is-active');
       codeEl.textContent = 'Table ' + tCode;
       dot.className = 'status-dot green';
@@ -1788,7 +1859,11 @@
     }
 
     var strip = document.getElementById('modeStrip');
-    if (state.joined && state.view !== 'closed' && state.tableState !== 'preBooked') {
+    if (
+      (state.joined || state.kots.length > 0) &&
+      state.view !== 'closed' &&
+      state.tableState !== 'preBooked'
+    ) {
       strip.classList.remove('hidden');
       document.getElementById('modeStripText').textContent =
         'Table ' + tCode + ' session active';
@@ -2467,11 +2542,11 @@
       '</button></div>';
 
     var orderMore =
-      state.tableState === 'open'
-        ? '<button type="button" class="btn btn-primary btn-block" data-action="order-more">' +
+      state.tableState === 'billing'
+        ? '<div class="card-panel text-muted">Your bill is being prepared. Ask your waiter to add items.</div>'
+        : '<button type="button" class="btn btn-primary btn-block" data-action="order-more">' +
           ICONS.plus +
-          'Add More Dishes</button>'
-        : '<div class="card-panel text-muted">Your bill is being prepared. Ask your waiter to add items.</div>';
+          'Add More Dishes</button>';
 
     var pendingHtml = state.pendingOrders
       .filter(function (p) {
@@ -2601,9 +2676,14 @@
           (it.variantName ? ' (' + esc(it.variantName) + ')' : '') +
           (ao ? ' · +' + esc(ao) : '') +
           '</div>' +
+          (Array.isArray(it.prepTags) && it.prepTags.length
+            ? '<div class="cart-item-meta">' + esc(it.prepTags.join(', ')) + '</div>'
+            : '') +
           (it.notes ? '<div class="cart-item-note">Note: ' + esc(it.notes) + '</div>' : '') +
           '</div></div>' +
-          (it.isServed
+          (it.isVoided
+            ? '<span class="badge crimson">Voided</span>'
+            : it.isServed
             ? '<span class="badge teal">Served</span>'
             : it.isDone
             ? '<span class="badge teal">Ready</span>'
@@ -3239,7 +3319,11 @@
             state.checkingStatus = false;
             render();
           };
-          fetchSessionSnapshot().then(done, done);
+          var refreshPromise =
+            state.joined && state.sessionId
+              ? fetchSessionSnapshot()
+              : fetchTableMenu(0, true);
+          refreshPromise.then(done, done);
         } else if (act === 'start-fresh') {
           state.closedSummary = null;
           state.kots = [];
@@ -3306,7 +3390,7 @@
   });
 
   document.getElementById('tableStatusPill').addEventListener('click', function () {
-    if (state.joined) {
+    if (state.joined || state.kots.length > 0) {
       state.view = state.view === 'active' ? 'browse' : 'active';
       render();
     } else {

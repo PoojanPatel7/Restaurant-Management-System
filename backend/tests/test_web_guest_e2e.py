@@ -889,3 +889,210 @@ async def test_web_guest_renders_logo_tagline_and_prebooked_banner(
         except TimeoutError:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_web_guest_order_qr_live_tracking_cart_lock_and_round_two(
+    app_instance: Any,
+    client: AsyncClient,
+    seeded_tenants: dict[str, dict[str, Any]],
+) -> None:
+    from fastapi import FastAPI
+    from fastapi.responses import FileResponse, JSONResponse
+    from sqlalchemy import select
+
+    from app.core.cors_cache import dynamic_cors_cache
+    from app.db.models import Restaurant
+    from app.db.session import with_tenant
+
+    rid = seeded_tenants["a"]["restaurant_id"]
+    slug = seeded_tenants["a"]["slug"]
+    admin_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="admin", pin="1234", device_id="admin-oqr-e2e"
+    )
+    kitchen_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="kitchen", pin="4444", device_id="kds-oqr-e2e"
+    )
+    admin_hdr = {"Authorization": f"Bearer {admin_tok}"}
+    kitchen_hdr = {"Authorization": f"Bearer {kitchen_tok}"}
+
+    tables = (await client.get("/api/v1/tables", headers=admin_hdr)).json()
+    menu = (await client.get("/api/v1/menu", headers=admin_hdr)).json()
+    t03 = next(t for t in tables if t["code"] == "T03")
+    sig = t03["qr_sig"]
+    espresso = next(i for i in menu["items"] if "Espresso" in i["name"])
+    paneer = next(i for i in menu["items"] if "Paneer" in i["name"])
+
+    api_port, api_server, api_task = await _start_uvicorn(app_instance)
+    cf_port = _free_port()
+    cf_origin = f"http://127.0.0.1:{cf_port}"
+
+    async with with_tenant(app_instance.state.session_maker, uuid.UUID(rid)) as db:
+        rest = (
+            await db.execute(select(Restaurant).where(Restaurant.id == uuid.UUID(rid)))
+        ).scalar_one()
+        rest.menu_url_mode = "custom_cloudflare"
+        rest.allowed_menu_origins = [cf_origin]
+    dynamic_cors_cache.invalidate()
+
+    cf_app = FastAPI()
+
+    @cf_app.get("/")
+    async def cf_index() -> FileResponse:
+        return FileResponse(WEB_GUEST_DIR / "index.html", media_type="text/html; charset=utf-8")
+
+    @cf_app.get("/config.json")
+    async def cf_config() -> JSONResponse:
+        return JSONResponse(
+            {
+                "apiBaseUrl": f"http://127.0.0.1:{api_port}",
+                "restaurantSlug": slug,
+                "brandName": "Bistro Alpha Cloud",
+            }
+        )
+
+    @cf_app.get("/{asset}")
+    async def cf_asset(asset: str) -> FileResponse:
+        media = (
+            "text/css; charset=utf-8"
+            if asset.endswith(".css")
+            else "application/javascript; charset=utf-8"
+        )
+        return FileResponse(WEB_GUEST_DIR / asset, media_type=media)
+
+    cf_cfg = uvicorn.Config(
+        cf_app, host="127.0.0.1", port=cf_port, log_level="warning", lifespan="off"
+    )
+    cf_server = _NoSignalServer(cf_cfg)
+    cf_task = asyncio.create_task(cf_server.serve())
+    deadline = asyncio.get_running_loop().time() + 5.0
+    while not cf_server.started:  # noqa: ASYNC110
+        if asyncio.get_running_loop().time() > deadline:
+            raise TimeoutError("CF static server did not start")
+        await asyncio.sleep(0.05)
+
+    try:
+        async with async_playwright() as p:
+            exe = _browser_executable()
+            browser = await p.chromium.launch(executable_path=exe, headless=True)
+            context = await browser.new_context()
+            page = await context.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            # 1. Guest scans table QR (unjoined, no PIN), builds cart, generates Order QR
+            await page.goto(f"{cf_origin}/?r={slug}&t=T03&sig={sig}")
+            await page.locator(
+                '.dish-card:has-text("Artisan Espresso Tonic") [data-add-item]'
+            ).click()
+            await page.locator("#stickyCartBtn").click()
+            await page.locator("#generateOrderQrBtn").click()
+            await page.locator("#qrSvgContainer svg").wait_for(timeout=5000)
+
+            cart_key = f"pg_guest_cart::{slug}::t03"
+            assert (
+                await page.evaluate("(k) => window.localStorage.getItem(k)", cart_key)
+                is not None
+            )
+
+            # 2. Waiter opens table & scans Order QR -> creates KOT-0001
+            open_resp = await client.post(
+                f"/api/v1/tables/{t03['id']}/open",
+                json={"guest_count": 2},
+                headers=admin_hdr,
+            )
+            assert open_resp.status_code == 200
+            session_id = open_resp.json()["session"]["session_id"]
+
+            kot1_resp = await client.post(
+                "/api/v1/kots",
+                json={
+                    "idempotency_key": str(uuid.uuid4()),
+                    "session_id": session_id,
+                    "items": [{"menuItemId": espresso["id"], "qty": 1}],
+                },
+                headers=admin_hdr,
+            )
+            assert kot1_resp.status_code == 201
+            kot1_id = kot1_resp.json()["id"]
+            kot1_num = kot1_resp.json()["kot_number"]
+
+            # Browser auto-clears cart/localStorage, clears QR, switches to Live KOT Tracker
+            await page.locator(".kot-num", has_text=kot1_num).wait_for(timeout=5000)
+            await page.locator("#modeStrip:not(.hidden)").wait_for(timeout=5000)
+            assert await page.locator("#qrSvgContainer").count() == 0
+            assert (
+                await page.evaluate("(k) => window.localStorage.getItem(k)", cart_key)
+                is None
+            )
+
+            # 3. Live dish status updates (Preparing -> Ready -> Served) over /ws/public
+            assert (
+                await client.post(
+                    f"/api/v1/kots/{kot1_id}/status",
+                    json={"status": "preparing"},
+                    headers=kitchen_hdr,
+                )
+            ).status_code == 200
+            await page.locator(".kot-card .badge", has_text="Preparing").wait_for(timeout=5000)
+
+            assert (
+                await client.post(
+                    f"/api/v1/kots/{kot1_id}/items/0/ready",
+                    headers=kitchen_hdr,
+                )
+            ).status_code == 200
+            await page.locator(".kot-card .badge", has_text="Ready").first.wait_for(timeout=5000)
+
+            assert (
+                await client.post(
+                    f"/api/v1/kots/{kot1_id}/items/0/serve",
+                    headers=admin_hdr,
+                )
+            ).status_code == 200
+            await page.locator(".kot-card .badge", has_text="Served").first.wait_for(timeout=5000)
+
+            # Reloading page keeps Live KOT Tracker visible without PIN & with empty cart
+            await page.reload()
+            await page.locator(".kot-num", has_text=kot1_num).wait_for(timeout=5000)
+            assert await page.locator("#stickyCartBtn").count() == 0
+
+            # 4. Round 2: tap "Add More Dishes", build fresh cart, generate Round 2 Order QR
+            await page.locator('[data-action="order-more"]').click()
+            await page.locator(
+                '.dish-card:has-text("Charcoal Paneer Tikka") [data-add-item]'
+            ).click()
+            await page.locator("#modalConfirmBtn").click()
+            await page.locator("#stickyCartBtn").click()
+            await page.locator("#generateOrderQrBtn").click()
+            await page.locator("#qrSvgContainer svg").wait_for(timeout=5000)
+
+            kot2_resp = await client.post(
+                "/api/v1/kots",
+                json={
+                    "idempotency_key": str(uuid.uuid4()),
+                    "session_id": session_id,
+                    "items": [{"menuItemId": paneer["id"], "qty": 1}],
+                },
+                headers=admin_hdr,
+            )
+            assert kot2_resp.status_code == 201
+            kot2_num = kot2_resp.json()["kot_number"]
+
+            await page.locator(".kot-num", has_text=kot2_num).wait_for(timeout=5000)
+            assert await page.locator(".kot-num", has_text=kot1_num).count() == 1
+            assert (
+                await page.evaluate("(k) => window.localStorage.getItem(k)", cart_key)
+                is None
+            )
+            assert page_errors == []
+            await browser.close()
+    finally:
+        for srv, tsk in ((cf_server, cf_task), (api_server, api_task)):
+            srv.should_exit = True
+            srv.force_exit = True
+            try:
+                await asyncio.wait_for(tsk, timeout=5.0)
+            except TimeoutError:
+                tsk.cancel()
+                await asyncio.gather(tsk, return_exceptions=True)

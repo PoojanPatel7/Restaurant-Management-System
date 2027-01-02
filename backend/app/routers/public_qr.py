@@ -37,6 +37,7 @@ from app.core.sync_helper import (
     record_sync_event,
     serialize_category,
     serialize_kot,
+    serialize_kot_for_guest,
     serialize_menu_item,
     serialize_pending_qr_order,
     serialize_session_for_staff,
@@ -129,26 +130,29 @@ async def get_public_table_menu(
         kots_out: list[dict[str, Any]] = []
         pending_out: list[dict[str, Any]] = []
 
-        if (
-            active_sess is not None
-            and guest_claims is not None
-            and str(guest_claims.get("rid")) == str(rest.id)
-            and str(guest_claims.get("sid")) == str(active_sess.session_id)
-            and int(guest_claims.get("tv", -1)) == active_sess.token_version
-        ):
-            joined = True
+        if active_sess is not None:
             kots_res = await db.execute(
                 select(KotOrder)
                 .where(KotOrder.session_id == active_sess.session_id)
                 .order_by(KotOrder.created_at.asc())
             )
-            kots_out = [serialize_kot(k) for k in kots_res.scalars().all()]
-            pend_res = await db.execute(
-                select(PendingQrOrder)
-                .where(PendingQrOrder.session_id == active_sess.session_id)
-                .order_by(PendingQrOrder.created_at.desc())
-            )
-            pending_out = [serialize_pending_qr_order(p) for p in pend_res.scalars().all()]
+            kots_rows = kots_res.scalars().all()
+            if (
+                guest_claims is not None
+                and str(guest_claims.get("rid")) == str(rest.id)
+                and str(guest_claims.get("sid")) == str(active_sess.session_id)
+                and int(guest_claims.get("tv", -1)) == active_sess.token_version
+            ):
+                joined = True
+                kots_out = [serialize_kot(k) for k in kots_rows]
+                pend_res = await db.execute(
+                    select(PendingQrOrder)
+                    .where(PendingQrOrder.session_id == active_sess.session_id)
+                    .order_by(PendingQrOrder.created_at.desc())
+                )
+                pending_out = [serialize_pending_qr_order(p) for p in pend_res.scalars().all()]
+            else:
+                kots_out = [serialize_kot_for_guest(k) for k in kots_rows]
 
         menu_hidden = rest.hide_menu_when_closed and active_sess is None
         if menu_hidden:
@@ -780,6 +784,8 @@ async def submit_guest_order(
 
     session_maker = get_session_maker(request)
     kot_payload: dict[str, Any] | None = None
+    guest_kot_payload: dict[str, Any] | None = None
+    table_id_str: str | None = None
     pending_payload: dict[str, Any] | None = None
     ev_seq: int | None = None
     route_to_waiter = False
@@ -957,6 +963,8 @@ async def submit_guest_order(
             await db.flush()
             sess.kot_ids = [*list(sess.kot_ids or []), str(kot.id)]
             kot_payload = serialize_kot(kot)
+            guest_kot_payload = serialize_kot_for_guest(kot)
+            table_id_str = str(sess.table_id)
 
             await append_audit_log(
                 db,
@@ -996,7 +1004,8 @@ async def submit_guest_order(
         payload=kot_payload,
         audience="kitchen",
         event_seq=ev_seq,
-        guest_payload=kot_payload,
+        guest_payload=guest_kot_payload,
         guest_session_id=str(session_id),
+        guest_table_id=table_id_str,
     )
     return {"status": "sent_to_kitchen", "kot": kot_payload}

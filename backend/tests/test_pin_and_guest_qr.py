@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import json
+import socket
 import uuid
 
 import pytest
+import uvicorn
+import websockets
 from httpx import ASGITransport, AsyncClient
 
 from app.core.security import WEAK_TABLE_PINS
@@ -248,3 +253,158 @@ async def test_pin_bruteforce_ip_rate_limit_and_8_attempt_auto_rotation(
         # Already-joined legitimate guest STILL keeps valid session without being kicked!
         r_leg_check = await leg_guest.get(f"/api/v1/public/sessions/{session_id}")
         assert r_leg_check.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_order_qr_unjoined_guest_receives_sanitized_kots_and_live_ws_updates(
+    app_instance: object,
+    client: AsyncClient,
+    seeded_tenants: dict[str, dict[str, str]],
+) -> None:
+    rid = seeded_tenants["a"]["restaurant_id"]
+    slug = seeded_tenants["a"]["slug"]
+    waiter_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="waiter", pin="3333", device_id="waiter-oqr"
+    )
+    kitchen_tok, _ = await login_staff(
+        client, restaurant_id=rid, username="kitchen", pin="4444", device_id="kds-oqr"
+    )
+    waiter_hdr = {"Authorization": f"Bearer {waiter_tok}"}
+    kitchen_hdr = {"Authorization": f"Bearer {kitchen_tok}"}
+
+    tables = (await client.get("/api/v1/tables", headers=waiter_hdr)).json()
+    menu = (await client.get("/api/v1/menu", headers=waiter_hdr)).json()
+    t03 = next(t for t in tables if t["code"] == "T03")
+    sig = t03["qr_sig"]
+    item = menu["items"][0]
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        port = int(s.getsockname()[1])
+
+    class _NoSignalServer(uvicorn.Server):
+        def install_signal_handlers(self) -> None:
+            return None
+
+    server = _NoSignalServer(
+        uvicorn.Config(
+            app_instance,  # type: ignore[arg-type]
+            host="127.0.0.1",
+            port=port,
+            log_level="warning",
+            lifespan="off",
+        )
+    )
+    serve_task = asyncio.create_task(server.serve())
+    for _ in range(100):
+        if server.started:
+            break
+        await asyncio.sleep(0.05)
+    assert server.started
+
+    try:
+        # Unjoined guest connects to /ws/public with table sig only (no PIN / guest_token)
+        ws_url = f"ws://127.0.0.1:{port}/ws/public?slug={slug}&table_code=T03&sig={sig}"
+        async with websockets.connect(ws_url) as guest_ws:
+            reg = json.loads(await asyncio.wait_for(guest_ws.recv(), timeout=3.0))
+            assert reg["type"] == "REGISTERED"
+            assert reg["session_id"] is None
+
+            # Waiter opens table & scans customer Order QR -> creates KOT
+            opened = await client.post(
+                f"/api/v1/tables/{t03['id']}/open",
+                json={"guest_count": 2},
+                headers=waiter_hdr,
+            )
+            assert opened.status_code == 200
+            session_id = opened.json()["session"]["session_id"]
+
+            tbl_msg = json.loads(await asyncio.wait_for(guest_ws.recv(), timeout=3.0))
+            assert tbl_msg["type"] == "TABLE_UPDATED"
+            assert tbl_msg["payload"]["table_state"] == "open"
+
+            kot_resp = await client.post(
+                "/api/v1/kots",
+                json={
+                    "idempotency_key": str(uuid.uuid4()),
+                    "session_id": session_id,
+                    "items": [{"menuItemId": item["id"], "qty": 2}],
+                },
+                headers=waiter_hdr,
+            )
+            assert kot_resp.status_code == 201
+            kot_id = kot_resp.json()["id"]
+
+            # Unjoined guest receives sanitized KOT_CREATED over /ws/public
+            created_msg = json.loads(await asyncio.wait_for(guest_ws.recv(), timeout=3.0))
+            assert created_msg["type"] == "KOT_CREATED"
+            c_pay = created_msg["payload"]
+            assert c_pay["kot_number"] == kot_resp.json()["kot_number"]
+            assert c_pay["status"] == "newOrder"
+            assert "session_id" not in c_pay
+            assert "idempotency_key" not in c_pay
+            assert "created_by_user_id" not in c_pay
+            assert c_pay["items"][0]["name"] == item["name"]
+            assert c_pay["items"][0]["qty"] == 2
+            assert c_pay["items"][0]["isDone"] is False
+            assert c_pay["items"][0]["isServed"] is False
+            assert c_pay["items"][0]["isVoided"] is False
+
+            # Kitchen marks preparing, ready, then served -> guest gets KOT_UPDATED
+            r_prep = await client.post(
+                f"/api/v1/kots/{kot_id}/status",
+                json={"status": "preparing"},
+                headers=kitchen_hdr,
+            )
+            assert r_prep.status_code == 200
+            upd1 = json.loads(await asyncio.wait_for(guest_ws.recv(), timeout=3.0))
+            assert upd1["type"] == "KOT_UPDATED"
+            assert upd1["payload"]["status"] == "preparing"
+
+            r_ready = await client.post(
+                f"/api/v1/kots/{kot_id}/items/0/ready",
+                headers=kitchen_hdr,
+            )
+            assert r_ready.status_code == 200
+            upd2 = json.loads(await asyncio.wait_for(guest_ws.recv(), timeout=3.0))
+            assert upd2["type"] == "KOT_UPDATED"
+            assert upd2["payload"]["status"] == "ready"
+            assert upd2["payload"]["items"][0]["isDone"] is True
+
+            r_serve = await client.post(
+                f"/api/v1/kots/{kot_id}/items/0/serve",
+                headers=waiter_hdr,
+            )
+            assert r_serve.status_code == 200
+            upd3 = json.loads(await asyncio.wait_for(guest_ws.recv(), timeout=3.0))
+            assert upd3["type"] == "KOT_UPDATED"
+            assert upd3["payload"]["status"] == "served"
+            assert upd3["payload"]["items"][0]["isServed"] is True
+
+        # Unjoined HTTP GET /api/v1/public/r/{slug}/t/T03 also returns sanitized live kots
+        pub_resp = await client.get(f"/api/v1/public/r/{slug}/t/T03?sig={sig}")
+        assert pub_resp.status_code == 200
+        pub_data = pub_resp.json()
+        assert pub_data["joined"] is False
+        assert pub_data["session_id"] is None
+        assert "table_pin" not in pub_data
+        assert len(pub_data["kots"]) == 1
+        k_out = pub_data["kots"][0]
+        assert k_out["kot_number"] == kot_resp.json()["kot_number"]
+        assert k_out["status"] == "served"
+        assert "session_id" not in k_out
+        assert "idempotency_key" not in k_out
+        assert "created_by_user_id" not in k_out
+        assert k_out["items"][0]["name"] == item["name"]
+        assert k_out["items"][0]["qty"] == 2
+        assert k_out["items"][0]["isDone"] is True
+        assert k_out["items"][0]["isServed"] is True
+        assert k_out["items"][0]["isVoided"] is False
+    finally:
+        server.should_exit = True
+        server.force_exit = True
+        try:
+            await asyncio.wait_for(serve_task, timeout=5.0)
+        except TimeoutError:
+            serve_task.cancel()
+            await asyncio.gather(serve_task, return_exceptions=True)

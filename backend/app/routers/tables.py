@@ -21,6 +21,7 @@ from app.core.security import encrypt_table_pin, generate_table_pin
 from app.core.sync_helper import (
     record_sync_event,
     serialize_kot,
+    serialize_kot_for_guest,
     serialize_pending_qr_order,
     serialize_session_for_staff,
     serialize_table,
@@ -879,8 +880,10 @@ async def approve_pending_qr_order(
 
     session_maker = get_session_maker(request)
     kot_payload: dict[str, Any] = {}
+    guest_kot_payload: dict[str, Any] = {}
     order_payload: dict[str, Any] = {}
     session_id_str = ""
+    table_id_str: str | None = None
     ev_seq: int | None = None
 
     async with with_tenant(session_maker, staff.restaurant_id) as db:
@@ -939,8 +942,10 @@ async def approve_pending_qr_order(
         pending.reviewed_by_user_id = staff.user_id
         pending.reviewed_at = now
         session_id_str = str(sess.session_id)
+        table_id_str = str(kot.table_id) if kot.table_id else None
 
         kot_payload = serialize_kot(kot)
+        guest_kot_payload = serialize_kot_for_guest(kot)
         order_payload = serialize_pending_qr_order(pending)
 
         await append_audit_log(
@@ -972,8 +977,9 @@ async def approve_pending_qr_order(
         payload=kot_payload,
         audience="kitchen",
         event_seq=ev_seq,
-        guest_payload=kot_payload,
+        guest_payload=guest_kot_payload,
         guest_session_id=session_id_str,
+        guest_table_id=table_id_str,
     )
     return {"pending_order": order_payload, "kot": kot_payload}
 

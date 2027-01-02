@@ -262,6 +262,47 @@ def serialize_kot(kot: KotOrder) -> dict[str, Any]:
     }
 
 
+def serialize_kot_for_guest(kot: KotOrder) -> dict[str, Any]:
+    """Return a sanitized KOT payload for guest browsers without staff or session secrets."""
+    sanitized_items: list[dict[str, Any]] = []
+    for raw in list(kot.items or []):
+        if not isinstance(raw, dict):
+            continue
+        sanitized_items.append(
+            {
+                "name": str(raw.get("name") or ""),
+                "variantName": raw.get("variantName"),
+                "addOns": [
+                    {
+                        "name": str(a.get("name") or ""),
+                        "price": float(a.get("price") or 0),
+                    }
+                    for a in (raw.get("addOns") or [])
+                    if isinstance(a, dict)
+                ],
+                "qty": int(raw.get("qty") or 0),
+                "unitPrice": float(raw.get("unitPrice") or 0),
+                "gstPercent": float(raw.get("gstPercent") or 0),
+                "dietaryType": str(raw.get("dietaryType") or "veg"),
+                "notes": str(raw.get("notes") or ""),
+                "prepTags": list(raw.get("prepTags") or []),
+                "isDone": bool(raw.get("isDone", False)),
+                "isServed": bool(raw.get("isServed", False)),
+                "isVoided": bool(raw.get("isVoided", False)),
+            }
+        )
+    return {
+        "id": str(kot.id),
+        "kot_number": kot.kot_number,
+        "table_code": kot.table_code,
+        "status": kot.status,
+        "items": sanitized_items,
+        "notes": kot.notes,
+        "created_at": kot.created_at.astimezone(UTC).isoformat(),
+        "updated_at": kot.updated_at.astimezone(UTC).isoformat(),
+    }
+
+
 def serialize_bill(bill: Bill) -> dict[str, Any]:
     return {
         "id": str(bill.id),
