@@ -138,6 +138,9 @@ abstract final class BackupUtils {
     final menuMap = collections[DbCollections.menu] is Map
         ? Map<String, dynamic>.from(collections[DbCollections.menu] as Map)
         : const <String, dynamic>{};
+    final stockMap = collections[DbCollections.stock] is Map
+        ? Map<String, dynamic>.from(collections[DbCollections.stock] as Map)
+        : const <String, dynamic>{};
 
     int listLen(Object? value) => value is List ? value.length : 0;
 
@@ -151,6 +154,8 @@ abstract final class BackupUtils {
       'bills': listLen(collections[DbCollections.bills]),
       'expenses': listLen(collections[DbCollections.expenses]),
       'logs': listLen(collections[DbCollections.logs]),
+      'stockItems': listLen(stockMap['items']),
+      'stockMovements': listLen(stockMap['movements']),
     };
 
     return BackupPreviewSummary(

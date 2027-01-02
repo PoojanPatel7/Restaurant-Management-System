@@ -17,6 +17,12 @@ import '../../core/widgets/widgets.dart';
 /// Uses built-in PDF Helvetica & Courier fonts (zero network fetches) and
 /// formats currency with `Rs. ` so no missing `₹` tofu glyphs can ever print.
 abstract final class BillPrinterService {
+  static bool _isInteractiveDialogOpen = false;
+  static Future<void> _silentPrintQueue = Future<void>.value();
+
+  /// Whether an interactive OS print dialog (`Printing.layoutPdf`) is currently open.
+  static bool get isPrintDialogOpen => _isInteractiveDialogOpen;
+
   /// Formats a numeric amount safely for built-in PDF Type 1 fonts.
   static String pdfMoney(double amount) =>
       PgFormatters.inr(amount, symbol: 'Rs. ');
@@ -177,12 +183,17 @@ abstract final class BillPrinterService {
   /// Sends the formatted invoice PDF to the assigned Counter/Bill printer
   /// (silently when [RestaurantConfig.directSilentPrint] is enabled & matched)
   /// or opens the native OS print dialog.
+  ///
+  /// When [isAutoPrint] is `true` (background WebSocket auto-print), this NEVER
+  /// opens modal OS print dialog popups if no silent thermal printer is
+  /// configured/connected — preventing Windows print popup storms and crashes.
   static Future<bool> printBill(
     BillModel bill,
     RestaurantConfig config, {
     PrinterPaperSize? paperSize,
     bool isInterim = false,
     String? overridePrinterName,
+    bool isAutoPrint = false,
   }) async {
     final effectiveSize = paperSize ?? config.printerPaperSize;
     final safeName = sanitizePdfFilename(bill.billNumber);
@@ -193,33 +204,72 @@ abstract final class BillPrinterService {
     if (config.directSilentPrint && targetName.isNotEmpty) {
       final matched = await findConnectedPrinter(targetName);
       if (matched != null) {
-        var allOk = true;
-        for (var i = 0; i < copies; i++) {
-          final ok = await Printing.directPrintPdf(
-            printer: matched,
-            name: '${safeName}_${effectiveSize.wireValue}.pdf',
-            onLayout: (_) => buildReceiptPdf(
-              bill,
-              config,
-              paperSize: effectiveSize,
-              isInterim: isInterim,
-            ),
-          );
-          if (!ok) allOk = false;
-        }
-        return allOk;
+        return _enqueueSilentPrint(() async {
+          var allOk = true;
+          for (var i = 0; i < copies; i++) {
+            final ok = await Printing.directPrintPdf(
+              printer: matched,
+              name: '${safeName}_${effectiveSize.wireValue}.pdf',
+              onLayout: (_) => buildReceiptPdf(
+                bill,
+                config,
+                paperSize: effectiveSize,
+                isInterim: isInterim,
+              ),
+            );
+            if (!ok) allOk = false;
+          }
+          return allOk;
+        });
       }
     }
 
-    return Printing.layoutPdf(
-      name: '${safeName}_${effectiveSize.wireValue}.pdf',
-      onLayout: (_) => buildReceiptPdf(
-        bill,
-        config,
-        paperSize: effectiveSize,
-        isInterim: isInterim,
+    // Never pop up blocking OS print dialogs from unattended background auto-print.
+    if (isAutoPrint) {
+      return false;
+    }
+
+    return _runInteractivePrintDialog(
+      () => Printing.layoutPdf(
+        name: '${safeName}_${effectiveSize.wireValue}.pdf',
+        onLayout: (_) => buildReceiptPdf(
+          bill,
+          config,
+          paperSize: effectiveSize,
+          isInterim: isInterim,
+        ),
       ),
     );
+  }
+
+  static Future<bool> _enqueueSilentPrint(Future<bool> Function() job) {
+    final prev = _silentPrintQueue;
+    var result = false;
+    final next = prev.then((_) async {
+      try {
+        result = await job();
+      } catch (_) {
+        result = false;
+      }
+    });
+    _silentPrintQueue = next;
+    return next.then((_) => result);
+  }
+
+  static Future<bool> _runInteractivePrintDialog(
+    Future<bool> Function() showDialog,
+  ) async {
+    if (_isInteractiveDialogOpen) {
+      return false;
+    }
+    _isInteractiveDialogOpen = true;
+    try {
+      return await showDialog();
+    } catch (_) {
+      return false;
+    } finally {
+      _isInteractiveDialogOpen = false;
+    }
   }
 
   /// Shares or saves the generated invoice PDF through the platform sheet.
@@ -362,12 +412,16 @@ abstract final class BillPrinterService {
 
   /// Sends a thermal KOT ticket PDF directly to the assigned Kitchen / Station
   /// printer when configured & connected, otherwise opens the OS print dialog.
+  ///
+  /// When [isAutoPrint] is `true` (background WebSocket auto-print), this NEVER
+  /// opens modal OS print dialogs when no silent thermal printer is available.
   static Future<bool> printKotTickets({
     required List<KotOrder> kots,
     required TableModel table,
     required RestaurantConfig config,
     String stationKey = 'kitchen',
     String? overridePrinterName,
+    bool isAutoPrint = false,
   }) async {
     final safeName = sanitizePdfFilename('KOT_${table.code}');
     final stationLabel = switch (stationKey.trim().toLowerCase()) {
@@ -385,31 +439,39 @@ abstract final class BillPrinterService {
         targetName.isNotEmpty) {
       final matched = await findConnectedPrinter(targetName);
       if (matched != null) {
-        var allOk = true;
-        for (var i = 0; i < copies; i++) {
-          final ok = await Printing.directPrintPdf(
-            printer: matched,
-            name: '$safeName.pdf',
-            onLayout: (_) => buildKotPdf(
-              kots: kots,
-              table: table,
-              config: config,
-              stationLabel: stationLabel,
-            ),
-          );
-          if (!ok) allOk = false;
-        }
-        return allOk;
+        return _enqueueSilentPrint(() async {
+          var allOk = true;
+          for (var i = 0; i < copies; i++) {
+            final ok = await Printing.directPrintPdf(
+              printer: matched,
+              name: '$safeName.pdf',
+              onLayout: (_) => buildKotPdf(
+                kots: kots,
+                table: table,
+                config: config,
+                stationLabel: stationLabel,
+              ),
+            );
+            if (!ok) allOk = false;
+          }
+          return allOk;
+        });
       }
     }
 
-    return Printing.layoutPdf(
-      name: '$safeName.pdf',
-      onLayout: (_) => buildKotPdf(
-        kots: kots,
-        table: table,
-        config: config,
-        stationLabel: stationLabel,
+    if (isAutoPrint) {
+      return false;
+    }
+
+    return _runInteractivePrintDialog(
+      () => Printing.layoutPdf(
+        name: '$safeName.pdf',
+        onLayout: (_) => buildKotPdf(
+          kots: kots,
+          table: table,
+          config: config,
+          stationLabel: stationLabel,
+        ),
       ),
     );
   }

@@ -23,7 +23,9 @@ abstract final class DbCollections {
   static const String bills = 'bills';
   static const String expenses = 'expenses';
   static const String logs = 'logs';
+  static const String stock = 'stock';
 
+  /// Core 9 collections required in every schema v1 backup bundle (backward-compatible).
   static const List<String> all = [
     config,
     accounts,
@@ -35,6 +37,9 @@ abstract final class DbCollections {
     expenses,
     logs,
   ];
+
+  /// All collections including optional inventory/stock module.
+  static const List<String> allWithStock = [...all, stock];
 }
 
 /// Re-entrancy safe async mutex keyed by Dart [Zone].
@@ -131,6 +136,8 @@ class JsonDatabase {
   List<BillModel> _bills = const [];
   List<ExpenseItem> _expenses = const [];
   List<AuditLog> _logs = const [];
+  List<StockItem> _stockItems = const [];
+  List<StockMovement> _stockMovements = const [];
 
   Directory get dataDirectory => _rootDirectory;
   Directory get backupsDirectory => _backupsDirectory;
@@ -175,6 +182,8 @@ class JsonDatabase {
   List<BillModel> get bills => List.unmodifiable(_bills);
   List<ExpenseItem> get expenses => List.unmodifiable(_expenses);
   List<AuditLog> get logs => List.unmodifiable(_logs);
+  List<StockItem> get stockItems => List.unmodifiable(_stockItems);
+  List<StockMovement> get stockMovements => List.unmodifiable(_stockMovements);
 
   /// Opens the default `<app_data_dir>/plategrid_data/` database directory.
   static Future<JsonDatabase> openDefault() async {
@@ -347,6 +356,10 @@ class JsonDatabase {
     DbCollections.bills: _bills.map((e) => e.toJson()).toList(),
     DbCollections.expenses: _expenses.map((e) => e.toJson()).toList(),
     DbCollections.logs: _logs.map((e) => e.toJson()).toList(),
+    DbCollections.stock: {
+      'items': _stockItems.map((e) => e.toJson()).toList(),
+      'movements': _stockMovements.map((e) => e.toJson()).toList(),
+    },
   };
 
   Map<String, int> currentCounts() => {
@@ -359,6 +372,8 @@ class JsonDatabase {
     'bills': _bills.length,
     'expenses': _expenses.length,
     'logs': _logs.length,
+    'stockItems': _stockItems.length,
+    'stockMovements': _stockMovements.length,
   };
 
   // --- Collection writes ---
@@ -445,6 +460,18 @@ class JsonDatabase {
       DbCollections.logs,
       _logs.map((e) => e.toJson()).toList(),
     );
+  });
+
+  Future<void> saveStock({
+    required List<StockItem> items,
+    required List<StockMovement> movements,
+  }) => _mutex.synchronized(() async {
+    _stockItems = List<StockItem>.from(items);
+    _stockMovements = List<StockMovement>.from(movements);
+    await _writeCollectionUnlocked(DbCollections.stock, {
+      'items': _stockItems.map((e) => e.toJson()).toList(),
+      'movements': _stockMovements.map((e) => e.toJson()).toList(),
+    });
   });
 
   /// Atomically appends an [AuditLog] entry and persists in encrypted SQLite.
@@ -812,6 +839,21 @@ class JsonDatabase {
       for (final m in logsList) {
         AuditLog.fromJson(_requireMap(m, 'logs[]'));
       }
+      if (collections.containsKey(DbCollections.stock)) {
+        final stockMap = _requireMap(collections[DbCollections.stock], 'stock');
+        final sItems = stockMap['items'];
+        final sMovs = stockMap['movements'];
+        if (sItems is List) {
+          for (final m in sItems) {
+            StockItem.fromJson(_requireMap(m, 'stock.items[]'));
+          }
+        }
+        if (sMovs is List) {
+          for (final m in sMovs) {
+            StockMovement.fromJson(_requireMap(m, 'stock.movements[]'));
+          }
+        }
+      }
     } on BackupValidationException {
       rethrow;
     } catch (_) {
@@ -825,6 +867,8 @@ class JsonDatabase {
 
     await _sqlite?.setCacheBatch({
       for (final name in DbCollections.all) name: jsonEncode(collections[name]),
+      if (collections.containsKey(DbCollections.stock))
+        DbCollections.stock: jsonEncode(collections[DbCollections.stock]),
     });
 
     await _loadAllUnlocked();
@@ -914,6 +958,18 @@ class JsonDatabase {
     await ensureCollection(DbCollections.bills, <dynamic>[]);
     await ensureCollection(DbCollections.expenses, <dynamic>[]);
     await ensureCollection(DbCollections.logs, <dynamic>[]);
+    if (await db.getCache(DbCollections.stock) == null) {
+      final now = DateTime.now().toUtc();
+      final seededItems = JsonDatabaseSeed.buildStockItems(now);
+      final seededMovs = JsonDatabaseSeed.buildStockMovements(now, seededItems);
+      await db.setCache(
+        DbCollections.stock,
+        jsonEncode({
+          'items': seededItems.map((e) => e.toJson()).toList(),
+          'movements': seededMovs.map((e) => e.toJson()).toList(),
+        }),
+      );
+    }
   }
 
   Future<void> _migrateLegacyJsonToSqliteUnlocked() async {
@@ -999,6 +1055,22 @@ class JsonDatabase {
         .whereType<Map>()
         .map((m) => AuditLog.fromJson(Map<String, dynamic>.from(m)))
         .toList();
+
+    final stockRaw = await _readJsonObject(DbCollections.stock);
+    final sItemsRaw = stockRaw['items'];
+    final sMovsRaw = stockRaw['movements'];
+    _stockItems = sItemsRaw is List
+        ? sItemsRaw
+              .whereType<Map>()
+              .map((m) => StockItem.fromJson(Map<String, dynamic>.from(m)))
+              .toList()
+        : [];
+    _stockMovements = sMovsRaw is List
+        ? sMovsRaw
+              .whereType<Map>()
+              .map((m) => StockMovement.fromJson(Map<String, dynamic>.from(m)))
+              .toList()
+        : [];
   }
 
   Future<Map<String, dynamic>> _readJsonObject(String name) async {
@@ -1025,6 +1097,8 @@ class JsonDatabase {
     _kots = const [];
     _bills = const [];
     _expenses = const [];
+    _stockItems = JsonDatabaseSeed.buildStockItems(now);
+    _stockMovements = JsonDatabaseSeed.buildStockMovements(now, _stockItems);
     _logs = [
       AuditLog(
         id: _uuid.v4(),
@@ -1058,6 +1132,10 @@ class JsonDatabase {
       DbCollections.bills: jsonEncode(const <dynamic>[]),
       DbCollections.expenses: jsonEncode(const <dynamic>[]),
       DbCollections.logs: jsonEncode(_logs.map((e) => e.toJson()).toList()),
+      DbCollections.stock: jsonEncode({
+        'items': _stockItems.map((e) => e.toJson()).toList(),
+        'movements': _stockMovements.map((e) => e.toJson()).toList(),
+      }),
     });
   }
 
@@ -1089,6 +1167,10 @@ class JsonDatabase {
     DbCollections.expenses: includeExpenses
         ? _expenses.map((e) => e.toJson()).toList()
         : const <Map<String, dynamic>>[],
+    DbCollections.stock: {
+      'items': _stockItems.map((e) => e.toJson()).toList(),
+      'movements': _stockMovements.map((e) => e.toJson()).toList(),
+    },
     DbCollections.logs: includeLogs
         ? _logs
               .map(

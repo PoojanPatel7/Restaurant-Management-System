@@ -34,6 +34,7 @@ from app.routers import (
     public_qr,
     registration,
     reports,
+    stock,
     sync,
     tables,
     web_guest,
@@ -207,6 +208,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     app.include_router(kots.router)
     app.include_router(bills.router)
     app.include_router(reports.router)
+    app.include_router(stock.router)
     app.include_router(sync.router)
     app.include_router(public_qr.router)
     app.include_router(registration.router)

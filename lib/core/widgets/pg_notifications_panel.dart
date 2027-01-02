@@ -14,6 +14,7 @@ import 'pg_button.dart';
 enum PgNotificationKind {
   readyPickup,
   guestQr,
+  stockAlert,
   syncAlert,
   legalReminder,
   auditSecurity,
@@ -388,6 +389,7 @@ class _NotificationsPanelBody extends StatelessWidget {
     return switch (kind) {
       PgNotificationKind.readyPickup => LucideIcons.bellRing,
       PgNotificationKind.guestQr => LucideIcons.qrCode,
+      PgNotificationKind.stockAlert => LucideIcons.packageX,
       PgNotificationKind.syncAlert => LucideIcons.cloudOff,
       PgNotificationKind.legalReminder => LucideIcons.fileCheck2,
       PgNotificationKind.auditSecurity => LucideIcons.shieldAlert,
@@ -398,6 +400,7 @@ class _NotificationsPanelBody extends StatelessWidget {
     return switch (kind) {
       PgNotificationKind.readyPickup => tokens.success,
       PgNotificationKind.guestQr => tokens.primary,
+      PgNotificationKind.stockAlert => const Color(0xFFD97706),
       PgNotificationKind.syncAlert => const Color(0xFFD97706),
       PgNotificationKind.legalReminder => const Color(0xFFD97706),
       PgNotificationKind.auditSecurity => tokens.danger,

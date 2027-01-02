@@ -20,6 +20,8 @@ from app.db.models import (
     PendingQrOrder,
     Restaurant,
     RestaurantTable,
+    StockItem,
+    StockMovement,
     SyncEvent,
     TableSession,
     User,
@@ -347,6 +349,53 @@ def serialize_device(dev: PairedDevice) -> dict[str, Any]:
         "last_seen_at": dev.last_seen_at.astimezone(UTC).isoformat(),
         "revoked_at": dev.revoked_at.astimezone(UTC).isoformat() if dev.revoked_at else None,
         "created_at": dev.created_at.astimezone(UTC).isoformat(),
+    }
+
+
+def serialize_stock_item(item: StockItem) -> dict[str, Any]:
+    return {
+        "id": str(item.id),
+        "name": item.name,
+        "sku": item.sku,
+        "category": item.category,
+        "unit": item.unit,
+        "current_qty": float(item.current_qty),
+        "min_threshold": float(item.min_threshold),
+        "par_level": float(item.par_level),
+        "unit_cost": float(item.unit_cost),
+        "supplier_name": item.supplier_name,
+        "supplier_phone": item.supplier_phone,
+        "storage_location": item.storage_location,
+        "linked_menu_item_ids": list(item.linked_menu_item_ids or []),
+        "notes": item.notes,
+        "is_active": item.is_active,
+        "last_restocked_at": item.last_restocked_at.astimezone(UTC).isoformat()
+        if item.last_restocked_at
+        else None,
+        "created_at": item.created_at.astimezone(UTC).isoformat(),
+        "updated_at": item.updated_at.astimezone(UTC).isoformat(),
+    }
+
+
+def serialize_stock_movement(mov: StockMovement) -> dict[str, Any]:
+    return {
+        "id": str(mov.id),
+        "stock_item_id": str(mov.stock_item_id),
+        "stock_item_name": mov.stock_item_name,
+        "unit": mov.unit,
+        "type": mov.movement_type,
+        "quantity_delta": float(mov.quantity_delta),
+        "quantity_before": float(mov.quantity_before),
+        "quantity_after": float(mov.quantity_after),
+        "unit_cost": float(mov.unit_cost),
+        "total_cost": float(mov.total_cost),
+        "reason": mov.reason,
+        "reference_note": mov.reference_note,
+        "supplier_name": mov.supplier_name,
+        "performed_by_user_id": mov.performed_by_user_id,
+        "performed_by_name": mov.performed_by_name,
+        "idempotency_key": str(mov.idempotency_key) if mov.idempotency_key else None,
+        "created_at": mov.created_at.astimezone(UTC).isoformat(),
     }
 
 

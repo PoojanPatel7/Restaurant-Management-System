@@ -29,6 +29,8 @@ class PickedBackupFile {
 class WebMenuBackupsState {
   const WebMenuBackupsState({
     this.isBackupBusy = false,
+    this.isUploadingToCloud = false,
+    this.uploadProgress,
     this.snapshots = const [],
     this.lastSavedPath,
     this.noticeMessage,
@@ -36,15 +38,20 @@ class WebMenuBackupsState {
   });
 
   final bool isBackupBusy;
+  final bool isUploadingToCloud;
+  final CloudUploadProgress? uploadProgress;
   final List<BackupSnapshot> snapshots;
   final String? lastSavedPath;
   final String? noticeMessage;
   final String? errorMessage;
 
-  bool get isBusy => isBackupBusy;
+  bool get isBusy => isBackupBusy || isUploadingToCloud;
 
   WebMenuBackupsState copyWith({
     bool? isBackupBusy,
+    bool? isUploadingToCloud,
+    CloudUploadProgress? uploadProgress,
+    bool clearUploadProgress = false,
     List<BackupSnapshot>? snapshots,
     String? lastSavedPath,
     String? noticeMessage,
@@ -54,6 +61,10 @@ class WebMenuBackupsState {
   }) {
     return WebMenuBackupsState(
       isBackupBusy: isBackupBusy ?? this.isBackupBusy,
+      isUploadingToCloud: isUploadingToCloud ?? this.isUploadingToCloud,
+      uploadProgress: clearUploadProgress
+          ? null
+          : (uploadProgress ?? this.uploadProgress),
       snapshots: snapshots ?? this.snapshots,
       lastSavedPath: lastSavedPath ?? this.lastSavedPath,
       noticeMessage: clearNotice ? null : (noticeMessage ?? this.noticeMessage),
@@ -266,9 +277,15 @@ class WebMenuBackupsController extends StateNotifier<WebMenuBackupsState> {
   Future<BackupSnapshot?> restoreFromBackupJson(
     String rawJson, {
     String? passphrase,
+    bool uploadToCloud = true,
+    bool replaceRemote = false,
   }) async {
+    if (state.isBusy) return null;
+    final shouldUpload = uploadToCloud && _getState().cloudStatus.isPaired;
     state = state.copyWith(
       isBackupBusy: true,
+      isUploadingToCloud: shouldUpload,
+      clearUploadProgress: true,
       clearNotice: true,
       clearError: true,
     );
@@ -276,49 +293,118 @@ class WebMenuBackupsController extends StateNotifier<WebMenuBackupsState> {
       final safety = await _repo.restoreFromBackupJson(
         rawJson,
         passphrase: passphrase,
+        uploadToCloud: false,
       );
+      String cloudSummary = '';
+      if (shouldUpload) {
+        try {
+          final result = await _repo.uploadLocalDataToCloud(
+            replaceRemote: replaceRemote,
+            onProgress: (p) {
+              if (mounted) {
+                state = state.copyWith(uploadProgress: p);
+              }
+            },
+          );
+          cloudSummary = ' · ${result.message}';
+        } catch (cloudErr) {
+          final list = await _repo.listSnapshots();
+          final next = _getState();
+          if (mounted) {
+            state = state.copyWith(
+              isBackupBusy: false,
+              isUploadingToCloud: false,
+              clearUploadProgress: true,
+              snapshots: list,
+              noticeMessage:
+                  'Restored ${next.bills.length} bills, ${next.expenses.length} expenses, '
+                  '${next.tables.length} tables & ${next.menuItems.length} menu items locally. '
+                  'Safety snapshot: ${safety.filename}',
+              errorMessage:
+                  'Cloud upload could not finish yet ($cloudErr). Tap "Upload Data to Cloud" to retry.',
+            );
+          }
+          return safety;
+        }
+      }
+
       final list = await _repo.listSnapshots();
       final next = _getState();
-      state = state.copyWith(
-        isBackupBusy: false,
-        snapshots: list,
-        noticeMessage:
-            'Restored ${next.bills.length} bills, ${next.expenses.length} expenses, '
-            '${next.tables.length} tables & ${next.menuItems.length} menu items. '
-            'Safety snapshot saved: ${safety.filename}',
-      );
+      if (mounted) {
+        state = state.copyWith(
+          isBackupBusy: false,
+          isUploadingToCloud: false,
+          clearUploadProgress: true,
+          snapshots: list,
+          noticeMessage:
+              'Restored ${next.bills.length} bills, ${next.expenses.length} expenses, '
+              '${next.tables.length} tables & ${next.menuItems.length} menu items'
+              '$cloudSummary. Safety snapshot saved: ${safety.filename}',
+        );
+      }
       return safety;
     } on BackupValidationException catch (e) {
-      state = state.copyWith(isBackupBusy: false, errorMessage: e.message);
+      if (mounted) {
+        state = state.copyWith(
+          isBackupBusy: false,
+          isUploadingToCloud: false,
+          clearUploadProgress: true,
+          errorMessage: e.message,
+        );
+      }
       return null;
     } catch (e) {
-      state = state.copyWith(
-        isBackupBusy: false,
-        errorMessage: 'Restore failed: $e',
-      );
+      if (mounted) {
+        state = state.copyWith(
+          isBackupBusy: false,
+          isUploadingToCloud: false,
+          clearUploadProgress: true,
+          errorMessage: 'Restore failed: $e',
+        );
+      }
       return null;
     }
   }
 
-  Future<void> resumeCloudSync() async {
+  /// Directly uploads all current local POS & stock data to Cloud without pausing sync.
+  Future<CloudUploadResult?> uploadLocalDataToCloud({
+    bool replaceRemote = false,
+  }) async {
+    if (state.isBusy) return null;
     state = state.copyWith(
-      isBackupBusy: true,
+      isUploadingToCloud: true,
+      clearUploadProgress: true,
       clearNotice: true,
       clearError: true,
     );
     try {
-      await _repo.resumeCloudSyncFromLocalRestore();
+      final result = await _repo.uploadLocalDataToCloud(
+        replaceRemote: replaceRemote,
+        onProgress: (p) {
+          if (mounted) {
+            state = state.copyWith(uploadProgress: p);
+          }
+        },
+      );
       final list = await _repo.listSnapshots();
-      state = state.copyWith(
-        isBackupBusy: false,
-        snapshots: list,
-        noticeMessage: 'Cloud Live sync resumed with latest server records.',
-      );
+      if (mounted) {
+        state = state.copyWith(
+          isUploadingToCloud: false,
+          clearUploadProgress: true,
+          snapshots: list,
+          noticeMessage: result.message,
+        );
+      }
+      return result;
     } catch (e) {
-      state = state.copyWith(
-        isBackupBusy: false,
-        errorMessage: 'Could not resume Cloud Live sync: $e',
-      );
+      if (mounted) {
+        state = state.copyWith(
+          isUploadingToCloud: false,
+          clearUploadProgress: true,
+          errorMessage: 'Cloud upload failed: $e',
+        );
+      }
+      return null;
     }
   }
 

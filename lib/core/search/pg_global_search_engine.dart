@@ -11,6 +11,7 @@ import '../utils/utils.dart';
 enum PgSearchCategory {
   page('Pages & Actions', 'Pages', LucideIcons.compass),
   menuItem('Menu Items', 'Menu', LucideIcons.utensils),
+  stock('Stock & Inventory', 'Stock', LucideIcons.package),
   category('Categories', 'Categories', LucideIcons.tag),
   table('Floor Tables', 'Tables', LucideIcons.grid),
   kot('Kitchen KOTs', 'KOTs', LucideIcons.chefHat),
@@ -323,6 +324,7 @@ class PgGlobalSearchIndex {
     required bool Function(String route) canAccessRoute,
     List<MenuCategory> menuCategories = const [],
     List<MenuItem> menuItems = const [],
+    List<StockItem> stockItems = const [],
     List<TableModel> tables = const [],
     List<TableSession> sessions = const [],
     List<KotOrder> kots = const [],
@@ -392,6 +394,32 @@ class PgGlobalSearchIndex {
               ? 46.0
               : (item.isAvailable ? 34.0 : 12.0),
           isLiveHighlighted: item.isBestSeller && item.isAvailable,
+        );
+      }
+    }
+
+    // 2b. Stock & Inventory SKUs (RBAC-gated to /stock).
+    if (canAccessRoute('/stock')) {
+      for (final item in stockItems) {
+        if (!item.isActive) continue;
+        final valText = PgFormatters.inr(
+          item.totalValue,
+          symbol: currencySymbol,
+          trimZeroDecimals: true,
+        );
+        builder.addDoc(
+          id: 'stock_${item.id}',
+          category: PgSearchCategory.stock,
+          title: item.name,
+          subtitle:
+              '${item.category} · ${item.storageLocation} · ${item.healthStatus.label}',
+          badge: item.formattedQty,
+          route: '/stock',
+          icon: LucideIcons.package,
+          extraSearchTerms:
+              'stock inventory ${item.sku} ${item.category} ${item.storageLocation} ${item.supplierName} ${item.healthStatus.label} ${item.formattedQty} $valText',
+          baseWeight: item.needsAttention ? 48.0 : 32.0,
+          isLiveHighlighted: item.needsAttention,
         );
       }
     }
@@ -1142,6 +1170,7 @@ class PgGlobalSearchIndexCache {
   int _lastNavCount = -1;
   List<MenuCategory>? _lastCategories;
   List<MenuItem>? _lastItems;
+  List<StockItem>? _lastStockItems;
   List<TableModel>? _lastTables;
   List<TableSession>? _lastSessions;
   List<KotOrder>? _lastKots;
@@ -1158,6 +1187,7 @@ class PgGlobalSearchIndexCache {
     required bool Function(String route) canAccessRoute,
     required List<MenuCategory> menuCategories,
     required List<MenuItem> menuItems,
+    List<StockItem> stockItems = const [],
     required List<TableModel> tables,
     required List<TableSession> sessions,
     required List<KotOrder> kots,
@@ -1173,6 +1203,7 @@ class PgGlobalSearchIndexCache {
         _lastNavCount == navTargets.length &&
         identical(_lastCategories, menuCategories) &&
         identical(_lastItems, menuItems) &&
+        identical(_lastStockItems, stockItems) &&
         identical(_lastTables, tables) &&
         identical(_lastSessions, sessions) &&
         identical(_lastKots, kots) &&
@@ -1189,6 +1220,7 @@ class PgGlobalSearchIndexCache {
     _lastNavCount = navTargets.length;
     _lastCategories = menuCategories;
     _lastItems = menuItems;
+    _lastStockItems = stockItems;
     _lastTables = tables;
     _lastSessions = sessions;
     _lastKots = kots;
@@ -1202,6 +1234,7 @@ class PgGlobalSearchIndexCache {
       canAccessRoute: canAccessRoute,
       menuCategories: menuCategories,
       menuItems: menuItems,
+      stockItems: stockItems,
       tables: tables,
       sessions: sessions,
       kots: kots,

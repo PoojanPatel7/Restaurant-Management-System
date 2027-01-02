@@ -326,7 +326,7 @@ void main() {
     );
 
     test(
-      'Restore keeps active admin logged in across different UUIDs and pauses Cloud Live overwrite',
+      'Restore keeps active admin logged in across different UUIDs and uploads restored data to Cloud (no pause)',
       () async {
         final file = File('test_data/dawatos_1year_busy_restaurant_backup.json');
         final rawJson = await file.readAsString();
@@ -339,12 +339,18 @@ void main() {
         final repo = container.read(appDataProvider.notifier);
         final ctrl = container.read(webMenuBackupsControllerProvider.notifier);
 
-        var pauseCalled = 0;
-        var resumeCalled = 0;
-        repo.registerLocalRestoreHooks(
-          onPauseCloudForRestore: () async => pauseCalled++,
-          onResumeCloudSync: () async => resumeCalled++,
+        var uploadCalls = 0;
+        final stubDelegate = _RecordingCloudUploadDelegate(
+          onUpload: () {
+            uploadCalls++;
+            return const CloudUploadResult(
+              usedBulkEndpoint: true,
+              uploadedCounts: {'bills': 4600, 'menuItems': 56, 'tables': 18},
+              message: 'Uploaded restored 1-year backup to Cloud.',
+            );
+          },
         );
+        repo.registerSyncDelegate(stubDelegate);
 
         // Simulate a live cloud-paired admin with a completely different UUID and no local PIN hash.
         final liveCloudAdmin = UserAccount(
@@ -374,16 +380,18 @@ void main() {
           ),
         );
 
-        final safety = await ctrl.restoreFromBackupJson(rawJson);
+        final safety = await ctrl.restoreFromBackupJson(
+          rawJson,
+          uploadToCloud: true,
+        );
         expect(safety, isNotNull);
+        expect(uploadCalls, 1);
 
         final after = container.read(appDataProvider);
         expect(after.currentUser, isNotNull);
         expect(after.currentUser!.id, 'live-cloud-admin-uuid-999');
         expect(after.currentUser!.isActive, isTrue);
         expect(canAccessRoute(after.currentUser, AppRoutes.webMenu), isTrue);
-        expect(after.isLocalRestoreMode, isTrue);
-        expect(pauseCalled, 1);
         expect(after.bills.length, greaterThan(4500));
         expect(after.expenses.length, greaterThan(500));
         expect(after.tables.length, 18);
@@ -405,9 +413,11 @@ void main() {
         expect(ReportSuiteEngine.computeSales(after, window).billCount, greaterThan(4500));
         expect(ReportSuiteEngine.computePnl(after, window).monthlyRows.length, greaterThanOrEqualTo(12));
 
-        await ctrl.resumeCloudSync();
-        expect(container.read(appDataProvider).isLocalRestoreMode, isFalse);
-        expect(resumeCalled, 1);
+        // Direct on-demand upload from Backups controller also succeeds cleanly.
+        final directResult = await ctrl.uploadLocalDataToCloud();
+        expect(directResult, isNotNull);
+        expect(directResult!.totalUploaded, greaterThan(4500));
+        expect(uploadCalls, 2);
       },
     );
 
@@ -451,7 +461,7 @@ void main() {
     );
 
     testWidgets(
-      'Backups screen renders Local Restore banner cleanly on Desktop & Phone',
+      'Backups screen renders Cloud Data Upload card cleanly on Desktop & Phone (no pause banner)',
       (tester) async {
         final container = ProviderContainer(
           overrides: [jsonDatabaseProvider.overrideWithValue(db)],
@@ -465,29 +475,93 @@ void main() {
         repo.setCurrentUser(admin);
         repo.setCloudStatus(
           const CloudSyncStatus(
-            mode: AppMode.offlineCounter,
-            isOnline: false,
+            mode: AppMode.cloudOnline,
+            isOnline: true,
             isPaired: true,
             restaurantId: '01b75f7e-2a93-4d36-ae93-4bdb154e2e5f',
+            restaurantName: 'Gulmohar Bistro',
           ),
         );
-        repo.setLocalRestoreMode(true);
 
         for (final size in const [Size(1440, 900), Size(390, 844)]) {
           tester.view.physicalSize = size;
           tester.view.devicePixelRatio = 1.0;
           await tester.pumpWidget(host(container, const WebMenuBackupsScreen()));
           await tester.pumpAndSettle();
-          expect(find.byKey(const Key('backups_local_restore_banner')), findsOneWidget);
-          expect(find.byKey(const Key('backups_resume_cloud_btn')), findsOneWidget);
+          expect(find.byKey(const Key('backups_cloud_upload_card')), findsOneWidget);
+          expect(find.byKey(const Key('backups_upload_to_cloud_btn')), findsWidgets);
+          expect(find.textContaining('auto-overwrite is paused'), findsNothing);
           expect(
             tester.takeException(),
             isNull,
-            reason: 'Backups banner overflowed at $size',
+            reason: 'Backups upload card overflowed at $size',
           );
         }
         addTearDown(tester.view.reset);
       },
     );
   });
+}
+
+class _RecordingCloudUploadDelegate implements SyncDelegate {
+  _RecordingCloudUploadDelegate({required this.onUpload});
+
+  final CloudUploadResult Function() onUpload;
+
+  @override
+  int? lastMutationStatusCode;
+
+  @override
+  String? lastMutationError;
+
+  @override
+  Map<String, dynamic>? lastMutationResponseBody;
+
+  @override
+  Future<bool> forwardMutation({
+    required String method,
+    required String path,
+    Map<String, dynamic>? body,
+  }) async => true;
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> drainOutbox() async {}
+
+  @override
+  Future<void> refreshBootstrap() async {}
+
+  @override
+  Future<bool> updateDeviceSettings({
+    String? deviceId,
+    bool? isPrintHost,
+    bool? autoPrintBills,
+    bool? autoPrintKots,
+  }) async => true;
+
+  @override
+  Future<void> revokeDevice(String deviceId) async {}
+
+  @override
+  Future<void> rotateQrKey() async {}
+
+  @override
+  Future<void> revokeAllStaffTokens() async {}
+
+  @override
+  Future<CloudUploadResult> uploadLocalDataToCloud({
+    void Function(CloudUploadProgress progress)? onProgress,
+    bool replaceRemote = false,
+  }) async {
+    onProgress?.call(
+      const CloudUploadProgress(
+        stage: 'Uploading test backup',
+        completedSteps: 1,
+        totalSteps: 1,
+      ),
+    );
+    return onUpload();
+  }
 }

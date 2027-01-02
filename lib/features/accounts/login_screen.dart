@@ -475,10 +475,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       _errorMessage = null;
     });
 
-    final isLocalRestore = ref.read(appDataProvider).isLocalRestoreMode;
     UserAccount? authed;
     String? cloudError;
-    if (cloudStatus.isPaired && !isLocalRestore) {
+    if (cloudStatus.isPaired) {
       try {
         authed = await ref.read(cloudSyncServiceProvider).signIn(pin: _pin);
       } on SyncMutationException catch (e) {
@@ -494,13 +493,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
       } catch (_) {
         cloudError = 'Unable to reach server. Check your connection.';
-      }
-    } else if (isLocalRestore && cloudStatus.isPaired) {
-      authed = await ref.read(appDataProvider.notifier).loginByPinOnly(_pin);
-      if (authed == null) {
-        try {
-          authed = await ref.read(cloudSyncServiceProvider).signIn(pin: _pin);
-        } catch (_) {}
       }
     } else {
       authed = await ref.read(appDataProvider.notifier).loginByPinOnly(_pin);
@@ -544,10 +536,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
       _errorMessage = null;
     });
 
-    final isLocalRestore = ref.read(appDataProvider).isLocalRestoreMode;
     UserAccount? authed;
     String? cloudError;
-    if (cloudStatus.isPaired && !isLocalRestore) {
+    if (cloudStatus.isPaired) {
       try {
         authed = await ref.read(cloudSyncServiceProvider).signIn(
               username: username,
@@ -564,18 +555,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen>
         }
       } catch (_) {
         cloudError = 'Unable to reach server. Check your connection.';
-      }
-    } else if (isLocalRestore && cloudStatus.isPaired) {
-      authed = await ref
-          .read(appDataProvider.notifier)
-          .loginWithPassword(username: username, password: password);
-      if (authed == null) {
-        try {
-          authed = await ref.read(cloudSyncServiceProvider).signIn(
-                username: username,
-                password: password,
-              );
-        } catch (_) {}
       }
     } else {
       authed = await ref

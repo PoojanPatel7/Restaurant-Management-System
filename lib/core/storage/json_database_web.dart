@@ -19,6 +19,7 @@ abstract final class DbCollections {
   static const String bills = 'bills';
   static const String expenses = 'expenses';
   static const String logs = 'logs';
+  static const String stock = 'stock';
 
   static const List<String> all = [
     config,
@@ -31,6 +32,8 @@ abstract final class DbCollections {
     expenses,
     logs,
   ];
+
+  static const List<String> allWithStock = [...all, stock];
 }
 
 /// Exception thrown when a backup bundle fails validation or checksum checks.
@@ -66,6 +69,8 @@ class JsonDatabase {
   List<BillModel> _bills = const [];
   List<ExpenseItem> _expenses = const [];
   List<AuditLog> _logs = const [];
+  List<StockItem> _stockItems = const [];
+  List<StockMovement> _stockMovements = const [];
   final List<BackupSnapshot> _snapshots = [];
   final Map<String, String> _snapshotPayloads = <String, String>{};
   final Map<String, String> _meta = <String, String>{};
@@ -93,6 +98,8 @@ class JsonDatabase {
   List<BillModel> get bills => List.unmodifiable(_bills);
   List<ExpenseItem> get expenses => List.unmodifiable(_expenses);
   List<AuditLog> get logs => List.unmodifiable(_logs);
+  List<StockItem> get stockItems => List.unmodifiable(_stockItems);
+  List<StockMovement> get stockMovements => List.unmodifiable(_stockMovements);
 
   static Future<JsonDatabase> openDefault() async {
     final db = JsonDatabase();
@@ -113,6 +120,8 @@ class JsonDatabase {
     _kots = const [];
     _bills = const [];
     _expenses = const [];
+    _stockItems = JsonDatabaseSeed.buildStockItems(now);
+    _stockMovements = JsonDatabaseSeed.buildStockMovements(now, _stockItems);
     _logs = [
       AuditLog(
         id: _uuid.v4(),
@@ -225,6 +234,10 @@ class JsonDatabase {
     DbCollections.bills: _bills.map((e) => e.toJson()).toList(),
     DbCollections.expenses: _expenses.map((e) => e.toJson()).toList(),
     DbCollections.logs: _logs.map((e) => e.toJson()).toList(),
+    DbCollections.stock: {
+      'items': _stockItems.map((e) => e.toJson()).toList(),
+      'movements': _stockMovements.map((e) => e.toJson()).toList(),
+    },
   };
 
   Map<String, int> currentCounts() => {
@@ -237,6 +250,8 @@ class JsonDatabase {
     DbCollections.bills: _bills.length,
     DbCollections.expenses: _expenses.length,
     DbCollections.logs: _logs.length,
+    'stockItems': _stockItems.length,
+    'stockMovements': _stockMovements.length,
   };
 
   Future<void> saveConfig(RestaurantConfig config) async {
@@ -277,6 +292,14 @@ class JsonDatabase {
 
   Future<void> saveLogs(List<AuditLog> logs) async {
     _logs = List.of(logs);
+  }
+
+  Future<void> saveStock({
+    required List<StockItem> items,
+    required List<StockMovement> movements,
+  }) async {
+    _stockItems = List.of(items);
+    _stockMovements = List.of(movements);
   }
 
   Future<AuditLog> appendLog(AuditLog entry) async {
@@ -488,6 +511,8 @@ class JsonDatabase {
     late final List<BillModel> nextBills;
     late final List<ExpenseItem> nextExpenses;
     late final List<AuditLog> nextLogs;
+    List<StockItem>? nextStockItems;
+    List<StockMovement>? nextStockMovements;
 
     try {
       nextConfig = RestaurantConfig.fromJson(
@@ -525,6 +550,23 @@ class JsonDatabase {
       nextLogs = (collections[DbCollections.logs] as List)
           .map((e) => AuditLog.fromJson(Map<String, dynamic>.from(e as Map)))
           .toList();
+      if (collections[DbCollections.stock] is Map) {
+        final stockMap = Map<String, dynamic>.from(
+          collections[DbCollections.stock] as Map,
+        );
+        if (stockMap['items'] is List) {
+          nextStockItems = (stockMap['items'] as List)
+              .whereType<Map>()
+              .map((e) => StockItem.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+        if (stockMap['movements'] is List) {
+          nextStockMovements = (stockMap['movements'] as List)
+              .whereType<Map>()
+              .map((e) => StockMovement.fromJson(Map<String, dynamic>.from(e)))
+              .toList();
+        }
+      }
     } catch (_) {
       throw const BackupValidationException(
         'Backup contains invalid collection structure.',
@@ -544,6 +586,8 @@ class JsonDatabase {
     _bills = nextBills;
     _expenses = nextExpenses;
     _logs = nextLogs;
+    if (nextStockItems != null) _stockItems = nextStockItems;
+    if (nextStockMovements != null) _stockMovements = nextStockMovements;
 
     await appendLog(
       AuditLog(

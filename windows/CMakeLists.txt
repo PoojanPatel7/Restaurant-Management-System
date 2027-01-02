@@ -55,6 +55,12 @@ add_subdirectory("runner")
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+include(CheckIncludeFileCXX)
+check_include_file_cxx("atlstr.h" HAVE_SYSTEM_ATLSTR_H)
+if(NOT HAVE_SYSTEM_ATLSTR_H AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/atl_compat/atlstr.h")
+  include_directories(SYSTEM "${CMAKE_CURRENT_SOURCE_DIR}/atl_compat")
+endif()
+
 include(flutter/generated_plugins.cmake)
 
 

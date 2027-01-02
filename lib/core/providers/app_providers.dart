@@ -55,6 +55,10 @@ abstract class SyncDelegate {
   Future<void> revokeDevice(String deviceId);
   Future<void> rotateQrKey();
   Future<void> revokeAllStaffTokens();
+  Future<CloudUploadResult> uploadLocalDataToCloud({
+    void Function(CloudUploadProgress progress)? onProgress,
+    bool replaceRemote = false,
+  });
 }
 
 /// Unified reactive state snapshot exposed across the entire PlateGrid app.
@@ -71,13 +75,14 @@ class PlateGridState {
     this.bills = const [],
     this.expenses = const [],
     this.logs = const [],
+    this.stockItems = const [],
+    this.stockMovements = const [],
     this.connectedDevices = const [],
     this.reconciliationConflicts = const [],
     this.currentUser,
     this.authToken,
     this.authLockoutUntil,
     this.cloudStatus = const CloudSyncStatus(),
-    this.isLocalRestoreMode = false,
     this.latestQrScanAlert,
     this.latestWaiterCallAlert,
     this.activeWaiterCalls = const [],
@@ -96,13 +101,14 @@ class PlateGridState {
   final List<BillModel> bills;
   final List<ExpenseItem> expenses;
   final List<AuditLog> logs;
+  final List<StockItem> stockItems;
+  final List<StockMovement> stockMovements;
   final List<PairedDevice> connectedDevices;
   final List<SyncConflictItem> reconciliationConflicts;
   final UserAccount? currentUser;
   final String? authToken;
   final DateTime? authLockoutUntil;
   final CloudSyncStatus cloudStatus;
-  final bool isLocalRestoreMode;
   final TableQrScanAlert? latestQrScanAlert;
   final WaiterCallAlert? latestWaiterCallAlert;
   final List<WaiterCallAlert> activeWaiterCalls;
@@ -110,6 +116,21 @@ class PlateGridState {
   final String? lastError;
 
   bool get isAuthenticated => currentUser != null && currentUser!.isActive;
+
+  int get lowStockCount =>
+      stockItems.where((s) => s.isActive && s.isLowStock).length;
+
+  int get outOfStockCount =>
+      stockItems.where((s) => s.isActive && s.isOutOfStock).length;
+
+  int get stockAttentionCount => lowStockCount + outOfStockCount;
+
+  double get totalStockValuation => double.parse(
+    stockItems
+        .where((s) => s.isActive)
+        .fold<double>(0.0, (sum, s) => sum + s.totalValue)
+        .toStringAsFixed(2),
+  );
 
   /// Count of pending customer QR orders/sessions awaiting waiter verification.
   int get pendingDraftSessionsCount =>
@@ -157,6 +178,8 @@ class PlateGridState {
     List<BillModel>? bills,
     List<ExpenseItem>? expenses,
     List<AuditLog>? logs,
+    List<StockItem>? stockItems,
+    List<StockMovement>? stockMovements,
     List<PairedDevice>? connectedDevices,
     List<SyncConflictItem>? reconciliationConflicts,
     UserAccount? currentUser,
@@ -166,7 +189,6 @@ class PlateGridState {
     DateTime? authLockoutUntil,
     bool clearAuthLockout = false,
     CloudSyncStatus? cloudStatus,
-    bool? isLocalRestoreMode,
     TableQrScanAlert? latestQrScanAlert,
     bool clearLatestQrScanAlert = false,
     WaiterCallAlert? latestWaiterCallAlert,
@@ -188,6 +210,8 @@ class PlateGridState {
       bills: bills ?? this.bills,
       expenses: expenses ?? this.expenses,
       logs: logs ?? this.logs,
+      stockItems: stockItems ?? this.stockItems,
+      stockMovements: stockMovements ?? this.stockMovements,
       connectedDevices: connectedDevices ?? this.connectedDevices,
       reconciliationConflicts:
           reconciliationConflicts ?? this.reconciliationConflicts,
@@ -197,7 +221,6 @@ class PlateGridState {
           ? null
           : (authLockoutUntil ?? this.authLockoutUntil),
       cloudStatus: cloudStatus ?? this.cloudStatus,
-      isLocalRestoreMode: isLocalRestoreMode ?? this.isLocalRestoreMode,
       latestQrScanAlert: clearLatestQrScanAlert
           ? null
           : (latestQrScanAlert ?? this.latestQrScanAlert),
@@ -239,8 +262,6 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   final String deviceId;
   SyncDelegate? _syncDelegate;
   Future<void> Function()? _onRemoteLogout;
-  Future<void> Function()? _onLocalRestorePauseCloud;
-  Future<void> Function()? _onResumeCloudSync;
   final List<DateTime> _failedAuthTimestamps = <DateTime>[];
   int _lockoutEscalationCount = 0;
 
@@ -255,21 +276,15 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   /// `true` when this terminal is paired to a cloud restaurant backend.
   bool get isCloudPaired => state.cloudStatus.isPaired;
 
-  /// `true` when paired AND connected to the cloud API (and not paused in local restore mode).
+  /// `true` when paired AND connected to the cloud API.
   bool get isCloudOnline =>
-      !state.isLocalRestoreMode &&
-      state.cloudStatus.isOnline &&
-      _syncDelegate != null;
+      state.cloudStatus.isOnline && _syncDelegate != null;
 
   bool get _shouldDelegateToCloud =>
-      !state.isLocalRestoreMode &&
-      state.cloudStatus.isOnline &&
-      _syncDelegate != null;
+      state.cloudStatus.isOnline && _syncDelegate != null;
 
   bool get _isPairedOffline =>
-      !state.isLocalRestoreMode &&
-      state.cloudStatus.isPaired &&
-      !state.cloudStatus.isOnline;
+      state.cloudStatus.isPaired && !state.cloudStatus.isOnline;
 
   Future<Map<String, dynamic>?> _forwardOrThrow({
     required String method,
@@ -350,33 +365,23 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     _onRemoteLogout = hook;
   }
 
-  /// Registers hooks for pausing/resuming Cloud Live sync during local backup restore.
-  void registerLocalRestoreHooks({
-    Future<void> Function()? onPauseCloudForRestore,
-    Future<void> Function()? onResumeCloudSync,
-  }) {
-    _onLocalRestorePauseCloud = onPauseCloudForRestore;
-    _onResumeCloudSync = onResumeCloudSync;
-  }
-
-  /// Toggles whether local restored backup data takes precedence over cloud writes.
-  void setLocalRestoreMode(bool active) {
-    if (!mounted || state.isLocalRestoreMode == active) return;
-    state = state.copyWith(isLocalRestoreMode: active);
-  }
-
-  /// Clears local restore hold and resumes Cloud Live synchronization.
-  Future<void> resumeCloudSyncFromLocalRestore() async {
+  /// Uploads current local/restored POS collections & inventory directly to Cloud.
+  Future<CloudUploadResult> uploadLocalDataToCloud({
+    void Function(CloudUploadProgress progress)? onProgress,
+    bool replaceRemote = false,
+  }) async {
+    final delegate = _syncDelegate;
+    if (!state.cloudStatus.isPaired || delegate == null) {
+      throw const SyncMutationException(
+        'Pair this terminal with Dawatos Cloud before uploading data.',
+        statusCode: 503,
+      );
+    }
     await _db.setMetaValue('local_restore_hold', '0');
-    if (mounted) {
-      state = state.copyWith(isLocalRestoreMode: false);
-    }
-    final hook = _onResumeCloudSync;
-    if (hook != null) {
-      await hook();
-    } else if (_syncDelegate != null) {
-      await _syncDelegate!.refreshBootstrap();
-    }
+    return delegate.uploadLocalDataToCloud(
+      onProgress: onProgress,
+      replaceRemote: replaceRemote,
+    );
   }
 
   /// Stores or clears the active cloud Bearer access token without logging it.
@@ -460,6 +465,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: db.bills,
       expenses: db.expenses,
       logs: db.logs,
+      stockItems: db.stockItems,
+      stockMovements: db.stockMovements,
       cloudStatus: CloudSyncStatus(
         mode: hasCloudPair ? AppMode.offlineCounter : AppMode.unpaired,
         isOnline: false,
@@ -635,6 +642,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: _db.bills,
       expenses: _db.expenses,
       logs: _db.logs,
+      stockItems: _db.stockItems,
+      stockMovements: _db.stockMovements,
       reconciliationConflicts: conflicts,
       cloudStatus: state.cloudStatus.copyWith(
         restaurantName: nextConfig.name,
@@ -3018,6 +3027,401 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     state = state.copyWith(expenses: next);
   }
 
+  // --- Stock & Inventory Management ---
+
+  /// Creates or updates a [StockItem] in inventory (recording opening movement on create).
+  Future<StockItem> upsertStockItem(
+    StockItem item, {
+    String openingReason = 'Opening Stock Entry',
+  }) async {
+    final cleanName = item.name.trim();
+    if (cleanName.isEmpty) {
+      throw ArgumentError('Stock item name is required.');
+    }
+    if (item.currentQty < 0 ||
+        item.minThreshold < 0 ||
+        item.parLevel < 0 ||
+        item.unitCost < 0) {
+      throw ArgumentError('Stock quantities and costs cannot be negative.');
+    }
+
+    final now = DateTime.now().toUtc();
+    final existing = state.stockItems.where((s) => s.id == item.id).firstOrNull;
+    final exists = existing != null;
+    final effectiveId = item.id.trim().isEmpty ? _uuid.v4() : item.id.trim();
+    final stamped = item.copyWith(
+      id: effectiveId,
+      name: cleanName,
+      sku: item.sku.trim(),
+      category: item.category.trim().isEmpty ? 'General' : item.category.trim(),
+      supplierName: item.supplierName.trim(),
+      supplierPhone: item.supplierPhone.trim(),
+      storageLocation: item.storageLocation.trim().isEmpty
+          ? 'Dry Store Rack'
+          : item.storageLocation.trim(),
+      notes: item.notes.trim(),
+      createdAt: existing?.createdAt ?? item.createdAt,
+      updatedAt: now,
+      lastRestockedAt: (!exists && item.currentQty > 0)
+          ? now
+          : (item.lastRestockedAt ?? existing?.lastRestockedAt),
+    );
+
+    StockItem saved = stamped;
+    if (_shouldDelegateToCloud) {
+      final cloudId = _cloudUuidOrNull(stamped.id);
+      try {
+        final resp = await _forwardOrThrow(
+          method: exists ? 'PUT' : 'POST',
+          path: exists
+              ? '/api/v1/stock/items/${Uri.encodeComponent(stamped.id)}'
+              : '/api/v1/stock/items',
+          body: {
+            if (!exists && cloudId != null) 'id': cloudId,
+            'name': stamped.name,
+            'sku': stamped.sku,
+            'category': stamped.category,
+            'unit': stamped.unit.wireValue,
+            'current_qty': stamped.currentQty,
+            'min_threshold': stamped.minThreshold,
+            'par_level': stamped.parLevel,
+            'unit_cost': stamped.unitCost,
+            'supplier_name': stamped.supplierName,
+            'supplier_phone': stamped.supplierPhone,
+            'storage_location': stamped.storageLocation,
+            'linked_menu_item_ids': stamped.linkedMenuItemIds,
+            'notes': stamped.notes,
+            'is_active': stamped.isActive,
+          },
+        );
+        if (resp != null && (resp['id'] ?? '').toString().isNotEmpty) {
+          saved = StockItem.fromJson(resp);
+        }
+      } on SyncMutationException catch (e) {
+        // Older cloud servers without /api/v1/stock gracefully keep local inventory working.
+        if (e.statusCode != 404 && e.statusCode != 405 && e.statusCode != 501) {
+          rethrow;
+        }
+      }
+    }
+
+    final nextItems = _upsertById(state.stockItems, saved, (s) => s.id);
+    var nextMovements = state.stockMovements;
+    if (!exists && saved.currentQty > 0) {
+      final actor = state.currentUser;
+      final openMov = StockMovement(
+        id: _uuid.v4(),
+        stockItemId: saved.id,
+        stockItemName: saved.name,
+        unit: saved.unit,
+        type: StockMovementType.stockIn,
+        quantityDelta: saved.currentQty,
+        quantityBefore: 0,
+        quantityAfter: saved.currentQty,
+        unitCost: saved.unitCost,
+        totalCost: double.parse(
+          (saved.currentQty * saved.unitCost).toStringAsFixed(2),
+        ),
+        reason: openingReason,
+        supplierName: saved.supplierName,
+        performedByUserId: actor?.id ?? 'system',
+        performedByName: actor?.displayName ?? 'System',
+        createdAt: now,
+        idempotencyKey: _uuid.v4(),
+      );
+      nextMovements = [openMov, ...nextMovements];
+    }
+
+    await _db.saveStock(items: nextItems, movements: nextMovements);
+    if (mounted) {
+      state = state.copyWith(
+        stockItems: nextItems,
+        stockMovements: nextMovements,
+      );
+    }
+
+    await logEvent(
+      category: AuditCategory.stock,
+      action: exists ? 'STOCK_ITEM_UPDATED' : 'STOCK_ITEM_CREATED',
+      message: exists
+          ? 'Updated stock item "${saved.name}" (${saved.formattedQty}).'
+          : 'Added stock item "${saved.name}" (${saved.formattedQty}).',
+      metadata: {
+        'stockItemId': saved.id,
+        'sku': saved.sku,
+        'category': saved.category,
+        'currentQty': saved.currentQty,
+        'unit': saved.unit.wireValue,
+      },
+    );
+    return saved;
+  }
+
+  /// Deletes a [StockItem] from active inventory.
+  Future<void> deleteStockItem(String stockItemId) async {
+    final existing = state.stockItems
+        .where((s) => s.id == stockItemId)
+        .firstOrNull;
+    if (existing == null) return;
+
+    if (_shouldDelegateToCloud) {
+      try {
+        await _forwardOrThrow(
+          method: 'DELETE',
+          path: '/api/v1/stock/items/${Uri.encodeComponent(stockItemId)}',
+        );
+      } on SyncMutationException catch (e) {
+        if (e.statusCode != 404 && e.statusCode != 405 && e.statusCode != 501) {
+          rethrow;
+        }
+      }
+    }
+
+    final nextItems = state.stockItems
+        .where((s) => s.id != stockItemId)
+        .toList();
+    await _db.saveStock(items: nextItems, movements: state.stockMovements);
+    if (mounted) {
+      state = state.copyWith(stockItems: nextItems);
+    }
+    await logEvent(
+      category: AuditCategory.stock,
+      severity: AuditSeverity.warning,
+      action: 'STOCK_ITEM_DELETED',
+      message: 'Removed stock item "${existing.name}" (${existing.sku}).',
+      metadata: {'stockItemId': stockItemId, 'name': existing.name},
+    );
+  }
+
+  /// Adds (`delta > 0`) or subtracts (`delta < 0`) quantity for a [StockItem],
+  /// appending an immutable [StockMovement] audit entry and optionally logging
+  /// a procurement expense.
+  Future<StockMovement> adjustStockQuantity({
+    required String stockItemId,
+    required double delta,
+    required StockMovementType type,
+    String reason = '',
+    String referenceNote = '',
+    double? unitCostOverride,
+    String? supplierName,
+    bool recordAsExpense = false,
+    PaymentMode expensePaymentMode = PaymentMode.cash,
+  }) async {
+    if (delta.abs() < 0.0005) {
+      throw ArgumentError('Adjustment quantity must be greater than zero.');
+    }
+    final existing = state.stockItems
+        .where((s) => s.id == stockItemId)
+        .firstOrNull;
+    if (existing == null) {
+      throw const SyncMutationException(
+        'Stock item not found in inventory.',
+        statusCode: 404,
+      );
+    }
+
+    final before = existing.currentQty;
+    final rawAfter = before + delta;
+    if (rawAfter < -0.0005) {
+      throw SyncMutationException(
+        'Cannot deduct ${existing.unit.formatQty(delta.abs())} — only ${existing.formattedQty} left in stock.',
+        statusCode: 409,
+      );
+    }
+    final after = rawAfter.abs() < 0.0005
+        ? 0.0
+        : double.parse(rawAfter.toStringAsFixed(3));
+    final now = DateTime.now().toUtc();
+    final effectiveUnitCost =
+        (unitCostOverride != null && unitCostOverride >= 0)
+        ? unitCostOverride
+        : existing.unitCost;
+    final effectiveSupplier =
+        (supplierName != null && supplierName.trim().isNotEmpty)
+        ? supplierName.trim()
+        : existing.supplierName;
+    final totalCost = double.parse(
+      (delta.abs() * effectiveUnitCost).toStringAsFixed(2),
+    );
+    final actor = state.currentUser;
+    final idemKey = _uuid.v4();
+
+    var updatedItem = existing.copyWith(
+      currentQty: after,
+      unitCost: effectiveUnitCost,
+      supplierName: effectiveSupplier,
+      lastRestockedAt: delta > 0 ? now : existing.lastRestockedAt,
+      updatedAt: now,
+    );
+    var movement = StockMovement(
+      id: _uuid.v4(),
+      stockItemId: existing.id,
+      stockItemName: existing.name,
+      unit: existing.unit,
+      type: type,
+      quantityDelta: double.parse(delta.toStringAsFixed(3)),
+      quantityBefore: before,
+      quantityAfter: after,
+      unitCost: effectiveUnitCost,
+      totalCost: totalCost,
+      reason: reason.trim().isEmpty ? type.label : reason.trim(),
+      referenceNote: referenceNote.trim(),
+      supplierName: effectiveSupplier,
+      performedByUserId: actor?.id ?? 'system',
+      performedByName: actor?.displayName ?? 'System',
+      createdAt: now,
+      idempotencyKey: idemKey,
+    );
+
+    if (_shouldDelegateToCloud) {
+      try {
+        final resp = await _forwardOrThrow(
+          method: 'POST',
+          path: '/api/v1/stock/items/${Uri.encodeComponent(existing.id)}/adjust',
+          body: {
+            'idempotency_key': idemKey,
+            'delta': movement.quantityDelta,
+            'type': type.wireValue,
+            'reason': movement.reason,
+            'reference_note': movement.referenceNote,
+            'unit_cost': effectiveUnitCost,
+            'supplier_name': effectiveSupplier,
+          },
+        );
+        if (resp != null) {
+          final itemRaw = resp['item'];
+          final movRaw = resp['movement'];
+          if (itemRaw is Map) {
+            updatedItem = StockItem.fromJson(
+              Map<String, dynamic>.from(itemRaw),
+            );
+          }
+          if (movRaw is Map) {
+            movement = StockMovement.fromJson(
+              Map<String, dynamic>.from(movRaw),
+            );
+          }
+        }
+      } on SyncMutationException catch (e) {
+        if (e.statusCode != 404 && e.statusCode != 405 && e.statusCode != 501) {
+          rethrow;
+        }
+      }
+    }
+
+    final nextItems = _upsertById(state.stockItems, updatedItem, (s) => s.id);
+    final nextMovements = [movement, ...state.stockMovements];
+    await _db.saveStock(items: nextItems, movements: nextMovements);
+    if (mounted) {
+      state = state.copyWith(
+        stockItems: nextItems,
+        stockMovements: nextMovements,
+      );
+    }
+
+    if (recordAsExpense && delta > 0 && totalCost > 0) {
+      try {
+        await upsertExpense(
+          ExpenseItem(
+            id: _uuid.v4(),
+            title: 'Restock: ${existing.name} (${movement.formattedDelta})',
+            category: 'Ingredients',
+            amount: totalCost,
+            paymentMode: expensePaymentMode,
+            notes: [
+              if (effectiveSupplier.isNotEmpty) 'Vendor: $effectiveSupplier',
+              if (referenceNote.trim().isNotEmpty) 'Ref: ${referenceNote.trim()}',
+              if (reason.trim().isNotEmpty) reason.trim(),
+            ].join(' · '),
+            date: now,
+            createdByUserId: actor?.id ?? 'system',
+            createdByName: actor?.displayName ?? 'System',
+            createdAt: now,
+          ),
+        );
+      } catch (_) {}
+    }
+
+    final actionName = switch (type) {
+      StockMovementType.stockIn => 'STOCK_IN',
+      StockMovementType.stockOut || StockMovementType.saleDeduct => 'STOCK_OUT',
+      StockMovementType.waste => 'STOCK_WASTE',
+      StockMovementType.returnSupplier => 'STOCK_RETURN',
+      StockMovementType.auditAdjust => 'STOCK_AUDIT_ADJUST',
+    };
+    await logEvent(
+      category: AuditCategory.stock,
+      severity: type == StockMovementType.waste || after <= 0
+          ? AuditSeverity.warning
+          : AuditSeverity.info,
+      action: actionName,
+      message:
+          '${existing.name}: ${movement.formattedDelta} (${existing.unit.formatQty(before)} → ${existing.unit.formatQty(after)}) · ${movement.reason}',
+      metadata: {
+        'stockItemId': existing.id,
+        'delta': movement.quantityDelta,
+        'before': before,
+        'after': after,
+        'type': type.wireValue,
+        'totalCost': totalCost,
+      },
+    );
+    return movement;
+  }
+
+  /// Applies multiple stock add/minus operations in sequence (e.g. Restock Planner / Audit).
+  Future<List<StockMovement>> bulkAdjustStock(
+    List<StockAdjustmentInput> adjustments, {
+    bool recordAsExpense = false,
+    PaymentMode expensePaymentMode = PaymentMode.cash,
+    String expenseBatchTitle = 'Bulk Inventory Restock',
+  }) async {
+    final recorded = <StockMovement>[];
+    double batchPurchaseTotal = 0.0;
+    final restockedNames = <String>[];
+
+    for (final adj in adjustments) {
+      if (adj.delta.abs() < 0.0005) continue;
+      final mov = await adjustStockQuantity(
+        stockItemId: adj.stockItemId,
+        delta: adj.delta,
+        type: adj.type,
+        reason: adj.reason,
+        referenceNote: adj.referenceNote,
+        unitCostOverride: adj.unitCostOverride,
+        supplierName: adj.supplierName,
+        recordAsExpense: false,
+      );
+      recorded.add(mov);
+      if (mov.quantityDelta > 0 && mov.totalCost > 0) {
+        batchPurchaseTotal += mov.totalCost;
+        restockedNames.add('${mov.stockItemName} (${mov.formattedDelta})');
+      }
+    }
+
+    if (recordAsExpense && batchPurchaseTotal > 0) {
+      final now = DateTime.now().toUtc();
+      final actor = state.currentUser;
+      try {
+        await upsertExpense(
+          ExpenseItem(
+            id: _uuid.v4(),
+            title: '$expenseBatchTitle (${restockedNames.length} items)',
+            category: 'Ingredients',
+            amount: double.parse(batchPurchaseTotal.toStringAsFixed(2)),
+            paymentMode: expensePaymentMode,
+            notes: restockedNames.take(6).join(', '),
+            date: now,
+            createdByUserId: actor?.id ?? 'system',
+            createdByName: actor?.displayName ?? 'System',
+            createdAt: now,
+          ),
+        );
+      } catch (_) {}
+    }
+    return recorded;
+  }
+
   // --- Logs ---
 
   Future<void> addLog(AuditLog entry) async {
@@ -3070,6 +3474,9 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
   Future<BackupSnapshot> restoreFromBackupJson(
     String jsonContent, {
     String? passphrase,
+    bool uploadToCloud = false,
+    bool replaceRemote = false,
+    void Function(CloudUploadProgress progress)? onUploadProgress,
   }) async {
     final actor = state.currentUser;
     final safety = await _db.restoreFromBackupJson(
@@ -3079,15 +3486,13 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       actorUserRole: actor?.role.wireValue ?? 'admin',
       passphrase: passphrase,
     );
+    await _db.setMetaValue('local_restore_hold', '0');
     await reloadFromDatabase(preserveActiveSession: true);
-    if (state.cloudStatus.isPaired) {
-      await _db.setMetaValue('local_restore_hold', '1');
-      if (mounted) {
-        state = state.copyWith(isLocalRestoreMode: true);
-      }
-      try {
-        await _onLocalRestorePauseCloud?.call();
-      } catch (_) {}
+    if (uploadToCloud && state.cloudStatus.isPaired && _syncDelegate != null) {
+      await _syncDelegate!.uploadLocalDataToCloud(
+        onProgress: onUploadProgress,
+        replaceRemote: replaceRemote,
+      );
     }
     return safety;
   }
@@ -3108,6 +3513,7 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
     final billsRaw = payload[DbCollections.bills];
     final expensesRaw = payload[DbCollections.expenses];
     final logsRaw = payload[DbCollections.logs];
+    final stockRaw = payload[DbCollections.stock];
     final devicesRaw = payload['devices'];
     final latestSeqRaw =
         payload['latest_event_seq'] ?? payload['latestEventSeq'];
@@ -3208,6 +3614,24 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
               .map((m) => AuditLog.fromJson(Map<String, dynamic>.from(m)))
               .toList()
         : state.logs;
+    var nextStockItems = state.stockItems;
+    var nextStockMovements = state.stockMovements;
+    if (stockRaw is Map) {
+      final sItems = stockRaw['items'];
+      final sMovs = stockRaw['movements'];
+      if (sItems is List && sItems.isNotEmpty) {
+        nextStockItems = sItems
+            .whereType<Map>()
+            .map((m) => StockItem.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+      if (sMovs is List) {
+        nextStockMovements = sMovs
+            .whereType<Map>()
+            .map((m) => StockMovement.fromJson(Map<String, dynamic>.from(m)))
+            .toList();
+      }
+    }
     final nextDevices = devicesRaw is List
         ? devicesRaw
               .whereType<Map>()
@@ -3236,6 +3660,12 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       }
       if (logsRaw is List && nextLogs.isNotEmpty) {
         await _db.saveLogs(nextLogs);
+      }
+      if (stockRaw is Map) {
+        await _db.saveStock(
+          items: nextStockItems,
+          movements: nextStockMovements,
+        );
       }
       if (latestSeqRaw is num) {
         await _db.setMetaValue('last_event_seq', latestSeqRaw.toInt().toString());
@@ -3271,6 +3701,8 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
       bills: billsRaw is List ? mergedBills : state.bills,
       expenses: nextExpenses,
       logs: nextLogs,
+      stockItems: nextStockItems,
+      stockMovements: nextStockMovements,
       connectedDevices: nextDevices,
       reconciliationConflicts: conflicts,
       currentUser: shouldKeepCurrent ? syncedCurrent : state.currentUser,
@@ -3579,6 +4011,57 @@ class AppDataRepository extends StateNotifier<PlateGridState> {
             }
           }
         }
+      case WsEventType.stockUpdated:
+        var nextItems = state.stockItems;
+        var nextMovements = state.stockMovements;
+        final deletedItemId =
+            (event.payload['deleted_item_id'] ??
+                    event.payload['deletedItemId'] ??
+                    event.payload['deleted_id'])
+                ?.toString();
+        if (deletedItemId != null && deletedItemId.isNotEmpty) {
+          nextItems = nextItems.where((s) => s.id != deletedItemId).toList();
+        }
+        final itemRaw = event.payload['item'];
+        if (itemRaw is Map) {
+          final item = StockItem.fromJson(Map<String, dynamic>.from(itemRaw));
+          if (item.id.isNotEmpty) {
+            nextItems = _upsertById(nextItems, item, (s) => s.id);
+          }
+        }
+        final movRaw = event.payload['movement'];
+        if (movRaw is Map) {
+          final mov = StockMovement.fromJson(Map<String, dynamic>.from(movRaw));
+          if (mov.id.isNotEmpty) {
+            nextMovements = _upsertById(
+              nextMovements,
+              mov,
+              (m) => m.id,
+              prepend: true,
+            );
+          }
+        }
+        final itemsListRaw = event.payload['items'];
+        if (itemsListRaw is List) {
+          nextItems = itemsListRaw
+              .whereType<Map>()
+              .map((m) => StockItem.fromJson(Map<String, dynamic>.from(m)))
+              .toList();
+        }
+        final movsListRaw = event.payload['movements'];
+        if (movsListRaw is List) {
+          nextMovements = movsListRaw
+              .whereType<Map>()
+              .map((m) => StockMovement.fromJson(Map<String, dynamic>.from(m)))
+              .toList();
+        }
+        await _db.saveStock(items: nextItems, movements: nextMovements);
+        if (mounted) {
+          state = state.copyWith(
+            stockItems: nextItems,
+            stockMovements: nextMovements,
+          );
+        }
       case WsEventType.accountUpdated:
         final deletedId =
             event.payload['deleted_id'] ?? event.payload['deletedId'];
@@ -3721,6 +4204,18 @@ final expensesProvider = Provider<List<ExpenseItem>>(
 
 final logsProvider = Provider<List<AuditLog>>(
   (ref) => ref.watch(appDataProvider.select((s) => s.logs)),
+);
+
+final stockItemsProvider = Provider<List<StockItem>>(
+  (ref) => ref.watch(appDataProvider.select((s) => s.stockItems)),
+);
+
+final stockMovementsProvider = Provider<List<StockMovement>>(
+  (ref) => ref.watch(appDataProvider.select((s) => s.stockMovements)),
+);
+
+final stockAttentionCountProvider = Provider<int>(
+  (ref) => ref.watch(appDataProvider.select((s) => s.stockAttentionCount)),
 );
 
 final connectedDevicesProvider = Provider<List<PairedDevice>>(

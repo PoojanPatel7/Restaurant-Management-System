@@ -50,6 +50,12 @@ class _RecordingLanSyncDelegate implements SyncDelegate {
   Future<void> revokeAllStaffTokens() async {}
 
   @override
+  Future<CloudUploadResult> uploadLocalDataToCloud({
+    void Function(CloudUploadProgress progress)? onProgress,
+    bool replaceRemote = false,
+  }) async => const CloudUploadResult(usedBulkEndpoint: true);
+
+  @override
   Future<bool> forwardMutation({
     required String method,
     required String path,

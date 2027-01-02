@@ -791,3 +791,104 @@ class TenantSubscription(Base):
         CheckConstraint("amount_inr >= 0", name="ck_tenant_subscriptions_amount_non_neg"),
         Index("idx_tenant_subscriptions_tenant_created", "restaurant_id", "created_at"),
     )
+
+
+class StockItem(Base):
+    __tablename__ = "stock_items"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    sku: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    category: Mapped[str] = mapped_column(Text, nullable=False, server_default="General")
+    unit: Mapped[str] = mapped_column(Text, nullable=False, server_default="kg")
+    current_qty: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3), nullable=False, server_default="0"
+    )
+    min_threshold: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3), nullable=False, server_default="5"
+    )
+    par_level: Mapped[Decimal] = mapped_column(
+        Numeric(12, 3), nullable=False, server_default="20"
+    )
+    unit_cost: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default="0"
+    )
+    supplier_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    supplier_phone: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    storage_location: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="Dry Store Rack"
+    )
+    linked_menu_item_ids: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
+    notes: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
+    last_restocked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("current_qty >= 0", name="ck_stock_items_qty_non_neg"),
+        CheckConstraint("min_threshold >= 0", name="ck_stock_items_min_non_neg"),
+        CheckConstraint("par_level >= 0", name="ck_stock_items_par_non_neg"),
+        CheckConstraint("unit_cost >= 0", name="ck_stock_items_cost_non_neg"),
+        Index("idx_stock_items_tenant_cat", "restaurant_id", "category", "name"),
+    )
+
+
+class StockMovement(Base):
+    __tablename__ = "stock_movements"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()")
+    )
+    restaurant_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("restaurants.id", ondelete="CASCADE"), nullable=False
+    )
+    stock_item_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("stock_items.id", ondelete="CASCADE"), nullable=False
+    )
+    stock_item_name: Mapped[str] = mapped_column(Text, nullable=False)
+    unit: Mapped[str] = mapped_column(Text, nullable=False, server_default="kg")
+    movement_type: Mapped[str] = mapped_column(Text, nullable=False)
+    quantity_delta: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    quantity_before: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    quantity_after: Mapped[Decimal] = mapped_column(Numeric(12, 3), nullable=False)
+    unit_cost: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default="0"
+    )
+    total_cost: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, server_default="0"
+    )
+    reason: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    reference_note: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    supplier_name: Mapped[str] = mapped_column(Text, nullable=False, server_default="")
+    performed_by_user_id: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="system"
+    )
+    performed_by_name: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="System"
+    )
+    idempotency_key: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("quantity_after >= 0", name="ck_stock_movements_after_non_neg"),
+        Index("idx_stock_movements_tenant_created", "restaurant_id", "created_at"),
+        Index("idx_stock_movements_item", "restaurant_id", "stock_item_id", "created_at"),
+    )

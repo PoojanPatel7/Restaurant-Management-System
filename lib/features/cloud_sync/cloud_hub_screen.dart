@@ -37,6 +37,8 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
 
   bool _initialized = false;
   bool _busy = false;
+  bool _uploadingData = false;
+  CloudUploadProgress? _uploadProgress;
   bool _testingLatency = false;
   int? _lastLatencyMs;
   String? _latencyMessage;
@@ -150,6 +152,58 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
     await syncSvc.unpairTerminal();
     if (mounted) {
       PgToast.info(context, 'Terminal unpaired.');
+    }
+  }
+
+  Future<void> _handleUploadLocalDataToCloud() async {
+    if (_uploadingData || _busy) return;
+    final state = ref.read(appDataProvider);
+    if (!state.cloudStatus.isPaired) {
+      PgToast.warning(context, 'Pair this terminal with Dawatos Cloud first.');
+      return;
+    }
+    final ok = await PgConfirmDialog.show(
+      context,
+      title: 'Upload All Local Data to Cloud?',
+      message:
+          'Uploads ${state.menuItems.length} dishes, ${state.tables.length} tables, ${state.bills.length} bills, ${state.expenses.length} expenses & ${state.stockItems.length} stock SKUs directly to ${state.cloudStatus.displayEndpoint}.',
+      confirmLabel: 'Upload to Cloud',
+    );
+    if (!ok || !mounted) return;
+
+    setState(() {
+      _uploadingData = true;
+      _uploadProgress = const CloudUploadProgress(
+        stage: 'Preparing local dataset...',
+        completedSteps: 0,
+        totalSteps: 1,
+      );
+    });
+    try {
+      final result = await ref
+          .read(appDataProvider.notifier)
+          .uploadLocalDataToCloud(
+            onProgress: (p) {
+              if (mounted) setState(() => _uploadProgress = p);
+            },
+          );
+      if (!mounted) return;
+      PgToast.success(
+        context,
+        'Data Uploaded to Cloud',
+        subtitle: result.message,
+      );
+    } on SyncMutationException catch (e) {
+      if (mounted) PgToast.error(context, e.message);
+    } catch (e) {
+      if (mounted) PgToast.error(context, 'Cloud upload failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _uploadingData = false;
+          _uploadProgress = null;
+        });
+      }
     }
   }
 
@@ -565,6 +619,119 @@ class _CloudHubScreenState extends ConsumerState<CloudHubScreen> {
                         ],
                       ),
                       const SizedBox(height: 20),
+
+                      // Direct Local Dataset -> Cloud Upload Card
+                      if (cloud.isPaired && isAdminOrMgr) ...[
+                        AppleSettingsGroup(
+                          title: 'Cloud Data Upload',
+                          footer:
+                              'Uploads restored backups, menu catalog, tables, bills, expenses, and stock inventory directly to your cloud workspace with no sync pause.',
+                          showDividers: false,
+                          padding: const EdgeInsets.all(18),
+                          children: [
+                            if (_uploadingData && _uploadProgress != null) ...[
+                              Row(
+                                children: [
+                                  const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Color(0xFF007AFF),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      _uploadProgress!.stage,
+                                      style: AppTextStyles.bodyMedium.copyWith(
+                                        fontWeight: FontWeight.w700,
+                                        color: tokens.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${(_uploadProgress!.fraction * 100).round()}%',
+                                    style: AppTextStyles.monoSmall.copyWith(
+                                      color: const Color(0xFF007AFF),
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_uploadProgress!.detail.isNotEmpty) ...[
+                                const SizedBox(height: 4),
+                                Text(
+                                  _uploadProgress!.detail,
+                                  style: AppTextStyles.caption.copyWith(
+                                    color: tokens.textSecondary,
+                                  ),
+                                ),
+                              ],
+                              const SizedBox(height: 10),
+                              ClipRRect(
+                                borderRadius: AppRadius.pillBorder,
+                                child: LinearProgressIndicator(
+                                  value: _uploadProgress!.totalSteps > 0
+                                      ? _uploadProgress!.fraction
+                                      : null,
+                                  minHeight: 6,
+                                  backgroundColor: tokens.surfaceLowest,
+                                  color: const Color(0xFF007AFF),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                AppleStatusPill(
+                                  label: '${state.menuItems.length} Dishes',
+                                  color: const Color(0xFF007AFF),
+                                  icon: LucideIcons.utensils,
+                                ),
+                                AppleStatusPill(
+                                  label: '${state.tables.length} Tables',
+                                  color: const Color(0xFF34C759),
+                                  icon: LucideIcons.grid,
+                                ),
+                                AppleStatusPill(
+                                  label: '${state.bills.length} Bills',
+                                  color: const Color(0xFF5856D6),
+                                  icon: LucideIcons.receipt,
+                                ),
+                                AppleStatusPill(
+                                  label: '${state.expenses.length} Expenses',
+                                  color: const Color(0xFFFF9500),
+                                  icon: LucideIcons.wallet,
+                                ),
+                                AppleStatusPill(
+                                  label: '${state.stockItems.length} Stock SKUs',
+                                  color: const Color(0xFF008771),
+                                  icon: LucideIcons.package,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 14),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: PgButton(
+                                key: const Key('cloud_upload_local_data_btn'),
+                                label: _uploadingData
+                                    ? 'Uploading Data to Cloud...'
+                                    : 'Upload Local Data to Cloud',
+                                icon: LucideIcons.cloudUpload,
+                                isLoading: _uploadingData,
+                                onPressed: _uploadingData || _busy
+                                    ? null
+                                    : _handleUploadLocalDataToCloud,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                      ],
 
                       // Related Hardware & Safety Shortcuts (Printers + Backups separated cleanly!)
                       AppleSettingsGroup(

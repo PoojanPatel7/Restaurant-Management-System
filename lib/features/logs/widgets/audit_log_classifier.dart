@@ -543,11 +543,26 @@ abstract final class AuditLogClassifier {
         actionUpper.contains('PAID')) {
       return ('SETTLED', AuditPillTone.teal, AuditUiSeverity.verified);
     }
+    if (actionUpper.contains('CLOUD_DATA_UPLOADED')) {
+      return ('CLOUD UPLOAD', AuditPillTone.teal, AuditUiSeverity.verified);
+    }
     if (actionUpper.contains('BACKUP_RESTORED')) {
       return ('RESTORE', AuditPillTone.brass, AuditUiSeverity.warning);
     }
     if (actionUpper.contains('BACKUP')) {
       return ('BACKUP', AuditPillTone.teal, AuditUiSeverity.verified);
+    }
+    if (entry.category == AuditCategory.stock || actionUpper.startsWith('STOCK_')) {
+      if (actionUpper.contains('WASTE')) {
+        return ('WASTAGE', AuditPillTone.crimson, AuditUiSeverity.warning);
+      }
+      if (actionUpper.contains('OUT') || actionUpper.contains('DEDUCT')) {
+        return ('STOCK OUT', AuditPillTone.brass, AuditUiSeverity.info);
+      }
+      if (actionUpper.contains('IN') || actionUpper.contains('RESTOCK')) {
+        return ('STOCK IN', AuditPillTone.teal, AuditUiSeverity.verified);
+      }
+      return ('STOCK', AuditPillTone.steelBlue, AuditUiSeverity.info);
     }
     if (actionUpper.contains('KOT')) {
       return ('KOT', AuditPillTone.teal, AuditUiSeverity.info);

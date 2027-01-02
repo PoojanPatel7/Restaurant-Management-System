@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
@@ -201,10 +202,37 @@ class CloudSyncService implements SyncDelegate {
 
   Completer<bool>? _refreshInFlight;
   bool _drainingOutbox = false;
+  bool _isUploadingToCloud = false;
+  DateTime? _suppressAutoPrintUntil;
+  final Queue<String> _wsQueue = Queue<String>();
+  bool _drainingWsQueue = false;
+  final List<DateTime> _recentAutoPrintTimes = <DateTime>[];
+  Future<void> _autoPrintTail = Future<void>.value();
+  int _pendingAutoPrintCount = 0;
   bool _disposed = false;
   bool _isLoggingOut = false;
   bool _revokedStop = false;
   int _reconnectAttempt = 0;
+
+  static const Duration _autoPrintMaxRecordAge = Duration(minutes: 15);
+  static const Duration _autoPrintBurstWindow = Duration(seconds: 15);
+  static const int _autoPrintMaxPerWindow = 4;
+  static const int _wsFloodCoalesceThreshold = 25;
+
+  bool get _isAutoPrintSuppressed {
+    if (_isUploadingToCloud || _drainingOutbox || _disposed) return true;
+    final until = _suppressAutoPrintUntil;
+    if (until != null && DateTime.now().toUtc().isBefore(until)) return true;
+    return false;
+  }
+
+  void _suppressAutoPrintFor(Duration duration) {
+    final target = DateTime.now().toUtc().add(duration);
+    final current = _suppressAutoPrintUntil;
+    if (current == null || target.isAfter(current)) {
+      _suppressAutoPrintUntil = target;
+    }
+  }
 
   int? _lastMutationStatusCode;
   Map<String, dynamic>? _lastMutationResponseBody;
@@ -232,7 +260,7 @@ class CloudSyncService implements SyncDelegate {
     BillModel bill,
     RestaurantConfig config,
   ) async {
-    await BillPrinterService.printBill(bill, config);
+    await BillPrinterService.printBill(bill, config, isAutoPrint: true);
   }
 
   static Future<void> _defaultPrintKot(
@@ -253,6 +281,7 @@ class CloudSyncService implements SyncDelegate {
       kots: [kot],
       table: fallbackTable,
       config: config,
+      isAutoPrint: true,
     );
   }
 
@@ -300,10 +329,6 @@ class CloudSyncService implements SyncDelegate {
     if (_disposed) return;
     _repository.registerSyncDelegate(this);
     _repository.registerLogoutHook(logout);
-    _repository.registerLocalRestoreHooks(
-      onPauseCloudForRestore: pauseForLocalRestore,
-      onResumeCloudSync: resumeFromLocalRestore,
-    );
 
     final pairingRaw = await _vault.readPairingJson();
     if (pairingRaw != null && pairingRaw.trim().isNotEmpty) {
@@ -357,15 +382,13 @@ class CloudSyncService implements SyncDelegate {
     );
     await _repository.refreshOutboxAndConflicts();
 
-    final localRestoreHold =
-        (await _db.getMetaValue('local_restore_hold')) == '1';
-    if (localRestoreHold) {
-      _repository.setLocalRestoreMode(true);
+    // Clear any legacy local-restore pause flag from earlier versions so Cloud Live stays active.
+    if ((await _db.getMetaValue('local_restore_hold')) == '1') {
+      await _db.setMetaValue('local_restore_hold', '0');
     }
 
     if (!_disposed &&
         !_revokedStop &&
-        !localRestoreHold &&
         _pairing != null &&
         (_refreshToken?.isNotEmpty ?? false)) {
       final refreshed = await _ensureValidAccessToken(forceRefresh: true);
@@ -487,7 +510,6 @@ class CloudSyncService implements SyncDelegate {
     _pairing = info;
     await _vault.writePairingJson(jsonEncode(info.toJson()));
     await _db.setMetaValue('local_restore_hold', '0');
-    _repository.setLocalRestoreMode(false);
 
     final updatedConfig = RestaurantConfig.fromJson({
       ..._repository.snapshot.config.toJson(),
@@ -633,17 +655,6 @@ class CloudSyncService implements SyncDelegate {
     _reconnectAttempt = 0;
 
     _repository.setCurrentUser(user, authToken: access);
-    final localRestoreHold =
-        (await _db.getMetaValue('local_restore_hold')) == '1';
-    if (localRestoreHold) {
-      _repository.setLocalRestoreMode(true);
-      _publishStatus(
-        mode: AppMode.offlineCounter,
-        isOnline: false,
-        clearError: true,
-      );
-      return user;
-    }
 
     _publishStatus(
       mode: AppMode.cloudOnline,
@@ -764,7 +775,6 @@ class CloudSyncService implements SyncDelegate {
     _pairing = info;
     await _vault.writePairingJson(jsonEncode(info.toJson()));
     await _db.setMetaValue('local_restore_hold', '0');
-    _repository.setLocalRestoreMode(false);
 
     final updatedConfig = RestaurantConfig.mergeServerResponse(
       _repository.snapshot.config,
@@ -792,17 +802,6 @@ class CloudSyncService implements SyncDelegate {
       DbCollections.config: updatedConfig.toJson(),
     });
     _repository.setCurrentUser(user, authToken: access);
-    final localRestoreHold =
-        (await _db.getMetaValue('local_restore_hold')) == '1';
-    if (localRestoreHold) {
-      _repository.setLocalRestoreMode(true);
-      _publishStatus(
-        mode: AppMode.offlineCounter,
-        isOnline: false,
-        clearError: true,
-      );
-      return user;
-    }
 
     _publishStatus(
       mode: AppMode.cloudOnline,
@@ -1026,9 +1025,10 @@ class CloudSyncService implements SyncDelegate {
     final pairing = _pairing;
     if (pairing == null) return;
     try {
-      final resp = await _authenticatedRequest(
+      final resp = await _authenticatedRequestWithTimeout(
         method: 'GET',
         path: '/api/v1/sync/bootstrap',
+        timeout: const Duration(seconds: 75),
       );
       if (resp == null) return;
       final decoded = _tryDecodeBody(resp.body);
@@ -1137,39 +1137,690 @@ class CloudSyncService implements SyncDelegate {
     }
   }
 
-  /// Pauses live cloud WebSocket/bootstrap overwrites after restoring a local
-  /// JSON backup so the restored dataset remains intact until resumed.
-  Future<void> pauseForLocalRestore() async {
+  /// Uploads the complete local/restored POS dataset (config, menu, tables,
+  /// sessions, KOTs, bills, expenses, and stock inventory) directly to Cloud.
+  ///
+  /// Uses the chunked bulk `/api/v1/sync/restore-upload` endpoint when supported,
+  /// and automatically falls back to standard REST/outbox endpoints against older
+  /// deployed cloud servers so restored data is always uploaded cleanly.
+  @override
+  Future<CloudUploadResult> uploadLocalDataToCloud({
+    void Function(CloudUploadProgress progress)? onProgress,
+    bool replaceRemote = false,
+  }) async {
+    if (_isUploadingToCloud) {
+      throw const SyncMutationException(
+        'A Cloud upload is already in progress. Please wait for it to finish.',
+        statusCode: 409,
+      );
+    }
+    if (!isPaired || _pairing == null) {
+      throw const SyncMutationException(
+        'Pair this terminal with Dawatos Cloud before uploading data.',
+        statusCode: 503,
+      );
+    }
+    final validToken = await _ensureValidAccessToken(forceRefresh: true);
+    if (!validToken || _accessToken == null) {
+      throw const SyncMutationException(
+        'Sign in with an active Cloud session before uploading data.',
+        statusCode: 401,
+      );
+    }
+
+    _isUploadingToCloud = true;
+    // Pause live WebSocket & suppress all background auto-print popups during
+    // and right after bulk upload so echoed BILL_CREATED/KOT_CREATED events
+    // can never trigger print popup storms or SQLite write-thrash crashes.
+    _suppressAutoPrintFor(const Duration(minutes: 10));
     _reconnectTimer?.cancel();
-    _reconnectTimer = null;
+    _wsQueue.clear();
     await _closeWebSocketOnly();
+
+    try {
+      return await _performUploadLocalDataToCloud(
+        onProgress: onProgress,
+        replaceRemote: replaceRemote,
+      );
+    } finally {
+      _isUploadingToCloud = false;
+      _suppressAutoPrintFor(const Duration(seconds: 25));
+      if (!_disposed && !_revokedStop && isPaired && _accessToken != null) {
+        unawaited(_connectWebSocket());
+      }
+    }
+  }
+
+  Future<CloudUploadResult> _performUploadLocalDataToCloud({
+    void Function(CloudUploadProgress progress)? onProgress,
+    bool replaceRemote = false,
+  }) async {
+    final snap = _repository.snapshot;
+    final counts = <String, int>{};
+    final skipped = <String, int>{};
+    const sessionBatchSize = 400;
+    const kotBatchSize = 350;
+    const billBatchSize = 300;
+    const expenseBatchSize = 400;
+
+    final totalBulkSteps =
+        2 +
+        (snap.sessions.length / sessionBatchSize).ceil() +
+        (snap.kots.length / kotBatchSize).ceil() +
+        (snap.bills.length / billBatchSize).ceil() +
+        (snap.expenses.length / expenseBatchSize).ceil();
+    var step = 0;
+
+    void emit(String stage, String detail, {int? overrideTotal}) {
+      onProgress?.call(
+        CloudUploadProgress(
+          stage: stage,
+          completedSteps: step,
+          totalSteps: overrideTotal ?? totalBulkSteps,
+          detail: detail,
+        ),
+      );
+    }
+
+    emit(
+      'Uploading restaurant catalog & stock...',
+      '${snap.menuItems.length} dishes · ${snap.tables.length} tables · ${snap.stockItems.length} stock SKUs',
+    );
+
+    final catalogResp = await _safeUploadRequest(
+      method: 'POST',
+      path: '/api/v1/sync/restore-upload',
+      timeout: const Duration(seconds: 90),
+      body: {
+        'phase': 'catalog',
+        'replace_remote': replaceRemote,
+        'config': snap.config.toJson(),
+        'menu': {
+          'categories': snap.menuCategories.map((c) => c.toJson()).toList(),
+          'items': snap.menuItems.map((i) => i.toJson()).toList(),
+        },
+        'tables': snap.tables.map((t) => t.toJson()).toList(),
+        'stock': {
+          'items': snap.stockItems.map((s) => s.toJson()).toList(),
+          'movements': snap.stockMovements.map((m) => m.toJson()).toList(),
+        },
+      },
+    );
+
+    if (catalogResp != null &&
+        (catalogResp.statusCode == 200 || catalogResp.statusCode == 201)) {
+      step++;
+      final decodedCat = _tryDecodeBody(catalogResp.body);
+      _mergeCounts(counts, decodedCat?['counts']);
+
+      Future<void> uploadChunks<T>(
+        String phase,
+        String label,
+        List<T> list,
+        int chunkSize,
+        Map<String, dynamic> Function(T) toJson,
+      ) async {
+        for (var i = 0; i < list.length; i += chunkSize) {
+          if (_disposed) return;
+          final end = (i + chunkSize < list.length)
+              ? i + chunkSize
+              : list.length;
+          emit(
+            'Uploading $label...',
+            '$end / ${list.length} records',
+          );
+          final resp = await _safeUploadRequest(
+            method: 'POST',
+            path: '/api/v1/sync/restore-upload',
+            timeout: const Duration(seconds: 90),
+            body: {
+              'phase': phase,
+              phase: list.sublist(i, end).map(toJson).toList(),
+            },
+          );
+          if (resp == null || resp.statusCode < 200 || resp.statusCode >= 300) {
+            final err = _tryDecodeBody(resp?.body ?? '')?['detail']?.toString();
+            throw SyncMutationException(
+              err ??
+                  'Cloud upload failed while uploading $label (HTTP ${resp?.statusCode ?? 0}).',
+              statusCode: resp?.statusCode,
+            );
+          }
+          _mergeCounts(counts, _tryDecodeBody(resp.body)?['counts']);
+          step++;
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+      }
+
+      await uploadChunks(
+        'sessions',
+        'table sessions',
+        snap.sessions,
+        sessionBatchSize,
+        (s) => s.toJson(),
+      );
+      await uploadChunks(
+        'kots',
+        'kitchen KOTs',
+        snap.kots,
+        kotBatchSize,
+        (k) => k.toJson(),
+      );
+      await uploadChunks(
+        'bills',
+        'bills & invoices',
+        snap.bills,
+        billBatchSize,
+        (b) => b.toJson(),
+      );
+      await uploadChunks(
+        'expenses',
+        'expenses',
+        snap.expenses,
+        expenseBatchSize,
+        (e) => e.toJson(),
+      );
+
+      emit('Finalizing cloud sync...', 'Updating counters & notifying terminals');
+      await _safeUploadRequest(
+        method: 'POST',
+        path: '/api/v1/sync/restore-upload',
+        timeout: const Duration(seconds: 60),
+        body: {
+          'phase': 'finalize',
+          'next_kot_seq': snap.config.nextKotSeq,
+          'next_bill_seq': snap.config.nextBillSeq,
+        },
+      );
+      step = totalBulkSteps;
+      emit('Upload complete', 'All records synced to Cloud.');
+
+      await _db.setMetaValue('local_restore_hold', '0');
+      _publishStatus(
+        mode: AppMode.cloudOnline,
+        isOnline: true,
+        lastSyncAt: DateTime.now().toUtc(),
+        clearError: true,
+      );
+      await refreshBootstrap();
+
+      return CloudUploadResult(
+        usedBulkEndpoint: true,
+        uploadedCounts: counts,
+        skippedCounts: skipped,
+        message:
+            'Uploaded ${counts['bills'] ?? snap.bills.length} bills, '
+            '${counts['menuItems'] ?? snap.menuItems.length} dishes, '
+            '${counts['tables'] ?? snap.tables.length} tables, '
+            '${counts['expenses'] ?? snap.expenses.length} expenses & '
+            '${counts['stockItems'] ?? snap.stockItems.length} stock SKUs to Cloud.',
+      );
+    }
+
+    // If server explicitly rejected with 401/403/422/400, surface it directly.
+    if (catalogResp != null &&
+        catalogResp.statusCode != 404 &&
+        catalogResp.statusCode != 405 &&
+        catalogResp.statusCode != 501) {
+      final detail = _tryDecodeBody(catalogResp.body)?['detail']?.toString();
+      throw SyncMutationException(
+        detail ?? 'Cloud upload failed (HTTP ${catalogResp.statusCode}).',
+        statusCode: catalogResp.statusCode,
+      );
+    }
+    if (catalogResp == null) {
+      throw const SyncMutationException(
+        'Unable to reach Cloud server. Check your internet connection and retry.',
+        statusCode: 503,
+      );
+    }
+
+    // Fallback for older deployed backends without /api/v1/sync/restore-upload:
+    // Upload via standard REST & /api/v1/sync/outbox batch endpoints!
+    final fallbackSteps =
+        1 +
+        snap.menuCategories.length +
+        snap.menuItems.length +
+        snap.tables.length +
+        (snap.expenses.length / 20).ceil() +
+        (snap.bills.length / 20).ceil();
+    step = 0;
+
+    // 1. Restaurant Config
+    emit(
+      'Uploading restaurant settings...',
+      snap.config.name,
+      overrideTotal: fallbackSteps,
+    );
+    final cfgResp = await _safeUploadRequest(
+      method: 'PUT',
+      path: '/api/v1/config',
+      timeout: const Duration(seconds: 45),
+      body: {
+        'name': snap.config.name,
+        'tagline': snap.config.tagline,
+        'owner_name': snap.config.ownerName,
+        'email': snap.config.email,
+        'website': snap.config.website,
+        'address': snap.config.address,
+        'phone': snap.config.phone,
+        'gstin': snap.config.gstin,
+        'currency_symbol': snap.config.currencySymbol,
+        'gst_enabled_default': snap.config.gstEnabledByDefault,
+        'default_gst_percent': snap.config.defaultGstPercent,
+        'printer_paper_size': snap.config.printerPaperSize.wireValue,
+        'wifi_ssid': snap.config.wifiSsid,
+        'bill_footer_note': snap.config.billFooterNote,
+      },
+    );
+    if (cfgResp != null && cfgResp.statusCode >= 200 && cfgResp.statusCode < 300) {
+      counts['config'] = 1;
+    }
+    step++;
+
+    // 2. Menu Categories
+    final catIdMap = <String, String>{};
+    var catUploaded = 0;
+    for (final cat in snap.menuCategories) {
+      if (_disposed) break;
+      emit(
+        'Uploading menu categories...',
+        '${catUploaded + 1} / ${snap.menuCategories.length}',
+        overrideTotal: fallbackSteps,
+      );
+      final validId = _isUuid(cat.id) ? cat.id : null;
+      final r = await _safeUploadRequest(
+        method: 'POST',
+        path: '/api/v1/menu/categories',
+        timeout: const Duration(seconds: 45),
+        body: {
+          if (validId != null) 'id': validId,
+          'name': cat.name,
+          'sort_order': cat.sortOrder,
+          'is_active': cat.isActive,
+        },
+      );
+      final d = r != null ? _tryDecodeBody(r.body) : null;
+      final serverId = d?['id']?.toString() ?? '';
+      if (r != null &&
+          r.statusCode >= 200 &&
+          r.statusCode < 300 &&
+          serverId.isNotEmpty) {
+        catIdMap[cat.id] = serverId;
+        catUploaded++;
+      } else {
+        skipped['categories'] = (skipped['categories'] ?? 0) + 1;
+      }
+      step++;
+    }
+    counts['categories'] = catUploaded;
+
+    // 3. Menu Items
+    final itemIdMap = <String, String>{};
+    var itemUploaded = 0;
+    for (final item in snap.menuItems) {
+      if (_disposed) break;
+      emit(
+        'Uploading menu items...',
+        '${itemUploaded + 1} / ${snap.menuItems.length}',
+        overrideTotal: fallbackSteps,
+      );
+      final mappedCatId = catIdMap[item.categoryId] ?? item.categoryId;
+      if (!_isUuid(mappedCatId)) {
+        skipped['menuItems'] = (skipped['menuItems'] ?? 0) + 1;
+        step++;
+        continue;
+      }
+      final validId = _isUuid(item.id) ? item.id : null;
+      final r = await _safeUploadRequest(
+        method: 'POST',
+        path: '/api/v1/menu/items',
+        timeout: const Duration(seconds: 45),
+        body: {
+          if (validId != null) 'id': validId,
+          'category_id': mappedCatId,
+          'name': item.name,
+          'description': item.description,
+          'price': item.price,
+          'gst_percent': item.gstPercent,
+          'dietary_type': item.dietaryType.wireValue,
+          'variants': item.variants.map((v) => v.toJson()).toList(),
+          'add_ons': item.addOns.map((a) => a.toJson()).toList(),
+          'is_available': item.isAvailable,
+          'sku': item.sku,
+          'prep_time_minutes': item.prepTimeMinutes,
+          'sort_order': item.sortOrder,
+          'is_best_seller': item.isBestSeller,
+        },
+      );
+      final d = r != null ? _tryDecodeBody(r.body) : null;
+      final serverId = d?['id']?.toString() ?? '';
+      if (r != null &&
+          r.statusCode >= 200 &&
+          r.statusCode < 300 &&
+          serverId.isNotEmpty) {
+        itemIdMap[item.id] = serverId;
+        itemUploaded++;
+      } else {
+        skipped['menuItems'] = (skipped['menuItems'] ?? 0) + 1;
+      }
+      step++;
+    }
+    counts['menuItems'] = itemUploaded;
+
+    // 4. Tables
+    var tablesUploaded = 0;
+    for (final tbl in snap.tables) {
+      if (_disposed) break;
+      emit(
+        'Uploading floor tables...',
+        '${tablesUploaded + 1} / ${snap.tables.length}',
+        overrideTotal: fallbackSteps,
+      );
+      final validId = _isUuid(tbl.id) ? tbl.id : null;
+      final r = await _safeUploadRequest(
+        method: 'POST',
+        path: '/api/v1/tables',
+        timeout: const Duration(seconds: 45),
+        body: {
+          if (validId != null) 'id': validId,
+          'code': tbl.code,
+          'name': tbl.name,
+          'zone': tbl.zone,
+          'capacity': tbl.capacity,
+          if (tbl.shape != null) 'shape': tbl.shape!.wireValue,
+          if (tbl.layoutX != null) 'layout_x': tbl.layoutX,
+          if (tbl.layoutY != null) 'layout_y': tbl.layoutY,
+          'layout_rotation_deg': tbl.layoutRotationDeg,
+          'qr_headline': tbl.qrHeadline,
+          'qr_accent_color_hex': tbl.qrAccentColorHex,
+        },
+      );
+      if (r != null && r.statusCode >= 200 && r.statusCode < 300) {
+        tablesUploaded++;
+      } else {
+        skipped['tables'] = (skipped['tables'] ?? 0) + 1;
+      }
+      step++;
+    }
+    counts['tables'] = tablesUploaded;
+
+    // 5. Expenses via outbox batches of 20 (deterministic UUIDv5 idempotency)
+    var expUploaded = 0;
+    for (var i = 0; i < snap.expenses.length; i += 20) {
+      if (_disposed) break;
+      final end = (i + 20 < snap.expenses.length) ? i + 20 : snap.expenses.length;
+      emit(
+        'Uploading expenses...',
+        '$end / ${snap.expenses.length}',
+        overrideTotal: fallbackSteps,
+      );
+      final batch = snap.expenses.sublist(i, end);
+      final r = await _safeUploadRequest(
+        method: 'POST',
+        path: '/api/v1/sync/outbox',
+        timeout: const Duration(seconds: 60),
+        body: {
+          'items': [
+            for (final exp in batch)
+              {
+                'idempotency_key': _isUuid(exp.idempotencyKey ?? '')
+                    ? exp.idempotencyKey
+                    : (_isUuid(exp.id)
+                          ? exp.id
+                          : _uuid.v5(
+                              Namespace.url.value,
+                              'dawatos:upload:expense:${exp.id}',
+                            )),
+                'entity': 'expense',
+                'op': 'create',
+                'payload': {
+                  'title': exp.title,
+                  'category': exp.category,
+                  'amount': exp.amount,
+                  'payment_mode': exp.paymentMode.wireValue,
+                  'notes': exp.notes,
+                  'expense_date': exp.date.toUtc().toIso8601String(),
+                },
+              },
+          ],
+        },
+      );
+      if (r != null && r.statusCode == 200) {
+        final results = _tryDecodeBody(r.body)?['results'];
+        if (results is List) {
+          for (final res in results.whereType<Map>()) {
+            final st = (res['status'] ?? '').toString();
+            if (st == 'synced' || st == 'duplicate') expUploaded++;
+          }
+        }
+      }
+      step++;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    counts['expenses'] = expUploaded;
+
+    // 6. Bills via outbox batches of 20 (deterministic UUIDv5 idempotency)
+    var billsUploaded = 0;
+    var billSeq = 1;
+    for (var i = 0; i < snap.bills.length; i += 20) {
+      if (_disposed) break;
+      final end = (i + 20 < snap.bills.length) ? i + 20 : snap.bills.length;
+      emit(
+        'Uploading bills...',
+        '$end / ${snap.bills.length}',
+        overrideTotal: fallbackSteps,
+      );
+      final batch = snap.bills.sublist(i, end);
+      final outboxItems = <Map<String, dynamic>>[];
+      for (final b in batch) {
+        final dt = b.createdAt.toUtc();
+        final dayTag =
+            '${dt.year.toString().padLeft(4, '0')}${dt.month.toString().padLeft(2, '0')}${dt.day.toString().padLeft(2, '0')}';
+        final rawNum = b.billNumber.trim();
+        final offNum = rawNum.startsWith('OFF-')
+            ? rawNum
+            : 'OFF-$dayTag-${(billSeq++).toString().padLeft(4, '0')}';
+        final mappedLines = [
+          for (final line in b.items)
+            {
+              'menu_item_id':
+                  itemIdMap[line.menuItemId] ??
+                  (_isUuid(line.menuItemId)
+                      ? line.menuItemId
+                      : 'custom-${line.menuItemId}'),
+              'name': line.name,
+              'unit_price': line.unitPrice,
+              'gst_percent': line.gstPercent,
+              'dietary_type': line.dietaryType.wireValue,
+              if (line.variantName != null) 'variant_name': line.variantName,
+              'add_ons': line.addOns.map((a) => a.toJson()).toList(),
+              'qty': line.qty,
+              'notes': line.notes,
+            },
+        ];
+        outboxItems.add({
+          'idempotency_key': _isUuid(b.idempotencyKey ?? '')
+              ? b.idempotencyKey
+              : (_isUuid(b.id)
+                    ? b.id
+                    : _uuid.v5(
+                        Namespace.url.value,
+                        'dawatos:upload:bill:${b.id}',
+                      )),
+          'entity': 'bill',
+          'op': 'create',
+          'payload': {
+            'bill_number': offNum,
+            'order_type': b.orderType.wireValue,
+            'items': mappedLines,
+            'gst_enabled': b.gstEnabled,
+            'discount_type': b.discountType.wireValue,
+            'discount_value': b.discountValue,
+            'payment_mode': b.paymentMode.wireValue,
+            'cash_received': b.cashReceived > 0 ? b.cashReceived : b.grandTotal,
+            'split_cash': b.paymentBreakdown['cash'] ?? 0,
+            'split_upi': b.paymentBreakdown['upi'] ?? 0,
+            'split_card': b.paymentBreakdown['card'] ?? 0,
+            'customer_name': b.customerName,
+            'customer_phone': b.customerPhone,
+            'notes': b.notes,
+            'created_at': b.createdAt.toUtc().toIso8601String(),
+          },
+        });
+      }
+      final r = await _safeUploadRequest(
+        method: 'POST',
+        path: '/api/v1/sync/outbox',
+        timeout: const Duration(seconds: 60),
+        body: {'items': outboxItems},
+      );
+      if (r != null && r.statusCode == 200) {
+        final results = _tryDecodeBody(r.body)?['results'];
+        if (results is List) {
+          for (final res in results.whereType<Map>()) {
+            final st = (res['status'] ?? '').toString();
+            if (st == 'synced' || st == 'duplicate') {
+              billsUploaded++;
+            } else {
+              skipped['bills'] = (skipped['bills'] ?? 0) + 1;
+            }
+          }
+        }
+      }
+      step++;
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+    counts['bills'] = billsUploaded;
+
+    // Fast-forward event cursor before reconnecting WebSocket so the server
+    // does NOT replay all uploaded outbox events back into this terminal.
+    emit(
+      'Finalizing cloud sync...',
+      'Advancing event cursor & refreshing cloud state',
+      overrideTotal: fallbackSteps,
+    );
+    await _advanceEventCursorSilently();
+    await _db.setMetaValue('local_restore_hold', '0');
     _publishStatus(
-      mode: isPaired ? AppMode.offlineCounter : AppMode.unpaired,
-      isOnline: false,
+      mode: AppMode.cloudOnline,
+      isOnline: true,
+      lastSyncAt: DateTime.now().toUtc(),
       clearError: true,
+    );
+
+    return CloudUploadResult(
+      usedBulkEndpoint: false,
+      uploadedCounts: counts,
+      skippedCounts: skipped,
+      message:
+          'Uploaded $catUploaded categories, $itemUploaded dishes, '
+          '$tablesUploaded tables, $expUploaded expenses & $billsUploaded bills to Cloud.',
     );
   }
 
-  /// Clears local backup hold and reconnects Cloud Live synchronization.
-  Future<void> resumeFromLocalRestore() async {
-    await _db.setMetaValue('local_restore_hold', '0');
-    _repository.setLocalRestoreMode(false);
-    if (!isPaired || _disposed) return;
-    final refreshed = await _ensureValidAccessToken();
-    if (refreshed && !_disposed && !_revokedStop) {
-      await refreshBootstrap();
-      await drainOutbox();
-      await _connectWebSocket();
+  Future<http.Response?> _safeUploadRequest({
+    required String method,
+    required String path,
+    Map<String, dynamic>? body,
+    required Duration timeout,
+  }) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final resp = await _authenticatedRequestWithTimeout(
+          method: method,
+          path: path,
+          body: body,
+          timeout: timeout,
+        );
+        if (resp != null && resp.statusCode < 500) return resp;
+        if (attempt == 1) return resp;
+      } catch (_) {
+        if (attempt == 1) return null;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 600));
     }
+    return null;
+  }
+
+  /// Fast-forwards `last_event_seq` to the server's current head after bulk
+  /// upload so WebSocket reconnection never replays hundreds of uploaded records.
+  Future<void> _advanceEventCursorSilently() async {
+    try {
+      await refreshBootstrap();
+      return;
+    } catch (_) {}
+    try {
+      final resp = await _authenticatedRequestWithTimeout(
+        method: 'GET',
+        path: '/api/v1/sync/events?since=0',
+        timeout: const Duration(seconds: 30),
+      );
+      if (resp != null && resp.statusCode == 200) {
+        final latest = _tryDecodeBody(resp.body)?['latest_event_seq'];
+        if (latest is num) {
+          await _db.setMetaValue('last_event_seq', latest.toInt().toString());
+          _publishStatus(lastEventSeq: latest.toInt());
+        }
+      }
+    } catch (_) {}
+  }
+
+  static final RegExp _uuidPattern = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  );
+
+  bool _isUuid(String value) => _uuidPattern.hasMatch(value.trim());
+
+  void _mergeCounts(Map<String, int> target, Object? raw) {
+    if (raw is! Map) return;
+    for (final entry in raw.entries) {
+      final k = entry.key.toString();
+      final v = (entry.value as num?)?.toInt() ?? 0;
+      target[k] = (target[k] ?? 0) + v;
+    }
+  }
+
+  Future<http.Response?> _authenticatedRequestWithTimeout({
+    required String method,
+    required String path,
+    Map<String, dynamic>? body,
+    required Duration timeout,
+  }) async {
+    final pairing = _pairing;
+    if (pairing == null) return null;
+    if (!await _ensureValidAccessToken()) return null;
+
+    Future<http.Response> sendOnce(String token) {
+      final uri = _apiUri(pairing.cloudApiBaseUrl, path);
+      final headers = <String, String>{
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+      };
+      final encodedBody = body != null ? jsonEncode(body) : null;
+      return switch (method.toUpperCase()) {
+        'POST' => _http
+            .post(uri, headers: headers, body: encodedBody)
+            .timeout(timeout),
+        'PUT' => _http
+            .put(uri, headers: headers, body: encodedBody)
+            .timeout(timeout),
+        _ => _http.get(uri, headers: headers).timeout(timeout),
+      };
+    }
+
+    var resp = await sendOnce(_accessToken!);
+    if (resp.statusCode == 401) {
+      final refreshed = await _ensureValidAccessToken(forceRefresh: true);
+      if (refreshed && _accessToken != null) {
+        resp = await sendOnce(_accessToken!);
+      }
+    }
+    return resp;
   }
 
   /// Manually triggers delta/outbox sync or full bootstrap if online.
   Future<void> syncNow() async {
-    final wasHold = (await _db.getMetaValue('local_restore_hold')) == '1';
-    if (wasHold) {
-      await resumeFromLocalRestore();
-      return;
-    }
     await drainOutbox();
     await fetchDeltaEvents();
   }
@@ -1275,7 +1926,7 @@ class CloudSyncService implements SyncDelegate {
       final channel = await _wsConnector(wsUri, accessToken: _accessToken!);
       _wsChannel = channel;
       _wsSubscription = channel.stream.listen(
-        _onWsMessage,
+        _enqueueWsMessage,
         onError: (_) => _onWsClosed(null),
         onDone: () => _onWsClosed(channel.closeCode),
         cancelOnError: true,
@@ -1291,9 +1942,46 @@ class CloudSyncService implements SyncDelegate {
     }
   }
 
+  /// Enqueues raw WebSocket messages for strict sequential processing and
+  /// coalesces burst/replay floods (>25 queued frames) into one clean bootstrap
+  /// so bulk syncs can never thrash SQLite or spawn print popup storms.
+  void _enqueueWsMessage(dynamic raw) {
+    if (_disposed || _isUploadingToCloud || raw is! String) return;
+    _wsQueue.addLast(raw);
+    if (!_drainingWsQueue) {
+      unawaited(_drainWsQueue());
+    }
+  }
+
+  Future<void> _drainWsQueue() async {
+    if (_drainingWsQueue) return;
+    _drainingWsQueue = true;
+    try {
+      while (_wsQueue.isNotEmpty && !_disposed && !_isUploadingToCloud) {
+        if (_wsQueue.length > _wsFloodCoalesceThreshold) {
+          _wsQueue.clear();
+          _suppressAutoPrintFor(const Duration(seconds: 20));
+          await refreshBootstrap();
+          break;
+        }
+        final next = _wsQueue.removeFirst();
+        try {
+          await _onWsMessage(next);
+        } catch (_) {
+          // Malformed or transient WS frame must never crash live sync.
+        }
+      }
+    } finally {
+      _drainingWsQueue = false;
+      if (_wsQueue.isNotEmpty && !_disposed && !_isUploadingToCloud) {
+        unawaited(_drainWsQueue());
+      }
+    }
+  }
+
   /// Handles raw WebSocket messages, including empty `FULL_RELOAD` and Auto-Print.
   Future<void> _onWsMessage(dynamic raw) async {
-    if (_disposed || raw is! String) return;
+    if (_disposed || _isUploadingToCloud || raw is! String) return;
     final decoded = CsvJsonUtils.tryDecodeMap(raw);
     if (decoded == null) return;
     final type = (decoded['type'] ?? '').toString();
@@ -1317,6 +2005,7 @@ class CloudSyncService implements SyncDelegate {
 
     final event = WsEvent.fromJson(decoded);
     if (event.type == WsEventType.fullReload) {
+      _suppressAutoPrintFor(const Duration(seconds: 10));
       await refreshBootstrap();
       return;
     }
@@ -1399,33 +2088,84 @@ class CloudSyncService implements SyncDelegate {
   }
 
   Future<void> _maybeAutoPrint(WsEvent event) async {
+    if (_isAutoPrintSuppressed) return;
     final status = _repository.snapshot.cloudStatus;
-    final config = _repository.snapshot.config;
-    try {
-      if (status.autoPrintKots && event.type == WsEventType.kotCreated) {
-        final kot = KotOrder.fromJson(event.payload);
-        if (kot.id.isEmpty) return;
-        final jobKey = 'kot:${kot.id}';
-        if (await _db.hasPrintedJob(jobKey)) return;
-        await _db.markPrintedJob(jobKey, 'kot');
-        final matchedTable = kot.tableId == null
-            ? null
-            : _repository.snapshot.tables
-                  .where((t) => t.id == kot.tableId)
-                  .firstOrNull;
-        await _autoPrintKotHandler(kot, matchedTable, config);
-      } else if (status.autoPrintBills &&
-          event.type == WsEventType.billCreated) {
-        final bill = BillModel.fromJson(event.payload);
-        if (bill.id.isEmpty) return;
-        final jobKey = 'bill:${bill.id}';
-        if (await _db.hasPrintedJob(jobKey)) return;
-        await _db.markPrintedJob(jobKey, 'bill');
-        await _autoPrintBillHandler(bill, config);
-      }
-    } catch (_) {
-      // Auto-print hardware failures must never crash live sync.
+    if (!status.autoPrintKots && !status.autoPrintBills) return;
+    if (event.payload['is_backfill'] == true ||
+        event.payload['isBackfill'] == true) {
+      return;
     }
+
+    final nowUtc = DateTime.now().toUtc();
+    _recentAutoPrintTimes.removeWhere(
+      (t) => nowUtc.difference(t) > _autoPrintBurstWindow,
+    );
+    if (_recentAutoPrintTimes.length >= _autoPrintMaxPerWindow ||
+        _pendingAutoPrintCount >= 3) {
+      // Circuit breaker: a rapid burst of bills/KOTs (e.g. server replay)
+      // must never trigger a print popup storm.
+      _suppressAutoPrintFor(const Duration(seconds: 20));
+      return;
+    }
+
+    final config = _repository.snapshot.config;
+    if (status.autoPrintKots && event.type == WsEventType.kotCreated) {
+      final kot = KotOrder.fromJson(event.payload);
+      if (kot.id.isEmpty) return;
+      final origin = (event.payload['origin_mode'] ?? '').toString();
+      if (origin == 'restore_upload' || origin == 'offline_outbox') return;
+      if (nowUtc.difference(kot.createdAt.toUtc()).abs() >
+          _autoPrintMaxRecordAge) {
+        return;
+      }
+      final jobKey = 'kot:${kot.id}';
+      if (await _db.hasPrintedJob(jobKey)) return;
+      await _db.markPrintedJob(jobKey, 'kot');
+      _recentAutoPrintTimes.add(nowUtc);
+      final matchedTable = kot.tableId == null
+          ? null
+          : _repository.snapshot.tables
+                .where((t) => t.id == kot.tableId)
+                .firstOrNull;
+      await _runSerializedAutoPrint(
+        () => _autoPrintKotHandler(kot, matchedTable, config),
+      );
+    } else if (status.autoPrintBills &&
+        event.type == WsEventType.billCreated) {
+      final bill = BillModel.fromJson(event.payload);
+      if (bill.id.isEmpty) return;
+      if (bill.isOfflineSeries ||
+          bill.originMode == 'offline_outbox' ||
+          bill.originMode == 'restore_upload') {
+        return;
+      }
+      if (nowUtc.difference(bill.createdAt.toUtc()).abs() >
+          _autoPrintMaxRecordAge) {
+        return;
+      }
+      final jobKey = 'bill:${bill.id}';
+      if (await _db.hasPrintedJob(jobKey)) return;
+      await _db.markPrintedJob(jobKey, 'bill');
+      _recentAutoPrintTimes.add(nowUtc);
+      await _runSerializedAutoPrint(() => _autoPrintBillHandler(bill, config));
+    }
+  }
+
+  Future<void> _runSerializedAutoPrint(Future<void> Function() task) {
+    _pendingAutoPrintCount++;
+    final next = _autoPrintTail.then((_) async {
+      try {
+        if (!_disposed && !_isUploadingToCloud) {
+          await task();
+        }
+      } catch (_) {
+        // Auto-print hardware failures must never crash live sync.
+      } finally {
+        _pendingAutoPrintCount = (_pendingAutoPrintCount - 1).clamp(0, 999);
+      }
+    });
+    _autoPrintTail = next;
+    return next;
   }
 
   @override

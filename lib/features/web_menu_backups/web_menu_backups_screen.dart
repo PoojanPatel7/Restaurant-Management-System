@@ -122,12 +122,14 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
     }
 
     final currentCounts = ref.read(jsonDatabaseProvider).currentCounts();
+    final isCloudPaired = ref.read(appDataProvider).cloudStatus.isPaired;
     final restoreDecision = await showDialog<_RestoreConfirmResult>(
       context: context,
       builder: (_) => _RestorePreviewDialog(
         filename: picked.filename,
         preview: picked.preview,
         currentCounts: currentCounts,
+        isCloudPaired: isCloudPaired,
       ),
     );
     if (restoreDecision == null || !restoreDecision.confirmed || !mounted) {
@@ -138,15 +140,62 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
     final safety = await ctrl.restoreFromBackupJson(
       picked.rawJson,
       passphrase: restoreDecision.passphrase,
+      uploadToCloud: restoreDecision.uploadToCloud,
     );
     if (!mounted) return;
     if (safety != null) {
       final restored = ref.read(appDataProvider);
+      final latestUi = ref.read(webMenuBackupsControllerProvider);
+      if (latestUi.errorMessage != null) {
+        PgToast.warning(
+          context,
+          'Backup Restored Locally',
+          subtitle: latestUi.errorMessage!,
+        );
+      } else {
+        PgToast.success(
+          context,
+          restoreDecision.uploadToCloud && isCloudPaired
+              ? 'Backup Restored & Uploaded to Cloud'
+              : 'Backup Restored Successfully',
+          subtitle:
+              '${restored.bills.length} bills · ${restored.expenses.length} expenses · ${restored.menuItems.length} dishes · ${restored.stockItems.length} stock SKUs',
+        );
+      }
+    } else {
+      final err = ref.read(webMenuBackupsControllerProvider).errorMessage;
+      if (err != null) PgToast.error(context, err);
+    }
+  }
+
+  Future<void> _confirmAndUploadToCloud() async {
+    final appState = ref.read(appDataProvider);
+    if (!appState.cloudStatus.isPaired) {
+      PgToast.warning(
+        context,
+        'Terminal Not Paired',
+        subtitle: 'Pair with Dawatos Cloud in Cloud & Sync first.',
+      );
+      return;
+    }
+    final ok = await PgConfirmDialog.show(
+      context,
+      title: 'Upload Local Data to Cloud?',
+      message:
+          'Pushes your local dataset (${appState.menuItems.length} dishes, ${appState.tables.length} tables, ${appState.bills.length} bills, ${appState.expenses.length} expenses & ${appState.stockItems.length} stock SKUs) directly to ${appState.cloudStatus.displayEndpoint} and syncs all terminals.',
+      confirmLabel: 'Upload to Cloud',
+    );
+    if (!ok || !mounted) return;
+
+    final result = await ref
+        .read(webMenuBackupsControllerProvider.notifier)
+        .uploadLocalDataToCloud();
+    if (!mounted) return;
+    if (result != null) {
       PgToast.success(
         context,
-        'Backup Restored Successfully',
-        subtitle:
-            '${restored.bills.length} bills · ${restored.expenses.length} expenses · ${restored.menuItems.length} dishes loaded',
+        'Uploaded Data to Cloud',
+        subtitle: result.message,
       );
     } else {
       final err = ref.read(webMenuBackupsControllerProvider).errorMessage;
@@ -220,6 +269,7 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
         appState.kots.length +
         appState.accounts.length +
         appState.expenses.length +
+        appState.stockItems.length +
         appState.logs.length;
 
     return Scaffold(
@@ -268,20 +318,40 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
                           ),
                         ],
                         actions: [
+                          if (appState.cloudStatus.isPaired)
+                            PgButton(
+                              key: const Key('backups_upload_to_cloud_btn'),
+                              label: uiState.isUploadingToCloud
+                                  ? 'Uploading...'
+                                  : 'Upload to Cloud',
+                              icon: LucideIcons.cloudUpload,
+                              variant: PgButtonVariant.outline,
+                              isLoading: uiState.isUploadingToCloud,
+                              onPressed: uiState.isBusy
+                                  ? null
+                                  : _confirmAndUploadToCloud,
+                            ),
                           PgButton(
                             key: const Key('backups_now_btn'),
                             label: 'Backup Now',
                             icon: LucideIcons.save,
                             isLoading: uiState.isBackupBusy,
-                            onPressed: ctrl.backupNow,
+                            onPressed: uiState.isBusy ? null : ctrl.backupNow,
                           ),
                         ],
                       ),
 
-                      if (appState.isLocalRestoreMode &&
-                          appState.cloudStatus.isPaired) ...[
+                      if (uiState.isUploadingToCloud ||
+                          uiState.uploadProgress != null) ...[
                         const SizedBox(height: 14),
-                        _buildLocalRestoreModeBanner(tokens, ctrl, uiState),
+                        _buildCloudUploadProgressCard(tokens, uiState),
+                      ] else if (appState.cloudStatus.isPaired) ...[
+                        const SizedBox(height: 14),
+                        _buildCloudUploadReadyBanner(
+                          tokens,
+                          appState,
+                          uiState,
+                        ),
                       ],
                       if (uiState.noticeMessage != null ||
                           uiState.errorMessage != null) ...[
@@ -324,7 +394,7 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
                                   value: '$totalRecordsNow',
                                   icon: LucideIcons.layers,
                                   accentColor: const Color(0xFF007AFF),
-                                  subtitle: 'Across 9 collections',
+                                  subtitle: 'Across 10 collections',
                                 ),
                               ),
                               SizedBox(
@@ -374,9 +444,9 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
                               accent: const Color(0xFFFF9500),
                               title: 'Verified Restore',
                               subtitle:
-                                  'Preview record counts & auto-save a safety backup before restoring.',
+                                  'Preview counts, save safety backup & upload straight to Cloud.',
                               buttonLabel: 'Restore from .json',
-                              enabled: !uiState.isBackupBusy,
+                              enabled: !uiState.isBusy,
                               onTap: _startRestoreFlow,
                             ),
                             _BackupActionCard(
@@ -484,6 +554,10 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
                                 appState.expenses.length,
                               ),
                               _CollectionCountPill(
+                                'Stock Items',
+                                appState.stockItems.length,
+                              ),
+                              _CollectionCountPill(
                                 'Audit Logs',
                                 appState.logs.length,
                               ),
@@ -562,26 +636,32 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
     );
   }
 
-  Widget _buildLocalRestoreModeBanner(
+  Widget _buildCloudUploadReadyBanner(
     PgDesignTokens tokens,
-    WebMenuBackupsController ctrl,
+    PlateGridState appState,
     WebMenuBackupsState uiState,
   ) {
     const accent = Color(0xFF007AFF);
     final infoRow = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.only(top: 2),
-          child: Icon(LucideIcons.hardDrive, color: accent, size: 18),
+        Container(
+          width: 34,
+          height: 34,
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: tokens.isDark ? 0.24 : 0.14),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          alignment: Alignment.center,
+          child: const Icon(LucideIcons.cloudUpload, color: accent, size: 17),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Restored Local Backup Active',
+                'Direct Cloud Backup Upload',
                 style: AppTextStyles.bodyMedium.copyWith(
                   fontWeight: FontWeight.w700,
                   color: tokens.textPrimary,
@@ -589,7 +669,7 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
               ),
               const SizedBox(height: 2),
               Text(
-                'Cloud auto-overwrite is paused so your restored records stay intact across all reports and screens.',
+                'Restoring a backup automatically pushes records to ${appState.cloudStatus.displayEndpoint} with zero sync pause. You can also upload all local data anytime.',
                 style: AppTextStyles.caption.copyWith(
                   color: tokens.textSecondary,
                 ),
@@ -599,33 +679,32 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
         ),
       ],
     );
-    final resumeBtn = PgButton(
-      key: const Key('backups_resume_cloud_btn'),
-      label: 'Resume Cloud Sync',
-      icon: LucideIcons.cloud,
-      variant: PgButtonVariant.outline,
+    final uploadBtn = PgButton(
+      key: const Key('backups_push_cloud_card_btn'),
+      label: 'Upload Data to Cloud',
+      icon: LucideIcons.cloudUpload,
       compact: true,
-      isLoading: uiState.isBackupBusy,
-      onPressed: ctrl.resumeCloudSync,
+      isLoading: uiState.isUploadingToCloud,
+      onPressed: uiState.isBusy ? null : _confirmAndUploadToCloud,
     );
 
     return Container(
-      key: const Key('backups_local_restore_banner'),
+      key: const Key('backups_cloud_upload_card'),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
         color: accent.withValues(alpha: tokens.isDark ? 0.16 : 0.08),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: accent.withValues(alpha: 0.32)),
+        border: Border.all(color: accent.withValues(alpha: 0.30)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth < 620) {
+          if (constraints.maxWidth < 640) {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 infoRow,
                 const SizedBox(height: 12),
-                Align(alignment: Alignment.centerLeft, child: resumeBtn),
+                Align(alignment: Alignment.centerLeft, child: uploadBtn),
               ],
             );
           }
@@ -633,10 +712,79 @@ class _WebMenuBackupsScreenState extends ConsumerState<WebMenuBackupsScreen> {
             children: [
               Expanded(child: infoRow),
               const SizedBox(width: 16),
-              resumeBtn,
+              uploadBtn,
             ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildCloudUploadProgressCard(
+    PgDesignTokens tokens,
+    WebMenuBackupsState uiState,
+  ) {
+    const accent = Color(0xFF007AFF);
+    final p = uiState.uploadProgress;
+    final pct = p != null ? (p.fraction * 100).round() : 0;
+    return Container(
+      key: const Key('backups_cloud_upload_progress'),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: tokens.surfaceCard,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: accent.withValues(alpha: 0.38)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  p?.stage ?? 'Uploading dataset to Cloud...',
+                  style: AppTextStyles.bodyMedium.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+              ),
+              Text(
+                '$pct%',
+                style: AppTextStyles.monoSmall.copyWith(
+                  color: accent,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          if (p != null && p.detail.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(
+              p.detail,
+              style: AppTextStyles.caption.copyWith(color: tokens.textSecondary),
+            ),
+          ],
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: AppRadius.pillBorder,
+            child: LinearProgressIndicator(
+              value: p != null && p.totalSteps > 0 ? p.fraction : null,
+              minHeight: 6,
+              backgroundColor: tokens.surfaceLowest,
+              color: accent,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -941,9 +1089,14 @@ class _SnapshotRow extends StatelessWidget {
 }
 
 class _RestoreConfirmResult {
-  const _RestoreConfirmResult({required this.confirmed, this.passphrase});
+  const _RestoreConfirmResult({
+    required this.confirmed,
+    this.passphrase,
+    this.uploadToCloud = true,
+  });
   final bool confirmed;
   final String? passphrase;
+  final bool uploadToCloud;
 }
 
 class _BackupPassphraseDialog extends StatefulWidget {
@@ -1034,11 +1187,13 @@ class _RestorePreviewDialog extends StatefulWidget {
     required this.filename,
     required this.preview,
     required this.currentCounts,
+    this.isCloudPaired = false,
   });
 
   final String filename;
   final BackupPreviewSummary preview;
   final Map<String, int> currentCounts;
+  final bool isCloudPaired;
 
   @override
   State<_RestorePreviewDialog> createState() => _RestorePreviewDialogState();
@@ -1047,6 +1202,13 @@ class _RestorePreviewDialog extends StatefulWidget {
 class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
   final TextEditingController _passCtrl = TextEditingController();
   bool _obscure = true;
+  late bool _uploadToCloud;
+
+  @override
+  void initState() {
+    super.initState();
+    _uploadToCloud = widget.isCloudPaired;
+  }
 
   @override
   void dispose() {
@@ -1066,6 +1228,7 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
       'kots': 'KOT Tickets',
       'bills': 'Bills / Invoices',
       'expenses': 'Expenses',
+      'stockItems': 'Stock Items',
       'logs': 'Audit Logs',
     };
     final checksumShort = widget.preview.checksumSha256.length >= 16
@@ -1173,6 +1336,59 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
                   ],
                 ),
               ),
+              if (widget.isCloudPaired) ...[
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.md,
+                    vertical: AppSpacing.sm,
+                  ),
+                  decoration: BoxDecoration(
+                    color: tokens.primaryTint,
+                    borderRadius: AppRadius.controlBorder,
+                    border: Border.all(
+                      color: tokens.primary.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        LucideIcons.cloudUpload,
+                        size: 18,
+                        color: tokens.primary,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Upload restored data to Cloud',
+                              style: AppTextStyles.bodyMedium.copyWith(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              'Push all restored records live to your cloud workspace immediately.',
+                              style: AppTextStyles.caption.copyWith(
+                                fontSize: 11.5,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch.adaptive(
+                        value: _uploadToCloud,
+                        activeTrackColor: tokens.primary,
+                        onChanged: (v) => setState(() => _uploadToCloud = v),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               Container(
                 decoration: BoxDecoration(
@@ -1287,15 +1503,20 @@ class _RestorePreviewDialogState extends State<_RestorePreviewDialog> {
           ).pop(const _RestoreConfirmResult(confirmed: false)),
         ),
         PgButton(
-          label: 'Restore Now',
+          label: _uploadToCloud && widget.isCloudPaired
+              ? 'Restore & Upload to Cloud'
+              : 'Restore Now',
           variant: PgButtonVariant.danger,
-          icon: LucideIcons.rotateCcw,
+          icon: _uploadToCloud && widget.isCloudPaired
+              ? LucideIcons.cloudUpload
+              : LucideIcons.rotateCcw,
           onPressed: () => Navigator.of(context).pop(
             _RestoreConfirmResult(
               confirmed: true,
               passphrase: _passCtrl.text.trim().isEmpty
                   ? null
                   : _passCtrl.text.trim(),
+              uploadToCloud: _uploadToCloud,
             ),
           ),
         ),

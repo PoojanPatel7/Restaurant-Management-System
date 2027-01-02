@@ -14,6 +14,7 @@ Color _categoryAccent(PgSearchCategory category, PgDesignTokens tokens) {
   return switch (category) {
     PgSearchCategory.page => tokens.primary,
     PgSearchCategory.menuItem => tokens.success,
+    PgSearchCategory.stock => const Color(0xFF007AFF),
     PgSearchCategory.category => tokens.secondary,
     PgSearchCategory.table => tokens.primary,
     PgSearchCategory.kot => tokens.secondary,

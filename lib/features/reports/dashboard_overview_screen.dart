@@ -19,6 +19,7 @@ import 'widgets/dashboard_hourly_sales_chart.dart';
 import 'widgets/dashboard_kpi_row.dart';
 import 'widgets/dashboard_live_kitchen_card.dart';
 import 'widgets/dashboard_recent_bills_card.dart';
+import 'widgets/dashboard_stock_section_card.dart';
 import 'widgets/dashboard_top_dishes_card.dart';
 import 'widgets/dashboard_weekly_trend_card.dart';
 
@@ -84,6 +85,7 @@ class _DashboardOverviewScreenState
     final canVerify = canAccessRoute(user, AppRoutes.waiterVerify);
     final canKds = canAccessRoute(user, AppRoutes.kds);
     final canMenu = canAccessRoute(user, AppRoutes.menu);
+    final canStock = canAccessRoute(user, AppRoutes.stock);
     final canQrStudio = canAccessRoute(user, AppRoutes.qrStudio);
     final canWebMenu = canAccessRoute(user, AppRoutes.webMenu);
     final canReports = canAccessRoute(user, AppRoutes.reports);
@@ -127,6 +129,19 @@ class _DashboardOverviewScreenState
               : tokens.info,
           route: AppRoutes.waiterVerify,
           needsAttention: snapshot.pendingQrDraftsCount > 0,
+        ),
+      if (canStock)
+        DashboardQuickAction(
+          label: 'Stock & Inventory',
+          subtitle: state.stockAttentionCount > 0
+              ? '${state.stockAttentionCount} low / out'
+              : '${state.stockItems.where((s) => s.isActive).length} SKUs tracked',
+          icon: LucideIcons.package,
+          color: state.stockAttentionCount > 0
+              ? const Color(0xFFD97706)
+              : const Color(0xFF007AFF),
+          route: AppRoutes.stock,
+          needsAttention: state.stockAttentionCount > 0,
         ),
       if (canReports)
         DashboardQuickAction(
@@ -275,6 +290,16 @@ class _DashboardOverviewScreenState
                         canVerify ? () => _go(AppRoutes.waiterVerify) : null,
                     onTapKds: canKds ? () => _go(AppRoutes.kds) : null,
                   ),
+                  if (canStock) ...[
+                    const SizedBox(height: AppSpacing.xl),
+                    DashboardStockSectionCard(
+                      stockItems: state.stockItems,
+                      stockMovements: state.stockMovements,
+                      currencySymbol: currency,
+                      innerWidth: innerWidth,
+                      onNavigate: _go,
+                    ),
+                  ],
                   const SizedBox(height: AppSpacing.xl),
                   if (isWideSplit)
                     Row(

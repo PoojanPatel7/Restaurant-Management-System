@@ -439,6 +439,7 @@ void main() {
           autoPrintBills: true,
           autoPrintKots: true,
         );
+        final liveNow = DateTime.now().toUtc();
         final wsKotPayload = KotOrder(
           id: 'kot-autoprint-1',
           kotNumber: 'KOT-0099',
@@ -456,8 +457,8 @@ void main() {
           ],
           createdByUserId: adminAccount.id,
           createdByName: adminAccount.displayName,
-          createdAt: DateTime.utc(2026, 12, 25, 11, 30),
-          updatedAt: DateTime.utc(2026, 12, 25, 11, 30),
+          createdAt: liveNow,
+          updatedAt: liveNow,
         ).toJson();
         final wsFrame = jsonEncode({
           'type': WsEventType.kotCreated,

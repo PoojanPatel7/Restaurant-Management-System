@@ -69,6 +69,12 @@ class _StubSyncDelegate implements SyncDelegate {
   Future<void> revokeDevice(String deviceId) async {}
 
   @override
+  Future<CloudUploadResult> uploadLocalDataToCloud({
+    void Function(CloudUploadProgress progress)? onProgress,
+    bool replaceRemote = false,
+  }) async => const CloudUploadResult(usedBulkEndpoint: true);
+
+  @override
   Future<void> rotateQrKey() async {}
 
   @override

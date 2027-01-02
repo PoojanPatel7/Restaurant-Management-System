@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../../../core/models/models.dart';
+import '../../../core/navigation/app_router.dart';
 import '../../../core/providers/app_providers.dart';
 import '../../../core/theme/plategrid_theme.dart';
 import '../../../core/utils/utils.dart';
@@ -70,6 +72,93 @@ class _StockReportScreenState extends ConsumerState<StockReportScreen> {
         csvContent: ReportSuiteEngine.exportStockCsv(data),
       ),
       bodyChildren: [
+        // Live Stockroom Hub Shortcut Card
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: tokens.surfaceCard,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: tokens.hairlineBorder),
+          ),
+          child: LayoutBuilder(
+            builder: (ctx, c) {
+              final compact = c.maxWidth < 620;
+              final header = Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF007AFF).withValues(
+                        alpha: tokens.isDark ? 0.22 : 0.12,
+                      ),
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    alignment: Alignment.center,
+                    child: const Icon(
+                      LucideIcons.package,
+                      size: 18,
+                      color: Color(0xFF007AFF),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Live Kitchen Stockroom (${state.stockItems.where((s) => s.isActive).length} SKUs · ${PgFormatters.inr(state.totalStockValuation, symbol: state.config.currencySymbol, trimZeroDecimals: true)})',
+                          style: AppTextStyles.bodyMedium.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textPrimary,
+                            fontFeatures: AppTextStyles.tabular,
+                          ),
+                        ),
+                        Text(
+                          state.stockAttentionCount > 0
+                              ? '${state.outOfStockCount} out of stock · ${state.lowStockCount} low stock — manage + / − inventory in Stock Hub'
+                              : 'All tracked ingredients healthy — add or deduct live stock in Stock Hub',
+                          style: AppTextStyles.caption.copyWith(
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+              final btn = PgButton(
+                label: 'Manage Live Stock (+ / −)',
+                icon: LucideIcons.arrowRight,
+                compact: true,
+                onPressed: () {
+                  final router = GoRouter.maybeOf(context);
+                  if (router != null) router.go(AppRoutes.stock);
+                },
+              );
+              if (compact) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    header,
+                    const SizedBox(height: 12),
+                    Align(alignment: Alignment.centerRight, child: btn),
+                  ],
+                );
+              }
+              return Row(
+                children: [
+                  Expanded(child: header),
+                  const SizedBox(width: 12),
+                  btn,
+                ],
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 16),
+
         AppleReportKpiGrid(
           metrics: [
             ReportKpiMetric(

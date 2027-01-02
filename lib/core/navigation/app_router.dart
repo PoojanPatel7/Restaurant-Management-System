@@ -16,6 +16,7 @@ import '../../features/menu/menu.dart';
 import '../../features/profile/profile.dart';
 import '../../features/reports/reports.dart';
 import '../../features/settings/settings.dart';
+import '../../features/stock/stock.dart';
 import '../../features/tables/tables.dart';
 import '../../features/waiter_orders/waiter_orders.dart';
 import '../../features/web_menu_backups/web_menu_backups.dart';
@@ -141,6 +142,9 @@ abstract final class AppRoutes {
   static const String dashboard = '/dashboard';
   static const String tables = '/tables';
   static const String menu = '/menu';
+  static const String stock = '/stock';
+  static const String stockHistory = '/stock/history';
+  static const String stockRestock = '/stock/restock';
   static const String qrStudio = '/qr-studio';
   static const String waiter = '/waiter';
   static const String waiterVerify = '/waiter/verify';
@@ -202,6 +206,15 @@ bool canAccessRoute(UserAccount? user, String route) {
           p.canMakeDirectBill ||
           p.canAccessReports,
     AppRoutes.menu => user.role == UserRole.admin || p.canEditMenu,
+    AppRoutes.stock ||
+    AppRoutes.stockHistory ||
+    AppRoutes.stockRestock =>
+      user.role == UserRole.admin ||
+          user.role == UserRole.manager ||
+          user.role == UserRole.kitchen ||
+          user.role == UserRole.cashier ||
+          p.canEditMenu ||
+          p.canAccessReports,
     AppRoutes.qrStudio => user.role == UserRole.admin || p.canManageTables,
     AppRoutes.reports ||
     AppRoutes.reportsSales ||
@@ -304,6 +317,13 @@ List<PgNavItem> buildPlateGridNavItems(PlateGridState state) {
       canAccess: (u) => canAccessRoute(u, AppRoutes.menu),
     ),
     PgNavItem(
+      route: AppRoutes.stock,
+      label: 'Stock',
+      icon: LucideIcons.package,
+      badgeCount: state.stockAttentionCount,
+      canAccess: (u) => canAccessRoute(u, AppRoutes.stock),
+    ),
+    PgNavItem(
       route: AppRoutes.qrStudio,
       label: 'QR Studio',
       icon: LucideIcons.qrCode,
@@ -386,6 +406,7 @@ String defaultRouteForUser(UserAccount user) {
     AppRoutes.tables,
     AppRoutes.bills,
     AppRoutes.menu,
+    AppRoutes.stock,
     AppRoutes.qrStudio,
     AppRoutes.reports,
     AppRoutes.logs,
@@ -552,6 +573,33 @@ final appRouterProvider = Provider<GoRouter>((ref) {
               context: context,
               axis: Axis.vertical,
               child: const MenuManagerScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.stock,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const StockHubScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.stockHistory,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const StockMovementsScreen(),
+            ),
+          ),
+          GoRoute(
+            path: AppRoutes.stockRestock,
+            pageBuilder: (context, state) => PgSharedAxisPage(
+              key: state.pageKey,
+              context: context,
+              axis: Axis.vertical,
+              child: const StockRestockPlannerScreen(),
             ),
           ),
           GoRoute(
@@ -1054,6 +1102,17 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
     } else if (widget.currentRoute == AppRoutes.terms) {
       shellTitle = 'Terms & Conditions';
       shellSubtitle = 'Dawatos v${LegalPolicyVersions.termsVersion}';
+    } else if (widget.currentRoute == AppRoutes.stock) {
+      shellTitle = 'Stock & Inventory';
+      shellSubtitle = state.stockAttentionCount > 0
+          ? '${state.stockItems.where((s) => s.isActive).length} SKUs · ${state.stockAttentionCount} Need Attention'
+          : '${state.stockItems.where((s) => s.isActive).length} Active SKUs · All Healthy';
+    } else if (widget.currentRoute == AppRoutes.stockHistory) {
+      shellTitle = 'Stock Movement Ledger';
+      shellSubtitle = '${state.stockMovements.length} Inventory Transactions';
+    } else if (widget.currentRoute == AppRoutes.stockRestock) {
+      shellTitle = 'Smart Restock Planner';
+      shellSubtitle = 'Top Up Low & Out-of-Stock Items to Par';
     } else if (widget.currentRoute == AppRoutes.printers) {
       shellTitle = 'Printers & Receipt Setup';
       shellSubtitle = config.printerPaperSize.label;
@@ -1123,6 +1182,22 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
           keywords: ['terms', 'conditions', 'agreement', 'legal', 'license'],
         ),
       ],
+      if (canAccessRoute(user, AppRoutes.stock)) ...[
+        const PgSearchNavTarget(
+          route: AppRoutes.stockHistory,
+          label: 'Stock Movement Ledger',
+          icon: LucideIcons.history,
+          subtitle: 'Full Stock In (+), Stock Out (−) & Wastage audit trail',
+          keywords: ['stock', 'history', 'ledger', 'movements', 'inventory', 'waste'],
+        ),
+        const PgSearchNavTarget(
+          route: AppRoutes.stockRestock,
+          label: 'Smart Restock Planner',
+          icon: LucideIcons.truck,
+          subtitle: '1-click bulk restock for low and out-of-stock SKUs',
+          keywords: ['restock', 'reorder', 'purchase', 'supplier', 'par', 'stock'],
+        ),
+      ],
       if (canAccessRoute(user, AppRoutes.reports)) ...[
         const PgSearchNavTarget(
           route: AppRoutes.reportsSales,
@@ -1182,6 +1257,7 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
       canAccessRoute: (route) => canAccessRoute(user, route),
       menuCategories: state.menuCategories,
       menuItems: state.menuItems,
+      stockItems: state.stockItems,
       tables: state.tables,
       sessions: state.sessions,
       kots: state.kots,
@@ -1306,6 +1382,32 @@ class _ShellHostState extends ConsumerState<_ShellHost> {
             timestamp: call.calledAt,
             isUrgent: true,
             onTap: () => router.go(AppRoutes.waiterVerify),
+          ),
+        );
+      }
+    }
+    if (canAccessRoute(user, AppRoutes.stock)) {
+      final alertItems = state.stockItems
+          .where((s) => s.isActive && s.needsAttention)
+          .toList()
+        ..sort((a, b) => a.healthStatus.index.compareTo(b.healthStatus.index));
+      for (final item in alertItems.take(4)) {
+        final id = 'stock_${item.id}_${item.healthStatus.name}';
+        if (_dismissedNotificationIds.contains(id)) continue;
+        notifications.add(
+          PgNotificationItem(
+            id: id,
+            kind: PgNotificationKind.stockAlert,
+            title: item.isOutOfStock
+                ? '${item.name} · Out of Stock'
+                : '${item.name} · Low Stock (${item.formattedQty})',
+            subtitle:
+                '${item.category} · Min ${item.formattedMin} · Par ${item.formattedPar}',
+            timestamp: item.updatedAt,
+            isUrgent: item.isOutOfStock,
+            actionLabel: 'Restock',
+            onTap: () => router.go(AppRoutes.stock),
+            onAction: () => router.go(AppRoutes.stockRestock),
           ),
         );
       }

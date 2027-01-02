@@ -8,7 +8,8 @@ enum AuditCategory {
   accounts('accounts', 'Accounts'),
   webMenu('webMenu', 'Web Menu'),
   backups('backups', 'Backups'),
-  tables('tables', 'Tables');
+  tables('tables', 'Tables'),
+  stock('stock', 'Stock');
 
   const AuditCategory(this.wireValue, this.label);
 
@@ -469,6 +470,7 @@ abstract final class WsEventType {
   static const String logAdded = 'LOG_ADDED';
   static const String accountUpdated = 'ACCOUNT_UPDATED';
   static const String expenseUpdated = 'EXPENSE_UPDATED';
+  static const String stockUpdated = 'STOCK_UPDATED';
   static const String configUpdated = 'CONFIG_UPDATED';
   static const String fullReload = 'FULL_RELOAD';
 }
@@ -661,4 +663,40 @@ class OutboxEntry {
     'op': op,
     'payload': payload,
   };
+}
+
+/// Real-time progress snapshot emitted while uploading local/restored POS data to Cloud.
+class CloudUploadProgress {
+  const CloudUploadProgress({
+    required this.stage,
+    this.completedSteps = 0,
+    this.totalSteps = 1,
+    this.detail = '',
+  });
+
+  final String stage;
+  final int completedSteps;
+  final int totalSteps;
+  final String detail;
+
+  double get fraction =>
+      totalSteps > 0 ? (completedSteps / totalSteps).clamp(0.0, 1.0) : 0.0;
+}
+
+/// Summary returned after uploading local/restored POS dataset to Cloud.
+class CloudUploadResult {
+  const CloudUploadResult({
+    required this.usedBulkEndpoint,
+    this.uploadedCounts = const {},
+    this.skippedCounts = const {},
+    this.message = 'All local data uploaded to Cloud.',
+  });
+
+  final bool usedBulkEndpoint;
+  final Map<String, int> uploadedCounts;
+  final Map<String, int> skippedCounts;
+  final String message;
+
+  int get totalUploaded =>
+      uploadedCounts.values.fold<int>(0, (sum, v) => sum + v);
 }
